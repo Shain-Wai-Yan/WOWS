@@ -8,6 +8,7 @@ import {signInWithEmail, signUpWithEmail} from "@/lib/actions/auth.actions";
 import {toast} from "sonner";
 import {signInEmail} from "better-auth/api";
 import {useRouter} from "next/navigation";
+import { SignInFormData } from '@/types/auth'; // Declare the SignInFormData type
 
 const SignIn = () => {
     const router = useRouter()
@@ -37,13 +38,14 @@ const SignIn = () => {
 
     return (
         <>
-            <h1 className="form-title">Welcome back</h1>
+            <h1 className="text-3xl font-bold text-gray-100 mb-2">Welcome back</h1>
+            <p className="text-gray-400 mb-8">Track stocks like a pro</p>
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
                 <InputField
                     name="email"
                     label="Email"
-                    placeholder="contact@jsmastery.com"
+                    placeholder="your.email@example.com"
                     register={register}
                     error={errors.email}
                     validation={{ required: 'Email is required', pattern: /^\w+@\w+\.\w+$/ }}
@@ -59,8 +61,8 @@ const SignIn = () => {
                     validation={{ required: 'Password is required', minLength: 8 }}
                 />
 
-                <Button type="submit" disabled={isSubmitting} className="yellow-btn w-full mt-5">
-                    {isSubmitting ? 'Signing In' : 'Sign In'}
+                <Button type="submit" disabled={isSubmitting} className="yellow-btn w-full mt-6">
+                    {isSubmitting ? 'Signing In...' : 'Sign In'}
                 </Button>
 
                 <FooterLink text="Don't have an account?" linkText="Create an account" href="/sign-up" />

@@ -1,4 +1,7 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardContent } from "@/components/ui/card"
+import { CardTitle } from "@/components/ui/card"
+import { CardHeader } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import React from 'react';
 import { Newspaper, ExternalLink, Clock } from 'lucide-react';
 
@@ -61,7 +64,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center gap-3 mb-6">
+        <div className="flex items-center gap-3 mb-8">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
             <Newspaper className="h-5 w-5 text-blue-500" />
           </div>

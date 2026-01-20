@@ -79,50 +79,48 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                     
                     <div className="relative p-3.5">
-                      <div className="flex items-center gap-3">
-                        {/* Company Logo */}
-                        <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-white border border-zinc-700/50 flex items-center justify-center">
-                          <Image
-                            src={`https://logo.clearbit.com/${stock.symbol.toLowerCase()}.com`}
-                            alt={stock.symbol}
-                            width={40}
-                            height={40}
-                            className="object-contain p-1"
-                            unoptimized
-                            onError={(e) => {
-                              // Fallback to symbol initials if logo fails to load
-                              const target = e.target as HTMLImageElement;
-                              target.style.display = 'none';
-                              const parent = target.parentElement;
-                              if (parent && !parent.querySelector('.fallback-text')) {
-                                const fallback = document.createElement('div');
-                                fallback.className = 'fallback-text text-zinc-900 font-bold text-sm';
-                                fallback.textContent = stock.symbol.substring(0, 2);
-                                parent.appendChild(fallback);
-                              }
-                            }}
-                          />
-                        </div>
-                        
-                        {/* Symbol & Company */}
-                        <div className="min-w-0 flex-shrink">
-                          <div className="font-bold text-white text-base tracking-tight group-hover:text-amber-500 transition-colors">
-                            {stock.symbol}
+                      <div className="flex items-center justify-between">
+                        {/* Left: Logo + Symbol & Company */}
+                        <div className="flex items-center gap-3 min-w-0 flex-shrink-0" style={{ width: '200px' }}>
+                          {/* Company Logo */}
+                          <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-white flex items-center justify-center">
+                            <img
+                              src={`https://logo.clearbit.com/${stock.symbol.toLowerCase()}.com`}
+                              alt={stock.symbol}
+                              className="w-full h-full object-contain p-1"
+                              onError={(e) => {
+                                const target = e.target as HTMLImageElement;
+                                target.style.display = 'none';
+                                const parent = target.parentElement;
+                                if (parent && !parent.querySelector('.fallback-text')) {
+                                  const fallback = document.createElement('div');
+                                  fallback.className = 'fallback-text text-zinc-900 font-bold text-sm';
+                                  fallback.textContent = stock.symbol.substring(0, 2);
+                                  parent.appendChild(fallback);
+                                }
+                              }}
+                            />
                           </div>
-                          <div className="text-xs text-zinc-500 truncate">{stock.company}</div>
+                          
+                          {/* Symbol & Company */}
+                          <div className="min-w-0">
+                            <div className="font-bold text-white text-base tracking-tight group-hover:text-amber-500 transition-colors">
+                              {stock.symbol}
+                            </div>
+                            <div className="text-xs text-zinc-500 truncate">{stock.symbol}</div>
+                          </div>
                         </div>
 
-                        {/* Price */}
-                        <div className="text-left ml-4">
+                        {/* Center: Price + Change Badge */}
+                        <div className="flex items-center gap-3 flex-1 justify-center">
+                          {/* Price */}
                           <div className="text-lg font-bold text-white font-mono">
                             {stock.priceFormatted}
                           </div>
-                        </div>
 
-                        {/* Change Badge */}
-                        <div className="text-left">
+                          {/* Change Badge */}
                           <div
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-semibold text-xs ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold text-xs ${
                               isPositive
                                 ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                 : isNegative
@@ -136,10 +134,10 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                           </div>
                         </div>
 
-                        {/* Market Cap */}
-                        <div className="text-left ml-auto pr-10">
+                        {/* Right: Market Cap */}
+                        <div className="text-right pr-12 flex-shrink-0" style={{ width: '150px' }}>
                           <div className="text-xs text-zinc-500 mb-0.5">Market Cap</div>
-                          <div className="text-xs font-mono font-semibold text-zinc-300">
+                          <div className="text-sm font-mono font-semibold text-zinc-300">
                             {stock.marketCap}
                           </div>
                         </div>

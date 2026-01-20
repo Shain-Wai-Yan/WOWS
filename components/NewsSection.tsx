@@ -1,7 +1,3 @@
-import { CardContent } from "@/components/ui/card"
-import { CardTitle } from "@/components/ui/card"
-import { CardHeader } from "@/components/ui/card"
-import { Card } from "@/components/ui/card"
 import React from 'react';
 import { Newspaper, ExternalLink, Clock } from 'lucide-react';
 
@@ -62,19 +58,19 @@ export default function NewsSection({ articles }: NewsSectionProps) {
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
+      <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
+      <div className="relative p-8">
         <div className="flex items-center gap-3 mb-8">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
             <Newspaper className="h-5 w-5 text-blue-500" />
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold tracking-tight text-white">Market News</CardTitle>
+            <h2 className="text-2xl font-bold tracking-tight text-white">Market News</h2>
             <p className="text-sm text-zinc-400">Latest updates from financial markets</p>
           </div>
         </div>
-      </CardHeader>
-      <CardContent>
+
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {articles.map((article) => (
             <a
@@ -86,7 +82,6 @@ export default function NewsSection({ articles }: NewsSectionProps) {
             >
               <div className="absolute inset-0 bg-gradient-to-br from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
               
-              {/* Image */}
               {article.image && (
                 <div className="relative h-40 w-full overflow-hidden bg-zinc-800/50">
                   <img
@@ -103,7 +98,6 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-zinc-900 via-zinc-900/40 to-transparent" />
                   
-                  {/* Source badge */}
                   <div className="absolute top-3 left-3">
                     <div className="px-2.5 py-1 rounded-md bg-zinc-900/80 backdrop-blur-sm border border-zinc-700/50">
                       <span className="text-xs font-semibold text-zinc-300">{article.source}</span>
@@ -112,19 +106,15 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                 </div>
               )}
 
-              {/* Content */}
               <div className="relative p-4">
-                {/* Headline */}
                 <h3 className="text-base font-bold text-white leading-tight mb-2 line-clamp-2 group-hover:text-blue-400 transition-colors">
                   {article.headline}
                 </h3>
 
-                {/* Summary */}
                 <p className="text-sm text-zinc-400 leading-relaxed mb-3 line-clamp-2">
                   {article.summary}
                 </p>
 
-                {/* Footer */}
                 <div className="flex items-center justify-between pt-3 border-t border-zinc-700/30">
                   <div className="flex items-center gap-1.5 text-xs text-zinc-500">
                     <Clock className="h-3 w-3" />
@@ -137,7 +127,6 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                   </div>
                 </div>
 
-                {/* Related Symbol */}
                 {article.related && (
                   <div className="mt-2">
                     <span className="inline-block px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs font-semibold text-amber-400">
@@ -149,7 +138,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
             </a>
           ))}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

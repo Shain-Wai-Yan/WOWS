@@ -8,6 +8,7 @@ import {
     TOP_STORIES_WIDGET_CONFIG
 } from "@/lib/constants";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
+import { getNews } from "@/lib/actions/finnhub.actions";
 
 const Home = async () => {
     const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
@@ -15,6 +16,10 @@ const Home = async () => {
     // Fetch watchlist items for the authenticated user
     const watchlistItems = await getWatchlistItems();
     console.log('[v0] Dashboard: Fetched', watchlistItems.length, 'watchlist items');
+
+    // Fetch market news
+    const newsArticles = await getNews();
+    console.log('[v0] Dashboard: Fetched', newsArticles.length, 'news articles');
 
     return (
         <div className="flex min-h-screen home-wrapper flex-col gap-8">
@@ -47,7 +52,7 @@ const Home = async () => {
 
           {/* News Section */}
           <section className="w-full">
-            <NewsSection />
+            <NewsSection articles={newsArticles} />
           </section>
 
           <section className="grid w-full gap-8 home-section">

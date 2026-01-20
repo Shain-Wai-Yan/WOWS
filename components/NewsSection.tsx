@@ -1,9 +1,6 @@
-"use client";
-
-import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
-import React, { useState, useEffect } from 'react';
-import { Newspaper, ExternalLink, Clock, Loader2 } from 'lucide-react';
-import { getNews } from "../lib/actions/finnhub.actions";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import React from 'react';
+import { Newspaper, ExternalLink, Clock } from 'lucide-react';
 
 type NewsArticle = {
   id: number;
@@ -17,6 +14,10 @@ type NewsArticle = {
   url: string;
 };
 
+type NewsSectionProps = {
+  articles: NewsArticle[];
+};
+
 function formatTimeAgo(timestamp: number): string {
   const now = Date.now() / 1000;
   const diff = now - timestamp;
@@ -28,45 +29,7 @@ function formatTimeAgo(timestamp: number): string {
   return new Date(timestamp * 1000).toLocaleDateString();
 }
 
-export default function NewsSection() {
-  const [articles, setArticles] = useState<NewsArticle[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchNews = async () => {
-      try {
-        setLoading(true);
-        const news = await getNews();
-        setArticles(news as NewsArticle[]);
-      } catch (error) {
-        console.error('[v0] Failed to fetch news:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchNews();
-  }, []);
-
-  if (loading) {
-    return (
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
-        <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
-        <div className="relative p-8">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
-              <Newspaper className="h-5 w-5 text-blue-500" />
-            </div>
-            <h2 className="text-2xl font-bold tracking-tight text-white">Market News</h2>
-          </div>
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <Loader2 className="h-10 w-10 text-blue-500 animate-spin mb-4" />
-            <p className="text-sm text-zinc-400">Loading latest market news...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+export default function NewsSection({ articles }: NewsSectionProps) {
   if (!articles || articles.length === 0) {
     return (
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">

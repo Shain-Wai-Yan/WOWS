@@ -1,9 +1,8 @@
 "use client";
-import React, { useMemo, useState } from "react";
-
-// Minimal WatchlistButton implementation to satisfy page requirements.
-// This component focuses on UI contract only. It toggles local state and
-// calls onWatchlistChange if provided. Styling hooks match globals.css.
+import React, { useMemo, useState, useTransition } from "react";
+import { addToWatchlist, removeFromWatchlist } from "@/lib/actions/watchlist.actions";
+import { toast } from "sonner";
+import { WatchlistButtonProps } from "@/types/watchlist.types";
 
 const WatchlistButton = ({
   symbol,
@@ -14,6 +13,7 @@ const WatchlistButton = ({
   onWatchlistChange,
 }: WatchlistButtonProps) => {
   const [added, setAdded] = useState<boolean>(!!isInWatchlist);
+  const [isPending, startTransition] = useTransition();
 
   const label = useMemo(() => {
     if (type === "icon") return added ? "" : "";
@@ -21,9 +21,42 @@ const WatchlistButton = ({
   }, [added, type]);
 
   const handleClick = () => {
-    const next = !added;
-    setAdded(next);
-    onWatchlistChange?.(symbol, next);
+    console.log("[v0] Watchlist button clicked", { symbol, added });
+    
+    startTransition(async () => {
+      const next = !added;
+      
+      try {
+        if (next) {
+          // Adding to watchlist
+          const result = await addToWatchlist(symbol, company);
+          console.log("[v0] Add to watchlist result:", result);
+          
+          if (result.success) {
+            setAdded(true);
+            toast.success(`${symbol} added to watchlist`);
+            onWatchlistChange?.(symbol, true);
+          } else {
+            toast.error(result.error || 'Failed to add to watchlist');
+          }
+        } else {
+          // Removing from watchlist
+          const result = await removeFromWatchlist(symbol);
+          console.log("[v0] Remove from watchlist result:", result);
+          
+          if (result.success) {
+            setAdded(false);
+            toast.success(`${symbol} removed from watchlist`);
+            onWatchlistChange?.(symbol, false);
+          } else {
+            toast.error(result.error || 'Failed to remove from watchlist');
+          }
+        }
+      } catch (error) {
+        console.error("[v0] Watchlist action error:", error);
+        toast.error('Something went wrong');
+      }
+    });
   };
 
   if (type === "icon") {
@@ -33,6 +66,7 @@ const WatchlistButton = ({
         aria-label={added ? `Remove ${symbol} from watchlist` : `Add ${symbol} to watchlist`}
         className={`watchlist-icon-btn ${added ? "watchlist-icon-added" : ""}`}
         onClick={handleClick}
+        disabled={isPending}
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -53,8 +87,13 @@ const WatchlistButton = ({
   }
 
   return (
-    <button className={`watchlist-btn ${added ? "watchlist-remove" : ""}`} onClick={handleClick}>
-      {showTrashIcon && added ? (
+    <button className={`watchlist-btn ${added ? "watchlist-remove" : ""}`} onClick={handleClick} disabled={isPending}>
+      {isPending ? (
+        <svg className="animate-spin h-5 w-5 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+      ) : showTrashIcon && added ? (
         <svg
           xmlns="http://www.w3.org/2000/svg"
           fill="none"

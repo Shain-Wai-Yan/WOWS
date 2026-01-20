@@ -2,6 +2,9 @@
 
 import { connectToDatabase } from '@/database/mongoose';
 import { Watchlist } from '@/database/models/watchlist.model';
+import { getAuth } from '@/lib/better-auth/auth';
+import { headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
 
 export async function getWatchlistSymbolsByEmail(email: string): Promise<string[]> {
   if (!email) return [];
@@ -24,5 +27,84 @@ export async function getWatchlistSymbolsByEmail(email: string): Promise<string[
   } catch (err) {
     console.error('getWatchlistSymbolsByEmail error:', err);
     return [];
+  }
+}
+
+export async function addToWatchlist(symbol: string, company: string) {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) {
+      return { success: false, error: 'Not authenticated' };
+    }
+
+    await connectToDatabase();
+    
+    await Watchlist.create({
+      userId: session.user.id,
+      symbol: symbol.toUpperCase(),
+      company,
+      addedAt: new Date(),
+    });
+
+    revalidatePath('/');
+    revalidatePath(`/stocks/${symbol}`);
+    
+    return { success: true };
+  } catch (err: any) {
+    // Handle duplicate key error (already in watchlist)
+    if (err.code === 11000) {
+      return { success: false, error: 'Already in watchlist' };
+    }
+    console.error('addToWatchlist error:', err);
+    return { success: false, error: 'Failed to add to watchlist' };
+  }
+}
+
+export async function removeFromWatchlist(symbol: string) {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) {
+      return { success: false, error: 'Not authenticated' };
+    }
+
+    await connectToDatabase();
+    
+    await Watchlist.deleteOne({
+      userId: session.user.id,
+      symbol: symbol.toUpperCase(),
+    });
+
+    revalidatePath('/');
+    revalidatePath(`/stocks/${symbol}`);
+    
+    return { success: true };
+  } catch (err) {
+    console.error('removeFromWatchlist error:', err);
+    return { success: false, error: 'Failed to remove from watchlist' };
+  }
+}
+
+export async function isInWatchlist(symbol: string): Promise<boolean> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) return false;
+
+    await connectToDatabase();
+    
+    const item = await Watchlist.findOne({
+      userId: session.user.id,
+      symbol: symbol.toUpperCase(),
+    });
+
+    return !!item;
+  } catch (err) {
+    console.error('isInWatchlist error:', err);
+    return false;
   }
 }

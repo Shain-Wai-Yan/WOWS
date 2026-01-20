@@ -1,3 +1,5 @@
+"use client";
+
 import React from 'react';
 import { Newspaper, ExternalLink, Clock } from 'lucide-react';
 

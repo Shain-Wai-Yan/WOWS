@@ -1,27 +1,16 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Newspaper, Search, Filter, ExternalLink, Clock, TrendingUp, X, Loader2 } from "lucide-react";
+import { Newspaper, Search, ExternalLink, Clock, TrendingUp, X, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-
-interface NewsArticle {
-  id: number;
-  headline: string;
-  summary: string;
-  source: string;
-  url: string;
-  datetime: number;
-  image?: string;
-  category: string;
-  related?: string;
-}
+import { MarketNewsArticle, NewsArticle } from "@/types"; // Import MarketNewsArticle and NewsArticle
 
 interface ComprehensiveNewsProps {
-  initialArticles?: NewsArticle[];
+  initialArticles?: MarketNewsArticle[];
   categories?: string[];
   enableSearch?: boolean;
   enableFilters?: boolean;
@@ -56,9 +45,9 @@ export default function ComprehensiveNews({
   enableFilters = true,
   articlesPerPage = 12,
 }: ComprehensiveNewsProps) {
-  const [articles, setArticles] = useState<NewsArticle[]>(initialArticles);
-  const [filteredArticles, setFilteredArticles] = useState<NewsArticle[]>(initialArticles);
-  const [displayedArticles, setDisplayedArticles] = useState<NewsArticle[]>([]);
+  const [articles, setArticles] = useState<MarketNewsArticle[]>(initialArticles);
+  const [filteredArticles, setFilteredArticles] = useState<MarketNewsArticle[]>(initialArticles);
+  const [displayedArticles, setDisplayedArticles] = useState<MarketNewsArticle[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("general");
   const [loading, setLoading] = useState(false);

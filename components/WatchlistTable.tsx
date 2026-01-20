@@ -84,21 +84,10 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                         <div className="flex items-center gap-3 min-w-0 flex-shrink-0" style={{ width: '200px' }}>
                           {/* Company Logo */}
                           <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-white flex items-center justify-center">
-                            <img
-                              src={`https://logo.clearbit.com/${stock.symbol.toLowerCase()}.com`}
-                              alt={stock.symbol}
-                              className="w-full h-full object-contain p-1"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement;
-                                target.style.display = 'none';
-                                const parent = target.parentElement;
-                                if (parent && !parent.querySelector('.fallback-text')) {
-                                  const fallback = document.createElement('div');
-                                  fallback.className = 'fallback-text text-zinc-900 font-bold text-sm';
-                                  fallback.textContent = stock.symbol.substring(0, 2);
-                                  parent.appendChild(fallback);
-                                }
-                              }}
+                           <img
+                           src={`https://financialmodelingprep.com/image-stock/${stock.symbol}.png`}
+                           alt={stock.symbol}
+                           className="w-full h-full object-contain p-1"
                             />
                           </div>
                           

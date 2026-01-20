@@ -1,11 +1,11 @@
 'use server';
 
-import { connectToDatabase } from '@/database/mongoose';
-import { Watchlist } from '@/database/models/watchlist.model';
+import connectToDatabase from '@/database/mongoose';
+import Watchlist from '@/database/models/watchlist.model';
 import { getAuth } from '@/lib/better-auth/auth';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { StockWithData } from '@/types/stock.types'; // Declare the StockWithData variable
+import type { StockWithData } from '@/types/watchlist.types';
 
 export async function getWatchlistSymbolsByEmail(email: string): Promise<string[]> {
   if (!email) return [];

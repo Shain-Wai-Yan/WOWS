@@ -1,118 +1,197 @@
-"use client";
+'use server';
 
-import React from "react";
-import Link from "next/link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import WatchlistButton from "@/components/WatchlistButton";
-import type { StockWithData } from "@/types/watchlist.types";
+import connectToDatabase from '@/database/mongoose';
+import Watchlist from '@/database/models/watchlist.model';
+import { getAuth } from '@/lib/better-auth/auth';
+import { headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
+import type { StockWithData } from '@/types/watchlist.types';
 
-type WatchlistTableProps = {
-  watchlist: StockWithData[];
-};
+export async function getWatchlistSymbolsByEmail(email: string): Promise<string[]> {
+  if (!email) return [];
 
-export default function WatchlistTable({ watchlist }: WatchlistTableProps) {
-  if (!watchlist || watchlist.length === 0) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>My Watchlist</CardTitle>
-          <CardDescription>Track your favorite stocks here</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={1.5}
-              stroke="currentColor"
-              className="w-16 h-16 mb-4 text-muted-foreground"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.385a.563.563 0 00-.182-.557L3.04 10.385a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345l2.125-5.111z"
-              />
-            </svg>
-            <p className="text-lg font-medium mb-2">Your watchlist is empty</p>
-            <p className="text-sm text-muted-foreground">
-              Add stocks to your watchlist to track their performance
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-    );
+  try {
+    const mongoose = await connectToDatabase();
+    const db = mongoose.connection.db;
+    if (!db) throw new Error('MongoDB connection not found');
+
+    // Better Auth stores users in the "user" collection
+    const user = await db.collection('user').findOne<{ _id?: unknown; id?: string; email?: string }>({ email });
+
+    if (!user) return [];
+
+    const userId = (user.id as string) || String(user._id || '');
+    if (!userId) return [];
+
+    const items = await Watchlist.find({ userId }, { symbol: 1 }).lean();
+    return items.map((i) => String(i.symbol));
+  } catch (err) {
+    console.error('getWatchlistSymbolsByEmail error:', err);
+    return [];
   }
+}
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>My Watchlist</CardTitle>
-        <CardDescription>
-          {watchlist.length} {watchlist.length === 1 ? 'stock' : 'stocks'} tracked
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Symbol</TableHead>
-                <TableHead>Company</TableHead>
-                <TableHead className="text-right">Price</TableHead>
-                <TableHead className="text-right">Change</TableHead>
-                <TableHead className="text-right">Market Cap</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {watchlist.map((stock) => (
-                <TableRow key={stock.symbol}>
-                  <TableCell className="font-medium">
-                    <Link
-                      href={`/stocks/${stock.symbol}`}
-                      className="hover:underline text-primary"
-                    >
-                      {stock.symbol}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{stock.company}</TableCell>
-                  <TableCell className="text-right font-mono">
-                    {stock.priceFormatted}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Badge
-                      variant={
-                        stock.changePercent && stock.changePercent > 0
-                          ? "default"
-                          : stock.changePercent && stock.changePercent < 0
-                          ? "destructive"
-                          : "secondary"
-                      }
-                    >
-                      {stock.changeFormatted}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-sm">
-                    {stock.marketCap}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <WatchlistButton
-                      symbol={stock.symbol}
-                      company={stock.company}
-                      isInWatchlist={true}
-                      showTrashIcon={true}
-                      type="button"
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </CardContent>
-    </Card>
-  );
+export async function addToWatchlist(symbol: string, company: string) {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) {
+      return { success: false, error: 'Not authenticated' };
+    }
+
+    await connectToDatabase();
+    
+    await Watchlist.create({
+      userId: session.user.id,
+      symbol: symbol.toUpperCase(),
+      company,
+      addedAt: new Date(),
+    });
+
+    revalidatePath('/');
+    revalidatePath(`/stocks/${symbol}`);
+    
+    return { success: true };
+  } catch (err: any) {
+    // Handle duplicate key error (already in watchlist)
+    if (err.code === 11000) {
+      return { success: false, error: 'Already in watchlist' };
+    }
+    console.error('addToWatchlist error:', err);
+    return { success: false, error: 'Failed to add to watchlist' };
+  }
+}
+
+export async function removeFromWatchlist(symbol: string) {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) {
+      return { success: false, error: 'Not authenticated' };
+    }
+
+    await connectToDatabase();
+    
+    await Watchlist.deleteOne({
+      userId: session.user.id,
+      symbol: symbol.toUpperCase(),
+    });
+
+    revalidatePath('/');
+    revalidatePath(`/stocks/${symbol}`);
+    
+    return { success: true };
+  } catch (err) {
+    console.error('removeFromWatchlist error:', err);
+    return { success: false, error: 'Failed to remove from watchlist' };
+  }
+}
+
+export async function isInWatchlist(symbol: string): Promise<boolean> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) return false;
+
+    await connectToDatabase();
+    
+    const item = await Watchlist.findOne({
+      userId: session.user.id,
+      symbol: symbol.toUpperCase(),
+    });
+
+    return !!item;
+  } catch (err) {
+    console.error('isInWatchlist error:', err);
+    return false;
+  }
+}
+
+export async function getWatchlistItems(): Promise<StockWithData[]> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    
+    if (!session?.user) {
+      console.log('[v0] getWatchlistItems: No authenticated user');
+      return [];
+    }
+
+    console.log('[v0] getWatchlistItems: Fetching for user', session.user.id);
+
+    await connectToDatabase();
+    
+    const items = await Watchlist.find({
+      userId: session.user.id,
+    }).lean();
+
+    console.log('[v0] getWatchlistItems: Found', items.length, 'items');
+
+    if (items.length === 0) {
+      return [];
+    }
+
+    // Fetch current price data for each symbol from Finnhub
+    const FINNHUB_API_KEY = process.env.FINNHUB_API_KEY ?? process.env.NEXT_PUBLIC_FINNHUB_API_KEY;
+    
+    const enrichedItems = await Promise.all(
+      items.map(async (item) => {
+        try {
+          // Fetch quote data
+          const quoteRes = await fetch(
+            `https://finnhub.io/api/v1/quote?symbol=${item.symbol}&token=${FINNHUB_API_KEY}`,
+            { next: { revalidate: 60 } }
+          );
+          const quote = await quoteRes.json();
+
+          // Fetch profile data for market cap
+          const profileRes = await fetch(
+            `https://finnhub.io/api/v1/stock/profile2?symbol=${item.symbol}&token=${FINNHUB_API_KEY}`,
+            { next: { revalidate: 3600 } }
+          );
+          const profile = await profileRes.json();
+
+          const currentPrice = quote?.c ?? 0;
+          const changePercent = quote?.dp ?? 0;
+          const marketCap = profile?.marketCapitalization ?? 0;
+
+          const enriched: StockWithData = {
+            userId: String(item.userId),
+            symbol: String(item.symbol),
+            company: String(item.company),
+            addedAt: item.addedAt,
+            currentPrice,
+            changePercent,
+            priceFormatted: currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : 'N/A',
+            changeFormatted: changePercent !== 0 ? `${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}%` : 'N/A',
+            marketCap: marketCap > 0 ? `$${(marketCap / 1000).toFixed(2)}B` : 'N/A',
+          };
+
+          console.log('[v0] Enriched', item.symbol, ':', enriched);
+          return enriched;
+        } catch (err) {
+          console.error('[v0] Error enriching', item.symbol, err);
+          // Return item with basic data even if API call fails
+          return {
+            userId: String(item.userId),
+            symbol: String(item.symbol),
+            company: String(item.company),
+            addedAt: item.addedAt,
+            priceFormatted: 'N/A',
+            changeFormatted: 'N/A',
+            marketCap: 'N/A',
+          } as StockWithData;
+        }
+      })
+    );
+
+    console.log('[v0] getWatchlistItems: Returning', enrichedItems.length, 'enriched items');
+    return enrichedItems;
+  } catch (err) {
+    console.error('[v0] getWatchlistItems error:', err);
+    return [];
+  }
 }

@@ -81,13 +81,14 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                     <div className="relative p-3.5">
                       <div className="flex items-center gap-3">
                         {/* Company Logo */}
-                        <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-white/5 border border-zinc-700/50 flex items-center justify-center">
+                        <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-white border border-zinc-700/50 flex items-center justify-center">
                           <Image
-                            src={`https://logo.clearbit.com/${stock.company.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`}
+                            src={`https://logo.clearbit.com/${stock.symbol.toLowerCase()}.com`}
                             alt={stock.symbol}
                             width={40}
                             height={40}
-                            className="object-contain"
+                            className="object-contain p-1"
+                            unoptimized
                             onError={(e) => {
                               // Fallback to symbol initials if logo fails to load
                               const target = e.target as HTMLImageElement;
@@ -95,7 +96,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                               const parent = target.parentElement;
                               if (parent && !parent.querySelector('.fallback-text')) {
                                 const fallback = document.createElement('div');
-                                fallback.className = 'fallback-text text-white font-bold text-sm';
+                                fallback.className = 'fallback-text text-zinc-900 font-bold text-sm';
                                 fallback.textContent = stock.symbol.substring(0, 2);
                                 parent.appendChild(fallback);
                               }
@@ -104,7 +105,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                         </div>
                         
                         {/* Symbol & Company */}
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-shrink">
                           <div className="font-bold text-white text-base tracking-tight group-hover:text-amber-500 transition-colors">
                             {stock.symbol}
                           </div>
@@ -112,14 +113,14 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                         </div>
 
                         {/* Price */}
-                        <div className="text-right">
+                        <div className="text-left ml-4">
                           <div className="text-lg font-bold text-white font-mono">
                             {stock.priceFormatted}
                           </div>
                         </div>
 
                         {/* Change Badge */}
-                        <div className="text-right min-w-[85px]">
+                        <div className="text-left">
                           <div
                             className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-semibold text-xs ${
                               isPositive
@@ -135,8 +136,8 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                           </div>
                         </div>
 
-                        {/* Market Cap - Hidden on smaller screens */}
-                        <div className="hidden md:block text-right min-w-[100px]">
+                        {/* Market Cap */}
+                        <div className="text-left ml-auto pr-10">
                           <div className="text-xs text-zinc-500 mb-0.5">Market Cap</div>
                           <div className="text-xs font-mono font-semibold text-zinc-300">
                             {stock.marketCap}

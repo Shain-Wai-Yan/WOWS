@@ -1,12 +1,9 @@
 "use client";
 
-import { CardContent } from "@/components/ui/card"
-import { CardTitle } from "@/components/ui/card"
-import { CardHeader } from "@/components/ui/card"
-import { Card } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import React, { useState, useEffect } from 'react';
 import { Newspaper, ExternalLink, Clock, Loader2 } from 'lucide-react';
-import { getNews } from "@/lib/actions/finnhub.actions";
+import { getNews } from "../lib/actions/finnhub.actions";
 
 type NewsArticle = {
   id: number;

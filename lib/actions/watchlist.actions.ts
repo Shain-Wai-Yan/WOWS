@@ -1,7 +1,7 @@
 'use server';
 
-import connectToDatabase from '@/database/mongoose';
-import Watchlist from '@/database/models/watchlist.model';
+import { connectToDatabase } from '@/database/mongoose';
+import { Watchlist } from '@/database/models/watchlist.model';
 import { getAuth } from '@/lib/better-auth/auth';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';

@@ -1,104 +1,90 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-export const maxDuration = 30;
+export const maxDuration = 60; 
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
 }
 
+const getKeys = (envVar: string) => (process.env[envVar] || '').split(',').map(k => k.trim()).filter(Boolean);
+
 export async function POST(req: NextRequest) {
   try {
     const { messages, model }: { messages: Message[]; model: string } = await req.json();
-
-    console.log('[WOWS] AI Analyst request:', { model, messageCount: messages.length });
-
-    let apiUrl = '';
-    let apiKey = '';
-    let requestBody: any = {};
-
-    /**
-     * SECTION 1: API CONFIGURATION
-     * -------------------------------------------------------------------------
-     */
-    if (model === 'groq') {
-      apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
-      apiKey = process.env.GROQ_API_KEY!;
-      requestBody = {
-        model: 'llama-3.3-70b-versatile', // This is the smartest free model on Groq
-        messages,
-        stream: true,
-      };
-    }
-    else if (model.startsWith('gemini')) {
-      const modelMap: Record<string, string> = {
-        'gemini-lite': 'gemini-2.5-flash-lite', 
-        // FIX: We must use the specific 'preview' ID to enable Thinking for free
-        'gemini-pro': 'gemini-3-flash-preview', 
-      };
-
-      const googleModelId = modelMap[model] || 'gemini-2.5-flash-lite';
-      apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${googleModelId}:streamGenerateContent?key=${process.env.GOOGLE_GENERATIVE_AI_API_KEY}`;
-
-      const contents = messages.map(msg => ({
-        role: msg.role === 'user' ? 'user' : 'model',
-        parts: [{ text: msg.content }]
-      }));
-
-      const generationConfig: any = {
-        temperature: 0.7,
-        maxOutputTokens: 2048,
-      };
-
-      /**
-       * DYNAMIC THINKING CONFIGURATION
-       */
-      if (googleModelId.includes('gemini-3')) {
-        // This only works if the ID is a preview/exp model
-        generationConfig.thinkingConfig = { thinkingLevel: "MEDIUM" };
-      } else {
-        generationConfig.thinkingConfig = { 
-          includeThoughts: true, 
-          thinkingBudget: 0 
-        };
-      }
-
-      requestBody = { contents, generationConfig };
-    }
+    const isGeminiPrimary = model.startsWith('gemini');
     
-    /**
-     * SECTION 2: FETCH EXECUTION
-     */
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: model.startsWith('gemini') 
-        ? { 'Content-Type': 'application/json' }
-        : {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-          },
-      body: JSON.stringify(requestBody),
-    });
+    const providerQueue = isGeminiPrimary 
+      ? [{ name: 'gemini', keys: getKeys('GOOGLE_API_KEYS') }, { name: 'groq', keys: getKeys('GROQ_API_KEYS') }]
+      : [{ name: 'groq', keys: getKeys('GROQ_API_KEYS') }, { name: 'gemini', keys: getKeys('GOOGLE_API_KEYS') }];
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('[WOWS] API error:', errorText);
-      throw new Error(`API request failed: ${response.statusText}`);
+    let finalResponse: Response | null = null;
+    let activeType: 'gemini' | 'groq' = 'gemini';
+
+    providerLoop: for (const provider of providerQueue) {
+      for (let i = 0; i < provider.keys.length; i++) {
+        const apiKey = provider.keys[i];
+        
+        // ❗ 2️⃣ ABORT CONTROLLER (Hardened Timeout)
+        const abortController = new AbortController();
+        const timeoutId = setTimeout(() => abortController.abort(), 25000);
+
+        let apiUrl = '';
+        let requestBody: any = {};
+        let headers: Record<string, string> = { 'Content-Type': 'application/json' };
+
+        if (provider.name === 'gemini') {
+          const googleModelId = model.includes('pro') ? 'gemini-3-flash-preview' : 'gemini-2.5-flash-lite';
+          apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${googleModelId}:streamGenerateContent?key=${apiKey}`;
+          requestBody = {
+            contents: messages.map(msg => ({
+              role: msg.role === 'user' ? 'user' : 'model',
+              parts: [{ text: msg.content }]
+            })),
+            generationConfig: {
+              temperature: 0.7,
+              ...(googleModelId.includes('gemini-3') ? { thinkingConfig: { thinkingLevel: "MEDIUM" } } : {})
+            }
+          };
+        } else {
+          apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
+          headers['Authorization'] = `Bearer ${apiKey}`;
+          requestBody = { model: 'llama-3.3-70b-versatile', messages, stream: true };
+        }
+
+        try {
+          const res = await fetch(apiUrl, { 
+            method: 'POST', 
+            headers, 
+            body: JSON.stringify(requestBody),
+            signal: abortController.signal // Link AbortSignal
+          });
+
+          clearTimeout(timeoutId); // Clean up timeout on success/fail
+
+          if (res.ok) {
+            finalResponse = res;
+            activeType = provider.name as 'gemini' | 'groq';
+            break providerLoop;
+          }
+          
+          if (res.status === 429 || res.status >= 500) continue; 
+        } catch (e: any) {
+          if (e.name === 'AbortError') console.warn(`[WOWS] ${provider.name} Key #${i+1} timed out.`);
+          continue; 
+        }
+      }
     }
 
-   /**
-     * SECTION 3: REFINED STREAMING RESPONSE HANDLING
-     */
+    if (!finalResponse) throw new Error("All keys exhausted.");
+
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
     const stream = new ReadableStream({
       async start(controller) {
-        const reader = response.body?.getReader();
-        if (!reader) {
-          controller.close();
-          return;
-        }
+        const reader = finalResponse!.body?.getReader();
+        if (!reader) return controller.close();
 
         let buffer = '';
         try {
@@ -108,59 +94,49 @@ export async function POST(req: NextRequest) {
 
             buffer += decoder.decode(value, { stream: true });
 
-            if (model.startsWith('gemini')) {
-              // GEMINI REPAIR LOGIC
-              let startBracket = buffer.indexOf('{');
-              while (startBracket !== -1) {
-                let braceCount = 0;
-                let endBracket = -1;
+            if (activeType === 'gemini') {
+              // ❗ 1️⃣ HARDENED GEMINI PARSING
+              // Only parse if we have a full object and it looks like a Gemini chunk
+              if (!buffer.includes('"candidates"')) continue;
 
-                for (let i = startBracket; i < buffer.length; i++) {
+              let start = buffer.indexOf('{');
+              while (start !== -1) {
+                let braceCount = 0;
+                let end = -1;
+                for (let i = start; i < buffer.length; i++) {
                   if (buffer[i] === '{') braceCount++;
                   else if (buffer[i] === '}') braceCount--;
-                  if (braceCount === 0) {
-                    endBracket = i;
-                    break;
-                  }
+                  if (braceCount === 0) { end = i; break; }
                 }
-
-                if (endBracket !== -1) {
-                  const jsonStr = buffer.substring(startBracket, endBracket + 1);
+                
+                if (end !== -1) {
+                  const jsonStr = buffer.substring(start, end + 1);
                   try {
                     const json = JSON.parse(jsonStr);
                     const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-                    if (text) {
-                      controller.enqueue(encoder.encode(text));
-                    }
-                  } catch (e) {
-                    // console.log("Partial JSON, waiting...");
-                  }
-                  // Move buffer forward no matter what to prevent infinite loops
-                  buffer = buffer.substring(endBracket + 1);
-                  startBracket = buffer.indexOf('{');
-                } else {
-                  // No closing bracket found yet, wait for next chunk
-                  break; 
-                }
+                    if (text) controller.enqueue(encoder.encode(text));
+                  } catch (e) { /* Partial or malformed JSON */ }
+                  buffer = buffer.substring(end + 1);
+                  start = buffer.indexOf('{');
+                } else break;
               }
             } else {
-              // GROQ / LLAMA LOGIC (Keep as is, it's usually stable)
+              // GROQ SSE
               const lines = buffer.split('\n');
               buffer = lines.pop() || '';
               for (const line of lines) {
                 const trimmed = line.trim();
                 if (trimmed.startsWith('data: ')) {
                   try {
-                    const json = JSON.parse(trimmed.slice(6));
-                    const text = json.choices?.[0]?.delta?.content;
+                    const text = JSON.parse(trimmed.slice(6)).choices?.[0]?.delta?.content;
                     if (text) controller.enqueue(encoder.encode(text));
                   } catch (e) {}
                 }
               }
             }
           }
-        } catch (error) {
-          controller.error(error);
+        } catch (err) {
+          controller.error(err);
         } finally {
           controller.close();
         }
@@ -171,14 +147,11 @@ export async function POST(req: NextRequest) {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
+        'X-LLM-Provider': activeType, // ◾ UX transparency header
       },
     });
-  } catch (error) {
-    console.error('[WOWS] AI Analyst error:', error);
-    return NextResponse.json(
-      { error: 'Failed to process request' },
-      { status: 500 }
-    );
+
+  } catch (error: any) {
+    return NextResponse.json({ error: 'Service Unavailable' }, { status: 503 });
   }
 }

@@ -74,14 +74,14 @@ export default function NewsSection({ articles }: NewsSectionProps) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {articles.map((article) => (
-            <a
-              key={article.id}
-              href={article.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group relative overflow-hidden rounded-xl bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-all duration-300 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-xl hover:shadow-zinc-900/50 hover:-translate-y-1"
-            >
+              {articles.map((article, index) => (
+             <a
+               key={`${article.id}-${index}`}
+               href={article.url}
+               target="_blank"
+               rel="noopener noreferrer"
+               className="group relative overflow-hidden rounded-xl bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-all duration-300 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-xl hover:shadow-zinc-900/50 hover:-translate-y-1"
+              >
               <div className="absolute inset-0 bg-gradient-to-br from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
               
               {article.image && (

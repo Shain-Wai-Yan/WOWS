@@ -1,6 +1,7 @@
 export const NAV_ITEMS = [
     { href: '/', label: 'Dashboard' },
     { href: '/search', label: 'Search' },
+    { href: '/ai-analyst', label: 'AI Analyst' },
     // { href: '/watchlist', label: 'Watchlist' },
 ];
 

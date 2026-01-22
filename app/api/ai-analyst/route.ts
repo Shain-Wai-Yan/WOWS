@@ -1,17 +1,72 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
+import { getNews } from '@/lib/actions/finnhub.actions';
+import { getAuth } from '@/lib/better-auth/auth';
+import { headers } from 'next/headers';
 
 export const maxDuration = 60; 
 
 interface Message {
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'system';
   content: string;
+}
+
+interface AnalystRequest {
+  messages: Message[];
+  model: string;
+  includeContext?: boolean;
 }
 
 const getKeys = (envVar: string) => (process.env[envVar] || '').split(',').map(k => k.trim()).filter(Boolean);
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, model }: { messages: Message[]; model: string } = await req.json();
+    const { messages, model, includeContext }: AnalystRequest = await req.json();
+    
+    let contextString = '';
+    if (includeContext) {
+      try {
+        const auth = await getAuth();
+        const session = await auth.api.getSession({ headers: await headers() });
+        
+        if (session?.user) {
+          const [watchlist, news] = await Promise.all([
+            getWatchlistItems(),
+            getNews([]).catch(() => [])
+          ]);
+          
+          if (watchlist.length > 0) {
+            contextString += '\n\n### User Watchlist:\n';
+            watchlist.forEach(item => {
+              contextString += `- ${item.symbol} (${item.company}): ${item.priceFormatted} ${item.changeFormatted}\n`;
+            });
+          }
+          
+          if (news.length > 0) {
+            contextString += '\n\n### Recent Market News:\n';
+            news.slice(0, 5).forEach(article => {
+              contextString += `- **${article.headline}** (${article.source})\n`;
+            });
+          }
+        }
+      } catch (err) {
+        console.error('[v0] Error gathering context:', err);
+      }
+    }
+    
+    // Create system message with context at the beginning (prevents context ghosting)
+    // NEW CODE - PASTE THIS
+const baseSystemPrompt = "You are a professional financial analyst for WOWS (Wolves of Wall Street). Provide concise, actionable insights.";
+
+const systemContent = contextString 
+  ? `${baseSystemPrompt} Here is the current market context:\n${contextString}`
+  : baseSystemPrompt;
+
+const contextualMessages = [
+  { role: 'system' as any, content: systemContent },
+  ...messages.filter(msg => msg.role !== 'system')
+];
+    
     const isGeminiPrimary = model.startsWith('gemini');
     
     const providerQueue = isGeminiPrimary 
@@ -37,7 +92,7 @@ export async function POST(req: NextRequest) {
           const googleModelId = model.includes('pro') ? 'gemini-3-flash-preview' : 'gemini-2.5-flash-lite';
           apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${googleModelId}:streamGenerateContent?key=${apiKey}`;
           requestBody = {
-            contents: messages.map(msg => ({
+            contents: contextualMessages.map(msg => ({
               role: msg.role === 'user' ? 'user' : 'model',
               parts: [{ text: msg.content }]
             })),
@@ -49,7 +104,7 @@ export async function POST(req: NextRequest) {
         } else {
           apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
           headers['Authorization'] = `Bearer ${apiKey}`;
-          requestBody = { model: 'llama-3.3-70b-versatile', messages, stream: true };
+          requestBody = { model: 'llama-3.3-70b-versatile', messages: contextualMessages, stream: true };
         }
 
         try {

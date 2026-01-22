@@ -90,6 +90,9 @@ export async function removeFromWatchlist(symbol: string) {
 }
 
 export async function isInWatchlist(symbol: string): Promise<boolean> {
+  // ADD THIS GUARD FIRST
+  if (!symbol || typeof symbol !== 'string') return false;
+
   try {
     const auth = await getAuth();
     const session = await auth.api.getSession({ headers: await headers() });
@@ -100,7 +103,7 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
     
     const item = await Watchlist.findOne({
       userId: session.user.id,
-      symbol: symbol.toUpperCase(),
+      symbol: symbol.toUpperCase(), // Now it is safe to call
     });
 
     return !!item;

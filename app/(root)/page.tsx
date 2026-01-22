@@ -5,7 +5,8 @@ import {
   HEATMAP_WIDGET_CONFIG,
   MARKET_DATA_WIDGET_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
-  TOP_STORIES_WIDGET_CONFIG
+  TOP_STORIES_WIDGET_CONFIG,
+  STATIC_TICKER_CONFIG
 } from "@/lib/constants";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
@@ -18,6 +19,14 @@ const Home = async () => {
 
   return (
     <div className="flex min-h-screen home-wrapper flex-col gap-8">
+
+      {/* Static Bar - Top of Dashboard */}
+<section className="w-full border-b border-white/10 pb-4">
+  <TradingViewWidget
+    scriptUrl={`${scriptUrl}tickers.js`} // Changed from ticker-tape.js
+    config={STATIC_TICKER_CONFIG}
+  />
+</section>
 
       {/* Watchlist */}
       {watchlistItems.length > 0 && (

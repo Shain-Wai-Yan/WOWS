@@ -55,17 +55,18 @@ export const MARKET_OVERVIEW_WIDGET_CONFIG = {
     belowLineFillColorFallingBottom: 'rgba(41, 98, 255, 0)',
     symbolActiveColor: 'rgba(15, 237, 190, 0.05)', // highlight color for active symbol
     tabs: [
+
         {
-            title: 'Financial',
+            title: 'Commodities',
             symbols: [
-                { s: 'NYSE:JPM', d: 'JPMorgan Chase' },
-                { s: 'NYSE:WFC', d: 'Wells Fargo Co New' },
-                { s: 'NYSE:BAC', d: 'Bank Amer Corp' },
-                { s: 'NYSE:HSBC', d: 'Hsbc Hldgs Plc' },
-                { s: 'NYSE:C', d: 'Citigroup Inc' },
-                { s: 'NYSE:MA', d: 'Mastercard Incorporated' },
+                { s: 'OANDA:XAUUSD', d: 'Gold Spot' },
+                { s: 'OANDA:XAGUSD', d: 'Silver Spot' },
+                { s: 'TVC:USOIL', d: 'WTI Crude Oil' },
+                { s: 'TVC:UKOIL', d: 'Brent Crude Oil' },
+                { s: 'OANDA:XPTUSD', d: 'Platinum' },
             ],
         },
+
         {
             title: 'Technology',
             symbols: [
@@ -77,6 +78,19 @@ export const MARKET_OVERVIEW_WIDGET_CONFIG = {
                 { s: 'NASDAQ:INTC', d: 'Intel Corp' },
             ],
         },
+
+        {
+            title: 'Financial',
+            symbols: [
+                { s: 'NYSE:JPM', d: 'JPMorgan Chase' },
+                { s: 'NYSE:WFC', d: 'Wells Fargo Co New' },
+                { s: 'NYSE:BAC', d: 'Bank Amer Corp' },
+                { s: 'NYSE:HSBC', d: 'Hsbc Hldgs Plc' },
+                { s: 'NYSE:C', d: 'Citigroup Inc' },
+                { s: 'NYSE:MA', d: 'Mastercard Incorporated' },
+            ],
+        },
+
         {
             title: 'Services',
             symbols: [
@@ -136,6 +150,15 @@ export const MARKET_DATA_WIDGET_CONFIG = {
     isTransparent: false,
     backgroundColor: '#0F0F0F',
     symbolsGroups: [
+        {
+            name: 'Commodities',
+            symbols: [
+                { name: 'OANDA:XAUUSD', displayName: 'Gold' },
+                { name: 'OANDA:XAGUSD', displayName: 'Silver' },
+                { name: 'TVC:USOIL', displayName: 'Crude Oil' },
+            ],
+        },
+        
         {
             name: 'Financial',
             symbols: [
@@ -338,3 +361,17 @@ export const WATCHLIST_TABLE_HEADER = [
     'Alert',
     'Action',
 ];
+
+export const STATIC_TICKER_CONFIG = {
+  "symbols": [
+    { "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
+    { "proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100" },
+    { "proName": "BITSTAMP:BTCUSD", "title": "Bitcoin" },
+    { "proName": "OANDA:XAUUSD", "title": "Gold" }
+  ],
+  "colorTheme": "dark",
+  "isTransparent": true,
+  "showSymbolLogo": true,
+  "locale": "en"
+};
+

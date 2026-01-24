@@ -36,7 +36,6 @@
 3. 🔋 [Features](#features)
 4. 🤸 [Quick Start](#quick-start)
 5. 🔗 [Assets](#links)
-6. 🚀 [More](#more)
 
 ## <a name="introduction">✨ Introduction</a>
 
@@ -131,8 +130,8 @@ Make sure you have the following installed on your machine:
 **Cloning the Repository**
 
 ```bash
-git clone https://github.com/adrianhajdin/signalist_stock-tracker-app.git
-cd signalist_stock-tracker-app
+git clone https://github.com/Shain-Wai-Yan/WOWS-Stock-Analyzer.git
+cd WOWS-Stock-Analyzer
 ```
 
 **Installation**
@@ -187,15 +186,4 @@ Assets and snippets used in the project can be found in the **[video kit](https:
 
 <a href="https://jsm.dev/stocks-kit" target="_blank">
   <img src="public/readme/videokit.webp" alt="Video Kit Banner">
-</a>
-
-## <a name="more">🚀 More</a>
-
-**Advance your skills with Next.js Pro Course**
-
-Enjoyed creating this project? Dive deeper into our PRO courses for a richer learning adventure. They're packed with
-detailed explanations, cool features, and exercises to boost your skills. Give it a go!
-
-<a href="https://jsm.dev/stocks-jsmpro" target="_blank">
-  <img src="public/readme/jsmpro.webp" alt="Project Banner">
 </a>

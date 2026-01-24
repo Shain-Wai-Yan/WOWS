@@ -16,15 +16,21 @@
 <img src="https://img.shields.io/badge/-TailwindCSS-black?style=for-the-badge&logoColor=white&logo=tailwindcss&color=38B2AC"/>
 <img src="https://img.shields.io/badge/-TypeScript-black?style=for-the-badge&logoColor=white&logo=typescript&color=3178C6"/>
 
-  </div>
 
-  <h3 align="center">Stock Market App — Alerts, Charts, AI Insights</h3>
+  <br />
+  <img src="public/assets/icons/wolf-logo.svg" alt="WOWS Logo" width="100">
+  <br />
+  <h1><b>WOWS - Wolf of Wall Street</b></h1>
+  <h3><i>by Shain Studio</i></h3>
 
-   <div align="center">
-     Build this project step by step with our detailed tutorial on <a href="https://youtu.be/gu4pafNCXng" target="_blank"><b>JavaScript Mastery</b></a> YouTube. Join the JSM family!
-    </div>
+  <br />
+
+  <p><strong>In the jungle of the financial markets, don't be the sheep. Be the Wolf.</strong></p>
+  <p>WOWS is your new apex predator in the world of stock market analysis—a sophisticated, AI-enhanced command center meticulously engineered by Shain Studio to give you an unparalleled edge.</p>
+
 </div>
 
+---
 ## 📋 <a name="table">Table of Contents</a>
 
 1. ✨ [Introduction](#introduction)
@@ -34,36 +40,29 @@
 5. 🔗 [Assets](#links)
 6. 🚀 [More](#more)
 
-## 🚨 Tutorial
-
-This repository contains the code corresponding to an in-depth tutorial available on our YouTube channel, <a href="https://www.youtube.com/@javascriptmastery/videos" target="_blank"><b>JavaScript Mastery</b></a>.
-
-If you prefer visual learning, this is the perfect resource for you. Follow our tutorial to learn how to build projects like these step-by-step in a beginner-friendly manner!
-
-<a href="https://youtu.be/gu4pafNCXng" target="_blank"><img src="https://github.com/sujatagunale/EasyRead/assets/151519281/1736fca5-a031-4854-8c09-bc110e3bc16d" /></a>
-
 ## <a name="introduction">✨ Introduction</a>
 
-AI-powered modern stock market app built with Next.js, Shadcn, Better Auth, and Inngest! Track real-time prices, set personalized alerts, explore company insights, and manage watchlists. The admin dashboard allows managing stocks, publishing news, and monitoring user activity, while event-driven workflows power automated alerts, AI-driven daily digests, earnings notifications, and sentiment analysis—perfect for devs who want a dynamic, real-time financial platform.
+## **Welcome to the Hunt: A New Era of Trading Intelligence**
 
-If you're getting started and need assistance or face any bugs, join our active Discord community with over **50k+** members. It's a place where people help each other out.
+The market is a chaotic symphony of data, news, and noise. Most platforms just give you a front-row seat to the confusion. They show you the "what" but leave you to figure out the "why" and, more importantly, the "what's next."
 
-<a href="https://discord.com/invite/n6EdbFJ" target="_blank"><img src="https://github.com/sujatagunale/EasyRead/assets/151519281/618f4872-1e10-42da-8213-1d69e486d02e" /></a>
+We knew there had to be a better way.
+
+WOWS (Wolf of Wall Street) was born from this conviction. It is not just another stock tracker. It's a purpose-built ecosystem designed for clarity, speed, and intelligence. We've taken a powerful open-source foundation and completely reimagined it, infusing it with next-generation AI and a relentless focus on the user experience.
+
+This is the tool for those who refuse to be passive observers. It's for the decisive, the ambitious, and the hungry. It's for the Wolves.
+
+---
 
 ## <a name="tech-stack">⚙️ Tech Stack</a>
 
 - **[Better Auth](https://www.better-auth.com/)** is a framework-agnostic authentication and authorization library for TypeScript. It provides built-in support for email/password login, social sign-on (Google, GitHub, Apple, and more), and multi-factor authentication, simplifying user authentication and account management.
-
-- **[CodeRabbit](https://jsm.dev/stocks-coderabbit)** is an AI-powered code review assistant that integrates with GitHub. It helps developers catch bugs, enforce best practices, and maintain consistent code quality across pull requests, reducing manual review effort and speeding up the development workflow.
-
 
 - **[Finnhub](https://finnhub.io/)** is a real-time financial data API that provides stock, forex, and cryptocurrency market data. It offers developers access to fundamental data, economic indicators, and news, making it useful for building trading apps, dashboards, and financial analysis tools.
 
 - **[Inngest](https://jsm.dev/stocks-inngest)** is a platform for event-driven workflows and background jobs. It allows developers to build reliable, scalable automated processes such as real-time alerts, notifications, and AI-powered workflows.
 
 - **[MongoDB](https://www.mongodb.com/)** is a flexible, high-performance NoSQL database. It stores data in JSON-like documents, supports dynamic schemas, and provides robust features for scalability, replication, and querying.
-
-- **[Nodemailer](https://nodemailer.com/)** is a Node.js library for sending emails easily. It supports various transport methods such as SMTP, OAuth2, and third-party services, making it a reliable tool for handling transactional emails, notifications, and contact forms in applications.
 
 - **[Next.js](https://nextjs.org/docs)** is a powerful React framework for building full-stack web applications. It provides server-side rendering, static site generation, and API routes, allowing developers to create optimized and scalable apps quickly.
 
@@ -75,23 +74,49 @@ If you're getting started and need assistance or face any bugs, join our active 
 
 ## <a name="features">🔋 Features</a>
 
-👉 **Stock Dashboard**: Track real-time stock prices with interactive line and candlestick charts, including historical data, and filter stocks by industry, performance, or market cap.
+---
 
-👉 **Powerful Search**: Quickly find the best stocks with an intelligent search system that helps you navigate through Signalist.
+## **Your Arsenal: The Features That Fuel Your Financial Dominance**
 
-👉 **Watchlist & Alerts**: Create a personalized watchlist, set alert thresholds for price changes or volume spikes, and receive instant email notifications to stay on top of the market.
+Every tool in WOWS is a weapon in your trading arsenal, designed to sharpen your instincts and amplify your intelligence.
 
-👉 **Company Insights**: Explore detailed financial data such as PE ratio, EPS, revenue, recent news, filings, analyst ratings, and sentiment scores for informed decision-making.
+#### 🐺 **The Alpha Dashboard: Your Market Command Center**
+This is your central nervous system for the market. With a stunning, intuitive interface, the dashboard provides a high-level overview of your financial world. See your watchlist at a glance, catch the day's biggest headlines, and feel the pulse of the market from one unified screen. It's clean, fast, and built for rapid decision-making.
 
-👉 **Real-Time Workflows**: Powered by **Inngest**, automate event-driven processes like price updates, alert scheduling, automated reporting, and AI-driven insights.
+#### 🧠 **The AI Analyst: Your Unfair Advantage**
+This is your secret weapon. Our proprietary AI Analyst goes beyond the numbers, diving deep into market sentiment, news patterns, and hidden correlations. Ask it about a stock, and it will deliver a comprehensive analysis—not just data, but genuine insight. It’s the closest thing to having a dedicated Wall Street analyst on your team, working 24/7 to find your next opportunity.
 
-👉 **AI-Powered Alerts & Summaries**: Generate personalized market summaries, daily digests, and earnings report notifications, helping users track performance and make data-driven decisions.
+#### 📈 **Apex Charting: See the Story Behind the Numbers**
+We've integrated advanced, real-time charting capabilities that allow you to visualize market trends like never before. With a full suite of technical indicators, drawing tools, and multiple chart types (from candlesticks to lines), you can perform deep technical analysis without ever leaving the platform. Identify patterns, spot reversals, and make your move with surgical precision.
 
-👉 **Customizable Notifications**: Fine-tune alerts and notifications based on user watchlists and preferences for a highly personalized experience.
+#### 📜 **Dynamic Watchlists: Your Personal Hunting Ground**
+Stop chasing scattered information. Build and curate multiple, dynamic watchlists to track the stocks that matter most to you. Whether you're tracking a specific industry, a portfolio of long-term holds, or potential day trades, our watchlist feature keeps your targets in sight. It’s your personalized, clutter-free view of the market.
 
-👉 **Analytics & Insights**: Gain insights into user behavior, stock trends, and engagement metrics, enabling smarter business and trading decisions.
+#### 🔔 **Predator Alerts: Strike with Perfect Timing**
+Opportunity doesn't wait. Set intelligent, real-time alerts for the market events you care about. Be notified instantly when a stock hits your price target, a volume spike signals a major move, or breaking news hits the wire. WOWS ensures you’re always ready to act, never reacting.
 
-And many more, including code architecture and reusability.
+#### 📰 **The News Feed: Stay Ahead of the Pack**
+Information is power. Our curated news feed cuts through the noise, delivering the most relevant financial news directly to you. We aggregate stories from top sources, ensuring you're the first to know about market-moving events, earnings reports, and economic shifts. 
+
+---
+## **The Philosophy: Engineered for the Elite**
+
+We didn't just build features; we built an experience. The WOWS philosophy is rooted in three core principles:
+
+1.  **Clarity Over Clutter:** The financial world is complex enough. Your tools shouldn't be. Every screen, button, and chart is designed to be intuitive and clean, providing maximum information with minimum friction.
+
+2.  **Speed as a Weapon:** In trading, seconds matter. The application is built on a high-performance tech stack (Next.js, TypeScript, MongoDB) to ensure a lightning-fast, responsive experience. No lag, no waiting. Just pure performance.
+
+3.  **Intelligence, Not Just Data:** Data is useless without interpretation. Our focus is on providing tools, like the AI Analyst, that transform raw data into actionable intelligence. We help you connect the dots to make smarter, more confident decisions.
+
+---
+
+<div align="center">
+  <h3>From the innovators at <strong>Shain Studio</strong>,</h3>
+  <h3>WOWS isn't just an app—it's your ascension to the top of the financial food chain.</h3>
+  <br>
+  <h3><strong>The hunt begins now.</strong></h3>
+</div>
 
 ## <a name="quick-start">🤸 Quick Start</a>
 

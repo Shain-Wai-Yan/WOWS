@@ -102,10 +102,23 @@ const contextualMessages = [
             }
           };
         } else {
-          apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
-          headers['Authorization'] = `Bearer ${apiKey}`;
-          requestBody = { model: 'llama-3.3-70b-versatile', messages: contextualMessages, stream: true };
-        }
+  // Configured for GPT-OSS 120B with Native Web Search
+  apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
+  headers['Authorization'] = `Bearer ${apiKey}`;
+  
+  requestBody = { 
+    model: 'openai/gpt-oss-120b', 
+    messages: contextualMessages, 
+    stream: true,
+    // Enable Built-in Browser Search
+    tools: [{ type: 'browser_search' }],
+    // Critical: Tell Groq to include the thinking process in the stream
+    include_reasoning: true, 
+    // Reasoning models need a bit more time/effort for financial research
+    reasoning_effort: 'high', 
+    temperature: 0.5 
+  };
+}
 
         try {
           const res = await fetch(apiUrl, { 
@@ -176,19 +189,32 @@ const contextualMessages = [
                 } else break;
               }
             } else {
-              // GROQ SSE
-              const lines = buffer.split('\n');
-              buffer = lines.pop() || '';
-              for (const line of lines) {
-                const trimmed = line.trim();
-                if (trimmed.startsWith('data: ')) {
-                  try {
-                    const text = JSON.parse(trimmed.slice(6)).choices?.[0]?.delta?.content;
-                    if (text) controller.enqueue(encoder.encode(text));
-                  } catch (e) {}
-                }
-              }
-            }
+  // GROQ SSE Parser for Reasoning Models
+  const lines = buffer.split('\n');
+  buffer = lines.pop() || '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('data: ')) {
+      try {
+        const json = JSON.parse(trimmed.slice(6));
+        const delta = json.choices?.[0]?.delta;
+
+        // 1. Capture "Thinking/Searching" tokens
+        if (delta?.reasoning) {
+  // Wrap reasoning in custom tags for the frontend to handle
+  controller.enqueue(encoder.encode(`\n[THOUGHT]${delta.reasoning}[/THOUGHT]\n`));
+}
+
+        // 2. Capture the actual "Answer" tokens
+        if (delta?.content) {
+          controller.enqueue(encoder.encode(delta.content));
+        }
+      } catch (e) {
+        // Handle potential malformed JSON chunks gracefully
+      }
+    }
+  }
+}
           }
         } catch (err) {
           controller.error(err);

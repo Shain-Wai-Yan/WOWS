@@ -3,9 +3,12 @@
 import {getAuth} from "@/lib/better-auth/auth";
 import {inngest} from "@/lib/inngest/client";
 import {headers} from "next/headers";
-import { SignUpFormData, SignInFormData } from "@/lib/types/auth";
 
-export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry }: SignUpFormData) => {
+export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry, invitationCode }: SignUpFormData) => {
+    if (invitationCode !== process.env.SHAIN_STUDIO_INVITATION_CODE) {
+        return { success: false, error: 'Invalid invitation code. Please check the code and try again.' };
+    }
+
     try {
         const auth = await getAuth();
         const response = await auth.api.signUpEmail({ body: { email, password, name: fullName } })
@@ -20,7 +23,7 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
         return { success: true, data: response }
     } catch (e) {
         console.log('Sign up failed', e)
-        return { success: false, error: 'Sign up failed' }
+        return { success: false, error: 'An error occurred during sign up. Please try again.' }
     }
 }
 
@@ -32,7 +35,7 @@ export const signInWithEmail = async ({ email, password }: SignInFormData) => {
         return { success: true, data: response }
     } catch (e) {
         console.log('Sign in failed', e)
-        return { success: false, error: 'Sign in failed' }
+        return { success: false, error: 'Invalid credentials. Please check your email and password.' }
     }
 }
 

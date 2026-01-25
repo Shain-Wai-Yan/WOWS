@@ -10,7 +10,6 @@ import FooterLink from "@/components/forms/FooterLink";
 import {signUpWithEmail} from "@/lib/actions/auth.actions";
 import {useRouter} from "next/navigation";
 import {toast} from "sonner";
-import { SignUpFormData } from "@/lib/types"; // Declare SignUpFormData type
 
 const SignUp = () => {
     const router = useRouter()
@@ -27,7 +26,8 @@ const SignUp = () => {
             country: 'US',
             investmentGoals: 'Growth',
             riskTolerance: 'Medium',
-            preferredIndustry: 'Technology'
+            preferredIndustry: 'Technology',
+            invitationCode: ''
         },
         mode: 'onBlur'
     }, );
@@ -35,7 +35,11 @@ const SignUp = () => {
     const onSubmit = async (data: SignUpFormData) => {
         try {
             const result = await signUpWithEmail(data);
-            if(result.success) router.push('/');
+            if(result.success) {
+                router.push('/');
+            } else {
+                toast.error(result.error);
+            }
         } catch (e) {
             console.error(e);
             toast.error('Sign up failed', {
@@ -114,6 +118,15 @@ const SignUp = () => {
                     control={control}
                     error={errors.preferredIndustry}
                     required
+                />
+
+                <InputField
+                    name="invitationCode"
+                    label="Shain Studio Invitation Code"
+                    placeholder="Enter your invitation code"
+                    register={register}
+                    error={errors.invitationCode}
+                    validation={{ required: 'Invitation code is required' }}
                 />
 
                 <Button type="submit" disabled={isSubmitting} className="yellow-btn w-full mt-6">

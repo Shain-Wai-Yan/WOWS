@@ -8,7 +8,6 @@ import {signInWithEmail, signUpWithEmail} from "@/lib/actions/auth.actions";
 import {toast} from "sonner";
 import {signInEmail} from "better-auth/api";
 import {useRouter} from "next/navigation";
-import { SignInFormData } from '@/types/auth'; // Declare the SignInFormData type
 
 const SignIn = () => {
     const router = useRouter()
@@ -27,7 +26,11 @@ const SignIn = () => {
     const onSubmit = async (data: SignInFormData) => {
         try {
             const result = await signInWithEmail(data);
-            if(result.success) router.push('/');
+            if(result.success) {
+                router.push('/');
+            } else {
+                toast.error(result.error);
+            }
         } catch (e) {
             console.error(e);
             toast.error('Sign in failed', {

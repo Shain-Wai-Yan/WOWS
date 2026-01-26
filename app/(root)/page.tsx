@@ -23,8 +23,9 @@ const Home = async () => {
       {/* Static Bar - Top of Dashboard */}
 <section className="w-full border-b border-white/10 pb-4">
   <TradingViewWidget
-    scriptUrl={`${scriptUrl}tickers.js`} // Changed from ticker-tape.js
+    scriptUrl={`${scriptUrl}tickers.js`}
     config={STATIC_TICKER_CONFIG}
+    height={76} // Set a specific height for the ticker
   />
 </section>
 

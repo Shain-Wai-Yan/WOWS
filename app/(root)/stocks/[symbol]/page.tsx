@@ -85,10 +85,11 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
           </div>
 
           <TradingViewWidget
-            scriptUrl={`${scriptUrl}technical-analysis.js`}
-            config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(tvSymbol)} // USE tvSymbol
-            height={400}
-          />
+  scriptUrl={`${scriptUrl}technical-analysis.js`}
+  // Try using the plain symbol first if tvSymbol is causing a blank box
+  config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(symbol)} 
+  height={400}
+/>
 
           <TradingViewWidget
             scriptUrl={`${scriptUrl}company-profile.js`}

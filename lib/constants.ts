@@ -1,5 +1,6 @@
 export const NAV_ITEMS = [
     { href: '/', label: 'Dashboard' },
+    { href: '/crypto-dashboard', label: 'Crypto Dashboard' },
     { href: '/search', label: 'Search' },
     { href: '/ai-analyst', label: 'AI Analyst' },
     // { href: '/watchlist', label: 'Watchlist' },
@@ -37,7 +38,7 @@ export const CONDITION_OPTIONS = [
     { value: 'less', label: 'Less than (<)' },
 ];
 
-// TradingView Charts
+// TradingView Widgets
 export const MARKET_OVERVIEW_WIDGET_CONFIG = {
     colorTheme: 'dark', // dark mode
     dateRange: '12M', // last 12 months
@@ -375,3 +376,108 @@ export const STATIC_TICKER_CONFIG = {
   "locale": "en"
 };
 
+export const CRYPTO_CURRENCY_OVERVIEW_CONFIG = {
+  "container_id": "tradingview-widget-container",
+  "symbols": [
+    ["Bitcoin", "BTC/USD"],
+    ["Ethereum", "ETH/USD"],
+    ["Ripple", "XRP/USD"],
+    ["Litecoin", "LTC/USD"],
+    ["Bitcoin Cash", "BCH/USD"]
+  ],
+  "chartOnly": false,
+  "width": "100%",
+  "height": "100%",
+  "locale": "en",
+  "colorTheme": "dark",
+  "gridLineColor": "rgba(240, 243, 250, 0)",
+  "isTransparent": true,
+  "autosize": true,
+  "showVolume": false,
+  "hideDateRanges": false,
+  "scalePosition": "no",
+  "scaleMode": "Normal",
+  "fontFamily": "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif",
+  "noTimeScale": false,
+  "valuesTracking": "1",
+  "chartType": "area",
+  "lineColor": "#0FEDBE",
+  "topColor": "rgba(15, 237, 190, 0.3)",
+  "bottomColor": "rgba(15, 237, 190, 0)"
+};
+
+export const CRYPTO_MARKET_WIDGET_CONFIG = {
+  "width": "100%",
+  "height": "600",
+  "market": "crypto",
+  "title": "Crypto Market",
+  "colorTheme": "dark",
+  "isTransparent": true,
+  "locale": "en",
+  "symbol": "BTC/USD",
+  "type": "chart",
+  "showSymbolLogo": true,
+  "backgroundColor": "#141414"
+};
+
+// Add these to your lib/constants.ts
+
+export const BTC_FULL_HISTORY_CONFIG = {
+    autosize: true,
+    symbol: "INDEX:BTCUSD", // This is the key for the longest history
+    interval: "D",
+    timezone: "Etc/UTC",
+    theme: "dark",
+    style: "1",
+    locale: "en",
+    enable_publishing: false,
+    allow_symbol_change: true,
+    hide_side_toolbar: false, // Set to false so you can use drawing tools
+    calendar: false,
+    show_popup_button: true,
+    popup_width: "1000",
+    popup_height: "650",
+    support_host: "https://www.tradingview.com",
+    container_id: "tradingview_btc_history"
+  };
+  
+  export const POPULAR_COINS_MARKET_CONFIG = {
+    colorTheme: "dark",
+    dateRange: "12M",
+    showChart: true,
+    locale: "en",
+    largeChartHeight: 312,
+    isTransparent: true,
+    showSymbolLogo: true,
+    showFloatingTooltip: false,
+    tabs: [
+      {
+        title: "Popular Crypto",
+        symbols: [
+          { s: "BITSTAMP:BTCUSD", d: "Bitcoin" },
+          { s: "BITSTAMP:ETHUSD", d: "Ethereum" },
+          { s: "BINANCE:SOLUSDT", d: "Solana" },
+          { s: "BINANCE:XRPUSDT", d: "Ripple" },
+          { s: "BINANCE:ADAUSDT", d: "Cardano" }
+        ]
+      }
+    ]
+  };
+
+// lib/constants.ts
+export const BTC_ADVANCED_CONFIG = (range: string, interval: string) => ({
+    autosize: true,
+    symbol: "INDEX:BTCUSD", // Maximum history available
+    interval: interval,
+    range: range,
+    timezone: "Etc/UTC",
+    theme: "dark",
+    style: "1",
+    locale: "en",
+    enable_publishing: false,
+    hide_top_toolbar: true, // We will use our own custom buttons
+    hide_legend: false,
+    save_image: false,
+    container_id: "tradingview_btc_history",
+    support_host: "https://www.tradingview.com"
+  });

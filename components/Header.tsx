@@ -4,8 +4,9 @@ import NavItems from "@/components/NavItems";
 import UserDropdown from "@/components/UserDropdown";
 import {searchStocks} from "@/lib/actions/finnhub.actions";
 import { User } from "@/types"; // Declare the User variable
+import { Button } from "@/components/ui/button";
 
-const Header = async ({ user }: { user: User }) => {
+const Header = async ({ user }: { user: User | null }) => {
     const initialStocks = await searchStocks();
 
     return (
@@ -19,7 +20,18 @@ const Header = async ({ user }: { user: User }) => {
                     <NavItems initialStocks={initialStocks} />
                 </nav>
 
-                <UserDropdown user={user} initialStocks={initialStocks} />
+                {user ? (
+                    <UserDropdown user={user} initialStocks={initialStocks} />
+                ) : (
+                    <div className="flex gap-2">
+                        <Button variant="ghost" asChild className="text-gray-400 hover:text-yellow-500">
+                            <Link href="/sign-in">Sign In</Link>
+                        </Button>
+                        <Button asChild className="bg-yellow-500 hover:bg-yellow-600 text-black font-bold">
+                            <Link href="/sign-up">Sign Up</Link>
+                        </Button>
+                    </div>
+                )}
             </div>
         </header>
     )

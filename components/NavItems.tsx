@@ -4,6 +4,7 @@ import {NAV_ITEMS} from "@/lib/constants";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
 import SearchCommand from "@/components/SearchCommand";
+import {StockWithWatchlistStatus} from "@/lib/types"; // Declare the variable before using it
 
 const NavItems = ({initialStocks}: { initialStocks: StockWithWatchlistStatus[]}) => {
     const pathname = usePathname()
@@ -13,6 +14,8 @@ const NavItems = ({initialStocks}: { initialStocks: StockWithWatchlistStatus[]})
 
         return pathname.startsWith(path);
     }
+
+    const publicRoutes = ['/', '/crypto-dashboard', '/search'];
 
     return (
         <ul className="flex flex-col sm:flex-row p-2 gap-3 sm:gap-10 font-medium">
@@ -27,6 +30,7 @@ const NavItems = ({initialStocks}: { initialStocks: StockWithWatchlistStatus[]})
                     </li>
                 )
 
+                // Show all routes, note that protected routes will redirect to sign-in if needed
                 return <li key={href}>
                     <Link href={href} className={`hover:text-yellow-500 transition-colors ${
                         isActive(href) ? 'text-gray-100' : ''

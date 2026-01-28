@@ -36,7 +36,6 @@ const TradingViewWidget = ({
     return (
         <div className="w-full">
             {title && <h3 className="font-semibold text-2xl text-gray-100 mb-5">{title}</h3>}
-            {/* REMOVE: bg-[#131722] and border-white/5 */}
             <div 
                 className={cn('tradingview-widget-container', className)} 
                 ref={containerRef}
@@ -46,8 +45,13 @@ const TradingViewWidget = ({
                     style={{ height: `${height}px`, width: "100%" }} 
                 />
             </div>
+            {/* Attribution link under widget */}
+            <div className="tradingview-attribution text-gray-400 text-sm mt-2">
+                Powered by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-yellow-500 hover:underline">TradingView</a>
+            </div>
         </div>
     );
 };
+
 
 export default memo(TradingViewWidget);

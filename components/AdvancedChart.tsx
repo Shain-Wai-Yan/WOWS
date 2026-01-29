@@ -8,7 +8,7 @@ const AdvancedChart = () => {
 
   // Config for the advanced chart, telling it to use our UDF datafeed
   const config = {
-    symbol: 'NASDAQ:NVDA', // Default symbol
+    symbol: 'NASDAQ:GOOGL',// Default symbol
     interval: 'D',
     theme: 'dark',
     timezone: 'Etc/UTC',

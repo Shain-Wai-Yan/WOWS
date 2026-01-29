@@ -34,23 +34,18 @@ const TradingViewWidget = ({
     const containerRef = useTradingViewWidget(scriptUrl, config, height, containerId);
 
     return (
-        <div className="w-full flex flex-col">
+        <div className="w-full">
             {title && <h3 className="font-semibold text-2xl text-gray-100 mb-5">{title}</h3>}
             <div 
                 id={containerId}
-                className={cn('tradingview-widget-container w-full flex-1', className)} 
+                className={cn('tradingview-widget-container', className)} 
                 ref={containerRef}
-                style={{ 
-                  width: "100%", 
-                  display: "flex",
-                  flexDirection: "column",
-                  position: "relative", 
-                  height: `${height}px`,
-                  minHeight: `${height}px`,
-                  maxHeight: `${height}px`,
-                  overflow: "hidden"
-                }}
-            />
+            >
+                <div 
+                    className="tradingview-widget-container__widget" 
+                    style={{ height: `${height}px`, width: "100%" }} 
+                />
+            </div>
             {/* Attribution link under widget */}
             <div className="tradingview-attribution text-gray-400 text-sm mt-2">
                 Powered by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-yellow-500 hover:underline">TradingView</a>

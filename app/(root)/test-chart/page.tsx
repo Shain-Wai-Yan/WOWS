@@ -111,6 +111,7 @@ const TestChartPage = () => {
           scriptUrl={scriptUrl}
           config={config}
           height={600}
+          className="h-[600px]"
         />
       </div>
 

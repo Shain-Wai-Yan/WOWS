@@ -1,23 +1,36 @@
 import { NextResponse } from 'next/server';
 
-// Helper: map TradingView resolution format
+// In-memory cache to store the results of successful API calls.
+const cache = new Map();
+
+/**
+ * Maps TradingView resolutions to the formats required by different data providers.
+ * @param res The resolution string from TradingView (e.g., '15', 'D', 'W').
+ * @returns An object with mapped resolutions for Binance, Polygon, Finnhub, and Yahoo.
+ */
 function mapResolution(res: string) {
-  // Handle formats like '1D', '1W', '1M', '1', '5', '15', etc
-  res = res.toUpperCase();
+  const resUpper = res.toUpperCase();
   
-  // Strip leading '1' for daily/weekly/monthly (1D → D, 1W → W, 1M → M)
-  if (res === '1D' || res === 'D') return { poly: 'day', polyMult: 1, finnhub: 'D', binance: '1d' };
-  if (res === '1W' || res === 'W') return { poly: 'day', polyMult: 7, finnhub: 'W', binance: '1w' };
-  if (res === '1M' || res === 'M') return { poly: 'month', polyMult: 1, finnhub: 'M', binance: '1M' };
-  
-  // Minute resolutions: 1, 5, 15, 30, 60
+  // Daily, Weekly, Monthly
+  if (resUpper === '1D' || resUpper === 'D') return { poly: 'day', polyMult: 1, finnhub: 'D', binance: '1d', yahoo: '1d' };
+  if (resUpper === '1W' || resUpper === 'W') return { poly: 'week', polyMult: 1, finnhub: 'W', binance: '1w', yahoo: '1wk' };
+  if (resUpper === '1M' || resUpper === 'M') return { poly: 'month', polyMult: 1, finnhub: 'M', binance: '1M', yahoo: '1mo' };
+
+  // Numeric resolutions (minutes/hours)
   const n = parseInt(res, 10);
   if (!isNaN(n) && n > 0) {
-    return { poly: 'minute', polyMult: n, finnhub: n.toString(), binance: `${n}m` };
+    if (n >= 60) { // Hours
+        const hours = n / 60;
+        return { poly: 'hour', polyMult: hours, finnhub: '60', binance: `${hours}h`, yahoo: '60m' };
+    }
+    // Minutes
+    return { poly: 'minute', polyMult: n, finnhub: n.toString(), binance: `${n}m`, yahoo: `${n}m` };
   }
   
-  return { poly: 'day', polyMult: 1, finnhub: 'D', binance: '1d' };
+  // Default fallback
+  return { poly: 'day', polyMult: 1, finnhub: 'D', binance: '1d', yahoo: '1d' };
 }
+
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -27,6 +40,15 @@ export async function GET(request: Request) {
   const resolution = searchParams.get('resolution') || 'D';
 
   if (!symbol) return NextResponse.json({ s: 'error', errmsg: 'missing symbol' });
+
+  // --- Caching Layer ---
+  const cacheKey = `${symbol}:${resolution}:${from}:${to}`;
+  if (cache.has(cacheKey)) {
+    console.log(`[TradingView API] ✓ Cache HIT for ${cacheKey}`);
+    return NextResponse.json(cache.get(cacheKey));
+  }
+  console.log(`[TradingView API] ✗ Cache MISS for ${cacheKey}`);
+  // ---------------------
 
   console.log(`[TradingView API] Symbol: ${symbol}, Resolution: ${resolution}, From: ${from}, To: ${to}`);
 
@@ -49,7 +71,6 @@ export async function GET(request: Request) {
 
       console.log(`[TradingView API] Waterfall #1: Trying Binance for ${ticker} (interval=${mapped.binance})`);
 
-      // Paginated fetch: Binance returns max 1000 candles per call. Loop until range covered.
       const startMs = from * 1000;
       const endMs = to * 1000;
       let fetchStart = startMs;
@@ -65,22 +86,14 @@ export async function GET(request: Request) {
         if (!Array.isArray(data) || data.length === 0) break;
         raw.push(...data);
         const lastOpen = data[data.length - 1][0];
-        // if we received less than limit, we're done
         if (data.length < 1000) break;
-        // avoid infinite loops
         if (lastOpen <= fetchStart) break;
         fetchStart = lastOpen + 1;
-        // safety cap
         if (raw.length > 20000) break;
       }
 
       if (raw.length > 0) {
-        const t: number[] = [];
-        const o: number[] = [];
-        const h: number[] = [];
-        const l: number[] = [];
-        const c: number[] = [];
-        const v: number[] = [];
+        const t: number[] = [], o: number[] = [], h: number[] = [], l: number[] = [], c: number[] = [], v: number[] = [];
         for (const k of raw) {
           t.push(Math.floor(k[0] / 1000));
           o.push(parseFloat(k[1]));
@@ -90,7 +103,9 @@ export async function GET(request: Request) {
           v.push(parseFloat(k[5]));
         }
         console.log(`[TradingView API] ✓ Binance success: ${t.length} candles`);
-        return NextResponse.json({ s: 'ok', t, o, h, l, c, v });
+        const responseData = { s: 'ok', t, o, h, l, c, v };
+        cache.set(cacheKey, responseData); // Cache the successful response
+        return NextResponse.json(responseData);
       }
     } catch (e) {
       console.log(`[TradingView API] ✗ Binance failed: ${e}`);
@@ -116,7 +131,9 @@ export async function GET(request: Request) {
       const c = data.results.map((r: any) => r.c);
       const v = data.results.map((r: any) => r.v);
       console.log(`[TradingView API] ✓ Polygon success: ${t.length} candles`);
-      return NextResponse.json({ s: 'ok', t, o, h, l, c, v });
+      const responseData = { s: 'ok', t, o, h, l, c, v };
+      cache.set(cacheKey, responseData);
+      return NextResponse.json(responseData);
     } catch (e) {
       console.log(`[TradingView API] ✗ Polygon failed: ${e}, falling back...`);
     }
@@ -136,6 +153,7 @@ export async function GET(request: Request) {
       const data = await res.json();
       if (data.s === 'ok' && data.t && data.t.length > 0) {
         console.log(`[TradingView API] ✓ Finnhub success: ${data.t.length} candles`);
+        cache.set(cacheKey, data);
         return NextResponse.json(data);
       }
       throw new Error(`finnhub no data: ${data.s}`);
@@ -147,18 +165,8 @@ export async function GET(request: Request) {
   // 4️⃣ Try Yahoo Finance v8 chart (server-side, maps to TradingView/UDF)
   try {
     const ticker = symbol.replace(/[:].*$/, '');
-    // Map resolution -> Yahoo interval
-    let yahooInterval = '1d';
-    if (mapped.finnhub === '1') yahooInterval = '1m';
-    else if (mapped.finnhub === '5') yahooInterval = '5m';
-    else if (mapped.finnhub === '15') yahooInterval = '15m';
-    else if (mapped.finnhub === '30') yahooInterval = '30m';
-    else if (mapped.finnhub === '60') yahooInterval = '60m';
-    else if (mapped.finnhub === 'W') yahooInterval = '1wk';
-    else if (mapped.finnhub === 'M') yahooInterval = '1mo';
-
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${yahooInterval}&period1=${from}&period2=${to}&includePrePost=false`;
-    console.log(`[TradingView API] Waterfall #4: Trying Yahoo v8 chart for ${ticker} (interval=${yahooInterval})`);
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${mapped.yahoo}&period1=${from}&period2=${to}&includePrePost=false`;
+    console.log(`[TradingView API] Waterfall #4: Trying Yahoo v8 chart for ${ticker} (interval=${mapped.yahoo})`);
     const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
     if (!res.ok) throw new Error('yahoo http failed');
     const data = await res.json();
@@ -166,35 +174,24 @@ export async function GET(request: Request) {
     if (result && Array.isArray(result.timestamp) && result.indicators && result.indicators.quote && result.indicators.quote[0]) {
       const timestamps: number[] = result.timestamp; // seconds
       const quote = result.indicators.quote[0];
-      const opens = quote.open || [];
-      const highs = quote.high || [];
-      const lows = quote.low || [];
-      const closes = quote.close || [];
-      const volumes = quote.volume || [];
-
-      const t: number[] = [];
-      const o: number[] = [];
-      const h: number[] = [];
-      const l: number[] = [];
-      const c: number[] = [];
-      const v: number[] = [];
+      const t: number[] = [], o: number[] = [], h: number[] = [], l: number[] = [], c: number[] = [], v: number[] = [];
 
       for (let i = 0; i < timestamps.length; i++) {
-        const ts = timestamps[i];
-        const close = closes[i];
-        // skip null/undefined bars
+        const close = quote.close[i];
         if (close == null) continue;
-        t.push(ts);
-        o.push(opens[i] ?? close);
-        h.push(highs[i] ?? close);
-        l.push(lows[i] ?? close);
+        t.push(timestamps[i]);
+        o.push(quote.open[i] ?? close);
+        h.push(quote.high[i] ?? close);
+        l.push(quote.low[i] ?? close);
         c.push(close);
-        v.push(volumes[i] ?? 0);
+        v.push(quote.volume[i] ?? 0);
       }
 
       if (t.length > 0) {
         console.log(`[TradingView API] ✓ Yahoo v8 success: ${t.length} candles`);
-        return NextResponse.json({ s: 'ok', t, o, h, l, c, v });
+        const responseData = { s: 'ok', t, o, h, l, c, v };
+        cache.set(cacheKey, responseData);
+        return NextResponse.json(responseData);
       }
     }
     throw new Error('yahoo no chart data');

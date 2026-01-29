@@ -1,6 +1,7 @@
 import TradingViewWidget from "@/components/TradingViewWidget";
 import WatchlistTable from "@/components/WatchlistTable";
 import NewsSection from "@/components/NewsSection";
+import AdvancedChart from "@/components/AdvancedChart";
 import {
   HEATMAP_WIDGET_CONFIG,
   MARKET_DATA_WIDGET_CONFIG,
@@ -27,6 +28,10 @@ const Home = async () => {
     config={STATIC_TICKER_CONFIG}
     height={76} // Set a specific height for the ticker
   />
+</section>
+
+<section className="w-full">
+    <AdvancedChart />
 </section>
 
       {/* Watchlist */}

@@ -8,7 +8,7 @@ const AdvancedChart = () => {
 
   // Config for the advanced chart, telling it to use our UDF datafeed
   const config = {
-    symbol: 'NASDAQ:GOOGL',// Default symbol
+    symbol: 'NVDA', // Default symbol
     interval: 'D',
     theme: 'dark',
     timezone: 'Etc/UTC',
@@ -17,8 +17,9 @@ const AdvancedChart = () => {
     fullscreen: false,
     autosize: true,
     studies_overrides: {},
-    enabled_features: ['study_templates'],
-    disabled_features: ['use_localstorage_for_settings'],
+    // Disabling study templates to fix 404 errors until backend support is added
+    enabled_features: [], 
+    disabled_features: ['use_localstorage_for_settings', 'study_templates'],
     overrides: {
         "mainSeriesProperties.style": 1,
     },
@@ -29,7 +30,7 @@ const AdvancedChart = () => {
       scriptUrl={scriptUrl}
       config={config}
       containerId="tv_advanced_chart_container" // Use a unique ID
-      className="h-[700px]" // Use a unique ID
+      className="h-[700px]"
     />
   );
 };

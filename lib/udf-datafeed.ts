@@ -16,7 +16,6 @@ export class UDFDatafeed {
       })
       .catch((e) => {
         console.error('[UDF] Error fetching config:', e);
-        // Return a minimal config
         callback({
           supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
           supports_search: true,
@@ -61,11 +60,11 @@ export class UDFDatafeed {
       .then((res) => res.json())
       .then((symbolInfo) => {
         console.log('[UDF] Symbol info resolved:', symbolInfo);
-        // Ensure required fields
         const info = {
           name: symbolInfo.name || symbolName,
           ticker: symbolInfo.ticker || symbolName,
           description: symbolInfo.description || symbolName,
+          exchange: symbolInfo.exchange, // CORRECTED: Pass the exchange field
           type: symbolInfo.type || 'stock',
           session: symbolInfo.session || '24x7',
           timezone: symbolInfo.timezone || 'Etc/UTC',
@@ -91,14 +90,14 @@ export class UDFDatafeed {
   ) => {
     const { from, to, firstDataRequest } = periodParams;
     console.log('[UDF] getBars called:', {
-      symbol: symbolInfo.name,
+      symbol: symbolInfo.ticker, 
       resolution,
       from,
       to,
       firstDataRequest,
     });
 
-    const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(symbolInfo.name)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
+    const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(symbolInfo.ticker)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
 
     fetch(url)
       .then((res) => res.json())

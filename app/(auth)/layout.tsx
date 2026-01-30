@@ -1,21 +1,22 @@
-import React from "react"
+import React from "react";
 import Link from "next/link";
 import Image from "next/image";
-import {getAuth} from "@/lib/better-auth/auth";
-import {headers} from "next/headers";
-import {redirect} from "next/navigation";
+import { getAuth } from "@/lib/better-auth/auth";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 export const dynamic = 'force-dynamic';
 
-const Layout = async ({ children }: { children : React.ReactNode }) => {
+const Layout = async ({ children }: { children: React.ReactNode }) => {
     const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await auth.api.getSession({ headers: await headers() });
 
-    if(session?.user) redirect('/')
+    if (session?.user) redirect('/');
 
     return (
         <main className="flex min-h-screen bg-gray-900">
-            <section className="w-full lg:w-1/2 flex flex-col items-center justify-center px-6 lg:px-16 py-12">
+            {/* LEFT SIDE: Auth Form */}
+            <section className="w-full lg:w-1/2 flex flex-col items-center justify-center px-6 lg:px-16 py-12 z-20 bg-gray-900">
                 <div className="w-full max-w-md">
                     <Link href="/" className="flex items-center gap-3 mb-12">
                         <Image 
@@ -36,19 +37,25 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
                 </div>
             </section>
 
-            <section className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-gray-800 to-gray-900 items-center justify-center p-12 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-yellow-500/5 to-transparent" />
-                <div className="relative z-10 max-w-lg">
-                    <Image 
-                        src="/assets/images/dashboard.png" 
-                        alt="Dashboard Preview" 
-                        width={1440} 
-                        height={1150} 
-                        className="rounded-xl border-4 border-gray-700/50 shadow-2xl" 
-                    />
-                </div>
+            {/* RIGHT SIDE: Full Background Image */}
+            <section className="hidden lg:flex lg:w-1/2 relative overflow-hidden border-l border-gray-800">
+                {/* The Background Image */}
+                <Image 
+                    src="/assets/images/dashboard.png" 
+                    alt="Dashboard Preview" 
+                    fill
+                    priority
+                    className="object-cover object-center" 
+                />
+
+                {/* Overlay Gradient: Fades the image into the dark theme */}
+                <div className="absolute inset-0 bg-gradient-to-r from-gray-900 via-transparent to-transparent z-10" />
+                
+                {/* Optional: Subtle Vignette to keep focus on the UI */}
+                <div className="absolute inset-0 bg-black/20 z-10" />
             </section>
         </main>
-    )
-}
-export default Layout
+    );
+};
+
+export default Layout;

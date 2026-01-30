@@ -34,16 +34,16 @@ const TradingViewWidget = ({
     const containerRef = useTradingViewWidget(scriptUrl, config, height, containerId);
 
     return (
-        <div className="w-full">
+        <div className="w-full h-full flex flex-col">
             {title && <h3 className="font-semibold text-2xl text-gray-100 mb-5">{title}</h3>}
             <div 
                 id={containerId}
-                className={cn('tradingview-widget-container', className)} 
+                className={cn('tradingview-widget-container h-full w-full flex-1', className)} 
                 ref={containerRef}
             >
                 <div 
-                    className="tradingview-widget-container__widget" 
-                    style={{ height: `${height}px`, width: "100%" }} 
+                    className="tradingview-widget-container__widget h-full w-full" 
+                    style={{ height: "100%", width: "100%" }} 
                 />
             </div>
             {/* Attribution link under widget */}

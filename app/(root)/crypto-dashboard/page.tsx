@@ -1,7 +1,7 @@
-import TradingViewWidget from "@/components/TradingViewWidget";
 import { CRYPTO_CURRENCY_OVERVIEW_CONFIG } from "@/lib/constants";
 import BitcoinPriceChart from "@/components/BitcoinPriceChart";
 import TopCryptoOverview from "@/components/TopCryptoOverview";
+import TradingViewWidget from "@/components/TradingViewWidget";
 
 const CryptoDashboard = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;

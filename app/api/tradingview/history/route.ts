@@ -39,6 +39,25 @@ export async function GET(request: Request) {
   const to = parseInt(searchParams.get('to') || `${Math.floor(Date.now()/1000)}`, 10);
   const resolution = searchParams.get('resolution') || 'D';
 
+  // Normalize common TradingView index/symbol names to exchange tickers
+  // This helps the waterfall providers (Binance/Polygon/Finnhub/Yahoo) find matching data
+  let normalizedSymbol = symbol;
+  try {
+    const up = symbol.toUpperCase();
+    // Map INDEX:BTCUSD or BTCUSD -> BINANCE:BTCUSDT (Binance has reliable crypto candles)
+    if (up.startsWith('INDEX:')) {
+      const idx = up.split(':')[1];
+      if (idx === 'BTCUSD') normalizedSymbol = 'BINANCE:BTCUSDT';
+      else if (idx === 'ETHUSD') normalizedSymbol = 'BINANCE:ETHUSDT';
+    } else if (up === 'BTCUSD') {
+      normalizedSymbol = 'BINANCE:BTCUSDT';
+    } else if (up === 'ETHUSD') {
+      normalizedSymbol = 'BINANCE:ETHUSDT';
+    }
+  } catch (e) {
+    normalizedSymbol = symbol;
+  }
+
   if (!symbol) return NextResponse.json({ s: 'error', errmsg: 'missing symbol' });
 
   // --- Caching Layer ---
@@ -50,9 +69,9 @@ export async function GET(request: Request) {
   console.log(`[TradingView API] ✗ Cache MISS for ${cacheKey}`);
   // ---------------------
 
-  console.log(`[TradingView API] Symbol: ${symbol}, Resolution: ${resolution}, From: ${from}, To: ${to}`);
+  console.log(`[TradingView API] Symbol: ${symbol} (normalized: ${normalizedSymbol}), Resolution: ${resolution}, From: ${from}, To: ${to}`);
 
-  const isBinance = symbol.toUpperCase().startsWith('BINANCE:') || /USDT$|BTC$/.test(symbol.toUpperCase()) || symbol.toUpperCase().includes('BINANCE');
+  const isBinance = normalizedSymbol.toUpperCase().startsWith('BINANCE:') || /USDT$|BTC$/.test(normalizedSymbol.toUpperCase()) || normalizedSymbol.toUpperCase().includes('BINANCE');
   const POLYGON = process.env.POLYGON_API_KEY ?? '';
   const FINNHUB = process.env.FINNHUB_API_KEY ?? '';
   const BINANCE_KEY = process.env.BINANCE_API_KEY ?? '';
@@ -62,7 +81,7 @@ export async function GET(request: Request) {
   // 1️⃣ Try Binance for crypto (supports optional API key and pagination)
   if (isBinance) {
     try {
-      let ticker = symbol.includes(':') ? symbol.split(':')[1] : symbol;
+      let ticker = normalizedSymbol.includes(':') ? normalizedSymbol.split(':')[1] : normalizedSymbol;
       // normalize formats like BTC/USDT, BTC-USDT -> BTCUSDT
       ticker = ticker.replace(/[\/-]/g, '').toUpperCase();
 
@@ -115,7 +134,7 @@ export async function GET(request: Request) {
   // 2️⃣ Try Polygon for stocks
   if (POLYGON && !isBinance) {
     try {
-      const ticker = symbol.replace(/[:].*$/, ''); // Remove any exchange prefix
+      const ticker = normalizedSymbol.includes(':') ? normalizedSymbol.split(':')[1] : normalizedSymbol; // Remove any exchange prefix
       const fromDate = new Date(from * 1000).toISOString().slice(0, 10);
       const toDate = new Date(to * 1000).toISOString().slice(0, 10);
       const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/${mapped.polyMult}/${mapped.poly}/${fromDate}/${toDate}?adjusted=true&sort=asc&limit=50000&apiKey=${POLYGON}`;
@@ -142,9 +161,9 @@ export async function GET(request: Request) {
   // 3️⃣ Try Finnhub
   if (FINNHUB) {
     try {
-      let finnhubSymbol = symbol;
-      if (symbol.includes(':')) {
-        finnhubSymbol = symbol.split(':')[1]; // EURONEXT:UBI → UBI
+      let finnhubSymbol = normalizedSymbol;
+      if (normalizedSymbol.includes(':')) {
+        finnhubSymbol = normalizedSymbol.split(':')[1]; // EURONEXT:UBI → UBI
       }
       const url = `https://finnhub.io/api/v1/stock/candle?symbol=${encodeURIComponent(finnhubSymbol)}&resolution=${mapped.finnhub}&from=${from}&to=${to}&token=${FINNHUB}`;
       console.log(`[TradingView API] Waterfall #3: Trying Finnhub for ${finnhubSymbol}`);
@@ -164,9 +183,15 @@ export async function GET(request: Request) {
 
   // 4️⃣ Try Yahoo Finance v8 chart (server-side, maps to TradingView/UDF)
   try {
-    const ticker = symbol.replace(/[:].*$/, '');
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${mapped.yahoo}&period1=${from}&period2=${to}&includePrePost=false`;
-    console.log(`[TradingView API] Waterfall #4: Trying Yahoo v8 chart for ${ticker} (interval=${mapped.yahoo})`);
+    let ticker = normalizedSymbol.includes(':') ? normalizedSymbol.split(':')[1] : normalizedSymbol;
+    const up = ticker.toUpperCase();
+    // Map Binance style pairs to Yahoo format, e.g. BTCUSDT -> BTC-USD
+    let yahooTicker = ticker;
+    if (up.endsWith('USDT')) yahooTicker = `${ticker.slice(0, -4)}-USD`;
+    else if (up.endsWith('USD') && !up.endsWith('USDT')) yahooTicker = `${ticker.slice(0, -3)}-USD`;
+
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=${mapped.yahoo}&period1=${from}&period2=${to}&includePrePost=false`;
+    console.log(`[TradingView API] Waterfall #4: Trying Yahoo v8 chart for ${yahooTicker} (interval=${mapped.yahoo})`);
     const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
     if (!res.ok) throw new Error('yahoo http failed');
     const data = await res.json();

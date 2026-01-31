@@ -56,13 +56,20 @@ export class UDFDatafeed {
     onResolveErrorCallback: (reason: string) => void
   ) => {
     console.log('[UDF] resolveSymbol called for:', symbolName);
-    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(symbolName)}`)
+    
+    // Extract raw symbol from TradingView format (e.g., EURONEXT:UBI -> UBI)
+    let apiSymbol = symbolName;
+    if (symbolName.includes(':')) {
+      apiSymbol = symbolName.split(':')[1];
+    }
+    
+    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(apiSymbol)}`)
       .then((res) => res.json())
       .then((symbolInfo) => {
         console.log('[UDF] Symbol info resolved:', symbolInfo);
         const info = {
           name: symbolInfo.name || symbolName,
-          ticker: symbolInfo.ticker || symbolName,
+          ticker: symbolInfo.ticker || apiSymbol,
           description: symbolInfo.description || symbolName,
           exchange: symbolInfo.exchange, // CORRECTED: Pass the exchange field
           type: symbolInfo.type || 'stock',

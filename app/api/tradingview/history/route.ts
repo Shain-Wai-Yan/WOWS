@@ -39,6 +39,8 @@ export async function GET(request: Request) {
   const to = parseInt(searchParams.get('to') || `${Math.floor(Date.now()/1000)}`, 10);
   const resolution = searchParams.get('resolution') || 'D';
 
+  if (!symbol) return NextResponse.json({ s: 'error', errmsg: 'missing symbol' });
+
   // Normalize common TradingView index/symbol names to exchange tickers
   // This helps the waterfall providers (Binance/Polygon/Finnhub/Yahoo) find matching data
   let normalizedSymbol = symbol;
@@ -57,8 +59,6 @@ export async function GET(request: Request) {
   } catch (e) {
     normalizedSymbol = symbol;
   }
-
-  if (!symbol) return NextResponse.json({ s: 'error', errmsg: 'missing symbol' });
 
   // --- Caching Layer ---
   const cacheKey = `${symbol}:${resolution}:${from}:${to}`;

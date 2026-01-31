@@ -83,10 +83,27 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                 {isSearchMode ? 'Search results' : 'Popular stocks'}
                 {` `}({displayStocks?.length || 0})
               </div>
-              {displayStocks.length > 0 && displayStocks.filter(s => s.symbol).map((stock) => (
+              {displayStocks.length > 0 && displayStocks.filter(s => s.symbol).map((stock) => {
+                // Construct the proper symbol format with exchange suffix for data providers
+                const exchangeSuffixMap: Record<string, string> = {
+                  'Paris': '.PA',
+                  'EURONEXT': '.PA',
+                  'Euronext': '.PA',
+                  'London': '.L',
+                  'LSE': '.L',
+                  'Deutsche Börse': '.DE',
+                  'Deutsche': '.DE',
+                  'Amsterdam': '.AS',
+                  'Amsterdam Stock Exchange': '.AS',
+                };
+                
+                const suffix = exchangeSuffixMap[stock.exchange] || '';
+                const navigationSymbol = `${stock.symbol}${suffix}`;
+                
+                return (
                   <li key={stock.symbol} className="search-item">
                     <Link
-                        href={`/stocks/${stock.symbol}`}
+                        href={`/stocks/${navigationSymbol}`}
                         onClick={handleSelectStock}
                         className="search-item-link"
                     >
@@ -102,7 +119,8 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                     {/*<Star />*/}
                     </Link>
                   </li>
-              ))}
+                );
+              })}
             </ul>
           )
           }

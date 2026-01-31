@@ -1,10 +1,9 @@
 import TradingViewWidget from "@/components/TradingViewWidget";
+import AdvancedStockChart from "@/components/AdvancedStockChart";
 import WatchlistButton from "@/components/WatchlistButton";
 import { isInWatchlist } from "@/lib/actions/watchlist.actions";
 import {
   SYMBOL_INFO_WIDGET_CONFIG,
-  CANDLE_CHART_WIDGET_CONFIG,
-  BASELINE_WIDGET_CONFIG,
   TECHNICAL_ANALYSIS_WIDGET_CONFIG,
   COMPANY_PROFILE_WIDGET_CONFIG,
   COMPANY_FINANCIALS_WIDGET_CONFIG,
@@ -16,36 +15,49 @@ interface StockDetailsPageProps {
   }>;
 }
 
-// Helper to convert Finnhub symbols to TradingView symbols
-const formatTradingViewSymbol = (symbol: string) => {
+/**
+ * Converts API symbols (UBI.PA) to TradingView Widget format (EURONEXT:UBI)
+ * This is ONLY for the external TradingView Widgets, not the Advanced Chart.
+ */
+const formatForTVWidgets = (symbol: string) => {
   const s = symbol.toUpperCase();
-  // TradingView needs "EXCHANGE:SYMBOL" for non-US stocks
-  if (s.endsWith('.PA')) return `EURONEXT:${s.replace('.PA', '')}`;
-  if (s.endsWith('.L')) return `LSE:${s.replace('.L', '')}`;
+
+  // Handle common exchange suffixes
+  if (s.endsWith(".PA")) return `EURONEXT:${s.replace(".PA", "")}`; // Paris
+  if (s.endsWith(".L")) return `LSE:${s.replace(".L", "")}`; // London
+  if (s.endsWith(".DE")) return `XETR:${s.replace(".DE", "")}`; // Xetra (Germany)
+  if (s.endsWith(".AS")) return `EURONEXT:${s.replace(".AS", "")}`; // Amsterdam
+  if (s.endsWith(".MC")) return `BME:${s.replace(".MC", "")}`; // Madrid
+
+  // Add more mappings as you expand to other markets
   return s;
 };
 
 export default async function StockDetails({ params }: StockDetailsPageProps) {
-  // 1. Await params (Required for Next.js 15)
+  // 1. Await params
   const resolvedParams = await params;
-  const symbol = resolvedParams?.symbol;
+  const rawSymbol = resolvedParams?.symbol; // e.g., "UBI.PA"
 
   // 2. Guard Clause
-  if (!symbol || symbol === "undefined") {
+  if (!rawSymbol || rawSymbol === "undefined") {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen gap-4">
         <h2 className="text-xl font-semibold">Invalid Stock Symbol</h2>
-        <p className="text-gray-500">Please try searching for a different ticker.</p>
+        <p className="text-gray-500">
+          Please try searching for a different ticker.
+        </p>
       </div>
     );
   }
 
-  // 3. Prepare formatted symbols
-  const tvSymbol = formatTradingViewSymbol(symbol);
-  const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
-  
-  // 4. Check watchlist status (using the original symbol from the URL)
-  const inWatchlist = await isInWatchlist(symbol);
+  // 3. Prepare Symbols
+  // For your API/Database/Advanced Chart (e.g., "UBI.PA")
+  const apiSymbol = rawSymbol.toUpperCase();
+  // For TradingView's hosted widgets (e.g., "EURONEXT:UBI")
+  const widgetSymbol = formatForTVWidgets(apiSymbol);
+
+  // 4. Check watchlist status using the database-friendly symbol
+  const inWatchlist = await isInWatchlist(apiSymbol);
 
   return (
     <div className="flex min-h-screen p-4 md:p-6 lg:p-8">
@@ -53,53 +65,56 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
         {/* Left column */}
         <div className="flex flex-col gap-6">
           <TradingViewWidget
-            scriptUrl={`${scriptUrl}symbol-info.js`}
-            config={SYMBOL_INFO_WIDGET_CONFIG(tvSymbol)} // USE tvSymbol
+            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js"
+            config={SYMBOL_INFO_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
             height={170}
           />
 
-          <TradingViewWidget
-            scriptUrl={`${scriptUrl}advanced-chart.js`}
-            config={CANDLE_CHART_WIDGET_CONFIG(tvSymbol)} // USE tvSymbol
-            className="custom-chart"
-            height={600}
+          {/* IMPORTANT: AdvancedStockChart uses your UDF feed. 
+              We use apiSymbol (UBI.PA) here so your backend can find the data.
+          */}
+          {/* First Chart: Candles */}
+          <AdvancedStockChart
+            symbol={apiSymbol}
+            style={1}
+            height={550}
+            containerId="tv_candle_chart"
           />
 
-          <TradingViewWidget
-            scriptUrl={`${scriptUrl}advanced-chart.js`}
-            config={BASELINE_WIDGET_CONFIG(tvSymbol)} // USE tvSymbol
-            className="custom-chart"
-            height={600}
+          {/* Second Chart: Line/Area */}
+          <AdvancedStockChart
+            symbol={apiSymbol}
+            style={2} // Changed to 3 for Area or 2 for Line
+            height={550}
+            containerId="tv_baseline_chart"
           />
         </div>
 
         {/* Right column */}
         <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
-            {/* Database actions should keep the original symbol (e.g., UBI.PA) */}
-            <WatchlistButton 
-              symbol={symbol.toUpperCase()} 
-              company={symbol.toUpperCase()} 
-              isInWatchlist={inWatchlist} 
+            <WatchlistButton
+              symbol={apiSymbol}
+              company={apiSymbol}
+              isInWatchlist={inWatchlist}
             />
           </div>
 
           <TradingViewWidget
-  scriptUrl={`${scriptUrl}technical-analysis.js`}
-  // Try using the plain symbol first if tvSymbol is causing a blank box
-  config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(symbol)} 
-  height={400}
-/>
+            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
+            config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)} // Prefix usually works better here
+            height={400}
+          />
 
           <TradingViewWidget
-            scriptUrl={`${scriptUrl}company-profile.js`}
-            config={COMPANY_PROFILE_WIDGET_CONFIG(tvSymbol)} // USE tvSymbol
+            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-company-profile.js"
+            config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
             height={440}
           />
 
           <TradingViewWidget
-            scriptUrl={`${scriptUrl}financials.js`}
-            config={COMPANY_FINANCIALS_WIDGET_CONFIG(tvSymbol)} // USE tvSymbol
+            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-financials.js"
+            config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
             height={464}
           />
         </div>

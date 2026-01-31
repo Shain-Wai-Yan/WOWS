@@ -21,10 +21,15 @@ function guessPriceScale(price: number, symbol: string): number {
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
-    const symbol = searchParams.get('symbol') || '';
+    let symbol = searchParams.get('symbol') || '';
 
     if (!symbol) {
         return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
+    }
+
+    // Extract raw symbol from TradingView format (e.g., EURONEXT:UBI -> UBI)
+    if (symbol.includes(':')) {
+        symbol = symbol.split(':')[1];
     }
 
     // --- Caching Layer ---
@@ -38,36 +43,49 @@ export async function GET(request: Request) {
     const FINNHUB_KEY = process.env.FINNHUB_API_KEY;
     let symbolInfo = null;
 
-    // 1️⃣ Try to resolve symbol with Finnhub
+    // 1️⃣ Try to resolve symbol with Finnhub (with exchange suffix fallbacks)
     if (FINNHUB_KEY) {
-        try {
-            console.log(`[TradingView API] Resolving symbol with Finnhub: ${symbol}`);
-            const url = `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(symbol)}&token=${FINNHUB_KEY}`;
-            const res = await fetch(url);
-            if (!res.ok) throw new Error('Finnhub profile request failed');
-            const data = await res.json();
+        // Try different symbol formats for European/non-US stocks
+        const symbolVariants = [
+            symbol,                  // Try raw first (e.g., UBI)
+            `${symbol}.PA`,           // Try Paris exchange (e.g., UBI.PA)
+            `${symbol}.L`,            // Try London exchange (e.g., UBI.L)
+            `${symbol}.DE`,           // Try Deutsche exchange (e.g., UBI.DE)
+            `${symbol}.AS`,           // Try Amsterdam exchange (e.g., UBI.AS)
+        ];
 
-            if (data && data.ticker) {
-                symbolInfo = {
-                    name: data.name || symbol,
-                    ticker: data.ticker || symbol,
-                    description: data.name || symbol,
-                    exchange: data.exchange,
-                    logo: data.logo,
-                    type: data.finnhubIndustry === 'Crypto' ? 'crypto' : 'stock',
-                    session: '24x7', // Generic session, can be refined
-                    timezone: 'Etc/UTC',
-                    minmov: 1,
-                    pricescale: guessPriceScale(data.ipo, symbol),
-                    has_intraday: true,
-                    has_daily: true,
-                    has_weekly_and_monthly: true,
-                    supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-                    currency_code: data.currency,
-                };
+        for (const symbolVariant of symbolVariants) {
+            if (symbolInfo) break;
+            try {
+                console.log(`[TradingView API] Resolving symbol with Finnhub: ${symbolVariant}`);
+                const url = `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(symbolVariant)}&token=${FINNHUB_KEY}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('Finnhub profile request failed');
+                const data = await res.json();
+
+                if (data && data.ticker) {
+                    symbolInfo = {
+                        name: data.name || symbol,
+                        ticker: symbolVariant,  // Use the successful variant
+                        description: data.name || symbol,
+                        exchange: data.exchange,
+                        logo: data.logo,
+                        type: data.finnhubIndustry === 'Crypto' ? 'crypto' : 'stock',
+                        session: '24x7',
+                        timezone: 'Etc/UTC',
+                        minmov: 1,
+                        pricescale: guessPriceScale(data.ipo, symbolVariant),
+                        has_intraday: true,
+                        has_daily: true,
+                        has_weekly_and_monthly: true,
+                        supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
+                        currency_code: data.currency,
+                    };
+                    console.log(`[TradingView API] ✓ Symbol resolved with Finnhub: ${symbolVariant}`);
+                }
+            } catch (error) {
+                console.log(`[TradingView API] ✗ Finnhub attempt failed for ${symbolVariant}: ${error}`);
             }
-        } catch (error) {
-            console.log(`[TradingView API] ✗ Finnhub symbol resolve failed: ${error}, falling back...`);
         }
     }
 

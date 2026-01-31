@@ -84,7 +84,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
           {/* Second Chart: Line/Area */}
           <AdvancedStockChart
             symbol={apiSymbol}
-            style={2} // Changed to 3 for Area or 2 for Line
+            style={10} // Changed to 3 for Area or 2 for Line
             height={550}
             containerId="tv_baseline_chart"
           />
@@ -115,7 +115,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
           <TradingViewWidget
             scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-financials.js"
             config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
-            height={464}
+            height={800}
           />
         </div>
       </section>

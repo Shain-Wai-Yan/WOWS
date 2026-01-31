@@ -84,7 +84,18 @@ const useTradingViewWidget = (
                   console.error('Failed to create UDF datafeed:', e);
                 }
               }
+widgetConfig.overrides = {
+  ...(config.overrides || {}),
+  "mainSeriesProperties.style": config.style || 1,
+  "paneProperties.background": "#131722",
+  "paneProperties.backgroundType": "solid",
+};
 
+widgetConfig.disabled_features = [
+  ...(config.disabled_features || []),
+  "use_localstorage_for_settings",
+  "save_chart_properties_to_local_storage",
+];
               console.log('[TradingView] Widget config (with container element):', { ...widgetConfig, container: 'HTMLElement' });
               console.log('[TradingView] Creating widget...');
               const widget = new (window as any).TradingView.widget(widgetConfig);

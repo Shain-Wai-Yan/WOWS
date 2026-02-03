@@ -84,25 +84,48 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                 {` `}({displayStocks?.length || 0})
               </div>
               {displayStocks.length > 0 && displayStocks.filter(s => s.symbol).map((stock, index) => {
-  // Construct the proper symbol format with exchange suffix for data providers
-  const exchangeSuffixMap: Record<string, string> = {
-    'Paris': '.PA',
+  // Map TradingView exchange back to Yahoo suffix for Advanced Chart
+  const tvToYahooSuffix: Record<string, string> = {
     'EURONEXT': '.PA',
-    'Euronext': '.PA',
-    'London': '.L',
+    'XETRA': '.DE',
+    'FWB': '.F',
     'LSE': '.L',
-    'Deutsche Börse': '.DE',
-    'Deutsche': '.DE',
-    'Amsterdam': '.AS',
-    'Amsterdam Stock Exchange': '.AS',
+    'VIE': '.VI',
+    'HKEX': '.HK',
+    'TSE': '.T',
+    'TSX': '.TO',
+    'TSXV': '.V',
+    'BOVESPA': '.SA',
+    'BMV': '.MX',
+    'SGX': '.SI',
+    'SSE': '.SS',
+    'IDX': '.JK',
+    'KRX': '.KS',
+    'TWSE': '.TW',
+    'TASE': '.TA',
+    'STO': '.ST',
+    'NSE': '.NS',
+    'BSE': '.BO',
+    'ATHEN': '.EL',
+    'BURSA': '.KL',
+    'SET': '.BK',
   };
   
-  const suffix = exchangeSuffixMap[stock.exchange] || '';
-  const navigationSymbol = `${stock.symbol}${suffix}`;
+  // For US exchanges (NASDAQ, NYSE, etc), no suffix needed
+  const usExchanges = ['NASDAQ', 'NYSE', 'ARCA', 'AMEX', 'BATS', 'OTC'];
+  
+  // Build the navigation symbol with suffix for non-US stocks
+  let navigationSymbol = stock.symbol;
+  if (!usExchanges.includes(stock.exchange)) {
+    const suffix = tvToYahooSuffix[stock.exchange] || '';
+    navigationSymbol = `${stock.symbol}${suffix}`;
+  }
   
   // Use a combination of the symbol and index to guarantee uniqueness
+  const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
+  
   return (
-    <li key={`${navigationSymbol}-${index}`} className="search-item">
+    <li key={uniqueKey} className="search-item">
       <Link
           href={`/stocks/${navigationSymbol}`}
           onClick={handleSelectStock}
@@ -114,7 +137,7 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
             {stock.name}
           </div>
           <div className="text-sm text-gray-500">
-            {stock.symbol} | {stock.exchange } | {stock.type}
+            {stock.symbol} | {stock.exchange} | {stock.type}
           </div>
         </div>
       </Link>

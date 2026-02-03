@@ -22,6 +22,41 @@ export class UDFDatafeed {
     return symbolName;
   }
 
+  /**
+   * Extract exchange from symbol suffix (e.g., "PHIA.PA" -> "EURONEXT")
+   * This is needed because TradingView requires the exchange field
+   */
+  private extractExchangeFromSymbol(symbol: string): string {
+    const s = symbol.toUpperCase();
+    
+    // Map suffixes to exchange names
+    if (s.endsWith('.PA')) return 'EURONEXT';
+    if (s.endsWith('.AS')) return 'EURONEXT';
+    if (s.endsWith('.BR')) return 'EURONEXT';
+    if (s.endsWith('.LS')) return 'EURONEXT';
+    if (s.endsWith('.L')) return 'LSE';
+    if (s.endsWith('.DE')) return 'XETRA';
+    if (s.endsWith('.F')) return 'FWB';
+    if (s.endsWith('.T')) return 'TSE';
+    if (s.endsWith('.HK')) return 'HKEX';
+    if (s.endsWith('.TO')) return 'TSX';
+    if (s.endsWith('.V')) return 'TSXV';
+    if (s.endsWith('.SA')) return 'BOVESPA';
+    if (s.endsWith('.MX')) return 'BMV';
+    if (s.endsWith('.SI')) return 'SGX';
+    if (s.endsWith('.SS')) return 'SSE';
+    if (s.endsWith('.KS')) return 'KRX';
+    if (s.endsWith('.TW')) return 'TWSE';
+    if (s.endsWith('.BO')) return 'BSE';
+    if (s.endsWith('.NS')) return 'NSE';
+    if (s.endsWith('.VI')) return 'VIE';
+    if (s.endsWith('.ST')) return 'STO';
+    if (s.endsWith('.OL')) return 'OSL';
+    
+    // US stocks (no suffix) default to NASDAQ
+    return 'NASDAQ';
+  }
+
   onReady = (callback: (config: any) => void) => {
     console.log('[UDF] onReady called');
     fetch(`${this.baseUrl}/config`)
@@ -85,11 +120,14 @@ export class UDFDatafeed {
       .then((symbolInfo) => {
         console.log('[UDF] Symbol info resolved:', symbolInfo);
 
+        // CRITICAL FIX: Extract exchange from symbol if not provided by backend
+        const exchange = symbolInfo.exchange || this.extractExchangeFromSymbol(decodedSymbol);
+
         const info = {
           name: symbolInfo.name || decodedSymbol,
           ticker: decodedSymbol, // Keep the full decoded symbol for consistency
           description: symbolInfo.description || decodedSymbol,
-          exchange: symbolInfo.exchange || '',
+          exchange: exchange, // ← THIS IS THE FIX!
           type: symbolInfo.type || 'stock',
           session: symbolInfo.session || '24x7',
           timezone: symbolInfo.timezone || 'Etc/UTC',
@@ -102,6 +140,8 @@ export class UDFDatafeed {
           currency_code: symbolInfo.currency_code,
           logo: symbolInfo.logo,
         };
+        
+        console.log('[UDF] Returning symbol info with exchange:', info.exchange);
         onSymbolResolvedCallback(info);
       })
       .catch((e) => {

@@ -28,15 +28,33 @@ const formatForTVWidgets = (symbol: string) => {
   if (s.endsWith(".DE")) return `XETR:${s.replace(".DE", "")}`; // Xetra (Germany)
   if (s.endsWith(".AS")) return `EURONEXT:${s.replace(".AS", "")}`; // Amsterdam
   if (s.endsWith(".MC")) return `BME:${s.replace(".MC", "")}`; // Madrid
+  if (s.endsWith(".T")) return `TSE:${s.replace(".T", "")}`; // Tokyo Stock Exchange
+  if (s.endsWith(".HK")) return `HKEX:${s.replace(".HK", "")}`; // Hong Kong
+  if (s.endsWith(".TO")) return `TSX:${s.replace(".TO", "")}`; // Toronto
+  if (s.endsWith(".V")) return `TSXV:${s.replace(".V", "")}`; // TSX Venture
+  if (s.endsWith(".SA")) return `BOVESPA:${s.replace(".SA", "")}`; // Brazil
+  if (s.endsWith(".MX")) return `BMV:${s.replace(".MX", "")}`; // Mexico
+  if (s.endsWith(".SI")) return `SGX:${s.replace(".SI", "")}`; // Singapore
+  if (s.endsWith(".SS")) return `SSE:${s.replace(".SS", "")}`; // Shanghai
+  if (s.endsWith(".KS")) return `KRX:${s.replace(".KS", "")}`; // Korea
+  if (s.endsWith(".TW")) return `TWSE:${s.replace(".TW", "")}`; // Taiwan
+  if (s.endsWith(".BO")) return `BSE:${s.replace(".BO", "")}`; // Bombay
+  if (s.endsWith(".NS")) return `NSE:${s.replace(".NS", "")}`; // National Stock Exchange India
+  if (s.endsWith(".F")) return `FWB:${s.replace(".F", "")}`; // Frankfurt
+  if (s.endsWith(".VI")) return `VIE:${s.replace(".VI", "")}`; // Vienna
+  if (s.endsWith(".ST")) return `STO:${s.replace(".ST", "")}`; // Stockholm
+  if (s.endsWith(".OL")) return `OSL:${s.replace(".OL", "")}`; // Oslo
+  if (s.endsWith(".BR")) return `EURONEXT:${s.replace(".BR", "")}`; // Brussels
+  if (s.endsWith(".LS")) return `EURONEXT:${s.replace(".LS", "")}`; // Lisbon
 
-  // Add more mappings as you expand to other markets
+  // US stocks have no suffix - return as is
   return s;
 };
 
 export default async function StockDetails({ params }: StockDetailsPageProps) {
   // 1. Await params
   const resolvedParams = await params;
-  const rawSymbol = resolvedParams?.symbol; // e.g., "UBI.PA"
+  const rawSymbol = resolvedParams?.symbol; // e.g., "UBI.PA" or "6758.T"
 
   // 2. Guard Clause
   if (!rawSymbol || rawSymbol === "undefined") {
@@ -51,9 +69,9 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   }
 
   // 3. Prepare Symbols
-  // For your API/Database/Advanced Chart (e.g., "UBI.PA")
+  // For your API/Database/Advanced Chart (e.g., "UBI.PA" or "6758.T")
   const apiSymbol = rawSymbol.toUpperCase();
-  // For TradingView's hosted widgets (e.g., "EURONEXT:UBI")
+  // For TradingView's hosted widgets (e.g., "EURONEXT:UBI" or "TSE:6758")
   const widgetSymbol = formatForTVWidgets(apiSymbol);
 
   // 4. Check watchlist status using the database-friendly symbol
@@ -66,12 +84,12 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
         <div className="flex flex-col gap-6">
           <TradingViewWidget
             scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js"
-            config={SYMBOL_INFO_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
+            config={SYMBOL_INFO_WIDGET_CONFIG(widgetSymbol)} // Uses TSE:6758
             height={170}
           />
 
           {/* IMPORTANT: AdvancedStockChart uses your UDF feed. 
-              We use apiSymbol (UBI.PA) here so your backend can find the data.
+              We use apiSymbol (6758.T) here so your backend can find the data.
           */}
           {/* First Chart: Candles */}
           <AdvancedStockChart
@@ -84,7 +102,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
           {/* Second Chart: Line/Area */}
           <AdvancedStockChart
             symbol={apiSymbol}
-            style={10} // Changed to 3 for Area or 2 for Line
+            style={10}
             height={550}
             containerId="tv_baseline_chart"
           />
@@ -102,19 +120,19 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
 
           <TradingViewWidget
             scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
-            config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)} // Prefix usually works better here
+            config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)} // Uses TSE:6758
             height={400}
           />
 
           <TradingViewWidget
             scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-company-profile.js"
-            config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
+            config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)} // Uses TSE:6758
             height={440}
           />
 
           <TradingViewWidget
             scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-financials.js"
-            config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)} // Needs Prefix
+            config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)} // Uses TSE:6758
             height={800}
           />
         </div>

@@ -6,6 +6,22 @@ export class UDFDatafeed {
     this.baseUrl = baseUrl.replace(/\/$/, ''); // Remove trailing slash
   }
 
+  /**
+   * Normalizes symbol format for API calls
+   * Handles formats like:
+   * - "EURONEXT:UBI" -> returns "EURONEXT:UBI" for symbols endpoint
+   * - "AAPL" -> returns "AAPL"
+   * - "NYSE:AAPL" -> returns "NYSE:AAPL"
+   */
+  private normalizeSymbol(symbolName: string): string {
+    // If already in EXCHANGE:SYMBOL format, return as is
+    if (symbolName.includes(':')) {
+      return symbolName;
+    }
+    // Otherwise return raw symbol
+    return symbolName;
+  }
+
   onReady = (callback: (config: any) => void) => {
     console.log('[UDF] onReady called');
     fetch(`${this.baseUrl}/config`)
@@ -32,7 +48,7 @@ export class UDFDatafeed {
     symbolType: string,
     onResultReadyCallback: (results: any[]) => void
   ) => {
-    console.log('[UDF] searchSymbols called with:', userInput);
+    console.log('[UDF] searchSymbols called with:', userInput, 'exchange:', exchange);
     if (!userInput) {
       onResultReadyCallback([]);
       return;
@@ -41,7 +57,7 @@ export class UDFDatafeed {
     fetch(`${this.baseUrl}/search?query=${encodeURIComponent(userInput)}&limit=30`)
       .then((res) => res.json())
       .then((results) => {
-        console.log('[UDF] Search results:', results);
+        console.log('[UDF] Search results received:', results);
         onResultReadyCallback(results);
       })
       .catch((e) => {
@@ -57,28 +73,34 @@ export class UDFDatafeed {
   ) => {
     console.log('[UDF] resolveSymbol called for:', symbolName);
     
-    // Extract raw symbol from TradingView format (e.g., EURONEXT:UBI -> UBI)
-    let apiSymbol = symbolName;
-    if (symbolName.includes(':')) {
-      apiSymbol = symbolName.split(':')[1];
-    }
+    // CRITICAL: Decode URL-encoded symbols (e.g., "DUS%3A096" -> "DUS:096")
+    let decodedSymbol = decodeURIComponent(symbolName);
+    console.log('[UDF] Decoded symbol:', decodedSymbol);
     
-    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(apiSymbol)}`)
+    const normalizedSymbol = this.normalizeSymbol(decodedSymbol);
+    console.log('[UDF] Normalized symbol for API call:', normalizedSymbol);
+    
+    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(normalizedSymbol)}`)
       .then((res) => res.json())
       .then((symbolInfo) => {
         console.log('[UDF] Symbol info resolved:', symbolInfo);
+
         const info = {
-          name: symbolInfo.name || symbolName,
-          ticker: symbolInfo.ticker || apiSymbol,
-          description: symbolInfo.description || symbolName,
-          exchange: symbolInfo.exchange, // CORRECTED: Pass the exchange field
+          name: symbolInfo.name || decodedSymbol,
+          ticker: decodedSymbol, // Keep the full decoded symbol for consistency
+          description: symbolInfo.description || decodedSymbol,
+          exchange: symbolInfo.exchange || '',
           type: symbolInfo.type || 'stock',
           session: symbolInfo.session || '24x7',
           timezone: symbolInfo.timezone || 'Etc/UTC',
           minmov: symbolInfo.minmov || 1,
           pricescale: symbolInfo.pricescale || 100,
           has_intraday: symbolInfo.has_intraday !== false,
+          has_daily: symbolInfo.has_daily !== false,
+          has_weekly_and_monthly: symbolInfo.has_weekly_and_monthly !== false,
           supported_resolutions: symbolInfo.supported_resolutions || ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
+          currency_code: symbolInfo.currency_code,
+          logo: symbolInfo.logo,
         };
         onSymbolResolvedCallback(info);
       })
@@ -96,21 +118,31 @@ export class UDFDatafeed {
     onErrorCallback: (reason: string) => void
   ) => {
     const { from, to, firstDataRequest } = periodParams;
+    
+    // Use the ticker from symbolInfo which contains the full formatted symbol
+    let apiSymbol = symbolInfo.ticker || symbolInfo.name;
+    
+    // CRITICAL: Decode URL-encoded symbols (e.g., "DUS%3A096" -> "DUS:096")
+    // TradingView may pass URL-encoded symbols, but our API expects decoded format
+    apiSymbol = decodeURIComponent(apiSymbol);
+    
     console.log('[UDF] getBars called:', {
-      symbol: symbolInfo.ticker, 
+      symbol: apiSymbol, 
       resolution,
       from,
       to,
       firstDataRequest,
     });
 
-    const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(symbolInfo.ticker)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
+    // Use encodeURIComponent to properly encode for URL params
+    const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(apiSymbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
+    console.log('[UDF] Fetching bars from:', url);
 
     fetch(url)
       .then((res) => res.json())
       .then((data) => {
         console.log('[UDF] History data received:', data);
-        if (data.s === 'ok') {
+        if (data.s === 'ok' && data.t && data.o && data.c) {
           const bars = [];
           for (let i = 0; i < data.t.length; i++) {
             bars.push({
@@ -124,7 +156,7 @@ export class UDFDatafeed {
           }
           console.log('[UDF] Bars formatted:', bars.length, 'bars');
           onHistoryCallback(bars, { noData: bars.length === 0 });
-        } else if (data.s === 'no_data') {
+        } else if (data.s === 'no_data' || !data.t) {
           console.log('[UDF] No data available');
           onHistoryCallback([], { noData: true });
         } else {

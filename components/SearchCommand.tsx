@@ -83,44 +83,44 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                 {isSearchMode ? 'Search results' : 'Popular stocks'}
                 {` `}({displayStocks?.length || 0})
               </div>
-              {displayStocks.length > 0 && displayStocks.filter(s => s.symbol).map((stock) => {
-                // Construct the proper symbol format with exchange suffix for data providers
-                const exchangeSuffixMap: Record<string, string> = {
-                  'Paris': '.PA',
-                  'EURONEXT': '.PA',
-                  'Euronext': '.PA',
-                  'London': '.L',
-                  'LSE': '.L',
-                  'Deutsche Börse': '.DE',
-                  'Deutsche': '.DE',
-                  'Amsterdam': '.AS',
-                  'Amsterdam Stock Exchange': '.AS',
-                };
-                
-                const suffix = exchangeSuffixMap[stock.exchange] || '';
-                const navigationSymbol = `${stock.symbol}${suffix}`;
-                
-                return (
-                  <li key={stock.symbol} className="search-item">
-                    <Link
-                        href={`/stocks/${navigationSymbol}`}
-                        onClick={handleSelectStock}
-                        className="search-item-link"
-                    >
-                      <TrendingUp className="h-4 w-4 text-gray-500" />
-                      <div  className="flex-1">
-                        <div className="search-item-name">
-                          {stock.name}
-                        </div>
-                        <div className="text-sm text-gray-500">
-                          {stock.symbol} | {stock.exchange } | {stock.type}
-                        </div>
-                      </div>
-                    {/*<Star />*/}
-                    </Link>
-                  </li>
-                );
-              })}
+              {displayStocks.length > 0 && displayStocks.filter(s => s.symbol).map((stock, index) => {
+  // Construct the proper symbol format with exchange suffix for data providers
+  const exchangeSuffixMap: Record<string, string> = {
+    'Paris': '.PA',
+    'EURONEXT': '.PA',
+    'Euronext': '.PA',
+    'London': '.L',
+    'LSE': '.L',
+    'Deutsche Börse': '.DE',
+    'Deutsche': '.DE',
+    'Amsterdam': '.AS',
+    'Amsterdam Stock Exchange': '.AS',
+  };
+  
+  const suffix = exchangeSuffixMap[stock.exchange] || '';
+  const navigationSymbol = `${stock.symbol}${suffix}`;
+  
+  // Use a combination of the symbol and index to guarantee uniqueness
+  return (
+    <li key={`${navigationSymbol}-${index}`} className="search-item">
+      <Link
+          href={`/stocks/${navigationSymbol}`}
+          onClick={handleSelectStock}
+          className="search-item-link"
+      >
+        <TrendingUp className="h-4 w-4 text-gray-500" />
+        <div className="flex-1">
+          <div className="search-item-name">
+            {stock.name}
+          </div>
+          <div className="text-sm text-gray-500">
+            {stock.symbol} | {stock.exchange } | {stock.type}
+          </div>
+        </div>
+      </Link>
+    </li>
+  );
+})}
             </ul>
           )
           }

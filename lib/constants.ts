@@ -481,3 +481,57 @@ export const BTC_ADVANCED_CONFIG = (range: string, interval: string) => ({
   container_id: "tradingview_btc_history",
   support_host: "https://www.tradingview.com",
 });
+
+// Trading View Symbols set up
+
+export const TRADINGVIEW_EXCHANGES = [
+  { value: 'NASDAQ', name: 'NASDAQ', desc: 'NASDAQ Stock Exchange' },
+  { value: 'NYSE', name: 'NYSE', desc: 'New York Stock Exchange' },
+
+  { value: 'BINANCE', name: 'BINANCE', desc: 'Binance Crypto Exchange' },
+  
+  { value: 'ARCA', name: 'ARCA', desc: 'NYSE ARCA Exchange' },
+  { value: 'BATS', name: 'BATS', desc: 'BATS Exchange' },
+  { value: 'OTC', name: 'OTC', desc: 'Over-The-Counter Markets' },
+  { value: 'OTCQX', name: 'OTCQX', desc: 'OTCQX Market' },
+  { value: 'OTCQB', name: 'OTCQB', desc: 'OTCQB Market' },
+  { value: 'PINK', name: 'PINK', desc: 'Pink Sheets' },
+
+  
+
+  { value: 'XETRA', name: 'XETRA', desc: 'Deutsche Börse XETRA' },
+  { value: 'FWB', name: 'FWB', desc: 'Frankfurt Stock Exchange (FWB)' },
+  { value: 'EURONEXT', name: 'EURONEXT', desc: 'Euronext' },
+  { value: 'LSE', name: 'LSE', desc: 'London Stock Exchange' },
+  { value: 'HKEX', name: 'HKEX', desc: 'Hong Kong Stock Exchange' },
+  { value: 'TSE', name: 'TSE', desc: 'Tokyo Stock Exchange' },
+  { value: 'SSE', name: 'SSE', desc: 'Shanghai Stock Exchange' },
+  { value: 'ASX', name: 'ASX', desc: 'Australian Securities Exchange' },
+  { value: 'TSX', name: 'TSX', desc: 'Toronto Stock Exchange' },
+  { value: 'TSXV', name: 'TSXV', desc: 'Toronto Venture Exchange' },
+  { value: 'SWX', name: 'SWX', desc: 'SIX Swiss Exchange' },
+  { value: 'OSL', name: 'OSL', desc: 'Oslo Stock Exchange' },
+  { value: 'BME', name: 'BME', desc: 'Bolsa de Madrid' },
+  { value: 'NSE', name: 'NSE', desc: 'National Stock Exchange of India' },
+  { value: 'BSE', name: 'BSE', desc: 'Bombay Stock Exchange' },
+  { value: 'KRX', name: 'KRX', desc: 'Korea Exchange' },
+  { value: 'JSE', name: 'JSE', desc: 'Johannesburg Stock Exchange' },
+  { value: 'BOVESPA', name: 'BOVESPA', desc: 'B3 (Brasil Bolsa Balcão)' },
+  { value: 'BMV', name: 'BMV', desc: 'Bolsa Mexicana de Valores' },
+  { value: 'TWSE', name: 'TWSE', desc: 'Taiwan Stock Exchange' },
+  { value: 'SGX', name: 'SGX', desc: 'Singapore Exchange' },
+  { value: 'IDX', name: 'IDX', desc: 'Indonesia Stock Exchange' },
+  { value: 'TASE', name: 'TASE', desc: 'Tel Aviv Stock Exchange' },
+  { value: 'ATHEN', name: 'ATHEN', desc: 'Athens Stock Exchange' },
+  { value: 'ICE', name: 'ICE', desc: 'Intercontinental Exchange' },
+  { value: 'STO', name: 'STO', desc: 'Stockholm Stock Exchange' },
+  { value: 'BURSA', name: 'BURSA', desc: 'Bursa Malaysia' },
+  { value: 'SET', name: 'SET', desc: 'Stock Exchange of Thailand' },
+  { value: 'BOLCR', name: 'BOLCR', desc: 'Bolsa de Valores de Costa Rica' },
+  { value: 'BVCV', name: 'BVCV', desc: 'Bolsa de Valores de Caracas' },
+  { value: 'MVB', name: 'MVB', desc: 'Malta Stock Exchange' },
+] as const;
+
+export const TRADINGVIEW_EXCHANGE_SET = new Set(
+  TRADINGVIEW_EXCHANGES.map(e => e.value)
+);

@@ -29,29 +29,30 @@ export class UDFDatafeed {
   private extractExchangeFromSymbol(symbol: string): string {
     const s = symbol.toUpperCase();
     
-    // Map suffixes to exchange names
-    if (s.endsWith('.PA')) return 'EURONEXT';
-    if (s.endsWith('.AS')) return 'EURONEXT';
-    if (s.endsWith('.BR')) return 'EURONEXT';
-    if (s.endsWith('.LS')) return 'EURONEXT';
-    if (s.endsWith('.L')) return 'LSE';
-    if (s.endsWith('.DE')) return 'XETRA';
-    if (s.endsWith('.F')) return 'FWB';
-    if (s.endsWith('.T')) return 'TSE';
-    if (s.endsWith('.HK')) return 'HKEX';
-    if (s.endsWith('.TO')) return 'TSX';
-    if (s.endsWith('.V')) return 'TSXV';
-    if (s.endsWith('.SA')) return 'BOVESPA';
-    if (s.endsWith('.MX')) return 'BMV';
-    if (s.endsWith('.SI')) return 'SGX';
-    if (s.endsWith('.SS')) return 'SSE';
-    if (s.endsWith('.KS')) return 'KRX';
-    if (s.endsWith('.TW')) return 'TWSE';
-    if (s.endsWith('.BO')) return 'BSE';
-    if (s.endsWith('.NS')) return 'NSE';
-    if (s.endsWith('.VI')) return 'VIE';
-    if (s.endsWith('.ST')) return 'STO';
-    if (s.endsWith('.OL')) return 'OSL';
+    // Complete mapping of all supported exchanges
+    const suffixMap: Record<string, string> = {
+      '.PA': 'EURONEXT', '.AS': 'EURONEXT', '.BR': 'EURONEXT', 
+      '.LS': 'EURONEXT', '.MI': 'EURONEXT', '.OL': 'EURONEXT',
+      '.DE': 'XETRA', '.F': 'FWB', '.L': 'LSE', '.VI': 'VIE',
+      '.HK': 'HKEX', '.T': 'TSE', '.TO': 'TSX', '.V': 'TSXV',
+      '.SA': 'BOVESPA', '.MX': 'BMV', '.SI': 'SGX', '.SS': 'SSE',
+      '.SZ': 'SZSE', '.JK': 'IDX', '.KS': 'KRX', '.TW': 'TWSE',
+      '.TA': 'TASE', '.ST': 'STO', '.NS': 'NSE', '.BO': 'BSE',
+      '.EL': 'ATHEN', '.KL': 'BURSA', '.BK': 'SET',
+      '.SW': 'SIX', '.AT': 'VIE', '.MT': 'MALTA', '.BA': 'BYMA',
+      '.CR': 'BVCR', '.IS': 'ISE', '.CO': 'CPH', '.HE': 'HEL',
+      '.IR': 'ISE', '.IC': 'ICE', '.PR': 'BVCV', '.UR': 'MVB',
+      '.AX': 'ASX',
+    };
+    
+    // Sort by length (longest first) to avoid conflicts like .OL vs .L
+    const suffixes = Object.keys(suffixMap).sort((a, b) => b.length - a.length);
+    
+    for (const suffix of suffixes) {
+      if (s.endsWith(suffix)) {
+        return suffixMap[suffix];
+      }
+    }
     
     // US stocks (no suffix) default to NASDAQ
     return 'NASDAQ';
@@ -125,9 +126,9 @@ export class UDFDatafeed {
 
         const info = {
           name: symbolInfo.name || decodedSymbol,
-          ticker: decodedSymbol, // Keep the full decoded symbol for consistency
+          ticker: decodedSymbol,
           description: symbolInfo.description || decodedSymbol,
-          exchange: exchange, // ← THIS IS THE FIX!
+          exchange: exchange, // ← THE FIX!
           type: symbolInfo.type || 'stock',
           session: symbolInfo.session || '24x7',
           timezone: symbolInfo.timezone || 'Etc/UTC',
@@ -159,11 +160,7 @@ export class UDFDatafeed {
   ) => {
     const { from, to, firstDataRequest } = periodParams;
     
-    // Use the ticker from symbolInfo which contains the full formatted symbol
     let apiSymbol = symbolInfo.ticker || symbolInfo.name;
-    
-    // CRITICAL: Decode URL-encoded symbols (e.g., "DUS%3A096" -> "DUS:096")
-    // TradingView may pass URL-encoded symbols, but our API expects decoded format
     apiSymbol = decodeURIComponent(apiSymbol);
     
     console.log('[UDF] getBars called:', {
@@ -174,7 +171,6 @@ export class UDFDatafeed {
       firstDataRequest,
     });
 
-    // Use encodeURIComponent to properly encode for URL params
     const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(apiSymbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
     console.log('[UDF] Fetching bars from:', url);
 
@@ -186,7 +182,7 @@ export class UDFDatafeed {
           const bars = [];
           for (let i = 0; i < data.t.length; i++) {
             bars.push({
-              time: data.t[i] * 1000, // Convert to milliseconds
+              time: data.t[i] * 1000,
               open: data.o[i],
               high: data.h[i],
               low: data.l[i],
@@ -218,11 +214,9 @@ export class UDFDatafeed {
     onResetCacheNeededCallback: () => void
   ) => {
     console.log('[UDF] subscribeBars called for:', symbolInfo.name);
-    // Real-time updates not implemented
   };
 
   unsubscribeBars = (subscriberUID: string) => {
     console.log('[UDF] unsubscribeBars called');
-    // Not implemented
   };
 }

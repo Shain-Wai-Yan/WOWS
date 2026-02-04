@@ -99,6 +99,7 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
     'BMV': '.MX',
     'SGX': '.SI',
     'SSE': '.SS',
+    'SZSE': '.SZ',
     'IDX': '.JK',
     'KRX': '.KS',
     'TWSE': '.TW',
@@ -109,6 +110,17 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
     'ATHEN': '.EL',
     'BURSA': '.KL',
     'SET': '.BK',
+    'SIX': '.SW',      // Swiss
+    'MALTA': '.MT',    // Malta
+    'BYMA': '.BA',     // Buenos Aires
+    'BVCR': '.CR',     // Costa Rica
+    'ISE': '.IS',      // Iceland
+    'CPH': '.CO',      // Copenhagen
+    'HEL': '.HE',      // Helsinki
+    'ICE': '.IC',      // Iceland alt
+    'BVCV': '.PR',     // Venezuela
+    'MVB': '.UR',      // Uruguay
+    'ASX': '.AX',      // Australia
   };
   
   // For US exchanges (NASDAQ, NYSE, etc), no suffix needed
@@ -121,7 +133,6 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
     navigationSymbol = `${stock.symbol}${suffix}`;
   }
   
-  // Use a combination of the symbol and index to guarantee uniqueness
   const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
   
   return (

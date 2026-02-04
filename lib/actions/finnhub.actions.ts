@@ -94,13 +94,14 @@ export async function getNews(symbols?: string[]): Promise<any[]> {
 
 // ─── Exchange mapping & helpers ──────────────────────────────────────────────
 
-// Yahoo suffix  →  TradingView exchange ID
+// Yahoo suffix → TradingView exchange ID
 const YAHOO_SUFFIX_TO_TV: Record<string, string> = {
   '.PA': 'EURONEXT',
   '.AS': 'EURONEXT',
   '.BR': 'EURONEXT',
-  '.LS': 'EURONEXT',
+  '.LS': 'EURONEXT',    // Lisbon
   '.MI': 'EURONEXT',
+  '.OL': 'EURONEXT',    // Oslo
   '.DE': 'XETRA',
   '.F':  'FWB',
   '.L':  'LSE',
@@ -117,24 +118,29 @@ const YAHOO_SUFFIX_TO_TV: Record<string, string> = {
   '.KS': 'KRX',
   '.TW': 'TWSE',
   '.TA': 'TASE',
-  '.OL': 'EURONEXT',
-  '.IC': 'ICE',
-  '.IS': 'TASE',
   '.ST': 'STO',
-  '.RM': 'TASE',
-  '.ME': 'TASE',
   '.NS': 'NSE',
   '.BO': 'BSE',
   '.EL': 'ATHEN',
-  '.LS': 'EURONEXT',
   '.KL': 'BURSA',
   '.BK': 'SET',
-  '.CR': 'BOLCR',
-  '.PR': 'BVCV',
-  '.UR': 'MVB',
-};
+  '.SW': 'SIX',         // Swiss Exchange
+  '.AT': 'VIE',         // Vienna (Austria)
+  '.MT': 'MALTA',       // Malta
+  '.BA': 'BYMA',        // Buenos Aires (Argentina)
+  '.CR': 'BVCR',        // Costa Rica (keep only one!)
+  '.IS': 'ISE',         // Iceland (keep only one!)
+  '.CO': 'CPH',         // Copenhagen
+  '.HE': 'HEL',         // Helsinki
+  '.IR': 'ISE',         // Ireland
+  '.IC': 'ICE',         // Iceland alternative
+  '.PR': 'BVCV',        // Venezuela
+  '.UR': 'MVB',         // Uruguay
+  '.SZ': 'SZSE',        // Shenzhen
+  '.AX': 'ASX',         // Australia
+} as const;
 
-// Yahoo exchDisp  →  TradingView exchange ID  (used when there's no suffix)
+// Yahoo exchange display name → TradingView exchange ID
 const YAHOO_EXCH_DISP_TO_TV: Record<string, string> = {
   'NASDAQ':       'NASDAQ',
   'NYSE':         'NYSE',
@@ -164,6 +170,7 @@ const YAHOO_EXCH_DISP_TO_TV: Record<string, string> = {
   'MEX':          'BMV',
   'SIN':          'SGX',
   'SHA':          'SSE',
+  'SHE':          'SZSE',
   'SHG':          'HKEX',
   'JKT':          'IDX',
   'KSC':          'KRX',
@@ -179,7 +186,15 @@ const YAHOO_EXCH_DISP_TO_TV: Record<string, string> = {
   'ATH':          'ATHEN',
   'KUL':          'BURSA',
   'BKK':          'SET',
-};
+  // Add new ones:
+  'SIX':          'SIX',      // ✅ Swiss Exchange
+  'MALTA':        'MALTA',    // ✅ Malta
+  'BYMA':         'BYMA',     // ✅ Buenos Aires
+  'BVCR':         'BVCR',     // ✅ Costa Rica
+  'CPH':          'CPH',      // ✅ Copenhagen
+  'HEL':          'HEL',      // ✅ Helsinki
+  'ASX':          'ASX',      // ✅ Australia
+} as const;
 
 /**
  * Parse a Yahoo symbol like "BMW.DE" or "AAPL" into

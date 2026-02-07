@@ -1,35 +1,20 @@
-// UDF-compatible datafeed implementation for TradingView charting library
 export class UDFDatafeed {
   private baseUrl: string;
 
   constructor(baseUrl: string) {
-    this.baseUrl = baseUrl.replace(/\/$/, ''); // Remove trailing slash
+    this.baseUrl = baseUrl.replace(/\/$/, '');
   }
 
-  /**
-   * Normalizes symbol format for API calls
-   * Handles formats like:
-   * - "EURONEXT:UBI" -> returns "EURONEXT:UBI" for symbols endpoint
-   * - "AAPL" -> returns "AAPL"
-   * - "NYSE:AAPL" -> returns "NYSE:AAPL"
-   */
   private normalizeSymbol(symbolName: string): string {
-    // If already in EXCHANGE:SYMBOL format, return as is
     if (symbolName.includes(':')) {
       return symbolName;
     }
-    // Otherwise return raw symbol
     return symbolName;
   }
 
-  /**
-   * Extract exchange from symbol suffix (e.g., "PHIA.PA" -> "EURONEXT")
-   * This is needed because TradingView requires the exchange field
-   */
   private extractExchangeFromSymbol(symbol: string): string {
     const s = symbol.toUpperCase();
     
-    // Complete mapping of all supported exchanges
     const suffixMap: Record<string, string> = {
       '.PA': 'EURONEXT', '.AS': 'EURONEXT', '.BR': 'EURONEXT', 
       '.LS': 'EURONEXT', '.MI': 'EURONEXT', '.OL': 'EURONEXT',
@@ -45,7 +30,6 @@ export class UDFDatafeed {
       '.AX': 'ASX',
     };
     
-    // Sort by length (longest first) to avoid conflicts like .OL vs .L
     const suffixes = Object.keys(suffixMap).sort((a, b) => b.length - a.length);
     
     for (const suffix of suffixes) {
@@ -54,7 +38,6 @@ export class UDFDatafeed {
       }
     }
     
-    // US stocks (no suffix) default to NASDAQ
     return 'NASDAQ';
   }
 
@@ -67,7 +50,7 @@ export class UDFDatafeed {
         callback(config);
       })
       .catch((e) => {
-        console.error('[UDF] Error fetching config:', e);
+        console.error('[UDF] Config error:', e);
         callback({
           supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
           supports_search: true,
@@ -84,7 +67,8 @@ export class UDFDatafeed {
     symbolType: string,
     onResultReadyCallback: (results: any[]) => void
   ) => {
-    console.log('[UDF] searchSymbols called with:', userInput, 'exchange:', exchange);
+    console.log('[UDF] searchSymbols:', userInput, 'exchange:', exchange);
+    
     if (!userInput) {
       onResultReadyCallback([]);
       return;
@@ -93,11 +77,11 @@ export class UDFDatafeed {
     fetch(`${this.baseUrl}/search?query=${encodeURIComponent(userInput)}&limit=30`)
       .then((res) => res.json())
       .then((results) => {
-        console.log('[UDF] Search results received:', results);
+        console.log('[UDF] Search results:', results.length);
         onResultReadyCallback(results);
       })
       .catch((e) => {
-        console.error('[UDF] Error searching symbols:', e);
+        console.error('[UDF] Search error:', e);
         onResultReadyCallback([]);
       });
   };
@@ -107,28 +91,26 @@ export class UDFDatafeed {
     onSymbolResolvedCallback: (symbolInfo: any) => void,
     onResolveErrorCallback: (reason: string) => void
   ) => {
-    console.log('[UDF] resolveSymbol called for:', symbolName);
+    console.log('[UDF] resolveSymbol:', symbolName);
     
-    // CRITICAL: Decode URL-encoded symbols (e.g., "DUS%3A096" -> "DUS:096")
     let decodedSymbol = decodeURIComponent(symbolName);
-    console.log('[UDF] Decoded symbol:', decodedSymbol);
+    console.log('[UDF] Decoded:', decodedSymbol);
     
     const normalizedSymbol = this.normalizeSymbol(decodedSymbol);
-    console.log('[UDF] Normalized symbol for API call:', normalizedSymbol);
+    console.log('[UDF] Normalized:', normalizedSymbol);
     
     fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(normalizedSymbol)}`)
       .then((res) => res.json())
       .then((symbolInfo) => {
-        console.log('[UDF] Symbol info resolved:', symbolInfo);
+        console.log('[UDF] Symbol info:', symbolInfo);
 
-        // CRITICAL FIX: Extract exchange from symbol if not provided by backend
         const exchange = symbolInfo.exchange || this.extractExchangeFromSymbol(decodedSymbol);
 
         const info = {
           name: symbolInfo.name || decodedSymbol,
           ticker: decodedSymbol,
           description: symbolInfo.description || decodedSymbol,
-          exchange: exchange, // ← THE FIX!
+          exchange: exchange,
           type: symbolInfo.type || 'stock',
           session: symbolInfo.session || '24x7',
           timezone: symbolInfo.timezone || 'Etc/UTC',
@@ -142,11 +124,11 @@ export class UDFDatafeed {
           logo: symbolInfo.logo,
         };
         
-        console.log('[UDF] Returning symbol info with exchange:', info.exchange);
+        console.log('[UDF] Resolved with exchange:', info.exchange);
         onSymbolResolvedCallback(info);
       })
       .catch((e) => {
-        console.error('[UDF] Error resolving symbol:', e);
+        console.error('[UDF] Resolve error:', e);
         onResolveErrorCallback('Symbol not found');
       });
   };
@@ -163,7 +145,7 @@ export class UDFDatafeed {
     let apiSymbol = symbolInfo.ticker || symbolInfo.name;
     apiSymbol = decodeURIComponent(apiSymbol);
     
-    console.log('[UDF] getBars called:', {
+    console.log('[UDF] getBars:', {
       symbol: apiSymbol, 
       resolution,
       from,
@@ -172,12 +154,13 @@ export class UDFDatafeed {
     });
 
     const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(apiSymbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
-    console.log('[UDF] Fetching bars from:', url);
+    console.log('[UDF] Fetching:', url);
 
     fetch(url)
       .then((res) => res.json())
       .then((data) => {
-        console.log('[UDF] History data received:', data);
+        console.log('[UDF] History data:', data.s, data.t?.length || 0, 'bars');
+        
         if (data.s === 'ok' && data.t && data.o && data.c) {
           const bars = [];
           for (let i = 0; i < data.t.length; i++) {
@@ -190,7 +173,7 @@ export class UDFDatafeed {
               volume: data.v[i],
             });
           }
-          console.log('[UDF] Bars formatted:', bars.length, 'bars');
+          console.log('[UDF] Formatted:', bars.length, 'bars');
           onHistoryCallback(bars, { noData: bars.length === 0 });
         } else if (data.s === 'no_data' || !data.t) {
           console.log('[UDF] No data available');
@@ -201,7 +184,7 @@ export class UDFDatafeed {
         }
       })
       .catch((e) => {
-        console.error('[UDF] Error fetching history:', e);
+        console.error('[UDF] Fetch error:', e);
         onErrorCallback(e.message);
       });
   };
@@ -213,10 +196,10 @@ export class UDFDatafeed {
     subscriberUID: string,
     onResetCacheNeededCallback: () => void
   ) => {
-    console.log('[UDF] subscribeBars called for:', symbolInfo.name);
+    console.log('[UDF] subscribeBars:', symbolInfo.name);
   };
 
   unsubscribeBars = (subscriberUID: string) => {
-    console.log('[UDF] unsubscribeBars called');
+    console.log('[UDF] unsubscribeBars');
   };
 }

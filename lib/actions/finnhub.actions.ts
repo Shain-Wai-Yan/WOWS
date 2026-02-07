@@ -19,8 +19,6 @@ async function fetchJSON<T>(url: string, revalidateSeconds?: number): Promise<T>
   return res.json() as T;
 }
 
-// ─── News (unchanged) ────────────────────────────────────────────────────────
-
 export async function getNews(symbols?: string[]): Promise<any[]> {
   try {
     const range = getDateRange(5);
@@ -92,141 +90,53 @@ export async function getNews(symbols?: string[]): Promise<any[]> {
   }
 }
 
-// ─── Exchange mapping & helpers ──────────────────────────────────────────────
-
-// Yahoo suffix → TradingView exchange ID
 const YAHOO_SUFFIX_TO_TV: Record<string, string> = {
-  '.PA': 'EURONEXT',
-  '.AS': 'EURONEXT',
-  '.BR': 'EURONEXT',
-  '.LS': 'EURONEXT',    // Lisbon
-  '.MI': 'EURONEXT',
-  '.OL': 'EURONEXT',    // Oslo
-  '.DE': 'XETRA',
-  '.F':  'FWB',
-  '.L':  'LSE',
-  '.VI': 'VIE',
-  '.HK': 'HKEX',
-  '.T':  'TSE',
-  '.TO': 'TSX',
-  '.V':  'TSXV',
-  '.SA': 'BOVESPA',
-  '.MX': 'BMV',
-  '.SI': 'SGX',
-  '.SS': 'SSE',
-  '.JK': 'IDX',
-  '.KS': 'KRX',
-  '.TW': 'TWSE',
-  '.TA': 'TASE',
-  '.ST': 'STO',
-  '.NS': 'NSE',
-  '.BO': 'BSE',
-  '.EL': 'ATHEN',
-  '.KL': 'BURSA',
-  '.BK': 'SET',
-  '.SW': 'SIX',         // Swiss Exchange
-  '.AT': 'VIE',         // Vienna (Austria)
-  '.MT': 'MALTA',       // Malta
-  '.BA': 'BYMA',        // Buenos Aires (Argentina)
-  '.CR': 'BVCR',        // Costa Rica (keep only one!)
-  '.IS': 'ISE',         // Iceland (keep only one!)
-  '.CO': 'CPH',         // Copenhagen
-  '.HE': 'HEL',         // Helsinki
-  '.IR': 'ISE',         // Ireland
-  '.IC': 'ICE',         // Iceland alternative
-  '.PR': 'BVCV',        // Venezuela
-  '.UR': 'MVB',         // Uruguay
-  '.SZ': 'SZSE',        // Shenzhen
-  '.AX': 'ASX',         // Australia
-} as const;
+  '.PA': 'EURONEXT', '.AS': 'EURONEXT', '.BR': 'EURONEXT', '.LS': 'EURONEXT',
+  '.MI': 'EURONEXT', '.OL': 'EURONEXT', '.DE': 'XETRA', '.F': 'FWB',
+  '.L': 'LSE', '.VI': 'VIE', '.HK': 'HKEX', '.T': 'TSE', '.TO': 'TSX',
+  '.V': 'TSXV', '.SA': 'BOVESPA', '.MX': 'BMV', '.SI': 'SGX', '.SS': 'SSE',
+  '.SZ': 'SZSE', '.JK': 'IDX', '.KS': 'KRX', '.TW': 'TWSE', '.TA': 'TASE',
+  '.ST': 'STO', '.NS': 'NSE', '.BO': 'BSE', '.EL': 'ATHEN', '.KL': 'BURSA',
+  '.BK': 'SET', '.SW': 'SIX', '.AT': 'VIE', '.MT': 'MALTA', '.BA': 'BYMA',
+  '.CR': 'BVCR', '.IS': 'ISE', '.CO': 'CPH', '.HE': 'HEL', '.IR': 'ISE',
+  '.IC': 'ICE', '.PR': 'BVCV', '.UR': 'MVB', '.AX': 'ASX',
+};
 
-// Yahoo exchange display name → TradingView exchange ID
 const YAHOO_EXCH_DISP_TO_TV: Record<string, string> = {
-  'NASDAQ':       'NASDAQ',
-  'NYSE':         'NYSE',
-  'NYSE ARCA':    'ARCA',
-  'NYSE MKT':     'AMEX',
-  'BATS':         'BATS',
-  'OTC':          'OTC',
-  'OTCBB':        'OTC',
-  'PINK':         'OTC',
-  'GER':          'XETRA',
-  'GER.DE':       'XETRA',
-  'FRA':          'FWB',
-  'LSE':          'LSE',
-  'LON':          'LSE',
-  'PAR':          'EURONEXT',
-  'AMS':          'EURONEXT',
-  'BRU':          'EURONEXT',
-  'LIS':          'EURONEXT',
-  'MIL':          'EURONEXT',
-  'VIE':          'VIE',
-  'HKG':          'HKEX',
-  'TYO':          'TSE',
-  'TOR':          'TSX',
-  'TSX':          'TSX',
-  'VAN':          'TSXV',
-  'SAO':          'BOVESPA',
-  'MEX':          'BMV',
-  'SIN':          'SGX',
-  'SHA':          'SSE',
-  'SHE':          'SZSE',
-  'SHG':          'HKEX',
-  'JKT':          'IDX',
-  'KSC':          'KRX',
-  'TAI':          'TWSE',
-  'TA':           'TASE',
-  'STO':          'STO',
-  'OLS':          'EURONEXT',
-  'ICE':          'ICE',
-  'NSI':          'NSE',
-  'BOM':          'BSE',
-  'NSE':          'NSE',
-  'BSE':          'BSE',
-  'ATH':          'ATHEN',
-  'KUL':          'BURSA',
-  'BKK':          'SET',
-  // Add new ones:
-  'SIX':          'SIX',      // ✅ Swiss Exchange
-  'MALTA':        'MALTA',    // ✅ Malta
-  'BYMA':         'BYMA',     // ✅ Buenos Aires
-  'BVCR':         'BVCR',     // ✅ Costa Rica
-  'CPH':          'CPH',      // ✅ Copenhagen
-  'HEL':          'HEL',      // ✅ Helsinki
-  'ASX':          'ASX',      // ✅ Australia
-} as const;
+  'NASDAQ': 'NASDAQ', 'NYSE': 'NYSE', 'NYSE ARCA': 'ARCA', 'NYSE MKT': 'AMEX',
+  'BATS': 'BATS', 'OTC': 'OTC', 'OTCBB': 'OTC', 'PINK': 'OTC',
+  'GER': 'XETRA', 'GER.DE': 'XETRA', 'FRA': 'FWB', 'LSE': 'LSE', 'LON': 'LSE',
+  'PAR': 'EURONEXT', 'AMS': 'EURONEXT', 'BRU': 'EURONEXT', 'LIS': 'EURONEXT',
+  'MIL': 'EURONEXT', 'VIE': 'VIE', 'HKG': 'HKEX', 'TYO': 'TSE', 'TOR': 'TSX',
+  'TSX': 'TSX', 'VAN': 'TSXV', 'SAO': 'BOVESPA', 'MEX': 'BMV', 'SIN': 'SGX',
+  'SHA': 'SSE', 'SHE': 'SZSE', 'SHG': 'HKEX', 'JKT': 'IDX', 'KSC': 'KRX',
+  'TAI': 'TWSE', 'TA': 'TASE', 'STO': 'STO', 'OLS': 'EURONEXT', 'ICE': 'ICE',
+  'NSI': 'NSE', 'BOM': 'BSE', 'NSE': 'NSE', 'BSE': 'BSE', 'ATH': 'ATHEN',
+  'KUL': 'BURSA', 'BKK': 'SET', 'SIX': 'SIX', 'MALTA': 'MALTA', 'BYMA': 'BYMA',
+  'BVCR': 'BVCR', 'CPH': 'CPH', 'HEL': 'HEL', 'ASX': 'ASX',
+};
 
-/**
- * Parse a Yahoo symbol like "BMW.DE" or "AAPL" into
- * { cleanSymbol, tvExchange } ready for TradingView.
- *
- * Falls back to exchDisp when there is no recognisable suffix.
- */
 function parseYahooSymbol(
   rawSymbol: string,
   exchDisp: string | undefined
 ): { cleanSymbol: string; tvExchange: string } {
-  // Try every known suffix, longest first so ".OL" doesn't collide with ".L"
   const suffixes = Object.keys(YAHOO_SUFFIX_TO_TV).sort((a, b) => b.length - a.length);
 
   for (const suffix of suffixes) {
     if (rawSymbol.endsWith(suffix)) {
       return {
-        cleanSymbol: rawSymbol.slice(0, -suffix.length),   // "BMW.DE" → "BMW"
-        tvExchange: YAHOO_SUFFIX_TO_TV[suffix],            // ".DE"   → "XETRA"
+        cleanSymbol: rawSymbol.slice(0, -suffix.length),
+        tvExchange: YAHOO_SUFFIX_TO_TV[suffix],
       };
     }
   }
 
-  // No suffix matched — it's likely a US ticker or exchDisp tells us the exchange
   const upper = (exchDisp || '').toUpperCase();
   return {
-    cleanSymbol: rawSymbol,                                 // stays "AAPL"
-    tvExchange: YAHOO_EXCH_DISP_TO_TV[upper] || 'NASDAQ', // default US → NASDAQ
+    cleanSymbol: rawSymbol,
+    tvExchange: YAHOO_EXCH_DISP_TO_TV[upper] || 'NASDAQ',
   };
 }
-
-// ─── searchStocks (fixed) ────────────────────────────────────────────────────
 
 export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
   if (!API_KEY) {
@@ -236,9 +146,8 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
 
   const trimmedQuery = query?.trim().toUpperCase();
 
-  // ── No query → popular stocks (FIX 1: removed "POPULAR:" prefix) ──────────
   if (!trimmedQuery) {
-    console.log('[Search Action] No query, returning popular stocks.');
+    console.log('[Search] No query, returning popular stocks');
 
     const profiles = await Promise.all(
       POPULAR_STOCK_SYMBOLS.map(async (sym) => {
@@ -247,13 +156,12 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
           const profile = await fetchJSON<any>(url, 3600);
           if (!profile?.name) return null;
 
-          // Popular stocks are US — exchange is NASDAQ or NYSE from Finnhub
           const tvExchange = YAHOO_EXCH_DISP_TO_TV[(profile.exchange || '').toUpperCase()] || 'NASDAQ';
 
           return {
-            symbol: sym.toUpperCase(),          // ← plain "AAPL", NOT "POPULAR:AAPL"
+            symbol: sym.toUpperCase(),
             name: profile.name,
-            exchange: tvExchange,               // ← TradingView ID, e.g. "NASDAQ"
+            exchange: tvExchange,
             type: 'Stock',
             isInWatchlist: false,
           } as StockWithWatchlistStatus;
@@ -266,11 +174,10 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
     return profiles.filter(Boolean) as StockWithWatchlistStatus[];
   }
 
-  // ── Has query → search Yahoo + Finnhub ────────────────────────────────────
-  console.log(`[Search Action] Searching for: "${trimmedQuery}"`);
+  console.log(`[Search] Searching: "${trimmedQuery}"`);
   const results = new Map<string, StockWithWatchlistStatus>();
 
-  // -- Yahoo Finance --------------------------------------------------------
+  // Yahoo Finance
   try {
     const yahooUrl = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(trimmedQuery)}&quotesCount=20&newsCount=0`;
     const yahooData = await (
@@ -280,25 +187,24 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
     for (const q of (yahooData.quotes || [])) {
       if (!q.symbol || !q.exchDisp || q.quoteType !== 'EQUITY') continue;
 
-      // FIX 2 & 3: strip Yahoo suffix, resolve to TradingView exchange
       const { cleanSymbol, tvExchange } = parseYahooSymbol(q.symbol, q.exchDisp);
-      const key = `${tvExchange}:${cleanSymbol}`; // dedup key includes exchange
+      const key = `${tvExchange}:${cleanSymbol}`;
 
       if (results.has(key)) continue;
 
       results.set(key, {
-        symbol: cleanSymbol,                      // "BMW", not "BMW.DE"
+        symbol: cleanSymbol,
         name: q.longname || q.shortname || cleanSymbol,
-        exchange: tvExchange,                     // "XETRA", not "GER"
+        exchange: tvExchange,
         type: 'Stock',
         isInWatchlist: false,
       });
     }
   } catch (e) {
-    console.error('[Search Action] Yahoo fetch failed:', e);
+    console.error('[Search] Yahoo failed:', e);
   }
 
-  // -- Finnhub --------------------------------------------------------------
+  // Finnhub
   try {
     const finnhubUrl = `${FINNHUB_BASE_URL}/search?q=${encodeURIComponent(trimmedQuery)}&token=${API_KEY}`;
     const finnhubData = await fetchJSON<any>(finnhubUrl, 1800);
@@ -307,7 +213,6 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
       if (!r.symbol || r.type !== 'Common Stock') continue;
 
       const sym = r.symbol.toUpperCase();
-      // Finnhub symbols are already clean (no suffix), just map the exchange
       const rawExchange = (r.exchange || '').toUpperCase();
       const tvExchange = YAHOO_EXCH_DISP_TO_TV[rawExchange] || rawExchange;
       const key = `${tvExchange}:${sym}`;
@@ -323,10 +228,9 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
       });
     }
   } catch (e) {
-    console.error('[Search Action] Finnhub fetch failed:', e);
+    console.error('[Search] Finnhub failed:', e);
   }
 
-  // ── Sort: exact symbol match first, then name-starts-with ──────────────────
   const sorted = Array.from(results.values()).sort((a, b) => {
     const q = trimmedQuery!;
     if (a.symbol === q && b.symbol !== q) return -1;
@@ -336,6 +240,74 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
     return 0;
   });
 
-  console.log(`[Search Action] Found ${sorted.length} results.`);
+  console.log(`[Search] Found ${sorted.length} results`);
   return sorted.slice(0, 20);
 });
+
+/**
+ * Get real-time quote data for watchlist stocks
+ * Uses Yahoo Finance for comprehensive international support
+ */
+export async function getStockQuote(symbol: string, exchange?: string): Promise<any> {
+  try {
+    // Build Yahoo symbol with exchange suffix if needed
+    let yahooSymbol = symbol;
+    
+    // Map exchange back to Yahoo suffix
+    const exchangeToSuffix: Record<string, string> = {
+      'EURONEXT': '.PA', 'XETRA': '.DE', 'FWB': '.F', 'LSE': '.L',
+      'VIE': '.VI', 'HKEX': '.HK', 'TSE': '.T', 'TSX': '.TO',
+      'TSXV': '.V', 'BOVESPA': '.SA', 'BMV': '.MX', 'SGX': '.SI',
+      'SSE': '.SS', 'SZSE': '.SZ', 'IDX': '.JK', 'KRX': '.KS',
+      'TWSE': '.TW', 'TASE': '.TA', 'STO': '.ST', 'NSE': '.NS',
+      'BSE': '.BO', 'ATHEN': '.EL', 'BURSA': '.KL', 'SET': '.BK',
+      'SIX': '.SW', 'CPH': '.CO', 'HEL': '.HE', 'ICE': '.IC', 'ASX': '.AX',
+    };
+    
+    if (exchange && exchangeToSuffix[exchange]) {
+      yahooSymbol = `${symbol}${exchangeToSuffix[exchange]}`;
+    }
+    
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;
+    const res = await fetch(url, { 
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      next: { revalidate: 60 } // Cache for 1 minute
+    });
+    
+    if (!res.ok) {
+      console.error(`[Quote] Yahoo failed for ${yahooSymbol}: ${res.status}`);
+      return null;
+    }
+    
+    const data = await res.json();
+    const result = data?.chart?.result?.[0];
+    
+    if (!result) return null;
+    
+    const meta = result.meta;
+    const quote = result.indicators?.quote?.[0];
+    
+    if (!meta || !quote) return null;
+    
+    const currentPrice = meta.regularMarketPrice || quote.close?.[quote.close.length - 1];
+    const previousClose = meta.chartPreviousClose || meta.previousClose;
+    
+    if (!currentPrice || !previousClose) return null;
+    
+    const change = currentPrice - previousClose;
+    const changePercent = (change / previousClose) * 100;
+    
+    return {
+      symbol: symbol,
+      price: currentPrice,
+      change: change,
+      changePercent: changePercent,
+      volume: meta.regularMarketVolume,
+      marketCap: meta.marketCap,
+      currency: meta.currency || 'USD',
+    };
+  } catch (error) {
+    console.error(`[Quote] Error fetching quote for ${symbol}:`, error);
+    return null;
+  }
+}

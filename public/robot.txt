@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /blogs
+Allow: /blogs/*
+Allow: /crypto-dashboard
+Allow: /search
+
+# Disallow sensitive routes
+Disallow: /api/
+Disallow: /admin/
+
+# Sitemap location
+Sitemap: https://wows.shainwaiyan.com/sitemap.xml

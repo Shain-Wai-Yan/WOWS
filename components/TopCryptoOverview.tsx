@@ -22,12 +22,25 @@ const TopCryptoOverview = () => {
   useEffect(() => {
     const fetchTopCryptos = async () => {
       try {
-        const response = await fetch(
-          'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&sparkline=false'
-        );
+        const symbols = 'BTC,ETH,SOL,BNB,XRP,ADA,DOGE,TRX,LINK,AVAX';
+        const response = await fetch(`/api/tradingview/quote?symbols=${symbols}`);
         const data = await response.json();
-        setCryptos(data);
-        setLoading(false);
+        
+        if (Array.isArray(data)) {
+          const mappedData: CryptoData[] = data.map((item: any, index: number) => ({
+            id: item.symbol,
+            symbol: item.symbol.replace('-USD', '').toLowerCase(),
+            name: item.name,
+            image: item.image,
+            current_price: item.price,
+            price_change_percentage_24h: item.changePercent,
+            market_cap: item.marketCap || 0, // Yahoo might not have all these in the compact quote
+            total_volume: item.volume || 0,
+            circulating_supply: 0,
+          }));
+          setCryptos(mappedData);
+          setLoading(false);
+        }
       } catch (error) {
         console.error('Error fetching crypto data:', error);
         setLoading(false);
@@ -35,7 +48,7 @@ const TopCryptoOverview = () => {
     };
 
     fetchTopCryptos();
-    const interval = setInterval(fetchTopCryptos, 60000); // Refresh every minute
+    const interval = setInterval(fetchTopCryptos, 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -145,7 +158,7 @@ const TopCryptoOverview = () => {
               <div className="bg-[#0F1419] rounded-lg p-3">
                 <p className="text-xs text-gray-400 mb-2">Top Gainers</p>
                 <div className="space-y-1">
-                  {cryptos
+                  {[...cryptos]
                     .sort((a, b) => b.price_change_percentage_24h - a.price_change_percentage_24h)
                     .slice(0, 3)
                     .map((crypto) => (
@@ -160,7 +173,7 @@ const TopCryptoOverview = () => {
               <div className="bg-[#0F1419] rounded-lg p-3">
                 <p className="text-xs text-gray-400 mb-2">Top Losers</p>
                 <div className="space-y-1">
-                  {cryptos
+                  {[...cryptos]
                     .sort((a, b) => a.price_change_percentage_24h - b.price_change_percentage_24h)
                     .slice(0, 3)
                     .map((crypto) => (

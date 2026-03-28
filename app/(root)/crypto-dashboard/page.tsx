@@ -2,6 +2,15 @@ import { CRYPTO_CURRENCY_OVERVIEW_CONFIG } from "@/lib/constants";
 import BitcoinPriceChart from "@/components/BitcoinPriceChart";
 import TopCryptoOverview from "@/components/TopCryptoOverview";
 import TradingViewWidget from "@/components/TradingViewWidget";
+import { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Crypto Market Dashboard",
+  description: "Real-time cryptocurrency market trends, Bitcoin price charts, and global crypto metrics. Stay ahead of the market with WOWS.",
+  alternates: {
+    canonical: "/crypto-dashboard",
+  },
+};
 
 const CryptoDashboard = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;

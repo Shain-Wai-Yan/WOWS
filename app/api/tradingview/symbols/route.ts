@@ -77,118 +77,110 @@ export async function GET(request: Request) {
   const FINNHUB_KEY = process.env.FINNHUB_API_KEY;
   let symbolInfo = null;
 
-  // 1️⃣ Try Finnhub
-  if (FINNHUB_KEY) {
+  // Function to try Finnhub
+  const tryFinnhub = async () => {
+    if (!FINNHUB_KEY) return null;
+    
     const symbolVariants: string[] = [];
-    
     if (exchange && finnhubSuffixes[exchange]) {
-      symbolVariants.push(`${ticker}${finnhubSuffixes[exchange]}`);
+        symbolVariants.push(`${ticker}${finnhubSuffixes[exchange]}`);
     }
-    
     symbolVariants.push(ticker);
     
-    for (const suffix of Object.values(finnhubSuffixes)) {
-      symbolVariants.push(`${ticker}${suffix}`);
-    }
-
     console.log(`[Symbols] Trying Finnhub variants for ${symbol}`);
     
-    for (const variant of symbolVariants) {
-      try {
-        const url = `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(variant)}&token=${FINNHUB_KEY}`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8000);
+    // Try all variants in parallel for maximum speed
+    const variantPromises = symbolVariants.map(async (variant) => {
+        try {
+            const url = `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(variant)}&token=${FINNHUB_KEY}`;
+            const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+            if (res.ok) {
+                const data = await res.json();
+                if (data && data.ticker) return data;
+            }
+        } catch (e) {}
+        return null;
+    });
+
+    try {
+        const variantResults = await Promise.all(variantPromises);
+        const data = variantResults.find(d => d !== null);
         
-        const res = await fetch(url, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.ticker) {
-            console.log(`[Symbols] ✓ Finnhub resolved: ${variant}`);
-            
+        if (data) {
             const isCrypto = data.finnhubIndustry === 'Crypto' || 
                            (data.exchange && data.exchange.toUpperCase().includes('CRYPTO'));
             const resolvedExchange = data.exchange || exchange || 'NASDAQ';
-            const session = isCrypto ? '24x7' : (exchangeSessions[resolvedExchange] || exchangeSessions['DEFAULT']);
-
-            symbolInfo = {
-              name: data.name || symbol,
-              ticker: symbol,
-              description: data.name || symbol,
-              exchange: resolvedExchange,
-              logo: data.logo,
-              type: isCrypto ? 'crypto' : 'stock',
-              session: session,
-              timezone: 'Etc/UTC',
-              minmov: 1,
-              pricescale: 100,
-              has_intraday: true,
-              has_daily: true,
-              has_weekly_and_monthly: true,
-              supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-              currency_code: data.currency,
+            return {
+                name: data.name || symbol,
+                ticker: symbol,
+                description: data.name || symbol,
+                exchange: resolvedExchange,
+                logo: data.logo,
+                type: isCrypto ? 'crypto' : 'stock',
+                session: isCrypto ? '24x7' : (exchangeSessions[resolvedExchange] || exchangeSessions['DEFAULT']),
+                timezone: 'Etc/UTC',
+                minmov: 1,
+                pricescale: 100,
+                has_intraday: true,
+                has_daily: true,
+                has_weekly_and_monthly: true,
+                supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
+                currency_code: data.currency,
             };
-            break;
-          }
         }
-      } catch (error) {
-        console.error(`[Symbols] Finnhub error for ${variant}:`, error);
-      }
-    }
-  }
+    } catch (e) {}
+    return null;
+  };
 
-  // 2️⃣ Fallback to Yahoo Finance
-  if (!symbolInfo) {
+  // Function to try Yahoo
+  const tryYahoo = async () => {
     console.log(`[Symbols] Trying Yahoo for ${ticker}`);
     try {
-      const yahooTicker = cleanYahooSymbol(ticker);
-      const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(yahooTicker)}?modules=price,summaryProfile,quoteType`;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
-      
-      const res = await fetch(url, { 
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      
-      if (res.ok) {
-        const data = await res.json();
-        const result = data.quoteSummary?.result?.[0];
+        const yahooTicker = cleanYahooSymbol(ticker);
+        const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(yahooTicker)}?modules=price,summaryProfile,quoteType`;
         
-        if (result && result.price) {
-          console.log(`[Symbols] ✓ Yahoo resolved: ${yahooTicker}`);
-          
-          const price = result.price;
-          const isCrypto = price.quoteType === 'CRYPTOCURRENCY';
-          const resolvedExchange = price.exchangeName || exchange || 'NASDAQ';
-          const session = isCrypto ? '24x7' : (exchangeSessions[resolvedExchange] || exchangeSessions['DEFAULT']);
-          const priceValue = price.regularMarketPrice?.raw;
+        const res = await fetch(url, { 
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(5000),
+        });
+        
+        if (res.ok) {
+            const data = await res.json();
+            const result = data.quoteSummary?.result?.[0];
+            
+            if (result && result.price) {
+                const price = result.price;
+                const isCrypto = price.quoteType === 'CRYPTOCURRENCY';
+                const resolvedExchange = price.exchangeName || exchange || 'NASDAQ';
+                const priceValue = price.regularMarketPrice?.raw;
 
-          symbolInfo = {
-            name: price.longName || price.shortName || symbol,
-            ticker: symbol,
-            description: price.longName || symbol,
-            exchange: resolvedExchange,
-            type: isCrypto ? 'crypto' : 'stock',
-            session: session,
-            timezone: 'Etc/UTC',
-            minmov: 1,
-            pricescale: guessPriceScale(priceValue),
-            has_intraday: true,
-            has_daily: true,
-            has_weekly_and_monthly: true,
-            supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-            currency_code: price.currency,
-          };
+                return {
+                    name: price.longName || price.shortName || symbol,
+                    ticker: symbol,
+                    description: price.longName || symbol,
+                    exchange: resolvedExchange,
+                    type: isCrypto ? 'crypto' : 'stock',
+                    session: isCrypto ? '24x7' : (exchangeSessions[resolvedExchange] || exchangeSessions['DEFAULT']),
+                    timezone: 'Etc/UTC',
+                    minmov: 1,
+                    pricescale: guessPriceScale(priceValue),
+                    has_intraday: true,
+                    has_daily: true,
+                    has_weekly_and_monthly: true,
+                    supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
+                    currency_code: price.currency,
+                };
+            }
         }
-      }
-    } catch (error) {
-      console.error(`[Symbols] Yahoo error for ${ticker}:`, error);
+    } catch (e) {
+        console.error(`[Symbols] Yahoo error for ${ticker}:`, e);
     }
-  }
+    return null;
+  };
+
+  // Run both in parallel and pick the first successful result
+  const results = await Promise.all([tryFinnhub(), tryYahoo()]);
+  symbolInfo = results.find(r => r !== null);
 
   // 3️⃣ Default fallback
   if (!symbolInfo) {

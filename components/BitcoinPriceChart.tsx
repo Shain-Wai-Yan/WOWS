@@ -3,7 +3,11 @@
 import { useState, useEffect } from 'react';
 import TradingViewWidget from "@/components/TradingViewWidget";
 
-const BitcoinPriceChart = () => {
+interface BitcoinPriceChartProps {
+  height?: number;
+}
+
+const BitcoinPriceChart = ({ height = 700 }: BitcoinPriceChartProps) => {
   const [price, setPrice] = useState<string | null>(null);
   const [change24h, setChange24h] = useState<number | null>(null);
   const [logoUrl, setLogoUrl] = useState<string>('');
@@ -12,12 +16,13 @@ const BitcoinPriceChart = () => {
   useEffect(() => {
     const fetchBitcoinData = async () => {
       try {
-        const response = await fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin');
+        const response = await fetch('/api/tradingview/quote?symbol=BTC');
         const data = await response.json();
-        if (data && data.length > 0) {
-          setPrice(data[0].current_price.toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
-          setChange24h(data[0].price_change_percentage_24h);
-          setLogoUrl(data[0].image);
+        if (data && !data.s) {
+          setPrice(data.price?.toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
+          setChange24h(data.changePercent);
+          // Use a more reliable logo source or fallback
+          setLogoUrl('https://cryptologos.cc/logos/bitcoin-btc-logo.png');
         }
       } catch (error) {
         console.error('Error fetching Bitcoin data:', error);
@@ -51,7 +56,10 @@ const BitcoinPriceChart = () => {
   };
 
   return (
-    <div className="bg-[#131722] rounded-2xl overflow-hidden border border-white/5 flex flex-col h-full w-full">
+    <div 
+      className="bg-[#131722] rounded-2xl overflow-hidden border border-white/5 flex flex-col w-full"
+      style={{ height: `${height + 100}px` }} // Add space for the header
+    >
       {/* Header Section */}
       <div className="p-6 border-b border-white/5 bg-[#0F1419] flex-shrink-0">
         <div className="flex items-center justify-between">
@@ -81,7 +89,7 @@ const BitcoinPriceChart = () => {
           scriptUrl={scriptUrl}
           config={config}
           containerId="bitcoin_price_chart_container"
-          className="h-[550px] w-full" // Explicit height as found in your working file
+          height={height}
         />
       </div>
     </div>

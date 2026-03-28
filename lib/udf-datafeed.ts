@@ -1,14 +1,20 @@
 export class UDFDatafeed {
   private baseUrl: string;
+  private symbolCache: Map<string, any> = new Map();
+  private historyCache: Map<string, any[]> = new Map();
+  private subscriptions: Map<string, {
+    symbolInfo: any;
+    resolution: string;
+    lastBar: any;
+    listener: (bar: any) => void;
+    interval: NodeJS.Timeout;
+  }> = new Map();
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
   }
 
   private normalizeSymbol(symbolName: string): string {
-    if (symbolName.includes(':')) {
-      return symbolName;
-    }
     return symbolName;
   }
 
@@ -31,81 +37,46 @@ export class UDFDatafeed {
     };
     
     const suffixes = Object.keys(suffixMap).sort((a, b) => b.length - a.length);
-    
     for (const suffix of suffixes) {
-      if (s.endsWith(suffix)) {
-        return suffixMap[suffix];
-      }
+      if (s.endsWith(suffix)) return suffixMap[suffix];
     }
     
+    if (s.includes('USDT') || s.includes('BTC') || s.includes('ETH')) return 'BINANCE';
     return 'NASDAQ';
   }
 
   onReady = (callback: (config: any) => void) => {
-    console.log('[UDF] onReady called');
     fetch(`${this.baseUrl}/config`)
       .then((res) => res.json())
-      .then((config) => {
-        console.log('[UDF] Config loaded:', config);
-        callback(config);
-      })
-      .catch((e) => {
-        console.error('[UDF] Config error:', e);
-        callback({
-          supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-          supports_search: true,
-          supports_group_request: false,
-          supports_marks: false,
-          supports_time: true,
-        });
-      });
+      .then((config) => callback(config))
+      .catch(() => callback({
+        supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
+        supports_search: true,
+        supports_group_request: false,
+        supports_marks: false,
+        supports_time: true,
+      }));
   };
 
-  searchSymbols = (
-    userInput: string,
-    exchange: string,
-    symbolType: string,
-    onResultReadyCallback: (results: any[]) => void
-  ) => {
-    console.log('[UDF] searchSymbols:', userInput, 'exchange:', exchange);
-    
-    if (!userInput) {
-      onResultReadyCallback([]);
-      return;
-    }
-
+  searchSymbols = (userInput: string, exchange: string, symbolType: string, onResultReadyCallback: (results: any[]) => void) => {
+    if (!userInput) return onResultReadyCallback([]);
     fetch(`${this.baseUrl}/search?query=${encodeURIComponent(userInput)}&limit=30`)
       .then((res) => res.json())
-      .then((results) => {
-        console.log('[UDF] Search results:', results.length);
-        onResultReadyCallback(results);
-      })
-      .catch((e) => {
-        console.error('[UDF] Search error:', e);
-        onResultReadyCallback([]);
-      });
+      .then((results) => onResultReadyCallback(results))
+      .catch(() => onResultReadyCallback([]));
   };
 
-  resolveSymbol = (
-    symbolName: string,
-    onSymbolResolvedCallback: (symbolInfo: any) => void,
-    onResolveErrorCallback: (reason: string) => void
-  ) => {
-    console.log('[UDF] resolveSymbol:', symbolName);
+  resolveSymbol = (symbolName: string, onSymbolResolvedCallback: (symbolInfo: any) => void, onResolveErrorCallback: (reason: string) => void) => {
+    const decodedSymbol = decodeURIComponent(symbolName);
     
-    let decodedSymbol = decodeURIComponent(symbolName);
-    console.log('[UDF] Decoded:', decodedSymbol);
-    
-    const normalizedSymbol = this.normalizeSymbol(decodedSymbol);
-    console.log('[UDF] Normalized:', normalizedSymbol);
-    
-    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(normalizedSymbol)}`)
+    if (this.symbolCache.has(decodedSymbol)) {
+      return onSymbolResolvedCallback(this.symbolCache.get(decodedSymbol));
+    }
+
+    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol)}`)
       .then((res) => res.json())
       .then((symbolInfo) => {
-        console.log('[UDF] Symbol info:', symbolInfo);
-
         const exchange = symbolInfo.exchange || this.extractExchangeFromSymbol(decodedSymbol);
-
         const info = {
           name: symbolInfo.name || decodedSymbol,
           ticker: decodedSymbol,
@@ -116,90 +87,93 @@ export class UDFDatafeed {
           timezone: symbolInfo.timezone || 'Etc/UTC',
           minmov: symbolInfo.minmov || 1,
           pricescale: symbolInfo.pricescale || 100,
-          has_intraday: symbolInfo.has_intraday !== false,
-          has_daily: symbolInfo.has_daily !== false,
-          has_weekly_and_monthly: symbolInfo.has_weekly_and_monthly !== false,
+          has_intraday: true,
+          has_daily: true,
+          has_weekly_and_monthly: true,
           supported_resolutions: symbolInfo.supported_resolutions || ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
           currency_code: symbolInfo.currency_code,
           logo: symbolInfo.logo,
         };
-        
-        console.log('[UDF] Resolved with exchange:', info.exchange);
+        this.symbolCache.set(decodedSymbol, info);
         onSymbolResolvedCallback(info);
       })
-      .catch((e) => {
-        console.error('[UDF] Resolve error:', e);
-        onResolveErrorCallback('Symbol not found');
-      });
+      .catch(() => onResolveErrorCallback('Symbol not found'));
   };
 
-  getBars = (
-    symbolInfo: any,
-    resolution: string,
-    periodParams: any,
-    onHistoryCallback: (bars: any[], meta: any) => void,
-    onErrorCallback: (reason: string) => void
-  ) => {
+  getBars = (symbolInfo: any, resolution: string, periodParams: any, onHistoryCallback: (bars: any[], meta: any) => void, onErrorCallback: (reason: string) => void) => {
     const { from, to, firstDataRequest } = periodParams;
-    
-    let apiSymbol = symbolInfo.ticker || symbolInfo.name;
-    apiSymbol = decodeURIComponent(apiSymbol);
-    
-    console.log('[UDF] getBars:', {
-      symbol: apiSymbol, 
-      resolution,
-      from,
-      to,
-      firstDataRequest,
-    });
+    const apiSymbol = symbolInfo.ticker || symbolInfo.name;
+    const cacheKey = `${apiSymbol}-${resolution}-${from}-${to}`;
+
+    if (this.historyCache.has(cacheKey) && !firstDataRequest) {
+      const cachedBars = this.historyCache.get(cacheKey)!;
+      return onHistoryCallback(cachedBars, { noData: cachedBars.length === 0 });
+    }
 
     const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(apiSymbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
-    console.log('[UDF] Fetching:', url);
-
+    
     fetch(url)
       .then((res) => res.json())
       .then((data) => {
-        console.log('[UDF] History data:', data.s, data.t?.length || 0, 'bars');
-        
-        if (data.s === 'ok' && data.t && data.o && data.c) {
-          const bars = [];
-          for (let i = 0; i < data.t.length; i++) {
-            bars.push({
-              time: data.t[i] * 1000,
-              open: data.o[i],
-              high: data.h[i],
-              low: data.l[i],
-              close: data.c[i],
-              volume: data.v[i],
-            });
-          }
-          console.log('[UDF] Formatted:', bars.length, 'bars');
+        if (data.s === 'ok' && data.t) {
+          const bars = data.t.map((t: number, i: number) => ({
+            time: t * 1000,
+            open: data.o[i],
+            high: data.h[i],
+            low: data.l[i],
+            close: data.c[i],
+            volume: data.v[i],
+          }));
+          this.historyCache.set(cacheKey, bars);
           onHistoryCallback(bars, { noData: bars.length === 0 });
-        } else if (data.s === 'no_data' || !data.t) {
-          console.log('[UDF] No data available');
-          onHistoryCallback([], { noData: true });
         } else {
-          console.error('[UDF] Error response:', data);
-          onErrorCallback('Error fetching history');
+          onHistoryCallback([], { noData: true });
         }
       })
-      .catch((e) => {
-        console.error('[UDF] Fetch error:', e);
-        onErrorCallback(e.message);
-      });
+      .catch((e) => onErrorCallback(e.message));
   };
 
-  subscribeBars = (
-    symbolInfo: any,
-    resolution: string,
-    onRealtimeCallback: (bar: any) => void,
-    subscriberUID: string,
-    onResetCacheNeededCallback: () => void
-  ) => {
-    console.log('[UDF] subscribeBars:', symbolInfo.name);
+  subscribeBars = (symbolInfo: any, resolution: string, onRealtimeCallback: (bar: any) => void, subscriberUID: string) => {
+    if (this.subscriptions.has(subscriberUID)) return;
+
+    const interval = setInterval(() => {
+      const to = Math.floor(Date.now() / 1000);
+      const from = to - 3600; // Last hour
+      const apiSymbol = symbolInfo.ticker || symbolInfo.name;
+      const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(apiSymbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
+
+      fetch(url)
+        .then(res => res.json())
+        .then(data => {
+          if (data.s === 'ok' && data.t && data.t.length > 0) {
+            const lastIdx = data.t.length - 1;
+            const bar = {
+              time: data.t[lastIdx] * 1000,
+              open: data.o[lastIdx],
+              high: data.h[lastIdx],
+              low: data.l[lastIdx],
+              close: data.c[lastIdx],
+              volume: data.v[lastIdx],
+            };
+            onRealtimeCallback(bar);
+          }
+        }).catch(() => {});
+    }, 15000);
+
+    this.subscriptions.set(subscriberUID, {
+      symbolInfo,
+      resolution,
+      lastBar: null,
+      listener: onRealtimeCallback,
+      interval
+    });
   };
 
   unsubscribeBars = (subscriberUID: string) => {
-    console.log('[UDF] unsubscribeBars');
+    const sub = this.subscriptions.get(subscriberUID);
+    if (sub) {
+      clearInterval(sub.interval);
+      this.subscriptions.delete(subscriberUID);
+    }
   };
 }

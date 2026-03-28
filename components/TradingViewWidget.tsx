@@ -23,26 +23,38 @@ const ZOOMED_OUT_CONFIG = {
     "hide_top_toolbar": true, 
 };
 
-const TradingViewWidget = ({ 
+export default function TradingViewWidget({ 
     title, 
     scriptUrl, 
     config, 
-    height = 600, 
+    height, 
     className,
-    containerId = "tradingview-widget-container" 
-}: TradingViewWidgetProps) => {
-    const containerRef = useTradingViewWidget(scriptUrl, config, height);
+    containerId 
+}: TradingViewWidgetProps) {
+    const id = React.useId();
+    // Determine if this is an Advanced Chart (which requires an explicit container height for autosize)
+    const isAdvancedChart = React.useMemo(() => 
+        scriptUrl?.includes('charting_library') || scriptUrl?.includes('tv.js'), 
+    [scriptUrl]);
+
+    // Ensure we have a consistent ID between server and client
+    const uniqueId = containerId || `tv-widget-${id.replace(/:/g, '')}`;
+
+    const containerRef = useTradingViewWidget(scriptUrl, config, height, uniqueId);
 
     return (
-        <div className="w-full">
+        <div 
+            className={cn("w-full", className)} 
+            style={(height && isAdvancedChart) ? { height: `${height}px` } : undefined}
+        >
             {title && <h3 className="font-semibold text-2xl text-gray-100 mb-5">{title}</h3>}
             <div 
-                className={cn('tradingview-widget-container', className)} 
+                id={uniqueId}
+                className={cn("tradingview-widget-container w-full", isAdvancedChart ? "h-full" : "")} 
                 ref={containerRef}
             >
                 <div 
-                    className="tradingview-widget-container__widget" 
-                    style={{ height: `${height}px`, width: "100%" }} 
+                    className={cn("tradingview-widget-container__widget w-full", isAdvancedChart ? "h-full" : "")} 
                 />
             </div>
             {/* Attribution link under widget */}
@@ -51,7 +63,4 @@ const TradingViewWidget = ({
             </div>
         </div>
     );
-};
-
-
-export default memo(TradingViewWidget);
+}

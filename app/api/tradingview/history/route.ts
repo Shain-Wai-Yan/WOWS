@@ -464,22 +464,28 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   let bars: BarData[] = [];
 
-  // Waterfall: Crypto → Stocks
-  // Binance doesn't require API key for public klines endpoint
+  // Waterfall/Parallel: Crypto → Stocks
   if (isCrypto) {
     bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
-  }
+  } else {
+    // For stocks, try Polygon, Finnhub, and Yahoo in parallel for maximum speed
+    const yahooTicker = ticker.endsWith('USDT') ? `${ticker.slice(0, -4)}-USD` : ticker;
+    
+    const providers = [];
+    if (POLYGON) providers.push(fetchFromPolygon(ticker, mapped, from, to, POLYGON));
+    if (FINNHUB) providers.push(fetchFromFinnhub(ticker, mapped, from, to, FINNHUB));
+    // Yahoo is free and reliable, try it in parallel too
+    providers.push(fetchFromYahoo(yahooTicker, mapped, from, to));
 
-  if (bars.length === 0 && POLYGON) {
-    bars = await fetchFromPolygon(ticker, mapped, from, to, POLYGON);
-  }
-
-  if (bars.length === 0 && FINNHUB) {
-    bars = await fetchFromFinnhub(ticker, mapped, from, to, FINNHUB);
+    if (providers.length > 0) {
+      const results = await Promise.all(providers);
+      // Pick the first one that returned data
+      bars = results.find(b => b.length > 0) || [];
+    }
   }
 
   if (bars.length === 0) {
-    // Yahoo doesn't need API key
+    // Final fallback to Yahoo
     const yahooTicker = ticker.endsWith('USDT')
       ? `${ticker.slice(0, -4)}-USD`
       : ticker;

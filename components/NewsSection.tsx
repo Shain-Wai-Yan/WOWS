@@ -31,6 +31,12 @@ function formatTimeAgo(timestamp: number): string {
 }
 
 export default function NewsSection({ articles }: NewsSectionProps) {
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
   if (!articles || articles.length === 0) {
     return (
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
@@ -120,7 +126,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                 <div className="flex items-center justify-between pt-3 border-t border-zinc-700/30">
                   <div className="flex items-center gap-1.5 text-xs text-zinc-500">
                     <Clock className="h-3 w-3" />
-                    <span>{formatTimeAgo(article.datetime)}</span>
+                    <span>{mounted ? formatTimeAgo(article.datetime) : '...'}</span>
                   </div>
                   
                   <div className="flex items-center gap-1.5 text-xs text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">

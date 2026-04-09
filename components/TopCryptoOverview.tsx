@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { motion, AnimatePresence, Variants } from 'framer-motion';
 
 interface CryptoData {
   id: string;
@@ -59,132 +60,175 @@ const TopCryptoOverview = () => {
     return `$${num.toFixed(2)}`;
   };
 
+  const containerVariants: Variants = {
+    hidden: { opacity: 0 },
+    show: {
+      opacity: 1,
+      transition: { staggerChildren: 0.05 }
+    }
+  };
+
+  const itemVariants: Variants = {
+    hidden: { opacity: 0, x: -20 },
+    show: { opacity: 1, x: 0, transition: { type: 'spring', stiffness: 300, damping: 24 } }
+  };
+
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0">
       {/* Tabs */}
-      <div className="flex gap-2 px-4 pt-4 border-b border-white/5">
-        <button
-          onClick={() => setActiveTab('top10')}
-          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
-            activeTab === 'top10'
-              ? 'bg-blue-600 text-white'
-              : 'text-gray-400 hover:text-gray-300'
-          }`}
-        >
-          Top 10
-        </button>
-        <button
-          onClick={() => setActiveTab('stats')}
-          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
-            activeTab === 'stats'
-              ? 'bg-blue-600 text-white'
-              : 'text-gray-400 hover:text-gray-300'
-          }`}
-        >
-          Analytics
-        </button>
+      <div className="flex gap-1 px-3 pt-3 border-b border-white/5 bg-[#0F1419] shrink-0">
+        {(['top10', 'stats'] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`relative px-3 py-2 text-xs sm:text-sm font-medium transition-colors rounded-t-lg ${
+              activeTab === tab ? 'text-white' : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            {activeTab === tab && (
+              <motion.div
+                layoutId="active-tab-crypto"
+                className="absolute inset-0 bg-zinc-800/50 rounded-t-lg z-0 border-b-2 border-blue-500"
+                transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+              />
+            )}
+            <span className="relative z-10">{tab === 'top10' ? 'Top 10' : 'Analytics'}</span>
+          </button>
+        ))}
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-hidden flex flex-col">
+      <div className="flex-1 overflow-hidden flex flex-col min-h-0">
         {activeTab === 'top10' ? (
           loading ? (
-            <div className="flex items-center justify-center h-full text-gray-400">
-              Loading...
+            <div className="flex items-center justify-center flex-1 text-gray-400">
+              <div className="h-4 w-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
             </div>
           ) : (
-            <div className="overflow-y-auto p-4" style={{ maxHeight: 'calc(100% - 0px)', height: '100%' }}>
-              <div className="space-y-2">
+            <div className="overflow-y-auto hide-scroll p-3 sm:p-4 flex-1">
+              <motion.div
+                variants={containerVariants}
+                initial="hidden"
+                animate="show"
+                className="space-y-2"
+              >
                 {cryptos.map((crypto, index) => (
-                  <div key={crypto.id} className="bg-[#0F1419] rounded-lg p-3 hover:bg-[#1a1f2e] transition-colors">
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-gray-500 w-6">{index + 1}</span>
-                        <img src={crypto.image || "/placeholder.svg"} alt={crypto.name} className="w-6 h-6 rounded-full" />
-                        <div>
-                          <p className="text-sm font-semibold text-white">{crypto.symbol.toUpperCase()}</p>
-                          <p className="text-xs text-gray-500">{crypto.name}</p>
+                  <motion.div
+                    variants={itemVariants}
+                    key={crypto.id}
+                    className="bg-[#0F1419] rounded-xl p-3 hover:bg-[#1a1f2e] transition-colors border border-white/5 group"
+                  >
+                    {/* Top row: rank + coin + badge */}
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-gray-600 w-4 shrink-0">{index + 1}</span>
+                        <img
+                          src={crypto.image}
+                          alt={crypto.name}
+                          className="w-7 h-7 rounded-full shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-white group-hover:text-blue-400 transition-colors leading-tight">
+                            {crypto.symbol.toUpperCase()}
+                          </p>
+                          <p className="text-xs text-gray-500 truncate">{crypto.name}</p>
                         </div>
                       </div>
-                      <div className={`text-xs font-semibold ${
-                        crypto.price_change_percentage_24h >= 0 ? 'text-green-400' : 'text-red-400'
+                      <div className={`text-xs font-bold px-2 py-0.5 rounded-md shrink-0 ml-2 ${
+                        crypto.price_change_percentage_24h >= 0
+                          ? 'bg-green-500/10 text-green-400'
+                          : 'bg-red-500/10 text-red-400'
                       }`}>
                         {crypto.price_change_percentage_24h >= 0 ? '+' : ''}
                         {crypto.price_change_percentage_24h.toFixed(2)}%
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                    {/* Bottom row: price + market cap */}
+                    <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/5">
                       <div>
-                        <p className="text-gray-500">Price</p>
-                        <p className="text-white font-semibold">${crypto.current_price.toFixed(2)}</p>
+                        <p className="text-gray-500 mb-0.5">Price</p>
+                        <p className="text-white font-medium">
+                          ${crypto.current_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}
+                        </p>
                       </div>
-                      <div>
-                        <p className="text-gray-500">Market Cap</p>
-                        <p className="text-white font-semibold">{formatNumber(crypto.market_cap)}</p>
+                      <div className="text-right">
+                        <p className="text-gray-500 mb-0.5">Mkt Cap</p>
+                        <p className="text-white font-medium">{formatNumber(crypto.market_cap)}</p>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
-              </div>
+              </motion.div>
             </div>
           )
         ) : (
-          <div className="overflow-y-auto flex-1 p-4">
-            <div className="space-y-3">
-              <div className="bg-[#0F1419] rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-1">Total Top 10 Market Cap</p>
-                <p className="text-lg font-bold text-white">
+          <div className="overflow-y-auto flex-1 p-4 hide-scroll">
+            <motion.div 
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-3"
+            >
+              <div className="bg-[#0F1419] rounded-lg p-4 border border-white/5 glass-panel">
+                <p className="text-xs text-gray-400 mb-1 font-medium">Total Top 10 Market Cap</p>
+                <p className="text-2xl font-bold text-white glow-text">
                   {formatNumber(cryptos.reduce((sum, c) => sum + (c.market_cap || 0), 0))}
                 </p>
-                <p className="text-xs text-green-400 mt-1">
+                <p className="text-xs text-green-400 mt-2 flex items-center gap-1">
+                  <span className="live-indicator inline-block mr-1"></span>
                   Avg Change: {(cryptos.reduce((sum, c) => sum + c.price_change_percentage_24h, 0) / cryptos.length).toFixed(2)}%
                 </p>
               </div>
 
-              <div className="bg-[#0F1419] rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-1">Total 24h Volume</p>
+              <div className="bg-[#0F1419] rounded-lg p-4 border border-white/5 glass-panel">
+                <p className="text-xs text-gray-400 mb-1 font-medium">Total 24h Volume</p>
                 <p className="text-lg font-bold text-white">
                   {formatNumber(cryptos.reduce((sum, c) => sum + (c.total_volume || 0), 0))}
                 </p>
               </div>
 
-              <div className="bg-[#0F1419] rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-1">Avg Circulating Supply</p>
+              <div className="bg-[#0F1419] rounded-lg p-4 border border-white/5 glass-panel">
+                <p className="text-xs text-gray-400 mb-1 font-medium">Avg Circulating Supply</p>
                 <p className="text-lg font-bold text-white">
                   {(cryptos.reduce((sum, c) => sum + (c.circulating_supply || 0), 0) / cryptos.length).toFixed(0)}
                 </p>
               </div>
 
-              <div className="bg-[#0F1419] rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-2">Top Gainers</p>
-                <div className="space-y-1">
+              <div className="bg-[#0F1419] rounded-lg p-4 border border-white/5 glass-panel">
+                <p className="text-xs text-gray-400 mb-3 font-medium">Top Gainers</p>
+                <div className="space-y-2">
                   {[...cryptos]
                     .sort((a, b) => b.price_change_percentage_24h - a.price_change_percentage_24h)
                     .slice(0, 3)
                     .map((crypto) => (
-                      <div key={crypto.id} className="flex justify-between text-xs">
-                        <span className="text-white">{crypto.symbol.toUpperCase()}</span>
-                        <span className="text-green-400 font-semibold">+{crypto.price_change_percentage_24h.toFixed(2)}%</span>
+                      <div key={crypto.id} className="flex justify-between items-center text-xs">
+                        <div className="flex items-center gap-2">
+                           <img src={crypto.image} className="w-4 h-4 rounded-full" alt={crypto.symbol} />
+                           <span className="text-white font-bold">{crypto.symbol.toUpperCase()}</span>
+                        </div>
+                        <span className="text-green-400 font-bold bg-green-500/10 px-2 py-0.5 rounded">+{crypto.price_change_percentage_24h.toFixed(2)}%</span>
                       </div>
                     ))}
                 </div>
               </div>
 
-              <div className="bg-[#0F1419] rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-2">Top Losers</p>
-                <div className="space-y-1">
+              <div className="bg-[#0F1419] rounded-lg p-4 border border-white/5 glass-panel">
+                <p className="text-xs text-gray-400 mb-3 font-medium">Top Losers</p>
+                <div className="space-y-2">
                   {[...cryptos]
                     .sort((a, b) => a.price_change_percentage_24h - b.price_change_percentage_24h)
                     .slice(0, 3)
                     .map((crypto) => (
-                      <div key={crypto.id} className="flex justify-between text-xs">
-                        <span className="text-white">{crypto.symbol.toUpperCase()}</span>
-                        <span className="text-red-400 font-semibold">{crypto.price_change_percentage_24h.toFixed(2)}%</span>
+                      <div key={crypto.id} className="flex justify-between items-center text-xs">
+                        <div className="flex items-center gap-2">
+                           <img src={crypto.image} className="w-4 h-4 rounded-full" alt={crypto.symbol} />
+                           <span className="text-white font-bold">{crypto.symbol.toUpperCase()}</span>
+                        </div>
+                        <span className="text-red-400 font-bold bg-red-500/10 px-2 py-0.5 rounded">{crypto.price_change_percentage_24h.toFixed(2)}%</span>
                       </div>
                   ))}
               </div>
             </div>
-            </div>
+            </motion.div>
           </div>
         )}
       </div>

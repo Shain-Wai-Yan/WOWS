@@ -1,6 +1,6 @@
 'use client';
 
-import React, { memo } from 'react';
+import React from 'react';
 import useTradingViewWidget from "@/hooks/useTradingViewWidget";
 import { cn } from "@/lib/utils";
 
@@ -10,18 +10,11 @@ interface TradingViewWidgetProps {
     config: Record<string, unknown>;
     height?: number;
     className?: string;
-    containerId?: string; // Added for unique targeting
+    /** Pass a stable, unique ID to target this widget container */
+    containerId?: string;
+    /** If true, hides the "Powered by TradingView" attribution below the chart */
+    hideAttribution?: boolean;
 }
-
-// Change your default config to this for the "Old Time" look
-const ZOOMED_OUT_CONFIG = {
-    // ... your other settings
-    "range": "ALL",       // This is the "magic" for the zoomed out look
-    "interval": "W",      // Using Weekly candles makes the zoom look more compressed
-    "autosize": true,
-    "allow_symbol_change": true,
-    "hide_top_toolbar": true, 
-};
 
 export default function TradingViewWidget({ 
     title, 
@@ -29,15 +22,17 @@ export default function TradingViewWidget({
     config, 
     height, 
     className,
-    containerId 
+    containerId,
+    hideAttribution = false,
 }: TradingViewWidgetProps) {
     const id = React.useId();
-    // Determine if this is an Advanced Chart (which requires an explicit container height for autosize)
+
+    // Advanced charting library requires explicit container height for autosize
     const isAdvancedChart = React.useMemo(() => 
         scriptUrl?.includes('charting_library') || scriptUrl?.includes('tv.js'), 
     [scriptUrl]);
 
-    // Ensure we have a consistent ID between server and client
+    // Ensure a consistent ID between server and client renders
     const uniqueId = containerId || `tv-widget-${id.replace(/:/g, '')}`;
 
     const containerRef = useTradingViewWidget(scriptUrl, config, height, uniqueId);
@@ -47,20 +42,31 @@ export default function TradingViewWidget({
             className={cn("w-full", className)} 
             style={(height && isAdvancedChart) ? { height: `${height}px` } : undefined}
         >
-            {title && <h3 className="font-semibold text-2xl text-gray-100 mb-5">{title}</h3>}
+            {title && (
+                <h3 className="font-semibold text-xl text-gray-100 mb-4 px-1">{title}</h3>
+            )}
             <div 
                 id={uniqueId}
-                className={cn("tradingview-widget-container w-full", isAdvancedChart ? "h-full" : "")} 
+                className="tradingview-widget-container w-full h-full" 
                 ref={containerRef}
             >
-                <div 
-                    className={cn("tradingview-widget-container__widget w-full", isAdvancedChart ? "h-full" : "")} 
-                />
+                <div className="tradingview-widget-container__widget w-full h-full" />
             </div>
-            {/* Attribution link under widget */}
-            <div className="tradingview-attribution text-gray-400 text-sm mt-2">
-                Powered by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-yellow-500 hover:underline">TradingView</a>
-            </div>
+
+            {/* Attribution — hidden when the parent component provides its own */}
+            {!hideAttribution && (
+                <div className="tradingview-attribution text-gray-500 text-[11px] mt-1.5 text-right px-1">
+                    Powered by{' '}
+                    <a
+                        href="https://www.tradingview.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-yellow-500/80 hover:text-yellow-400 transition-colors"
+                    >
+                        TradingView
+                    </a>
+                </div>
+            )}
         </div>
     );
 }

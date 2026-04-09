@@ -63,13 +63,16 @@ const useTradingViewWidget = (
           // For charting_library, use TradingView.widget from the advanced library
           if ((window as any).TradingView && (window as any).TradingView.widget) {
             try {
-              // For the advanced charting library, DON'T pass container_id string
-              // Instead, pass the element and library_path
+              const useAutosize = config.autosize === true;
+
               const widgetConfig: any = {
                 ...config,
-                container: elementInDOM, // Pass the actual element instead of container_id
-                height: height || 600,
-                width: '100%',
+                container: elementInDOM,
+                // Only set pixel dimensions when NOT using autosize
+                ...(useAutosize
+                  ? { autosize: true }
+                  : { height: height || 600, width: '100%', autosize: false }
+                ),
               };
 
               // Remove container_id if it exists to avoid conflicts
@@ -79,28 +82,26 @@ const useTradingViewWidget = (
               if ((config as any).datafeedUrl) {
                 try {
                   widgetConfig.datafeed = new UDFDatafeed((config as any).datafeedUrl);
-                  console.log('[TradingView] UDF Datafeed created');
                 } catch (e) {
                   console.error('Failed to create UDF datafeed:', e);
                 }
               }
-widgetConfig.overrides = {
-  ...(config.overrides || {}),
-  "mainSeriesProperties.style": config.style || 1,
-  "paneProperties.background": "#131722",
-  "paneProperties.backgroundType": "solid",
-};
 
-widgetConfig.disabled_features = [
-  ...(config.disabled_features || []),
-  "use_localstorage_for_settings",
-  "save_chart_properties_to_local_storage",
-];
-              console.log('[TradingView] Widget config (with container element):', { ...widgetConfig, container: 'HTMLElement' });
-              console.log('[TradingView] Creating widget...');
+              widgetConfig.overrides = {
+                ...(config.overrides || {}),
+                "mainSeriesProperties.style": config.style || 1,
+                "paneProperties.background": "#131722",
+                "paneProperties.backgroundType": "solid",
+              };
+
+              widgetConfig.disabled_features = [
+                ...(config.disabled_features || []),
+                "use_localstorage_for_settings",
+                "save_chart_properties_to_local_storage",
+              ];
+
               const widget = new (window as any).TradingView.widget(widgetConfig);
               widgetInstanceRef.current = widget;
-              console.log('[TradingView] Widget created successfully');
             } catch (e) {
               console.error('[TradingView] Error creating widget:', e);
               console.error('[TradingView] Error stack:', (e as any).stack);

@@ -81,9 +81,9 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                     <div className="relative p-3.5">
                       <div className="flex items-center justify-between">
                         {/* Left: Logo + Symbol & Company */}
-                        <div className="flex items-center gap-3 min-w-0 flex-shrink-0" style={{ width: '200px' }}>
+                        <div className="flex items-center gap-2 sm:gap-3 w-[50%] sm:w-[35%] min-w-0 flex-shrink-0">
                           {/* Company Logo */}
-                          <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-white flex items-center justify-center">
+                          <div className="relative h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-lg overflow-hidden bg-white flex items-center justify-center">
                            <img
                            src={`https://financialmodelingprep.com/image-stock/${stock.symbol}.png`}
                            alt={stock.symbol}
@@ -92,24 +92,24 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                           </div>
                           
                           {/* Symbol & Company */}
-                          <div className="min-w-0">
-                            <div className="font-bold text-white text-base tracking-tight group-hover:text-amber-500 transition-colors">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-white text-sm sm:text-base tracking-tight group-hover:text-amber-500 transition-colors truncate">
                               {stock.symbol}
                             </div>
-                            <div className="text-xs text-zinc-500 truncate">{stock.symbol}</div>
+                            <div className="text-[10px] sm:text-xs text-zinc-500 truncate hidden xs:block">{stock.symbol}</div>
                           </div>
                         </div>
 
                         {/* Center: Price + Change Badge */}
-                        <div className="flex items-center gap-3 flex-1 justify-center">
+                        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3 w-[50%] sm:w-auto sm:flex-1 justify-end sm:justify-center pr-8 sm:pr-0">
                           {/* Price */}
-                          <div className="text-lg font-bold text-white font-mono">
+                          <div className="text-base sm:text-lg font-bold text-white font-mono leading-none">
                             {stock.priceFormatted}
                           </div>
 
                           {/* Change Badge */}
                           <div
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold text-xs ${
+                            className={`inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-semibold text-[10px] sm:text-xs leading-none ${
                               isPositive
                                 ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                 : isNegative
@@ -117,14 +117,14 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                                 : "bg-zinc-700/30 text-zinc-400 border border-zinc-600/30"
                             }`}
                           >
-                            {isPositive && <TrendingUp className="h-3 w-3" />}
-                            {isNegative && <TrendingDown className="h-3 w-3" />}
+                            {isPositive && <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
+                            {isNegative && <TrendingDown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
                             <span className="font-mono">{stock.changeFormatted}</span>
                           </div>
                         </div>
 
-                        {/* Right: Market Cap */}
-                        <div className="text-right pr-12 flex-shrink-0" style={{ width: '150px' }}>
+                        {/* Right: Market Cap (Hidden on Mobile) */}
+                        <div className="hidden sm:block text-right pr-12 w-[25%] flex-shrink-0">
                           <div className="text-xs text-zinc-500 mb-0.5">Market Cap</div>
                           <div className="text-sm font-mono font-semibold text-zinc-300">
                             {stock.marketCap}
@@ -144,7 +144,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                     symbol={stock.symbol}
                     company={stock.company}
                     isInWatchlist={true}
-                    showIcon={true}
+                    showTrashIcon={true}
                   />
                 </div>
               </div>

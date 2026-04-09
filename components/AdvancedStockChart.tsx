@@ -1,16 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useMemo } from "react";
+import { useEffect, useRef, useMemo, useState } from "react";
 import { UDFDatafeed } from "@/lib/udf-datafeed";
 
-// ============================================
-// CONFIGURATION - EASILY TWEAKABLE SETTINGS
-// ============================================
-// Chart Types: 1=Candles, 2=Line, 3=Area, 4=Baseline, 5=Renko, 6=Bars
-// Volume Indicator: Set to true to show red/green volume bars at bottom
-// Theme: "dark" or "light"
+// ── Config ──────────────────────────────────────────────────────────────────
 const CHART_CONFIG = {
-  VOLUME_INDICATOR_ENABLED: true, // Enable red/green volume bars
+  VOLUME_INDICATOR_ENABLED: true,
   THEME: "dark",
   BACKGROUND_COLOR: "#131722",
   TEXT_COLOR: "#ccc",
@@ -18,16 +13,20 @@ const CHART_CONFIG = {
 
 interface AdvancedStockChartProps {
   symbol: string;
+  /** Fixed pixel height. If omitted the chart fills its container via CSS. */
   height?: number;
-  style?: number; // Chart type: 1=candle, 2=line, 3=area, 4=baseline, 5=renko, 6=bars
+  style?: number; // 1=candle, 2=line, 3=area, 4=baseline, 5=renko, 6=bars
   containerId?: string;
+  /** Label shown in the card header, e.g. "Candlestick" */
+  label?: string;
+  className?: string;
 }
 
-// Singleton library loading
+// ── Singleton library loader ─────────────────────────────────────────────────
 let isLibraryLoaded = false;
 let libraryLoadPromise: Promise<void> | null = null;
 
-const loadChartingLibrary = async (): Promise<void> => {
+const loadChartingLibrary = (): Promise<void> => {
   if (isLibraryLoaded) return Promise.resolve();
   if (libraryLoadPromise) return libraryLoadPromise;
 
@@ -35,82 +34,56 @@ const loadChartingLibrary = async (): Promise<void> => {
     const script = document.createElement("script");
     script.src = "/charting_library/charting_library.standalone.js";
     script.async = true;
-    script.type = "text/javascript";
-    
-    script.onload = () => {
-      isLibraryLoaded = true;
-      resolve();
-    };
-    
-    script.onerror = () => {
-      libraryLoadPromise = null;
-      reject(new Error("Failed to load TradingView library"));
-    };
-    
+    script.onload = () => { isLibraryLoaded = true; resolve(); };
+    script.onerror = () => { libraryLoadPromise = null; reject(new Error("Failed to load TradingView library")); };
     document.head.appendChild(script);
   });
 
   return libraryLoadPromise;
 };
 
+// ── Component ────────────────────────────────────────────────────────────────
 const AdvancedStockChart = ({
   symbol,
-  height = 700,
+  height,        // optional — if omitted, chart fills CSS height of wrapper
   style = 1,
   containerId,
+  label,
+  className = "",
 }: AdvancedStockChartProps) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const widgetRef = useRef<any>(null);
-  const chartReadyRef = useRef<boolean>(false);
-  const readyCallbackRef = useRef<any>(null);
-  
-  const stableContainerId = useMemo(() => {
-    return containerId || `tv_chart_${Math.random().toString(36).substring(2, 9)}_${Date.now()}`;
-  }, [containerId]);
+  const containerRef   = useRef<HTMLDivElement>(null);
+  const widgetRef      = useRef<any>(null);
+  const chartReadyRef  = useRef<boolean>(false);
+  const [loaded, setLoaded] = useState(false);
+
+  const stableContainerId = useMemo(
+    () => containerId || `tv_chart_${Math.random().toString(36).substring(2, 9)}`,
+    [containerId],
+  );
 
   useEffect(() => {
     let isMounted = true;
-    let retryCount = 0;
-    const maxRetries = 5;
 
-    const applyChartStyle = () => {
+    const applyStyle = () => {
       if (!widgetRef.current || !chartReadyRef.current) return;
-
       try {
-        const widget = widgetRef.current;
-        
-        if (typeof widget.chart === "function") {
-          const chart = widget.chart();
-          
-          if (chart && typeof chart.setChartType === "function") {
-            chart.setChartType(style);
-          }
-        }
-      } catch (error) {
-        console.error("Error applying chart style:", error);
-      }
+        const chart = widgetRef.current.chart?.();
+        if (chart && typeof chart.setChartType === "function") chart.setChartType(style);
+      } catch { /* silent */ }
     };
 
-
-    const initializeChart = async () => {
+    const init = async () => {
       try {
         await loadChartingLibrary();
         if (!isMounted || !containerRef.current) return;
 
         const container = containerRef.current;
 
-        // Clean previous widget
+        // Clean up previous instance
         if (widgetRef.current) {
-          try {
-            if (typeof widgetRef.current.remove === "function") {
-              widgetRef.current.remove();
-            }
-          } catch (e) {
-            console.warn("Error removing widget:", e);
-          }
+          try { widgetRef.current.remove?.(); } catch { /* silent */ }
           widgetRef.current = null;
         }
-
         container.innerHTML = "";
         chartReadyRef.current = false;
 
@@ -118,31 +91,28 @@ const AdvancedStockChart = ({
           throw new Error("TradingView not available");
         }
 
-        // Create fresh datafeed for this chart
         const datafeed = new UDFDatafeed("/api/tradingview");
 
-        // Generate unique client/user IDs to force separate state
-        const uniqueClientId = `client_${stableContainerId}`;
-        const uniqueUserId = `user_${stableContainerId}`;
+        // When height prop is omitted we let autosize fill the CSS container
+        const useAutosize = height === undefined;
 
         const widgetConfig: any = {
           symbol: symbol.toUpperCase(),
           interval: "D",
-          container: container,
-          width: "100%",
-          height: height,
+          container,
           theme: "dark",
-          style: style,
-          
-          // Force unique identifiers to prevent state sharing
-          client_id: uniqueClientId,
-          user_id: uniqueUserId,
-          charts_storage_el_id: stableContainerId,
-          
-          datafeed: datafeed,
+          style,
+          datafeed,
           library_path: "/charting_library/",
-          autosize: false,
-          
+          client_id: `client_${stableContainerId}`,
+          user_id:   `user_${stableContainerId}`,
+          charts_storage_el_id: stableContainerId,
+          load_last_chart: false,
+
+          // Sizing
+          autosize: useAutosize,
+          ...(useAutosize ? {} : { width: "100%", height }),
+
           disabled_features: [
             "use_localstorage_for_settings",
             "header_saveload",
@@ -150,9 +120,7 @@ const AdvancedStockChart = ({
             "header_chart_type",
             "save_chart_properties_to_local_storage",
           ],
-          
-          load_last_chart: false,
-          
+
           overrides: {
             "mainSeriesProperties.style": style,
             "mainSeriesProperties.priceSource": "close",
@@ -162,53 +130,55 @@ const AdvancedStockChart = ({
           },
         };
 
-        widgetRef.current = new (window as any).TradingView.widget(widgetConfig);
+        const widget = new (window as any).TradingView.widget(widgetConfig);
+        widgetRef.current = widget;
 
-        if (readyCallbackRef.current) {
-          widgetRef.current.onChartReady(readyCallbackRef.current);
-        }
-      } catch (error) {
-        console.error("Chart initialization error:", error);
+        widget.onChartReady(() => {
+          if (!isMounted) return;
+          chartReadyRef.current = true;
+          setTimeout(applyStyle, 300);
+          if (isMounted) setLoaded(true);
+        });
+      } catch (e) {
+        console.error("Chart init error:", e);
       }
     };
 
-    readyCallbackRef.current = () => {
-      if (!isMounted) return;
-      
-      chartReadyRef.current = true;
-      
-      setTimeout(() => {
-        applyChartStyle();
-      }, 300);
-    };
-
-    // Initialize chart
-    initializeChart();
+    init();
 
     return () => {
       isMounted = false;
       chartReadyRef.current = false;
-      
       if (widgetRef.current) {
-        try {
-          if (typeof widgetRef.current.remove === "function") {
-            widgetRef.current.remove();
-          }
-        } catch (e) {
-          console.error("Error during cleanup:", e);
-        }
+        try { widgetRef.current.remove?.(); } catch { /* silent */ }
         widgetRef.current = null;
       }
     };
   }, [symbol, style, height, stableContainerId]);
 
   return (
-    <div 
-      ref={containerRef} 
-      style={{ height: `${height}px` }} 
-      className="w-full rounded-lg overflow-hidden bg-[#131722]"
-      data-chart-id={stableContainerId}
-    />
+    <div
+      className={`w-full rounded-xl overflow-hidden bg-[#131722] flex flex-col ${className}`}
+    >
+      {/* Optional label header */}
+      {label && (
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+          <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{label}</span>
+          {!loaded && (
+            <div className="w-3 h-3 border border-gray-500 border-t-transparent rounded-full animate-spin ml-auto" />
+          )}
+        </div>
+      )}
+
+      {/* Chart mount target */}
+      <div
+        ref={containerRef}
+        data-chart-id={stableContainerId}
+        className="w-full flex-1"
+        // Only set inline height when explicit height prop passed (non-autosize mode)
+        style={height !== undefined ? { height: `${height}px` } : { flex: "1 1 0" }}
+      />
+    </div>
   );
 };
 

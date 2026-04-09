@@ -11,6 +11,7 @@ import {
 } from "@/lib/constants";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
+import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
 
 const Home = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
@@ -19,73 +20,117 @@ const Home = async () => {
   const newsArticles = await getNews();
 
   return (
-    <div className="flex min-h-screen home-wrapper flex-col gap-8">
+    <div className="flex min-h-screen w-full flex-col gap-6 md:gap-8 bg-zinc-950 pb-20">
 
       {/* Static Bar - Top of Dashboard */}
-<section className="w-full border-b border-white/10 pb-4">
-  <TradingViewWidget
-    scriptUrl={`${scriptUrl}tickers.js`}
-    config={STATIC_TICKER_CONFIG}
-    height={76} // Set a specific height for the ticker
-  />
-</section>
-
-<section className="w-full">
-    <AdvancedChart />
-</section>
-
-      {/* Watchlist */}
-      {watchlistItems.length > 0 && (
-        <section className="w-full">
-          <WatchlistTable watchlist={watchlistItems} />
-        </section>
-      )}
-
-      {/* Market Overview + Heatmap */}
-      <section className="grid w-full gap-8 home-section">
-        <div className="md:col-span-1 xl:col-span-1">
-          <TradingViewWidget
-            title="Market Overview"
-            scriptUrl={`${scriptUrl}market-overview.js`}
-            config={MARKET_OVERVIEW_WIDGET_CONFIG}
-            height={600}
-          />
-        </div>
-
-        <div className="md:col-span-1 xl:col-span-2">
-          <TradingViewWidget
-            title="Stock Heatmap"
-            scriptUrl={`${scriptUrl}stock-heatmap.js`}
-            config={HEATMAP_WIDGET_CONFIG}
-            height={600}
-          />
-        </div>
+      <section className="w-full border-b border-white/5 pb-2 md:pb-4 shadow-[0_4px_30px_rgba(0,0,0,0.5)] bg-black/40 backdrop-blur-md sticky top-0 z-50">
+        <TradingViewWidget
+          scriptUrl={`${scriptUrl}tickers.js`}
+          config={STATIC_TICKER_CONFIG}
+          height={76}
+        />
       </section>
 
-      {/* TradingView Top Stories */}
-      <section className="grid w-full gap-8 home-section">
-        <div className="h-full md:col-span-1 xl:col-span-1">
-          <TradingViewWidget
-            scriptUrl={`${scriptUrl}timeline.js`}
-            config={TOP_STORIES_WIDGET_CONFIG}
-            height={600}
-          />
-        </div>
+      {/* Advanced Chart — full-bleed on mobile, padded on md+ */}
+      <MotionSection className="w-full px-0 md:px-6 lg:px-8 md:max-w-[1600px] md:mx-auto animate-in fade-in zoom-in duration-700">
+        <AdvancedChart />
+      </MotionSection>
 
-        <div className="h-full md:col-span-1 xl:col-span-2">
-          <TradingViewWidget
-            scriptUrl={`${scriptUrl}market-quotes.js`}
-            config={MARKET_DATA_WIDGET_CONFIG}
-            height={600}
-          />
-        </div>
-      </section>
+      <StaggerContainer 
+        className="flex flex-col gap-6 md:gap-8 px-4 md:px-6 lg:px-8 max-w-[1600px] w-full mx-auto"
+      >
 
-      {/* ✅ Finnhub News — LAST, full width */}
-      <section className="w-full">
-        <NewsSection articles={newsArticles} />
-      </section>
+        {/* Watchlist */}
+        {watchlistItems.length > 0 && (
+          <MotionSection className="w-full rounded-2xl md:border md:border-white/5 md:bg-zinc-900/20 md:p-4 glass-panel">
+            <WatchlistTable watchlist={watchlistItems} />
+          </MotionSection>
+        )}
 
+        {/* Market Overview + Heatmap — stacked on mobile, side-by-side on md+ */}
+        <MotionSection className="w-full">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
+
+            {/* Market Overview (Commodities) */}
+            <div className="md:col-span-1 flex flex-col rounded-2xl overflow-hidden glass-panel shadow-2xl border border-white/5">
+              <div className="px-4 py-3 border-b border-white/5 bg-white/[0.02] shrink-0">
+                <h2 className="text-sm font-semibold text-gray-200">Market Overview</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Commodities &amp; sectors</p>
+              </div>
+              <div className="flex-1 min-h-[420px] sm:min-h-[500px] md:min-h-[580px]">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}market-overview.js`}
+                  config={MARKET_OVERVIEW_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
+
+            {/* Stock Heatmap */}
+            <div className="md:col-span-2 flex flex-col rounded-2xl overflow-hidden glass-panel shadow-2xl border border-white/5">
+              <div className="px-4 py-3 border-b border-white/5 bg-white/[0.02] shrink-0">
+                <h2 className="text-sm font-semibold text-gray-200">Stock Heatmap</h2>
+                <p className="text-xs text-gray-500 mt-0.5">S&amp;P 500 by sector &amp; market cap</p>
+              </div>
+              <div className="flex-1 min-h-[420px] sm:min-h-[500px] md:min-h-[580px]">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}stock-heatmap.js`}
+                  config={HEATMAP_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
+
+          </div>
+        </MotionSection>
+
+        {/* TradingView Top Stories & Market Quotes — stacked on mobile, side-by-side on md+ */}
+        <MotionSection className="w-full">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
+
+            {/* Top Stories */}
+            <div className="md:col-span-1 flex flex-col rounded-2xl overflow-hidden glass-panel shadow-2xl border border-white/5">
+              <div className="px-4 py-3 border-b border-white/5 bg-white/[0.02] shrink-0">
+                <h2 className="text-sm font-semibold text-gray-200">Top Stories</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Latest market headlines</p>
+              </div>
+              <div className="flex-1 min-h-[420px] sm:min-h-[500px] md:min-h-[580px]">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}timeline.js`}
+                  config={TOP_STORIES_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
+
+            {/* Market Quotes / Commodities */}
+            <div className="md:col-span-2 flex flex-col rounded-2xl overflow-hidden glass-panel shadow-2xl border border-white/5">
+              <div className="px-4 py-3 border-b border-white/5 bg-white/[0.02] shrink-0">
+                <h2 className="text-sm font-semibold text-gray-200">Market Quotes</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Stocks, commodities &amp; financials</p>
+              </div>
+              <div className="flex-1 min-h-[420px] sm:min-h-[500px] md:min-h-[580px]">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}market-quotes.js`}
+                  config={MARKET_DATA_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
+
+          </div>
+        </MotionSection>
+
+        {/* Finnhub News — LAST, full width */}
+        <MotionSection className="w-full">
+          <NewsSection articles={newsArticles} />
+        </MotionSection>
+
+      </StaggerContainer>
     </div>
   );
 };

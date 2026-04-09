@@ -88,65 +88,136 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   const inWatchlist = await isInWatchlist(apiSymbol);
 
   return (
-    <div className="flex min-h-screen p-4 md:p-6 lg:p-8">
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full">
-        {/* Left column */}
-        <div className="flex flex-col gap-6">
+    <div className="min-h-screen bg-[#0B0E11]">
+      <div className="px-3 py-4 sm:px-5 sm:py-6 lg:px-8 lg:py-8 max-w-[1600px] mx-auto">
+
+        {/* ── Page header: symbol + watchlist button ── */}
+        <div className="flex items-center justify-between gap-3 mb-4 sm:mb-6">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight">
+              {apiSymbol}
+            </h1>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5 truncate">
+              {widgetSymbol}
+            </p>
+          </div>
+          <WatchlistButton
+            symbol={apiSymbol}
+            company={apiSymbol}
+            isInWatchlist={inWatchlist}
+          />
+        </div>
+
+        {/* ── Symbol info ticker bar ── */}
+        <div className="mb-4 sm:mb-6 rounded-xl overflow-hidden border border-white/5">
           <TradingViewWidget
             scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js"
             config={SYMBOL_INFO_WIDGET_CONFIG(widgetSymbol)}
-            height={170}
-          />
-
-          {/* IMPORTANT: AdvancedStockChart uses your UDF feed. 
-              We use apiSymbol (6758.T) here so your backend can find the data.
-          */}
-          {/* First Chart: Candles */}
-          <AdvancedStockChart
-            symbol={apiSymbol}
-            style={1}
-            height={550}
-            containerId="tv_candle_chart"
-          />
-
-          {/* Second Chart: Line/Area */}
-          <AdvancedStockChart
-            symbol={apiSymbol}
-            style={10}
-            height={550}
-            containerId="tv_baseline_chart"
+            className="h-full w-full"
+            hideAttribution
           />
         </div>
 
-        {/* Right column */}
-        <div className="flex flex-col gap-6">
-          <div className="flex items-center justify-between">
-            <WatchlistButton
-              symbol={apiSymbol}
-              company={apiSymbol}
-              isInWatchlist={inWatchlist}
-            />
+        {/* ── Main grid: charts left, analysis right ── */}
+        <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 sm:gap-6">
+
+          {/* Left: charts — full width on mobile, 3/5 on xl */}
+          <div className="xl:col-span-3 flex flex-col gap-4 sm:gap-6">
+
+            {/* Candlestick chart */}
+            <div className="rounded-xl overflow-hidden border border-white/5 bg-[#131722] flex flex-col">
+              <div className="px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  Candlestick Chart
+                </h2>
+              </div>
+              {/* Height ladder: 340px mobile → 420px sm → 520px md → 580px lg */}
+              <div className="h-[340px] sm:h-[420px] md:h-[520px] lg:h-[580px]">
+                <AdvancedStockChart
+                  symbol={apiSymbol}
+                  style={1}
+                  containerId="tv_candle_chart"
+                  className="h-full"
+                />
+              </div>
+            </div>
+
+            {/* Baseline / Area chart */}
+            <div className="rounded-xl overflow-hidden border border-white/5 bg-[#131722] flex flex-col">
+              <div className="px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  Baseline Chart
+                </h2>
+              </div>
+              <div className="h-[300px] sm:h-[380px] md:h-[460px] lg:h-[520px]">
+                <AdvancedStockChart
+                  symbol={apiSymbol}
+                  style={10}
+                  containerId="tv_baseline_chart"
+                  className="h-full"
+                />
+              </div>
+            </div>
+
           </div>
 
-          <TradingViewWidget
-            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
-            config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)}
-            height={400}
-          />
+          {/* Right: analysis widgets — full width on mobile, 2/5 on xl */}
+          <div className="xl:col-span-2 flex flex-col gap-4 sm:gap-6">
 
-          <TradingViewWidget
-            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-company-profile.js"
-            config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)}
-            height={440}
-          />
+            {/* Technical Analysis */}
+            <div className="rounded-xl overflow-hidden border border-white/5 bg-[#131722] flex flex-col">
+              <div className="px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  Technical Analysis
+                </h2>
+              </div>
+              <div className="min-h-[420px]">
+                <TradingViewWidget
+                  scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
+                  config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
 
-          <TradingViewWidget
-            scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-financials.js"
-            config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)}
-            height={800}
-          />
+            {/* Company Profile */}
+            <div className="rounded-xl overflow-hidden border border-white/5 bg-[#131722] flex flex-col">
+              <div className="px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  Company Profile
+                </h2>
+              </div>
+              <div className="min-h-[460px]">
+                <TradingViewWidget
+                  scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-company-profile.js"
+                  config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
+
+            {/* Financials */}
+            <div className="rounded-xl overflow-hidden border border-white/5 bg-[#131722] flex flex-col">
+              <div className="px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  Financials
+                </h2>
+              </div>
+              <div className="min-h-[600px] sm:min-h-[800px]">
+                <TradingViewWidget
+                  scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-financials.js"
+                  config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </div>
+            </div>
+
+          </div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

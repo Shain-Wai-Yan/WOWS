@@ -6,6 +6,28 @@ import { getAuth } from '@/lib/better-auth/auth';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '@/types/watchlist.types';
+import { getStockQuote } from '@/lib/actions/finnhub.actions';
+
+/**
+ * Returns the watchlist symbols for the currently authenticated user.
+ * Used to seed the client-side WatchlistProvider. Returns [] when logged out.
+ */
+export async function getWatchlistSymbols(): Promise<string[]> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+
+    if (!session?.user) return [];
+
+    await connectToDatabase();
+
+    const items = await Watchlist.find({ userId: session.user.id }, { symbol: 1 }).lean();
+    return items.map((i) => String(i.symbol).toUpperCase());
+  } catch (err) {
+    console.error('getWatchlistSymbols error:', err);
+    return [];
+  }
+}
 
 export async function getWatchlistSymbolsByEmail(email: string): Promise<string[]> {
   if (!email) return [];
@@ -53,9 +75,9 @@ export async function addToWatchlist(symbol: string, company: string) {
     revalidatePath(`/stocks/${symbol}`);
     
     return { success: true };
-  } catch (err: any) {
+  } catch (err) {
     // Handle duplicate key error (already in watchlist)
-    if (err.code === 11000) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 11000) {
       return { success: false, error: 'Already in watchlist' };
     }
     console.error('addToWatchlist error:', err);
@@ -117,84 +139,73 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
   try {
     const auth = await getAuth();
     const session = await auth.api.getSession({ headers: await headers() });
-    
-    if (!session?.user) {
-      console.log('[v0] getWatchlistItems: No authenticated user');
-      return [];
-    }
 
-    console.log('[v0] getWatchlistItems: Fetching for user', session.user.id);
+    if (!session?.user) return [];
 
     await connectToDatabase();
-    
+
     const items = await Watchlist.find({
       userId: session.user.id,
     }).lean();
 
-    console.log('[v0] getWatchlistItems: Found', items.length, 'items');
+    if (items.length === 0) return [];
 
-    if (items.length === 0) {
-      return [];
-    }
+    const FINNHUB_API_KEY = process.env.FINNHUB_API_KEY ?? '';
 
-    // Fetch current price data for each symbol from Finnhub
-    const FINNHUB_API_KEY = process.env.FINNHUB_API_KEY ?? process.env.NEXT_PUBLIC_FINNHUB_API_KEY;
-    
+    // Enrich each symbol: Yahoo quote (reliable price/change, intl support) plus a
+    // single Finnhub profile call for market cap. Both fail gracefully to 'N/A'.
     const enrichedItems = await Promise.all(
       items.map(async (item) => {
+        const symbol = String(item.symbol);
+        const base: StockWithData = {
+          userId: String(item.userId),
+          symbol,
+          company: String(item.company),
+          addedAt: item.addedAt,
+          priceFormatted: 'N/A',
+          changeFormatted: 'N/A',
+          marketCap: 'N/A',
+        };
+
         try {
-          // Fetch quote data
-          const quoteRes = await fetch(
-            `https://finnhub.io/api/v1/quote?symbol=${item.symbol}&token=${FINNHUB_API_KEY}`,
-            { next: { revalidate: 60 } }
-          );
-          const quote = await quoteRes.json();
+          const [quote, profile] = await Promise.all([
+            getStockQuote(symbol).catch(() => null),
+            FINNHUB_API_KEY
+              ? fetch(
+                  `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(symbol)}&token=${FINNHUB_API_KEY}`,
+                  { next: { revalidate: 3600 } }
+                )
+                  .then((r) => (r.ok ? r.json() : null))
+                  .catch(() => null)
+              : Promise.resolve(null),
+          ]);
 
-          // Fetch profile data for market cap
-          const profileRes = await fetch(
-            `https://finnhub.io/api/v1/stock/profile2?symbol=${item.symbol}&token=${FINNHUB_API_KEY}`,
-            { next: { revalidate: 3600 } }
-          );
-          const profile = await profileRes.json();
+          const currentPrice = quote?.price ?? 0;
+          const changePercent = quote?.changePercent ?? 0;
+          // Finnhub returns market cap in millions.
+          const marketCapMillions = profile?.marketCapitalization ?? 0;
 
-          const currentPrice = quote?.c ?? 0;
-          const changePercent = quote?.dp ?? 0;
-          const marketCap = profile?.marketCapitalization ?? 0;
-
-          const enriched: StockWithData = {
-            userId: String(item.userId),
-            symbol: String(item.symbol),
-            company: String(item.company),
-            addedAt: item.addedAt,
+          return {
+            ...base,
             currentPrice,
             changePercent,
             priceFormatted: currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : 'N/A',
-            changeFormatted: changePercent !== 0 ? `${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}%` : 'N/A',
-            marketCap: marketCap > 0 ? `$${(marketCap / 1000).toFixed(2)}B` : 'N/A',
-          };
-
-          console.log('[v0] Enriched', item.symbol, ':', enriched);
-          return enriched;
-        } catch (err) {
-          console.error('[v0] Error enriching', item.symbol, err);
-          // Return item with basic data even if API call fails
-          return {
-            userId: String(item.userId),
-            symbol: String(item.symbol),
-            company: String(item.company),
-            addedAt: item.addedAt,
-            priceFormatted: 'N/A',
-            changeFormatted: 'N/A',
-            marketCap: 'N/A',
+            changeFormatted:
+              changePercent !== 0
+                ? `${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}%`
+                : 'N/A',
+            marketCap: marketCapMillions > 0 ? `$${(marketCapMillions / 1000).toFixed(2)}B` : 'N/A',
           } as StockWithData;
+        } catch (err) {
+          console.error('Error enriching', symbol, err);
+          return base;
         }
       })
     );
 
-    console.log('[v0] getWatchlistItems: Returning', enrichedItems.length, 'enriched items');
     return enrichedItems;
   } catch (err) {
-    console.error('[v0] getWatchlistItems error:', err);
+    console.error('getWatchlistItems error:', err);
     return [];
   }
 }

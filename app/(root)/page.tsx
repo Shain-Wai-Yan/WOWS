@@ -12,9 +12,15 @@ import {
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
+import { getAuth } from "@/lib/better-auth/auth";
+import { headers } from "next/headers";
 
 const Home = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
+
+  const auth = await getAuth();
+  const session = await auth.api.getSession({ headers: await headers() });
+  const isAuthenticated = !!session?.user;
 
   const watchlistItems = await getWatchlistItems();
   const newsArticles = await getNews();
@@ -40,8 +46,8 @@ const Home = async () => {
         className="flex flex-col gap-6 md:gap-8 px-4 md:px-6 lg:px-8 max-w-[1600px] w-full mx-auto"
       >
 
-        {/* Watchlist */}
-        {watchlistItems.length > 0 && (
+        {/* Watchlist — shown to signed-in users (renders its own empty state) */}
+        {isAuthenticated && (
           <MotionSection className="w-full rounded-2xl md:border md:border-white/5 md:bg-zinc-900/20 md:p-4 glass-panel">
             <WatchlistTable watchlist={watchlistItems} />
           </MotionSection>

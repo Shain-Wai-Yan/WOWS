@@ -1,7 +1,6 @@
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import WatchlistButton from "@/components/WatchlistButton";
-import { isInWatchlist } from "@/lib/actions/watchlist.actions";
 import {
   SYMBOL_INFO_WIDGET_CONFIG,
   TECHNICAL_ANALYSIS_WIDGET_CONFIG,
@@ -85,7 +84,6 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
 
   const apiSymbol = rawSymbol.toUpperCase();
   const widgetSymbol = formatForTVWidgets(apiSymbol);
-  const inWatchlist = await isInWatchlist(apiSymbol);
 
   return (
     <div className="min-h-screen bg-[#0B0E11]">
@@ -104,7 +102,6 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
           <WatchlistButton
             symbol={apiSymbol}
             company={apiSymbol}
-            isInWatchlist={inWatchlist}
           />
         </div>
 

@@ -1,10 +1,14 @@
 export type WatchlistButtonProps = {
   symbol: string;
   company: string;
-  isInWatchlist: boolean;
+  /**
+   * Render variant:
+   * - 'button' (default): full text button ("Add/Remove from Watchlist")
+   * - 'icon': star toggle icon
+   * - 'remove': compact X button used inside the watchlist table
+   */
+  type?: 'button' | 'icon' | 'remove';
   showTrashIcon?: boolean;
-  type?: 'button' | 'icon';
-  onWatchlistChange?: (symbol: string, isAdded: boolean) => void;
 };
 
 export type WatchlistTableProps = {

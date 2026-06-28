@@ -1,21 +1,61 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { CommandDialog, CommandEmpty, CommandInput, CommandList } from "@/components/ui/command"
-import {Button} from "@/components/ui/button";
-import {Loader2,  TrendingUp} from "lucide-react";
+import { CommandDialog, CommandInput, CommandList } from "@/components/ui/command"
+import { Button } from "@/components/ui/button";
+import { Clock, Loader2, TrendingUp } from "lucide-react";
 import Link from "next/link";
-import {searchStocks} from "@/lib/actions/finnhub.actions";
-import {useDebounce} from "@/hooks/useDebounce";
+import { searchStocks } from "@/lib/actions/finnhub.actions";
+import { useDebounce } from "@/hooks/useDebounce";
+import { useRecentSearches, type RecentSearch } from "@/hooks/useRecentSearches";
+import { Skeleton } from "@/components/ui/skeleton";
+import WatchlistButton from "@/components/WatchlistButton";
+
+// TradingView exchange -> Yahoo suffix, used to build the navigation symbol.
+const TV_TO_YAHOO_SUFFIX: Record<string, string> = {
+  EURONEXT: '.PA', XETRA: '.DE', FWB: '.F', LSE: '.L', VIE: '.VI', HKEX: '.HK',
+  TSE: '.T', TSX: '.TO', TSXV: '.V', BOVESPA: '.SA', BMV: '.MX', SGX: '.SI',
+  SSE: '.SS', SZSE: '.SZ', IDX: '.JK', KRX: '.KS', TWSE: '.TW', TASE: '.TA',
+  STO: '.ST', NSE: '.NS', BSE: '.BO', ATHEN: '.EL', BURSA: '.KL', SET: '.BK',
+  SIX: '.SW', MALTA: '.MT', BYMA: '.BA', BVCR: '.CR', ISE: '.IS', CPH: '.CO',
+  HEL: '.HE', ICE: '.IC', BVCV: '.PR', MVB: '.UR', ASX: '.AX',
+};
+
+const US_EXCHANGES = ['NASDAQ', 'NYSE', 'ARCA', 'AMEX', 'BATS', 'OTC'];
+
+function toNavigationSymbol(stock: StockWithWatchlistStatus): string {
+  if (US_EXCHANGES.includes(stock.exchange)) return stock.symbol;
+  const suffix = TV_TO_YAHOO_SUFFIX[stock.exchange] || '';
+  return `${stock.symbol}${suffix}`;
+}
+
+function SkeletonRows() {
+  return (
+    <div className="px-2 py-2 space-y-1">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="flex items-center gap-3 px-2 py-2.5">
+          <Skeleton className="h-4 w-4 rounded" />
+          <div className="flex-1 space-y-1.5">
+            <Skeleton className="h-3.5 w-2/5" />
+            <Skeleton className="h-3 w-1/4" />
+          </div>
+          <Skeleton className="h-7 w-7 rounded-md" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function SearchCommand({ renderAs = 'button', label = 'Add stock', initialStocks }: SearchCommandProps) {
   const [open, setOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(false)
   const [stocks, setStocks] = useState<StockWithWatchlistStatus[]>(initialStocks || []);
+  const { recent, add: addRecent, clear: clearRecent } = useRecentSearches();
 
   const isSearchMode = !!searchTerm.trim();
   const displayStocks = isSearchMode ? stocks : stocks.slice(0, 10);
+  const showRecent = !isSearchMode && recent.length > 0;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -29,12 +69,12 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
   }, [])
 
   const handleSearch = async () => {
-    if(!isSearchMode) return setStocks(initialStocks);
+    if (!isSearchMode) return setStocks(initialStocks);
 
     setLoading(true)
     try {
-        const results = await searchStocks(searchTerm.trim());
-        setStocks(results);
+      const results = await searchStocks(searchTerm.trim());
+      setStocks(results);
     } catch {
       setStocks([])
     } finally {
@@ -48,7 +88,8 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
     debouncedSearch();
   }, [searchTerm]);
 
-  const handleSelectStock = () => {
+  const handleSelectStock = (item?: RecentSearch) => {
+    if (item) addRecent(item);
     setOpen(false);
     setSearchTerm("");
     setStocks(initialStocks);
@@ -57,13 +98,13 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
   return (
     <>
       {renderAs === 'text' ? (
-          <span onClick={() => setOpen(true)} className="search-text">
-            {label}
-          </span>
-      ): (
-          <Button onClick={() => setOpen(true)} className="search-btn">
-            {label}
-          </Button>
+        <span onClick={() => setOpen(true)} className="search-text">
+          {label}
+        </span>
+      ) : (
+        <Button onClick={() => setOpen(true)} className="search-btn">
+          {label}
+        </Button>
       )}
       <CommandDialog open={open} onOpenChange={setOpen} className="search-dialog">
         <div className="search-field">
@@ -72,92 +113,92 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
         </div>
         <CommandList className="search-list">
           {loading ? (
-              <CommandEmpty className="search-list-empty">Loading stocks...</CommandEmpty>
-          ) : displayStocks?.length === 0 ? (
-              <div className="search-list-indicator">
-                {isSearchMode ? 'No results found' : 'No stocks available'}
-              </div>
-            ) : (
-            <ul>
-              <div className="search-count">
-                {isSearchMode ? 'Search results' : 'Popular stocks'}
-                {` `}({displayStocks?.length || 0})
-              </div>
-              {displayStocks.length > 0 && displayStocks.filter(s => s.symbol).map((stock, index) => {
-  // Map TradingView exchange back to Yahoo suffix for Advanced Chart
-  const tvToYahooSuffix: Record<string, string> = {
-    'EURONEXT': '.PA',
-    'XETRA': '.DE',
-    'FWB': '.F',
-    'LSE': '.L',
-    'VIE': '.VI',
-    'HKEX': '.HK',
-    'TSE': '.T',
-    'TSX': '.TO',
-    'TSXV': '.V',
-    'BOVESPA': '.SA',
-    'BMV': '.MX',
-    'SGX': '.SI',
-    'SSE': '.SS',
-    'SZSE': '.SZ',
-    'IDX': '.JK',
-    'KRX': '.KS',
-    'TWSE': '.TW',
-    'TASE': '.TA',
-    'STO': '.ST',
-    'NSE': '.NS',
-    'BSE': '.BO',
-    'ATHEN': '.EL',
-    'BURSA': '.KL',
-    'SET': '.BK',
-    'SIX': '.SW',      // Swiss
-    'MALTA': '.MT',    // Malta
-    'BYMA': '.BA',     // Buenos Aires
-    'BVCR': '.CR',     // Costa Rica
-    'ISE': '.IS',      // Iceland
-    'CPH': '.CO',      // Copenhagen
-    'HEL': '.HE',      // Helsinki
-    'ICE': '.IC',      // Iceland alt
-    'BVCV': '.PR',     // Venezuela
-    'MVB': '.UR',      // Uruguay
-    'ASX': '.AX',      // Australia
-  };
-  
-  // For US exchanges (NASDAQ, NYSE, etc), no suffix needed
-  const usExchanges = ['NASDAQ', 'NYSE', 'ARCA', 'AMEX', 'BATS', 'OTC'];
-  
-  // Build the navigation symbol with suffix for non-US stocks
-  let navigationSymbol = stock.symbol;
-  if (!usExchanges.includes(stock.exchange)) {
-    const suffix = tvToYahooSuffix[stock.exchange] || '';
-    navigationSymbol = `${stock.symbol}${suffix}`;
-  }
-  
-  const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
-  
-  return (
-    <li key={uniqueKey} className="search-item">
-      <Link
-          href={`/stocks/${navigationSymbol}`}
-          onClick={handleSelectStock}
-          className="search-item-link"
-      >
-        <TrendingUp className="h-4 w-4 text-gray-500" />
-        <div className="flex-1">
-          <div className="search-item-name">
-            {stock.name}
-          </div>
-          <div className="text-sm text-gray-500">
-            {stock.symbol} | {stock.exchange} | {stock.type}
-          </div>
-        </div>
-      </Link>
-    </li>
-  );
-})}
-            </ul>
-          )
-          }
+            <SkeletonRows />
+          ) : (
+            <>
+              {/* Recent searches (only when not actively searching) */}
+              {showRecent && (
+                <ul>
+                  <div className="search-count flex items-center justify-between pr-2">
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5" /> Recent
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearRecent}
+                      className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {recent.map((item) => (
+                    <li key={`recent-${item.symbol}`} className="search-item">
+                      <Link
+                        href={`/stocks/${item.symbol}`}
+                        onClick={() => handleSelectStock(item)}
+                        className="search-item-link"
+                      >
+                        <Clock className="h-4 w-4 text-gray-500" />
+                        <div className="flex-1 min-w-0">
+                          <div className="search-item-name truncate">{item.name}</div>
+                          <div className="text-sm text-gray-500 truncate">
+                            {item.symbol}{item.exchange ? ` | ${item.exchange}` : ''}
+                          </div>
+                        </div>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {displayStocks?.length === 0 ? (
+                <div className="search-list-indicator">
+                  {isSearchMode ? 'No results found' : 'No stocks available'}
+                </div>
+              ) : (
+                <ul>
+                  <div className="search-count">
+                    {isSearchMode ? 'Search results' : 'Popular stocks'}
+                    {` `}({displayStocks?.length || 0})
+                  </div>
+                  {displayStocks.filter(s => s.symbol).map((stock, index) => {
+                    const navigationSymbol = toNavigationSymbol(stock);
+                    const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
+
+                    return (
+                      <li key={uniqueKey} className="search-item flex items-center">
+                        <Link
+                          href={`/stocks/${navigationSymbol}`}
+                          onClick={() => handleSelectStock({
+                            symbol: navigationSymbol,
+                            name: stock.name,
+                            exchange: stock.exchange,
+                          })}
+                          className="search-item-link flex-1 min-w-0"
+                        >
+                          <TrendingUp className="h-4 w-4 text-gray-500" />
+                          <div className="flex-1 min-w-0">
+                            <div className="search-item-name truncate">{stock.name}</div>
+                            <div className="text-sm text-gray-500 truncate">
+                              {stock.symbol} | {stock.exchange} | {stock.type}
+                            </div>
+                          </div>
+                        </Link>
+                        {/* Star toggle — adds/removes without leaving search */}
+                        <div className="pl-2 pr-1 shrink-0">
+                          <WatchlistButton
+                            symbol={navigationSymbol}
+                            company={stock.name}
+                            type="icon"
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
         </CommandList>
       </CommandDialog>
     </>

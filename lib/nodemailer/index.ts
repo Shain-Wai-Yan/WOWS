@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import {WELCOME_EMAIL_TEMPLATE, NEWS_SUMMARY_EMAIL_TEMPLATE} from "@/lib/nodemailer/templates";
-import { WelcomeEmailData } from "@/lib/nodemailer/types"; // Declare WelcomeEmailData type
+// WelcomeEmailData is a global ambient type (see types/global.d.ts)
 
 export const transporter = nodemailer.createTransport({
     service: 'gmail',

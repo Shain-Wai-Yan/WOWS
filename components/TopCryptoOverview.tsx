@@ -15,6 +15,17 @@ interface CryptoData {
   circulating_supply: number;
 }
 
+// Shape returned by /api/tradingview/quote
+interface QuoteResult {
+  symbol: string;
+  name: string;
+  image: string;
+  price: number;
+  changePercent: number;
+  marketCap?: number;
+  volume?: number;
+}
+
 const TopCryptoOverview = () => {
   const [cryptos, setCryptos] = useState<CryptoData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,7 +39,7 @@ const TopCryptoOverview = () => {
         const data = await response.json();
         
         if (Array.isArray(data)) {
-          const mappedData: CryptoData[] = data.map((item: any, index: number) => ({
+          const mappedData: CryptoData[] = data.map((item: QuoteResult) => ({
             id: item.symbol,
             symbol: item.symbol.replace('-USD', '').toLowerCase(),
             name: item.name,

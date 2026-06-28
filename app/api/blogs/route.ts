@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Strapi CMS JSON */
 import { NextRequest, NextResponse } from 'next/server';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || 'https://api.shainwaiyan.com/api';
@@ -184,7 +185,7 @@ export async function GET(request: NextRequest) {
 
     const transformedPosts = (data.data || [])
       .map((post: StrapiPost) => transformPostData(post))
-      .filter((post): post is BlogPost => post !== null);
+      .filter((post: BlogPost | null): post is BlogPost => post !== null);
 
     return NextResponse.json({
       posts: transformedPosts,

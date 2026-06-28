@@ -24,7 +24,7 @@ interface BlogPostData {
   categories?: string[];
   tags?: string[];
   readingTime?: string;
-  seo?: Record<string, any>;
+  seo?: Record<string, unknown>;
 }
 
 function sanitizeAndRenderHTML(html: string): string {

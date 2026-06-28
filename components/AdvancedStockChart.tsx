@@ -1,7 +1,10 @@
 "use client";
+/* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped window.TradingView global */
 
 import { useEffect, useRef, useMemo, useState } from "react";
 import { UDFDatafeed } from "@/lib/udf-datafeed";
+import { loadChartingLibrary } from "@/lib/charting-library-loader";
+import { ChartError } from "@/components/ChartSkeleton";
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const CHART_CONFIG = {
@@ -22,26 +25,6 @@ interface AdvancedStockChartProps {
   className?: string;
 }
 
-// ── Singleton library loader ─────────────────────────────────────────────────
-let isLibraryLoaded = false;
-let libraryLoadPromise: Promise<void> | null = null;
-
-const loadChartingLibrary = (): Promise<void> => {
-  if (isLibraryLoaded) return Promise.resolve();
-  if (libraryLoadPromise) return libraryLoadPromise;
-
-  libraryLoadPromise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "/charting_library/charting_library.standalone.js";
-    script.async = true;
-    script.onload = () => { isLibraryLoaded = true; resolve(); };
-    script.onerror = () => { libraryLoadPromise = null; reject(new Error("Failed to load TradingView library")); };
-    document.head.appendChild(script);
-  });
-
-  return libraryLoadPromise;
-};
-
 // ── Component ────────────────────────────────────────────────────────────────
 const AdvancedStockChart = ({
   symbol,
@@ -54,7 +37,8 @@ const AdvancedStockChart = ({
   const containerRef   = useRef<HTMLDivElement>(null);
   const widgetRef      = useRef<any>(null);
   const chartReadyRef  = useRef<boolean>(false);
-  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   const stableContainerId = useMemo(
     () => containerId || `tv_chart_${Math.random().toString(36).substring(2, 9)}`,
@@ -63,6 +47,7 @@ const AdvancedStockChart = ({
 
   useEffect(() => {
     let isMounted = true;
+    setFailed(false);
 
     const applyStyle = () => {
       if (!widgetRef.current || !chartReadyRef.current) return;
@@ -137,10 +122,10 @@ const AdvancedStockChart = ({
           if (!isMounted) return;
           chartReadyRef.current = true;
           setTimeout(applyStyle, 300);
-          if (isMounted) setLoaded(true);
         });
       } catch (e) {
         console.error("Chart init error:", e);
+        if (isMounted) setFailed(true);
       }
     };
 
@@ -154,7 +139,7 @@ const AdvancedStockChart = ({
         widgetRef.current = null;
       }
     };
-  }, [symbol, style, height, stableContainerId]);
+  }, [symbol, style, height, stableContainerId, retryKey]);
 
   return (
     <div
@@ -164,20 +149,21 @@ const AdvancedStockChart = ({
       {label && (
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{label}</span>
-          {!loaded && (
-            <div className="w-3 h-3 border border-gray-500 border-t-transparent rounded-full animate-spin ml-auto" />
-          )}
         </div>
       )}
 
-      {/* Chart mount target */}
+      {/* Chart mount target + error overlay */}
       <div
-        ref={containerRef}
-        data-chart-id={stableContainerId}
-        className="w-full flex-1"
-        // Only set inline height when explicit height prop passed (non-autosize mode)
+        className="relative w-full flex-1"
         style={height !== undefined ? { height: `${height}px` } : { flex: "1 1 0" }}
-      />
+      >
+        <div
+          ref={containerRef}
+          data-chart-id={stableContainerId}
+          className="w-full h-full"
+        />
+        {failed && <ChartError onRetry={() => setRetryKey((k) => k + 1)} />}
+      </div>
     </div>
   );
 };

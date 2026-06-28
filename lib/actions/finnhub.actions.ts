@@ -1,7 +1,8 @@
 'use server';
+/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from Finnhub/Yahoo search & quote APIs */
 import { cache } from 'react';
 import { getDateRange, validateArticle, formatArticle } from '@/lib/utils';
-import type { StockWithWatchlistStatus } from '@/types/watchlist.types';
+// StockWithWatchlistStatus is a global ambient type (see types/global.d.ts)
 import { POPULAR_STOCK_SYMBOLS } from '@/lib/constants';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';

@@ -15,7 +15,7 @@ const Header = async ({ user }: { user: User | null }) => {
                 <div className="flex items-center gap-2 md:gap-4">
                     <MobileNav initialStocks={initialStocks} />
                     <Link href="/" className="flex items-center gap-2 shrink-0">
-                        <Image src="/assets/icons/wolf-logo.svg" alt="WOWS" width={32} height={32} className="h-8 w-8" />
+                        <Image src="/assets/icons/wolf-logo.png" alt="WOWS" width={48} height={48} className="h-12 w-12" />
                         <span className="text-2xl font-bold text-gray-100 tracking-tight hidden lg:block">WOWS</span>
                     </Link>
                 </div>

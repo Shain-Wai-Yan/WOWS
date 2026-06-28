@@ -18,6 +18,8 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "lib/datafeeds/**",
+      "public/charting_library/**",
     ],
   },
 ];

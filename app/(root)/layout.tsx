@@ -2,7 +2,6 @@ import Header from "@/components/Header";
 import { getAuth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
 import React from "react";
-import Script from "next/script";
 import { WatchlistProvider } from "@/components/WatchlistProvider";
 import { getWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
@@ -32,8 +31,6 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
                 </div>
                 <KeyboardShortcuts />
             </WatchlistProvider>
-            <Script src="/charting_library/charting_library.js" strategy="lazyOnload" />
-            <Script src="/datafeeds/udf/dist/bundle.js" strategy="lazyOnload" />
         </main>
     )
 }

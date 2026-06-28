@@ -146,13 +146,14 @@ const CryptoDashboard = async () => {
           </div>
         </section>
 
-        {/* Top Cryptos — full width mobile, 1/3 desktop */}
-        <section className="bg-[#131722] rounded-2xl overflow-hidden border border-white/5 flex flex-col min-h-[480px] sm:min-h-[560px]">
+        {/* Top Cryptos — full width mobile, 1/3 desktop. Fixed list region so it
+            shows ~5 at a time and scrolls, matching the screener height (no gap). */}
+        <section className="bg-[#131722] rounded-2xl overflow-hidden border border-white/5 flex flex-col">
           <div className="p-4 sm:p-5 border-b border-white/5 bg-[#0F1419] shrink-0">
             <h2 className="text-base sm:text-lg font-semibold text-white">Top Cryptocurrencies</h2>
             <p className="text-xs sm:text-sm text-gray-400 mt-0.5">Popular crypto assets by market cap</p>
           </div>
-          <div className="flex-1 overflow-hidden">
+          <div className="h-[480px] sm:h-[560px] overflow-hidden">
             <TopCryptoOverview />
           </div>
         </section>

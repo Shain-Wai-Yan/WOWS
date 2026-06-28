@@ -5,7 +5,8 @@ import { getAllUsersForNewsEmail } from "@/lib/actions/user.actions";
 import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
 import { getFormattedTodayDate } from "@/lib/utils";
-import { UserForNewsEmail, MarketNewsArticle } from "@/lib/types"; // Import missing types
+// MarketNewsArticle is a global ambient type (see types/global.d.ts)
+type UserForNewsEmail = { id: string; email: string; name: string };
 
 export const sendSignUpEmail = inngest.createFunction(
     { id: 'sign-up-email' },

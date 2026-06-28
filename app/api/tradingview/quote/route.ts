@@ -1,57 +1,91 @@
 import { NextResponse } from 'next/server';
 
+/**
+ * Lightweight quote endpoint backed by Yahoo's v8 chart API.
+ * (Yahoo's old v7 /finance/quote now requires auth and 404s for us.)
+ *
+ * - `?symbol=BTC`            → single quote object
+ * - `?symbols=BTC,ETH,SOL`   → array of quote objects
+ *
+ * Both consumers (BitcoinPriceChart, TopCryptoOverview) are crypto, so bare
+ * tickers are normalized to Yahoo's `X-USD` form.
+ */
+
+const CRYPTO_NAMES: Record<string, string> = {
+  BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', BNB: 'BNB', XRP: 'XRP',
+  ADA: 'Cardano', DOGE: 'Dogecoin', TRX: 'TRON', LINK: 'Chainlink', AVAX: 'Avalanche',
+};
+
+function toYahooTicker(raw: string): string {
+  let t = raw.toUpperCase().trim().replace(/^(BINANCE|BITSTAMP|COINBASE):/g, '');
+  if (t.endsWith('USDT')) t = t.slice(0, -4);
+  if (!t.includes('-')) t = `${t}-USD`;
+  return t;
+}
+
+async function fetchQuote(ticker: string) {
+  try {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=2d`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      next: { revalidate: 10 },
+    });
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const result = data?.chart?.result?.[0];
+    const meta = result?.meta;
+    if (!meta) return null;
+
+    const quote = result?.indicators?.quote?.[0] ?? {};
+    const closes: number[] = (quote.close ?? []).filter((c: number | null) => c != null);
+
+    const price = meta.regularMarketPrice ?? closes[closes.length - 1];
+    const previousClose = meta.chartPreviousClose ?? meta.previousClose ?? closes[closes.length - 2] ?? price;
+    if (price == null) return null;
+
+    const change = price - previousClose;
+    const changePercent = previousClose ? (change / previousClose) * 100 : 0;
+    const base = ticker.replace('-USD', '');
+
+    return {
+      symbol: ticker,
+      price,
+      change,
+      changePercent,
+      high: meta.regularMarketDayHigh ?? Math.max(...closes, price),
+      low: meta.regularMarketDayLow ?? Math.min(...closes, price),
+      volume: meta.regularMarketVolume ?? 0,
+      name: meta.shortName || CRYPTO_NAMES[base] || base,
+      image: `https://cryptologos.cc/logos/${base.toLowerCase()}-${base.toLowerCase()}-logo.png`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const symbolsParam = searchParams.get('symbol') || searchParams.get('symbols') || '';
+  const single = searchParams.get('symbol');
+  const multi = searchParams.get('symbols');
+  const raw = single || multi || '';
 
-  if (!symbolsParam) {
+  if (!raw) {
     return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
   }
 
-  const symbols = symbolsParam.split(',').map(s => {
-    let ticker = s.toUpperCase().trim().replace(/BINANCE:|BITSTAMP:|COINBASE:/g, '');
-    if (ticker.endsWith('USDT')) ticker = ticker.replace('USDT', '-USD');
-    if (ticker === 'BTC') ticker = 'BTC-USD';
-    if (ticker === 'ETH') ticker = 'ETH-USD';
-    if (ticker === 'SOL') ticker = 'SOL-USD';
-    if (ticker === 'BNB') ticker = 'BNB-USD';
-    if (ticker === 'XRP') ticker = 'XRP-USD';
-    if (ticker === 'ADA') ticker = 'ADA-USD';
-    if (ticker === 'DOGE') ticker = 'DOGE-USD';
-    if (ticker === 'TRX') ticker = 'TRX-USD';
-    if (ticker === 'LINK') ticker = 'LINK-USD';
-    return ticker;
-  });
+  const tickers = raw.split(',').map((s) => s.trim()).filter(Boolean).map(toYahooTicker);
 
-  try {
-    const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbols.join(','))}`;
-    const res = await fetch(url, { 
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      next: { revalidate: 10 }
-    });
+  const quotes = await Promise.all(tickers.map(fetchQuote));
 
-    if (res.ok) {
-      const data = await res.json();
-      const results = data?.quoteResponse?.result || [];
-      
-      const formatted = results.map((result: any) => ({
-        symbol: result.symbol,
-        price: result.regularMarketPrice,
-        change: result.regularMarketChange,
-        changePercent: result.regularMarketChangePercent,
-        high: result.regularMarketDayHigh,
-        low: result.regularMarketDayLow,
-        volume: result.regularMarketVolume,
-        name: result.longName || result.shortName,
-        image: `https://cryptologos.cc/logos/${result.symbol.toLowerCase().replace('-usd', '')}-${result.symbol.toLowerCase().replace('-usd', '')}-logo.png`
-      }));
-
-      return NextResponse.json(formatted);
-    }
-    
-    return NextResponse.json({ s: 'error', errmsg: 'Symbol not found' }, { status: 404 });
-  } catch (error) {
-    console.error('[Quote] Error:', error);
-    return NextResponse.json({ s: 'error', errmsg: 'Failed to fetch quote' }, { status: 500 });
+  // Plural form → array (skip any that failed). Singular → single object.
+  if (multi && !single) {
+    return NextResponse.json(quotes.filter(Boolean));
   }
+
+  const quote = quotes[0];
+  if (!quote) {
+    return NextResponse.json({ s: 'error', errmsg: 'Symbol not found' }, { status: 404 });
+  }
+  return NextResponse.json(quote);
 }

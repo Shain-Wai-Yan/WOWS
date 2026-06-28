@@ -19,7 +19,7 @@ export function MobileNav({ initialStocks }: { initialStocks: StockWithWatchlist
         <SheetTitle className="sr-only">Mobile Navigation</SheetTitle>
         <SheetDescription className="sr-only">Navigate around the WOWS Stock Analyzer app.</SheetDescription>
         <Link href="/" className="flex items-center gap-2 mb-8 px-2">
-            <Image src="/assets/icons/wolf-logo.svg" alt="WOWS" width={32} height={32} className="h-8 w-8" />
+            <Image src="/assets/icons/wolf-logo.png" alt="WOWS" width={32} height={32} className="h-8 w-8" />
             <span className="text-2xl font-bold text-gray-100 tracking-tight">WOWS</span>
         </Link>
         <div className="flex flex-col gap-4">

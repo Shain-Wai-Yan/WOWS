@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from external market-data APIs */
 import { NextResponse } from 'next/server';
 
 /**
@@ -233,7 +234,12 @@ async function fetchFromBinance(
       fetchStart = data[data.length - 1][0] + 1;
     }
 
-    if (raw.length === 0) throw new Error('No data returned');
+    // Reaching here means the request(s) succeeded; empty is not a failure.
+    recordProviderSuccess('binance');
+    if (raw.length === 0) {
+      console.log('[History] ⚪ Binance: no data for this range');
+      return [];
+    }
 
     const bars: BarData[] = raw.map((k) => ({
       time: Math.floor(k[0] / 1000),
@@ -245,7 +251,6 @@ async function fetchFromBinance(
     }));
 
     console.log(`[History] ✅ Binance: ${bars.length} bars`);
-    recordProviderSuccess('binance');
     return normalizeBars(bars);
   } catch (e) {
     recordProviderFailure('binance');
@@ -283,7 +288,12 @@ async function fetchFromPolygon(
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const data = await res.json();
-    if (!data.results?.length) throw new Error('No results');
+    // 200 OK → provider healthy; an empty result set is not a failure.
+    recordProviderSuccess('polygon');
+    if (!data.results?.length) {
+      console.log('[History] ⚪ Polygon: no results for this range');
+      return [];
+    }
 
     const bars: BarData[] = data.results.map((r: any) => ({
       time: Math.floor(r.t / 1000),
@@ -295,7 +305,6 @@ async function fetchFromPolygon(
     }));
 
     console.log(`[History] ✅ Polygon: ${bars.length} bars`);
-    recordProviderSuccess('polygon');
     return normalizeBars(bars);
   } catch (e) {
     recordProviderFailure('polygon');
@@ -331,7 +340,12 @@ async function fetchFromFinnhub(
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const data = await res.json();
-    if (data.s !== 'ok' || !data.t?.length) throw new Error(`Status: ${data.s}`);
+    // 200 OK → provider healthy; `no_data`/empty is not a failure.
+    recordProviderSuccess('finnhub');
+    if (data.s !== 'ok' || !data.t?.length) {
+      console.log(`[History] ⚪ Finnhub: no data (status: ${data.s})`);
+      return [];
+    }
 
     const bars: BarData[] = data.t.map((t: number, i: number) => ({
       time: t,
@@ -343,7 +357,6 @@ async function fetchFromFinnhub(
     }));
 
     console.log(`[History] ✅ Finnhub: ${bars.length} bars`);
-    recordProviderSuccess('finnhub');
     return normalizeBars(bars);
   } catch (e) {
     recordProviderFailure('finnhub');
@@ -375,12 +388,28 @@ async function fetchFromYahoo(
       ),
     ]) as Response;
 
+    // 400/404 mean "bad symbol or out-of-range request" for THIS query (e.g. a
+    // recent listing asked for old dates) — Yahoo is still healthy, so treat it
+    // as no-data and DON'T trip the global breaker. Only 429/5xx (and network/
+    // timeout in catch) count as real provider-health failures.
+    if (res.status === 400 || res.status === 404) {
+      recordProviderSuccess('yahoo');
+      console.log(`[History] ⚪ Yahoo: ${res.status} for ${yahooTicker} (bad symbol/range)`);
+      return [];
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const data = await res.json();
     const result = data?.chart?.result?.[0];
 
-    if (!result?.timestamp?.length) throw new Error('No timestamp data');
+    // A 200 response proves Yahoo is healthy — reset its breaker even if this
+    // particular range has no bars. Empty is NOT a provider failure.
+    recordProviderSuccess('yahoo');
+
+    if (!result?.timestamp?.length) {
+      console.log('[History] ⚪ Yahoo: no data for this range');
+      return [];
+    }
 
     const timestamps: number[] = result.timestamp;
     const quote = result.indicators.quote[0];
@@ -400,10 +429,12 @@ async function fetchFromYahoo(
       });
     }
 
-    if (bars.length === 0) throw new Error('No valid bars');
+    if (bars.length === 0) {
+      console.log('[History] ⚪ Yahoo: no valid bars for this range');
+      return [];
+    }
 
     console.log(`[History] ✅ Yahoo: ${bars.length} bars`);
-    recordProviderSuccess('yahoo');
     return normalizeBars(bars);
   } catch (e) {
     recordProviderFailure('yahoo');
@@ -464,33 +495,27 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   let bars: BarData[] = [];
 
-  // Waterfall/Parallel: Crypto → Stocks
+  // Crypto → Binance (with Yahoo -USD fallback). Stocks → Yahoo-first, then
+  // Polygon/Finnhub only if Yahoo came back empty (they're rate-limited / dead
+  // on the free tier, so we avoid hammering them on every request).
+  const yahooTicker = ticker.endsWith('USDT') ? `${ticker.slice(0, -4)}-USD` : ticker;
+
   if (isCrypto) {
     bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
-  } else {
-    // For stocks, try Polygon, Finnhub, and Yahoo in parallel for maximum speed
-    const yahooTicker = ticker.endsWith('USDT') ? `${ticker.slice(0, -4)}-USD` : ticker;
-    
-    const providers = [];
-    if (POLYGON) providers.push(fetchFromPolygon(ticker, mapped, from, to, POLYGON));
-    if (FINNHUB) providers.push(fetchFromFinnhub(ticker, mapped, from, to, FINNHUB));
-    // Yahoo is free and reliable, try it in parallel too
-    providers.push(fetchFromYahoo(yahooTicker, mapped, from, to));
-
-    if (providers.length > 0) {
-      const results = await Promise.all(providers);
-      // Pick the first one that returned data
-      bars = results.find(b => b.length > 0) || [];
+    if (bars.length === 0) {
+      bars = await fetchFromYahoo(yahooTicker, mapped, from, to);
     }
-  }
-
-  if (bars.length === 0) {
-    // Final fallback to Yahoo
-    const yahooTicker = ticker.endsWith('USDT')
-      ? `${ticker.slice(0, -4)}-USD`
-      : ticker;
-
+  } else {
+    // 1) Yahoo first — the reliable free source.
     bars = await fetchFromYahoo(yahooTicker, mapped, from, to);
+
+    // 2) Fall back to Polygon, then Finnhub, only if Yahoo had nothing.
+    if (bars.length === 0 && POLYGON) {
+      bars = await fetchFromPolygon(ticker, mapped, from, to, POLYGON);
+    }
+    if (bars.length === 0 && FINNHUB) {
+      bars = await fetchFromFinnhub(ticker, mapped, from, to, FINNHUB);
+    }
   }
 
   // Build response

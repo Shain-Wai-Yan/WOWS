@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with untyped TradingView datafeed + external API JSON */
 export class UDFDatafeed {
   private baseUrl: string;
   private symbolCache: Map<string, any> = new Map();
@@ -133,13 +134,31 @@ export class UDFDatafeed {
       .catch((e) => onErrorCallback(e.message));
   };
 
+  // How far back to look so the response reliably contains the latest bar for
+  // the given resolution. A fixed 1-hour window (the old behaviour) returns
+  // nothing for daily/weekly/monthly charts.
+  private lookbackSeconds(resolution: string): number {
+    const upper = resolution.toUpperCase();
+    if (upper === 'M' || upper === '1M') return 95 * 24 * 3600;   // ~3 months
+    if (upper === 'W' || upper === '1W') return 35 * 24 * 3600;   // ~5 weeks
+    if (upper === 'D' || upper === '1D') return 5 * 24 * 3600;    // ~5 days
+    const n = parseInt(resolution, 10);
+    if (!isNaN(n) && n >= 60) return 2 * 24 * 3600;               // hourly → 2 days
+    return 6 * 3600;                                              // intraday → 6 hours
+  }
+
   subscribeBars = (symbolInfo: any, resolution: string, onRealtimeCallback: (bar: any) => void, subscriberUID: string) => {
     if (this.subscriptions.has(subscriberUID)) return;
 
-    const interval = setInterval(() => {
+    const apiSymbol = symbolInfo.ticker || symbolInfo.name;
+    const lookback = this.lookbackSeconds(resolution);
+
+    const poll = () => {
+      // Don't burn free-API quota while the tab is in the background.
+      if (typeof document !== 'undefined' && document.hidden) return;
+
       const to = Math.floor(Date.now() / 1000);
-      const from = to - 3600; // Last hour
-      const apiSymbol = symbolInfo.ticker || symbolInfo.name;
+      const from = to - lookback;
       const url = `${this.baseUrl}/history?symbol=${encodeURIComponent(apiSymbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
 
       fetch(url)
@@ -147,18 +166,20 @@ export class UDFDatafeed {
         .then(data => {
           if (data.s === 'ok' && data.t && data.t.length > 0) {
             const lastIdx = data.t.length - 1;
-            const bar = {
+            onRealtimeCallback({
               time: data.t[lastIdx] * 1000,
               open: data.o[lastIdx],
               high: data.h[lastIdx],
               low: data.l[lastIdx],
               close: data.c[lastIdx],
               volume: data.v[lastIdx],
-            };
-            onRealtimeCallback(bar);
+            });
           }
         }).catch(() => {});
-    }, 15000);
+    };
+
+    // Poll every 60s (was 15s) — gentler on free APIs, still timely.
+    const interval = setInterval(poll, 60000);
 
     this.subscriptions.set(subscriberUID, {
       symbolInfo,

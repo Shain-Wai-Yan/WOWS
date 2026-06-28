@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- handles untyped AI SDK + watchlist/news JSON */
 import { NextRequest, NextResponse } from 'next/server';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
 import { getNews } from '@/lib/actions/finnhub.actions';
@@ -86,7 +87,7 @@ const contextualMessages = [
 
         let apiUrl = '';
         let requestBody: any = {};
-        let headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
         if (provider.name === 'gemini') {
           const googleModelId = model.includes('pro') ? 'gemini-3-flash-preview' : 'gemini-2.5-flash-lite';

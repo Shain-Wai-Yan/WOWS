@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
 import { getNews } from '@/lib/actions/finnhub.actions';
@@ -135,23 +135,23 @@ const CopyButton = ({ text }: { text: string }) => {
 // ─────────────────────────────────────────
 // Markdown components (memoised)
 // ─────────────────────────────────────────
-const MD_COMPONENTS = {
-  p:          ({ children }: any) => <p className="text-white leading-7 mb-3">{children}</p>,
-  a:          ({ children, ...p }: any) => <a {...p} target="_blank" className="text-blue-400 hover:text-blue-300 underline transition">{children}</a>,
-  strong:     ({ children }: any) => <strong className="font-bold text-white">{children}</strong>,
-  em:         ({ children }: any) => <em className="italic text-gray-200">{children}</em>,
-  h1:         ({ children }: any) => <h1 className="text-xl font-bold text-white mt-4 mb-2">{children}</h1>,
-  h2:         ({ children }: any) => <h2 className="text-lg font-bold text-white mt-3 mb-2">{children}</h2>,
-  h3:         ({ children }: any) => <h3 className="text-base font-bold text-white mt-2 mb-1">{children}</h3>,
-  table:      ({ children, ...p }: any) => <div className="overflow-x-auto my-3 rounded-lg border border-gray-700"><table {...p} className="border-collapse w-full text-left text-xs">{children}</table></div>,
-  thead:      ({ children, ...p }: any) => <thead {...p} className="bg-gray-900/80 border-b border-gray-700">{children}</thead>,
-  th:         ({ children, ...p }: any) => <th {...p} className="border border-gray-700 px-3 py-2 font-bold text-yellow-400">{children}</th>,
-  td:         ({ children, ...p }: any) => <td {...p} className="border border-gray-700 px-3 py-2 text-gray-200">{children}</td>,
-  code:       ({ children, ...p }: any) => <code {...p} className="bg-gray-900/70 rounded px-1.5 py-0.5 text-yellow-300 font-mono text-xs">{children}</code>,
-  ul:         ({ children }: any) => <ul className="list-disc ml-5 space-y-1.5 my-2 text-white">{children}</ul>,
-  ol:         ({ children }: any) => <ol className="list-decimal ml-5 space-y-1.5 my-2 text-white">{children}</ol>,
-  li:         ({ children }: any) => <li className="text-white">{children}</li>,
-  blockquote: ({ children }: any) => <blockquote className="border-l-4 border-yellow-500/50 pl-4 py-2 my-3 italic text-gray-300 bg-gray-900/30 rounded">{children}</blockquote>,
+const MD_COMPONENTS: Components = {
+  p:          ({ children }) => <p className="text-white leading-7 mb-3">{children}</p>,
+  a:          ({ children, ...p }) => <a {...p} target="_blank" className="text-blue-400 hover:text-blue-300 underline transition">{children}</a>,
+  strong:     ({ children }) => <strong className="font-bold text-white">{children}</strong>,
+  em:         ({ children }) => <em className="italic text-gray-200">{children}</em>,
+  h1:         ({ children }) => <h1 className="text-xl font-bold text-white mt-4 mb-2">{children}</h1>,
+  h2:         ({ children }) => <h2 className="text-lg font-bold text-white mt-3 mb-2">{children}</h2>,
+  h3:         ({ children }) => <h3 className="text-base font-bold text-white mt-2 mb-1">{children}</h3>,
+  table:      ({ children, ...p }) => <div className="overflow-x-auto my-3 rounded-lg border border-gray-700"><table {...p} className="border-collapse w-full text-left text-xs">{children}</table></div>,
+  thead:      ({ children, ...p }) => <thead {...p} className="bg-gray-900/80 border-b border-gray-700">{children}</thead>,
+  th:         ({ children, ...p }) => <th {...p} className="border border-gray-700 px-3 py-2 font-bold text-yellow-400">{children}</th>,
+  td:         ({ children, ...p }) => <td {...p} className="border border-gray-700 px-3 py-2 text-gray-200">{children}</td>,
+  code:       ({ children, ...p }) => <code {...p} className="bg-gray-900/70 rounded px-1.5 py-0.5 text-yellow-300 font-mono text-xs">{children}</code>,
+  ul:         ({ children }) => <ul className="list-disc ml-5 space-y-1.5 my-2 text-white">{children}</ul>,
+  ol:         ({ children }) => <ol className="list-decimal ml-5 space-y-1.5 my-2 text-white">{children}</ol>,
+  li:         ({ children }) => <li className="text-white">{children}</li>,
+  blockquote: ({ children }) => <blockquote className="border-l-4 border-yellow-500/50 pl-4 py-2 my-3 italic text-gray-300 bg-gray-900/30 rounded">{children}</blockquote>,
 };
 
 // ─────────────────────────────────────────

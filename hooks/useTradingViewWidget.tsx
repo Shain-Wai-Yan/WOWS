@@ -1,13 +1,12 @@
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped window.TradingView global */
 import { useEffect, useRef } from 'react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
+import { loadChartingLibrary } from '@/lib/charting-library-loader';
 
-// To prevent loading tv.js multiple times
+// Prevent loading the standard embed (tv.js) script multiple times.
 let isTvScriptAdded = false;
 let tvScriptLoadingPromise: Promise<void> | null = null;
-
-let isChartingLibraryAdded = false;
-let chartingLibraryLoadingPromise: Promise<void> | null = null;
 
 const useTradingViewWidget = (
   scriptUrl: string,
@@ -22,63 +21,43 @@ const useTradingViewWidget = (
     const container = containerRef.current;
     if (!container) return;
 
+    let embedRaf = 0;
+
     const cleanup = () => {
+      if (embedRaf) cancelAnimationFrame(embedRaf);
       if (widgetInstanceRef.current && typeof widgetInstanceRef.current.remove === 'function') {
-        widgetInstanceRef.current.remove();
+        try { widgetInstanceRef.current.remove(); } catch { /* silent */ }
         widgetInstanceRef.current = null;
       }
-      if (container) {
-        container.innerHTML = '';
-      }
+      if (container) container.innerHTML = '';
     };
 
     const isChartingLibrary = scriptUrl.includes('charting_library');
     const isAdvancedChart = scriptUrl.includes('tv.js') || isChartingLibrary;
 
     if (isAdvancedChart) {
-      // Ensure container has a valid ID
       if (!container.id) {
         container.id = containerId || `tradingview_${Math.random().toString(36).substring(2, 11)}`;
       }
-
       const finalContainerId = container.id;
-      console.log('[TradingView] Container ID set to:', finalContainerId);
 
       const createWidget = () => {
-        if (!container) {
-          console.error('[TradingView] Container ref is null');
-          return;
-        }
-
-        // Verify the element exists in the DOM
         const elementInDOM = document.getElementById(finalContainerId);
-        if (!elementInDOM) {
-          console.error('[TradingView] Element with ID not found in DOM:', finalContainerId);
-          return;
-        }
+        if (!elementInDOM) return;
 
-        console.log('[TradingView] Element found in DOM:', elementInDOM);
-        
         if (isChartingLibrary) {
-          // For charting_library, use TradingView.widget from the advanced library
-          if ((window as any).TradingView && (window as any).TradingView.widget) {
+          if ((window as any).TradingView?.widget) {
             try {
               const useAutosize = config.autosize === true;
-
               const widgetConfig: any = {
                 ...config,
                 container: elementInDOM,
-                // Only set pixel dimensions when NOT using autosize
                 ...(useAutosize
                   ? { autosize: true }
-                  : { height: height || 600, width: '100%', autosize: false }
-                ),
+                  : { height: height || 600, width: '100%', autosize: false }),
               };
-
-              // Remove container_id if it exists to avoid conflicts
               delete widgetConfig.container_id;
 
-              // If datafeedUrl is provided, create a UDF datafeed instance
               if ((config as any).datafeedUrl) {
                 try {
                   widgetConfig.datafeed = new UDFDatafeed((config as any).datafeedUrl);
@@ -89,73 +68,32 @@ const useTradingViewWidget = (
 
               widgetConfig.overrides = {
                 ...(config.overrides || {}),
-                "mainSeriesProperties.style": config.style || 1,
-                "paneProperties.background": "#131722",
-                "paneProperties.backgroundType": "solid",
+                'mainSeriesProperties.style': config.style || 1,
+                'paneProperties.background': '#131722',
+                'paneProperties.backgroundType': 'solid',
               };
-
               widgetConfig.disabled_features = [
                 ...(config.disabled_features || []),
-                "use_localstorage_for_settings",
-                "save_chart_properties_to_local_storage",
+                'use_localstorage_for_settings',
+                'save_chart_properties_to_local_storage',
               ];
 
-              const widget = new (window as any).TradingView.widget(widgetConfig);
-              widgetInstanceRef.current = widget;
+              widgetInstanceRef.current = new (window as any).TradingView.widget(widgetConfig);
             } catch (e) {
               console.error('[TradingView] Error creating widget:', e);
-              console.error('[TradingView] Error stack:', (e as any).stack);
             }
-          } else {
-            console.warn('[TradingView] TradingView.widget not available');
-            console.warn('[TradingView] Available on window.TradingView:', Object.keys((window as any).TradingView || {}));
           }
-        } else {
-          // For embedded tv.js widgets
-          if ((window as any).TradingView && container) {
-            const widgetConfig: any = { ...config, container_id: finalContainerId, height: height || 600, width: '100%' };
-            const widget = new (window as any).TradingView.widget(widgetConfig);
-            widgetInstanceRef.current = widget;
-          }
+        } else if ((window as any).TradingView && container) {
+          const widgetConfig: any = { ...config, container_id: finalContainerId, height: height || 600, width: '100%' };
+          widgetInstanceRef.current = new (window as any).TradingView.widget(widgetConfig);
         }
       };
 
-      // Load charting library
       if (isChartingLibrary) {
-        if (!isChartingLibraryAdded) {
-          if (!chartingLibraryLoadingPromise) {
-            chartingLibraryLoadingPromise = new Promise((resolve, reject) => {
-              const script = document.createElement('script');
-              script.src = scriptUrl;
-              script.type = 'text/javascript';
-              script.async = true;
-              script.onload = () => {
-                console.log('[TradingView] Charting library loaded');
-                isChartingLibraryAdded = true;
-                resolve();
-              };
-              script.onerror = () => {
-                console.error('[TradingView] Failed to load charting library:', scriptUrl);
-                reject(new Error('Failed to load charting library'));
-              };
-              document.head.appendChild(script);
-            });
-          }
-          chartingLibraryLoadingPromise
-            .then(() => {
-              // Wait for next frame AND give library time to fully initialize
-              return new Promise((resolve) => {
-                requestAnimationFrame(() => {
-                  setTimeout(createWidget, 200);
-                });
-              });
-            })
-            .catch((e) => console.error('[TradingView] Error loading charting library:', e));
-        } else {
-          createWidget();
-        }
+        loadChartingLibrary()
+          .then(() => requestAnimationFrame(createWidget))
+          .catch((e) => console.error('[TradingView] Error loading charting library:', e));
       } else {
-        // Load standard tv.js embed widget
         if (!isTvScriptAdded) {
           if (!tvScriptLoadingPromise) {
             tvScriptLoadingPromise = new Promise((resolve) => {
@@ -163,10 +101,7 @@ const useTradingViewWidget = (
               script.src = scriptUrl;
               script.type = 'text/javascript';
               script.async = true;
-              script.onload = () => {
-                isTvScriptAdded = true;
-                resolve();
-              };
+              script.onload = () => { isTvScriptAdded = true; resolve(); };
               document.head.appendChild(script);
             });
           }
@@ -176,22 +111,26 @@ const useTradingViewWidget = (
         }
       }
     } else {
-      // Clear the container first to prevent duplicates
-      container.innerHTML = ''; 
+      // Standard embed widget. Defer injection by one frame so React StrictMode's
+      // dev mount→cleanup→mount doesn't inject twice and orphan the iframe (which
+      // triggers "contentWindow is not available" errors). The first run's frame
+      // is cancelled by its cleanup, so the widget is injected exactly once.
+      embedRaf = requestAnimationFrame(() => {
+        embedRaf = 0;
+        container.innerHTML = '';
 
-      const script = document.createElement('script');
-      script.src = scriptUrl;
-      script.type = 'text/javascript';
-      script.async = true;
-      
-      // We MUST add the container_id to the config inside the script tag
-      const finalConfig = { 
-        ...config, 
-        container_id: container.id || "tradingview-widget-container" 
-      };
-      
-      script.innerHTML = JSON.stringify(finalConfig);
-      container.appendChild(script);
+        // Canonical TradingView embed structure: a target div + the config script.
+        const widgetTarget = document.createElement('div');
+        widgetTarget.className = 'tradingview-widget-container__widget w-full h-full';
+        container.appendChild(widgetTarget);
+
+        const script = document.createElement('script');
+        script.src = scriptUrl;
+        script.type = 'text/javascript';
+        script.async = true;
+        script.innerHTML = JSON.stringify({ ...config });
+        container.appendChild(script);
+      });
     }
 
     return cleanup;

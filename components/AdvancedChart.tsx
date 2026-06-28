@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import TradingViewWidget from "@/components/TradingViewWidget";
+import { useEffect, useRef, useState } from 'react';
+import { UDFDatafeed } from "@/lib/udf-datafeed";
+import { loadChartingLibrary } from "@/lib/charting-library-loader";
+import { ChartError } from "@/components/ChartSkeleton";
 
 const SYMBOLS = [
   { label: 'NVDA', value: 'NVDA' },
@@ -28,31 +30,91 @@ const CHART_STYLES = [
 
 const AdvancedChart = () => {
   const [symbol, setSymbol] = useState('NVDA');
-  const [interval, setInterval] = useState('D');
+  const [interval, setIntervalState] = useState('D');
   const [chartStyle, setChartStyle] = useState(1);
 
-  const scriptUrl = '/charting_library/charting_library.standalone.js';
+  const containerRef = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const widgetRef = useRef<any>(null);
+  const chartReadyRef = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
-  const config = {
-    symbol,
-    interval,
-    theme: 'dark',
-    timezone: 'Etc/UTC',
-    datafeedUrl: '/api/tradingview',
-    library_path: '/charting_library/',
-    fullscreen: false,
-    autosize: true,
-    style: chartStyle,
-    studies_overrides: {},
-    enabled_features: [],
-    disabled_features: ['use_localstorage_for_settings', 'study_templates'],
-    overrides: {
-      "mainSeriesProperties.style": chartStyle,
-      "paneProperties.background": "#0d0f14",
-      "paneProperties.backgroundType": "solid",
-      "scalesProperties.textColor": "#9095A1",
-    },
-  };
+  // Create the widget once; subsequent control changes update it in place.
+  useEffect(() => {
+    let isMounted = true;
+    chartReadyRef.current = false;
+    setFailed(false);
+
+    loadChartingLibrary()
+      .then(() => {
+        if (!isMounted || !containerRef.current) return;
+        const TV = (window as unknown as { TradingView?: { widget?: new (c: object) => unknown } }).TradingView;
+        if (!TV?.widget) throw new Error('TradingView unavailable');
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const widget: any = new TV.widget({
+          symbol,
+          interval,
+          container: containerRef.current,
+          theme: 'dark',
+          timezone: 'Etc/UTC',
+          datafeed: new UDFDatafeed('/api/tradingview'),
+          library_path: '/charting_library/',
+          autosize: true,
+          fullscreen: false,
+          style: chartStyle,
+          disabled_features: [
+            'use_localstorage_for_settings',
+            'save_chart_properties_to_local_storage',
+            'study_templates',
+          ],
+          overrides: {
+            'mainSeriesProperties.style': chartStyle,
+            'paneProperties.background': '#0d0f14',
+            'paneProperties.backgroundType': 'solid',
+            'scalesProperties.textColor': '#9095A1',
+          },
+        });
+        widgetRef.current = widget;
+        widget.onChartReady(() => {
+          if (!isMounted) return;
+          chartReadyRef.current = true;
+        });
+      })
+      .catch((e) => {
+        console.error('[AdvancedChart] load error:', e);
+        if (isMounted) setFailed(true);
+      });
+
+    return () => {
+      isMounted = false;
+      chartReadyRef.current = false;
+      if (widgetRef.current?.remove) {
+        try { widgetRef.current.remove(); } catch { /* silent */ }
+        widgetRef.current = null;
+      }
+    };
+    // Recreate only on explicit retry — control changes are handled live below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryKey]);
+
+  // Live updates — no teardown/rebuild.
+  useEffect(() => {
+    if (!chartReadyRef.current || !widgetRef.current) return;
+    try { widgetRef.current.activeChart().setSymbol(symbol); } catch { /* silent */ }
+  }, [symbol]);
+
+  useEffect(() => {
+    if (!chartReadyRef.current || !widgetRef.current) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    try { widgetRef.current.activeChart().setResolution(interval as any); } catch { /* silent */ }
+  }, [interval]);
+
+  useEffect(() => {
+    if (!chartReadyRef.current || !widgetRef.current) return;
+    try { widgetRef.current.activeChart().setChartType(chartStyle); } catch { /* silent */ }
+  }, [chartStyle]);
 
   return (
     <div className="advanced-chart-root w-full relative">
@@ -104,7 +166,7 @@ const AdvancedChart = () => {
               {INTERVALS.map((iv) => (
                 <button
                   key={iv.value}
-                  onClick={() => setInterval(iv.value)}
+                  onClick={() => setIntervalState(iv.value)}
                   className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ${
                     interval === iv.value
                       ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
@@ -136,15 +198,13 @@ const AdvancedChart = () => {
         </div>
 
         {/* Chart Body */}
-        <div className="w-full h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]">
-          <TradingViewWidget
-            key={`${symbol}-${interval}-${chartStyle}`}
-            scriptUrl={scriptUrl}
-            config={config}
-            containerId="tv_advanced_chart_container"
+        <div className="relative w-full h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]">
+          <div
+            id="tv_advanced_chart_container"
+            ref={containerRef}
             className="h-full w-full"
-            hideAttribution
           />
+          {failed && <ChartError onRetry={() => setRetryKey((k) => k + 1)} />}
         </div>
 
         {/* Footer */}

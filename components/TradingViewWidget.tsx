@@ -16,11 +16,11 @@ interface TradingViewWidgetProps {
     hideAttribution?: boolean;
 }
 
-export default function TradingViewWidget({ 
-    title, 
-    scriptUrl, 
-    config, 
-    height, 
+export default function TradingViewWidget({
+    title,
+    scriptUrl,
+    config,
+    height,
     className,
     containerId,
     hideAttribution = false,
@@ -28,8 +28,8 @@ export default function TradingViewWidget({
     const id = React.useId();
 
     // Advanced charting library requires explicit container height for autosize
-    const isAdvancedChart = React.useMemo(() => 
-        scriptUrl?.includes('charting_library') || scriptUrl?.includes('tv.js'), 
+    const isAdvancedChart = React.useMemo(() =>
+        scriptUrl?.includes('charting_library') || scriptUrl?.includes('tv.js'),
     [scriptUrl]);
 
     // Ensure a consistent ID between server and client renders
@@ -38,16 +38,16 @@ export default function TradingViewWidget({
     const containerRef = useTradingViewWidget(scriptUrl, config, height, uniqueId);
 
     return (
-        <div 
-            className={cn("w-full", className)} 
+        <div
+            className={cn("w-full", className)}
             style={(height && isAdvancedChart) ? { height: `${height}px` } : undefined}
         >
             {title && (
                 <h3 className="font-semibold text-xl text-gray-100 mb-4 px-1">{title}</h3>
             )}
-            <div 
+            <div
                 id={uniqueId}
-                className="tradingview-widget-container w-full h-full" 
+                className="tradingview-widget-container w-full h-full"
                 ref={containerRef}
             >
                 <div className="tradingview-widget-container__widget w-full h-full" />

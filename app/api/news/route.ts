@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub news JSON */
 import { NextRequest, NextResponse } from 'next/server';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';

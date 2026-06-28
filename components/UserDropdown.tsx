@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
 import NavItems from "@/components/NavItems";
 import { signOut } from "@/lib/actions/auth.actions";
-import { User, StockWithWatchlistStatus } from "@/types"; // Import User and StockWithWatchlistStatus
+// User and StockWithWatchlistStatus are global ambient types (see types/global.d.ts)
 
 const UserDropdown = ({ user, initialStocks }: { user: User | null, initialStocks: StockWithWatchlistStatus[] }) => {
     const router = useRouter(); // Move hook call to the top level

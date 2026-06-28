@@ -187,7 +187,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               </div>
               <div className="min-h-[460px]">
                 <TradingViewWidget
-                  scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-company-profile.js"
+                  scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-profile.js"
                   config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)}
                   className="h-full w-full"
                   hideAttribution

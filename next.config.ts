@@ -1,8 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Pin the workspace root to this project so Turbopack resolves node_modules
+  // (tailwindcss, etc.) here and never from the parent folder.
+  turbopack: {
+    root: __dirname,
+  },
   typescript: {
-    ignoreBuildErrors: true
+    // Type errors now fail the build (type safety enforced).
+    ignoreBuildErrors: false
   },
   images: {
     remotePatterns: [

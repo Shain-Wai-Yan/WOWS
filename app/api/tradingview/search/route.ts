@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub/Yahoo search JSON */
 import { NextResponse } from 'next/server';
 
 const CACHE_TTL = 5 * 60 * 1000;

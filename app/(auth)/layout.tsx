@@ -20,7 +20,7 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
                 <div className="w-full max-w-md">
                     <Link href="/" className="flex items-center gap-3 mb-12">
                         <Image 
-                            src="/assets/icons/wolf-logo.svg" 
+                            src="/assets/icons/wolf-logo.png"
                             alt="WOWS" 
                             width={40} 
                             height={40} 

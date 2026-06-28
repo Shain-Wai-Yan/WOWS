@@ -56,7 +56,7 @@
     "dotenv": "^16.4.5",
     "embla-carousel-react": "8.6.0",
     "framer-motion": "^12.38.0",
-    "inngest": "^3.19.4",
+    "inngest": "^3.54.2",
     "input-otp": "1.4.2",
     "kerberos": "latest",
     "lucide-react": "^0.542.0",

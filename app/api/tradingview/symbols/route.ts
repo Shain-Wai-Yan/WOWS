@@ -2,6 +2,9 @@
 import { NextResponse } from 'next/server';
 
 const CACHE_TTL = 1 * 60 * 60 * 1000;
+// Symbol metadata is stable — let the browser/CDN cache it so resolveSymbol
+// (which runs before the first candle request) isn't a fresh round-trip.
+const SYMBOL_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
 const symbolCache = new Map<string, { data: any; timestamp: number }>();
 
 const exchangeSessions: { [key: string]: string } = {
@@ -64,7 +67,7 @@ export async function GET(request: Request) {
   const cachedEntry = symbolCache.get(symbol);
   if (cachedEntry && (Date.now() - cachedEntry.timestamp < CACHE_TTL)) {
     console.log(`[Symbols] ✓ Cache HIT: ${symbol}`);
-    return NextResponse.json(cachedEntry.data);
+    return NextResponse.json(cachedEntry.data, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
   }
   console.log(`[Symbols] Resolving: ${symbol}`);
 
@@ -205,6 +208,6 @@ export async function GET(request: Request) {
 
   symbolCache.set(symbol, { data: symbolInfo, timestamp: Date.now() });
   console.log(`[Symbols] ✓ Cached: ${symbol}`);
-  
-  return NextResponse.json(symbolInfo);
+
+  return NextResponse.json(symbolInfo, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
 }

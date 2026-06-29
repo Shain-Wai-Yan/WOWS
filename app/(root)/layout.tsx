@@ -3,6 +3,7 @@ import { getAuth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
 import React from "react";
 import { WatchlistProvider } from "@/components/WatchlistProvider";
+import { PaperTradingProvider } from "@/components/PaperTradingProvider";
 import { getWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
 
@@ -25,11 +26,13 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
         // Adding the warning here stops the specific error in your logs
         <main className="min-h-screen text-gray-400" suppressHydrationWarning>
             <WatchlistProvider initialSymbols={watchlistSymbols}>
-                <Header user={user} />
-                <div className="container py-10">
-                    {children}
-                </div>
-                <KeyboardShortcuts />
+                <PaperTradingProvider>
+                    <Header user={user} />
+                    <div className="container py-10">
+                        {children}
+                    </div>
+                    <KeyboardShortcuts />
+                </PaperTradingProvider>
             </WatchlistProvider>
         </main>
     )

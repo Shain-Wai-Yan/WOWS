@@ -1,6 +1,7 @@
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import WatchlistButton from "@/components/WatchlistButton";
+import TradeButton from "@/components/trade/TradeButton";
 import {
   SYMBOL_INFO_WIDGET_CONFIG,
   TECHNICAL_ANALYSIS_WIDGET_CONFIG,
@@ -99,10 +100,13 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               {widgetSymbol}
             </p>
           </div>
-          <WatchlistButton
-            symbol={apiSymbol}
-            company={apiSymbol}
-          />
+          <div className="flex items-center gap-2 shrink-0">
+            <TradeButton symbol={apiSymbol} />
+            <WatchlistButton
+              symbol={apiSymbol}
+              company={apiSymbol}
+            />
+          </div>
         </div>
 
         {/* ── Symbol info ticker bar ── */}

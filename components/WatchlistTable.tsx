@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { TrendingUp, TrendingDown, Star, ArrowUpDown } from "lucide-react";
+import { TrendingUp, TrendingDown, Star, ArrowUpDown, LineChart } from "lucide-react";
 import WatchlistButton from "@/components/WatchlistButton";
 import type { StockWithData } from "@/types/watchlist.types";
 import { useWatchlist } from "@/components/WatchlistProvider";
+import { usePaperTrading } from "@/components/PaperTradingProvider";
 
 type WatchlistTableProps = {
   watchlist: StockWithData[];
@@ -58,6 +59,7 @@ function EmptyState() {
 
 function WatchlistTable({ watchlist }: WatchlistTableProps) {
   const { isWatched } = useWatchlist();
+  const { openTicket } = usePaperTrading();
   const [sortKey, setSortKey] = useState<SortKey>("symbol");
 
   // Only show rows that are still in the watchlist (reactive to optimistic removals).
@@ -176,8 +178,9 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                           </div>
                         </div>
 
-                        {/* Right: Market Cap (Hidden on Mobile) */}
-                        <div className="hidden sm:block text-right pr-12 w-[25%] flex-shrink-0">
+                        {/* Right: Market Cap (Hidden on Mobile). Fades out on hover so the
+                            Trade + remove buttons take its place — no overlap. */}
+                        <div className="hidden sm:block text-right pr-12 w-[25%] flex-shrink-0 transition-opacity duration-200 sm:group-hover:opacity-0 sm:group-hover:pointer-events-none">
                           <div className="text-xs text-zinc-500 mb-0.5">Market Cap</div>
                           <div className="text-sm font-mono font-semibold text-zinc-300">
                             {stock.marketCap}
@@ -188,11 +191,20 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                   </div>
                 </Link>
 
-                {/* Remove button — visible on hover (always visible on touch) */}
+                {/* Trade + Remove — an opaque floating toolbar so nothing shows
+                    through behind it (visible on hover; always shown on touch). */}
                 <div
-                  className="absolute right-2 top-1/2 -translate-y-1/2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 z-10"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 p-1 shadow-lg shadow-black/40 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 z-20"
                   onClick={(e) => e.preventDefault()}
                 >
+                  <button
+                    onClick={() => openTicket(stock.symbol)}
+                    title={`Paper trade ${stock.symbol}`}
+                    aria-label={`Paper trade ${stock.symbol}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 transition-colors"
+                  >
+                    <LineChart className="h-4 w-4" />
+                  </button>
                   <WatchlistButton
                     symbol={stock.symbol}
                     company={stock.company}

@@ -25,6 +25,39 @@ export async function getExecutionPrice(symbol: string, assetType: AssetType): P
   }
 }
 
+export interface SymbolQuote {
+  price: number;
+  changePercent: number;
+}
+
+/** Batch live price + today's % change for many positions; map keyed by stored symbol. */
+export async function getQuotesForSymbols(
+  items: { symbol: string; assetType: AssetType }[],
+): Promise<Record<string, SymbolQuote>> {
+  const unique = new Map<string, AssetType>();
+  for (const it of items) if (!unique.has(it.symbol)) unique.set(it.symbol, it.assetType);
+
+  const entries = await Promise.all(
+    Array.from(unique.entries()).map(async ([symbol, assetType]) => {
+      const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
+      try {
+        const quote = await getStockQuote(ticker);
+        const price = quote?.price;
+        if (typeof price === 'number' && price > 0) {
+          return [symbol, { price, changePercent: Number(quote?.changePercent) || 0 }] as const;
+        }
+      } catch {
+        /* skip */
+      }
+      return [symbol, null] as const;
+    }),
+  );
+
+  const map: Record<string, SymbolQuote> = {};
+  for (const [symbol, q] of entries) if (q) map[symbol] = q;
+  return map;
+}
+
 /**
  * Batch live prices for many positions/orders. Dedupes by symbol and returns a
  * map keyed by the *original* stored symbol so it lines up with positions.

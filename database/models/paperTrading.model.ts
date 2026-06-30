@@ -124,3 +124,26 @@ const PaperTradeSchema = new Schema<PaperTrade>(
 
 export const PaperTradeModel: Model<PaperTrade> =
   (models?.PaperTrade as Model<PaperTrade>) || model<PaperTrade>('PaperTrade', PaperTradeSchema);
+
+// ── Equity history (for the performance curve) ───────────────────────────────
+export interface PaperEquityPoint extends Document {
+  userId: string;
+  equity: number;
+  cash: number;
+  timestamp: Date;
+}
+
+const PaperEquityPointSchema = new Schema<PaperEquityPoint>(
+  {
+    userId: { type: String, required: true, index: true },
+    equity: { type: Number, required: true },
+    cash: { type: Number, required: true },
+    timestamp: { type: Date, default: Date.now },
+  },
+  { timestamps: false }
+);
+PaperEquityPointSchema.index({ userId: 1, timestamp: 1 });
+
+export const PaperEquityPointModel: Model<PaperEquityPoint> =
+  (models?.PaperEquityPoint as Model<PaperEquityPoint>) ||
+  model<PaperEquityPoint>('PaperEquityPoint', PaperEquityPointSchema);

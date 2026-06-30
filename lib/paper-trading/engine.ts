@@ -125,6 +125,8 @@ export interface ValuedPosition extends PositionState {
   marketValue: number; // signed (negative for shorts)
   unrealizedPnl: number;
   unrealizedPnlPercent: number;
+  dayChangePercent: number; // today's % move of the instrument
+  portfolioWeight: number; // |market value| as % of gross exposure
 }
 
 export interface PortfolioValuation {
@@ -148,12 +150,13 @@ export function valuePortfolio(
   startingCash: number,
   positions: PositionState[],
   prices: Record<string, number>,
+  dayChange: Record<string, number> = {},
 ): PortfolioValuation {
   let longMarketValue = 0;
   let shortMarketValue = 0;
   let totalUnrealizedPnl = 0;
 
-  const valued: ValuedPosition[] = positions.map((p) => {
+  const raw = positions.map((p) => {
     const price = prices[p.symbol] ?? p.avgCost;
     const marketValue = p.quantity * price; // signed
     const unrealizedPnl = (price - p.avgCost) * p.quantity; // sign-aware
@@ -164,16 +167,21 @@ export function valuePortfolio(
     else shortMarketValue += Math.abs(marketValue);
     totalUnrealizedPnl += unrealizedPnl;
 
-    return {
-      ...p,
-      price: round2(price),
-      marketValue: round2(marketValue),
-      unrealizedPnl: round2(unrealizedPnl),
-      unrealizedPnlPercent: round2(unrealizedPnlPercent),
-    };
+    return { p, price, marketValue, unrealizedPnl, unrealizedPnlPercent };
   });
 
   const grossExposure = longMarketValue + shortMarketValue;
+
+  const valued: ValuedPosition[] = raw.map(({ p, price, marketValue, unrealizedPnl, unrealizedPnlPercent }) => ({
+    ...p,
+    price: round2(price),
+    marketValue: round2(marketValue),
+    unrealizedPnl: round2(unrealizedPnl),
+    unrealizedPnlPercent: round2(unrealizedPnlPercent),
+    dayChangePercent: round2(dayChange[p.symbol] ?? 0),
+    portfolioWeight: grossExposure > 0 ? round2((Math.abs(marketValue) / grossExposure) * 100) : 0,
+  }));
+
   const equity = cash + longMarketValue - shortMarketValue;
   // 50% initial margin → buying power = 2 × equity − current gross exposure.
   const buyingPower = Math.max(0, 2 * equity - grossExposure);
@@ -227,6 +235,46 @@ export function canAfford(
     return { ok: false, reason: 'Insufficient buying power' };
   }
   return { ok: true };
+}
+
+// ── Trade statistics ─────────────────────────────────────────────────────────
+export interface TradeStats {
+  realizedTotal: number;
+  winRate: number; // % of closing trades that were profitable
+  wins: number;
+  losses: number;
+  tradeCount: number;
+  bestTrade: number;
+  worstTrade: number;
+}
+
+/** Summarise realized performance from a trade history. Closing trades are those with non-zero realized P&L. */
+export function computeStats(trades: { realizedPnl: number }[]): TradeStats {
+  let realizedTotal = 0;
+  let wins = 0;
+  let losses = 0;
+  let bestTrade = 0;
+  let worstTrade = 0;
+
+  for (const t of trades) {
+    const pnl = t.realizedPnl || 0;
+    realizedTotal += pnl;
+    if (pnl > 0) wins++;
+    else if (pnl < 0) losses++;
+    if (pnl > bestTrade) bestTrade = pnl;
+    if (pnl < worstTrade) worstTrade = pnl;
+  }
+
+  const closes = wins + losses;
+  return {
+    realizedTotal: round2(realizedTotal),
+    winRate: closes > 0 ? round2((wins / closes) * 100) : 0,
+    wins,
+    losses,
+    tradeCount: trades.length,
+    bestTrade: round2(bestTrade),
+    worstTrade: round2(worstTrade),
+  };
 }
 
 /** Does a resting limit/stop order trigger at the given live price? */

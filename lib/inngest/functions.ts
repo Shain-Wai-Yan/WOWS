@@ -5,7 +5,7 @@ import { getAllUsersForNewsEmail } from "@/lib/actions/user.actions";
 import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
 import { getFormattedTodayDate } from "@/lib/utils";
-import { evaluateUserOpenOrders, userIdsWithOpenOrders } from "@/lib/paper-trading/order-engine";
+import { evaluateUserOpenOrders, userIdsWithOpenOrders, recordEquitySnapshot } from "@/lib/paper-trading/order-engine";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
@@ -19,6 +19,7 @@ export const processPaperOrders = inngest.createFunction(
         for (const userId of userIds) {
             await step.run(`evaluate-orders-${userId}`, async () => {
                 await evaluateUserOpenOrders(userId);
+                await recordEquitySnapshot(userId);
                 return { userId };
             });
         }

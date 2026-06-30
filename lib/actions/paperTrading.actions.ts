@@ -19,7 +19,17 @@ async function getUserId(): Promise<string | null> {
   }
 }
 
-const EMPTY: PortfolioSnapshot = { authenticated: false, valuation: null, openOrders: [], recentTrades: [] };
+const EMPTY: PortfolioSnapshot = {
+  authenticated: false,
+  valuation: null,
+  openOrders: [],
+  recentTrades: [],
+  equityCurve: [],
+  stats: null,
+  todayPnl: 0,
+  todayPnlPercent: 0,
+  recentlyFilledOrders: [],
+};
 
 export async function getPortfolio(): Promise<PortfolioSnapshot> {
   const userId = await getUserId();

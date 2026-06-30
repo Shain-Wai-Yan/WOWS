@@ -26,6 +26,20 @@ interface QuoteResult {
   volume?: number;
 }
 
+/** Coin logo with a graceful initials fallback when the image 404s. */
+function CoinLogo({ src, symbol, className = "" }: { src?: string; symbol: string; className?: string }) {
+  const [ok, setOk] = useState(true);
+  if (!ok || !src) {
+    return (
+      <span className={`inline-flex items-center justify-center rounded-full bg-zinc-700 text-[9px] font-bold text-zinc-200 shrink-0 ${className}`}>
+        {symbol.replace("-USD", "").slice(0, 3).toUpperCase()}
+      </span>
+    );
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={symbol} onError={() => setOk(false)} className={`rounded-full shrink-0 object-contain ${className}`} />;
+}
+
 const TopCryptoOverview = () => {
   const [cryptos, setCryptos] = useState<CryptoData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,11 +147,7 @@ const TopCryptoOverview = () => {
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-xs font-bold text-gray-600 w-4 shrink-0">{index + 1}</span>
-                        <img
-                          src={crypto.image}
-                          alt={crypto.name}
-                          className="w-7 h-7 rounded-full shrink-0"
-                        />
+                        <CoinLogo src={crypto.image} symbol={crypto.symbol} className="w-7 h-7" />
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-white group-hover:text-blue-400 transition-colors leading-tight">
                             {crypto.symbol.toUpperCase()}
@@ -213,7 +223,7 @@ const TopCryptoOverview = () => {
                     .map((crypto) => (
                       <div key={crypto.id} className="flex justify-between items-center text-xs">
                         <div className="flex items-center gap-2">
-                           <img src={crypto.image} className="w-4 h-4 rounded-full" alt={crypto.symbol} />
+                           <CoinLogo src={crypto.image} symbol={crypto.symbol} className="w-4 h-4" />
                            <span className="text-white font-bold">{crypto.symbol.toUpperCase()}</span>
                         </div>
                         <span className="text-green-400 font-bold bg-green-500/10 px-2 py-0.5 rounded">+{crypto.price_change_percentage_24h.toFixed(2)}%</span>
@@ -231,7 +241,7 @@ const TopCryptoOverview = () => {
                     .map((crypto) => (
                       <div key={crypto.id} className="flex justify-between items-center text-xs">
                         <div className="flex items-center gap-2">
-                           <img src={crypto.image} className="w-4 h-4 rounded-full" alt={crypto.symbol} />
+                           <CoinLogo src={crypto.image} symbol={crypto.symbol} className="w-4 h-4" />
                            <span className="text-white font-bold">{crypto.symbol.toUpperCase()}</span>
                         </div>
                         <span className="text-red-400 font-bold bg-red-500/10 px-2 py-0.5 rounded">{crypto.price_change_percentage_24h.toFixed(2)}%</span>

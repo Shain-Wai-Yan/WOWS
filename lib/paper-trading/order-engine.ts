@@ -10,11 +10,31 @@ import {
   PaperPositionModel,
   PaperOrderModel,
   PaperTradeModel,
+  PaperEquityPointModel,
   type PaperAccount,
 } from '@/database/models/paperTrading.model';
 import * as engine from '@/lib/paper-trading/engine';
-import { getExecutionPrice, getPricesForSymbols } from '@/lib/paper-trading/pricing';
-import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '@/lib/paper-trading/types';
+import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '@/lib/paper-trading/pricing';
+import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '@/lib/paper-trading/types';
+
+const MAX_EQUITY_POINTS = 500;
+
+/** Append an equity sample (deduped/throttled) and cap the per-user history. */
+async function recordEquityPoint(userId: string, equity: number, cash: number): Promise<void> {
+  const last = await PaperEquityPointModel.findOne({ userId }).sort({ timestamp: -1 }).lean();
+  const now = Date.now();
+  const changed = !last || Math.abs((last as any).equity - equity) > 0.01;
+  const stale = !last || now - new Date((last as any).timestamp).getTime() > 60_000;
+  if (!changed && !stale) return;
+
+  await PaperEquityPointModel.create({ userId, equity, cash, timestamp: new Date() });
+
+  const count = await PaperEquityPointModel.countDocuments({ userId });
+  if (count > MAX_EQUITY_POINTS) {
+    const oldest = await PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).limit(count - MAX_EQUITY_POINTS).select('_id').lean();
+    await PaperEquityPointModel.deleteMany({ _id: { $in: (oldest as any[]).map((o) => o._id) } });
+  }
+}
 
 type EngineResult = { ok: true } | { ok: false; error: string };
 
@@ -29,6 +49,7 @@ async function getOrCreateAccount(userId: string): Promise<PaperAccount> {
       resetCount: 0,
       createdAt: new Date(),
     });
+    await recordEquityPoint(userId, engine.STARTING_CASH, engine.STARTING_CASH);
   }
   return account;
 }
@@ -278,19 +299,50 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
   await connectToDatabase();
   const account = await getOrCreateAccount(userId);
   const positions = await loadPositionStates(userId);
-  const prices = await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })));
-  const valuation = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
 
-  const [openOrders, recentTrades] = await Promise.all([
+  // Richer quotes (price + today's % change) for display valuation.
+  const quotes = await getQuotesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })));
+  const prices: Record<string, number> = {};
+  const dayChange: Record<string, number> = {};
+  for (const [sym, q] of Object.entries(quotes)) { prices[sym] = q.price; dayChange[sym] = q.changePercent; }
+
+  const valuation = engine.valuePortfolio(account.cash, account.startingCash, positions, prices, dayChange);
+
+  // Persist an equity sample for the performance curve.
+  await recordEquityPoint(userId, valuation.equity, account.cash);
+
+  const since24h = new Date(Date.now() - 24 * 3600 * 1000);
+  const [openOrders, recentTrades, allTrades, points, recentlyFilled] = await Promise.all([
     PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: -1 }).lean(),
     PaperTradeModel.find({ userId }).sort({ executedAt: -1 }).limit(50).lean(),
+    PaperTradeModel.find({ userId }).select('realizedPnl').lean(),
+    PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).lean(),
+    PaperOrderModel.find({ userId, status: 'filled', type: { $in: ['limit', 'stop'] }, filledAt: { $gte: since24h } })
+      .sort({ filledAt: -1 }).lean(),
   ]);
+
+  const equityCurve: EquityPoint[] = (points as any[]).map((p) => ({ t: new Date(p.timestamp).getTime(), equity: p.equity }));
+  const stats = engine.computeStats((allTrades as any[]).map((t) => ({ realizedPnl: t.realizedPnl || 0 })));
+
+  // Today's P&L = current equity − equity as of the last point before today (UTC).
+  const startOfToday = new Date();
+  startOfToday.setUTCHours(0, 0, 0, 0);
+  const startMs = startOfToday.getTime();
+  let refEquity = account.startingCash;
+  for (const pt of equityCurve) { if (pt.t < startMs) refEquity = pt.equity; else break; }
+  const todayPnl = Math.round((valuation.equity - refEquity + Number.EPSILON) * 100) / 100;
+  const todayPnlPercent = refEquity > 0 ? Math.round((todayPnl / refEquity) * 10000) / 100 : 0;
 
   return {
     authenticated: true,
     valuation,
     openOrders: (openOrders as any[]).map(toOrderDTO),
     recentTrades: (recentTrades as any[]).map(toTradeDTO),
+    equityCurve,
+    stats,
+    todayPnl,
+    todayPnlPercent,
+    recentlyFilledOrders: (recentlyFilled as any[]).map(toOrderDTO),
   };
 }
 
@@ -348,6 +400,16 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     totalReturnPercent: r.totalReturnPercent,
     isCurrentUser: currentUserId != null && r.userId === currentUserId,
   }));
+}
+
+/** Value the account and append an equity-curve point (used by the cron after fills). */
+export async function recordEquitySnapshot(userId: string): Promise<void> {
+  await connectToDatabase();
+  const account = await getOrCreateAccount(userId);
+  const positions = await loadPositionStates(userId);
+  const prices = await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })));
+  const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
+  await recordEquityPoint(userId, val.equity, account.cash);
 }
 
 /** Used by the Inngest cron: every account that currently has resting orders. */

@@ -4,7 +4,13 @@ import type {
   OrderType,
   TimeInForce,
   PortfolioValuation,
+  TradeStats,
 } from '@/lib/paper-trading/engine';
+
+export interface EquityPoint {
+  t: number; // epoch ms
+  equity: number;
+}
 
 export type ActionResult<T = void> =
   | { success: true; data: T }
@@ -55,6 +61,12 @@ export interface PortfolioSnapshot {
   valuation: PortfolioValuation | null;
   openOrders: OrderDTO[];
   recentTrades: TradeDTO[];
+  equityCurve: EquityPoint[];
+  stats: TradeStats | null;
+  todayPnl: number;
+  todayPnlPercent: number;
+  /** Limit/stop orders filled in the last 24h — used for client fill alerts. */
+  recentlyFilledOrders: OrderDTO[];
 }
 
 export interface LeaderboardEntry {

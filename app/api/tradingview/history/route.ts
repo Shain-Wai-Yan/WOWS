@@ -17,10 +17,24 @@ import { NextResponse } from 'next/server';
 
 // ── CACHING & CIRCUIT BREAKING ──────────────────────────────────────────
 
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes (ranges that still touch "now")
+const HISTORICAL_CACHE_TTL = 24 * 60 * 60 * 1000; // 24h in-memory for immutable past ranges
 const MAX_CACHE_SIZE = 200;
 const CIRCUIT_BREAKER_THRESHOLD = 3;
 const CIRCUIT_BREAKER_TIMEOUT = 60 * 1000; // 1 minute
+
+// A range whose end is older than ~2 days can never change (past daily candles
+// are immutable) — so it can be cached aggressively by the browser/CDN. Ranges
+// that touch the last couple of days still have a forming latest bar.
+const RECENT_SECONDS = 2 * 24 * 3600;
+const isHistoricalRange = (to: number): boolean =>
+  to < Math.floor(Date.now() / 1000) - RECENT_SECONDS;
+
+// Cache-Control for Vercel's edge CDN (s-maxage) + the browser (max-age).
+const cacheControlFor = (to: number): string =>
+  isHistoricalRange(to)
+    ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800'
+    : 'public, max-age=15, s-maxage=30, stale-while-revalidate=60';
 
 interface CacheEntry {
   data: HistoryResponse;
@@ -460,11 +474,16 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   const cacheKey = getCacheKey(symbol, resolution, from, to);
   const cached = historyCache.get(cacheKey);
 
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+  const memTtl = isHistoricalRange(to) ? HISTORICAL_CACHE_TTL : CACHE_TTL;
+  if (cached && Date.now() - cached.timestamp < memTtl) {
     cached.hits++;
     console.log(`[History] 💾 Cache HIT for ${cacheKey} (${cached.hits} hits)`);
     return NextResponse.json(cached.data, {
-      headers: { 'X-Cache': 'HIT', 'X-Cache-Hits': cached.hits.toString() },
+      headers: {
+        'X-Cache': 'HIT',
+        'X-Cache-Hits': cached.hits.toString(),
+        'Cache-Control': cacheControlFor(to),
+      },
     });
   }
 
@@ -532,6 +551,8 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
     headers: {
       'X-Cache': 'MISS',
       'X-Provider-Status': isCrypto ? 'Binance' : 'Multi-provider',
+      // Only cache successful candle data; let no-data/errors be retried.
+      'Cache-Control': response.s === 'ok' ? cacheControlFor(to) : 'no-store',
     },
   });
 }

@@ -47,6 +47,8 @@ async function fetchQuote(ticker: string) {
     const change = price - previousClose;
     const changePercent = previousClose ? (change / previousClose) * 100 : 0;
     const base = ticker.replace('-USD', '');
+    // cryptologos slugs are "<name>-<symbol>" (e.g. bitcoin-btc), not "<symbol>-<symbol>".
+    const nameSlug = (CRYPTO_NAMES[base] || base).toLowerCase().replace(/\s+/g, '-');
 
     return {
       symbol: ticker,
@@ -57,7 +59,7 @@ async function fetchQuote(ticker: string) {
       low: meta.regularMarketDayLow ?? Math.min(...closes, price),
       volume: meta.regularMarketVolume ?? 0,
       name: meta.shortName || CRYPTO_NAMES[base] || base,
-      image: `https://cryptologos.cc/logos/${base.toLowerCase()}-${base.toLowerCase()}-logo.png`,
+      image: `https://cryptologos.cc/logos/${nameSlug}-${base.toLowerCase()}-logo.png`,
     };
   } catch {
     return null;

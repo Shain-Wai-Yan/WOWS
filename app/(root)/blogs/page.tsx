@@ -171,7 +171,7 @@ export default function BlogsPage() {
   return (
     <div className="text-gray-100">
       {/* Header Section */}
-      <div className="border-b border-white/[0.06] bg-gradient-to-br from-white/[0.04] to-transparent">
+      <div className="border-b border-hairline bg-gradient-to-br from-tint to-transparent">
         <div className="container py-8 sm:py-10 lg:py-12">
           <div className="max-w-3xl">
             <h1 className="mb-2 text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl lg:text-4xl">
@@ -263,7 +263,7 @@ export default function BlogsPage() {
         <div className="container pb-12">
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-1">
+              <div key={i} className="overflow-hidden rounded-2xl border border-hairline bg-surface-1">
                 <Skeleton className="aspect-[16/9] w-full rounded-none" />
                 <div className="space-y-3 p-4">
                   <Skeleton className="h-4 w-20" />
@@ -281,7 +281,7 @@ export default function BlogsPage() {
       {/* Empty State */}
       {!isLoading && filteredPosts.length === 0 && (
         <div className="container pb-16">
-          <div className="rounded-2xl border border-white/[0.06] bg-surface-1 py-16 text-center">
+          <div className="rounded-2xl border border-hairline bg-surface-1 py-16 text-center">
             <p className="mb-1 text-lg font-semibold text-gray-100">No articles found</p>
             <p className="mb-6 text-sm text-gray-500">
               {searchQuery || selectedCategory

@@ -77,17 +77,17 @@ const ThoughtBlock = ({ content, isStreaming }: { content: string; isStreaming?:
   const hasMore  = allLines.length > 3;
 
   return (
-    <div className="mb-4 rounded-xl border border-gray-700/40 bg-gray-900/50 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-700/30">
+    <div className="mb-4 rounded-xl border border-line/40 bg-gray-900/50 overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-line/30">
         <div className="flex items-center gap-2">
           <div className={`w-1.5 h-1.5 rounded-full ${isStreaming ? 'bg-yellow-500 animate-pulse' : 'bg-gray-600'}`} />
           <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Thinking</span>
-          {isStreaming && <span className="text-[10px] text-yellow-500/70">streaming…</span>}
+          {isStreaming && <span className="text-[10px] text-accent-ink/70">streaming…</span>}
         </div>
         {hasMore && (
           <button
             onClick={() => setIsExpanded(v => !v)}
-            className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-yellow-400 transition"
+            className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-accent-ink transition"
           >
             {isExpanded ? <><ChevronUp className="w-3 h-3" />Collapse</> : <><ChevronDown className="w-3 h-3" />Expand</>}
           </button>
@@ -136,21 +136,21 @@ const CopyButton = ({ text }: { text: string }) => {
 // Markdown components (memoised)
 // ─────────────────────────────────────────
 const MD_COMPONENTS: Components = {
-  p:          ({ children }) => <p className="text-white leading-7 mb-3">{children}</p>,
+  p:          ({ children }) => <p className="text-gray-100 leading-7 mb-3">{children}</p>,
   a:          ({ children, ...p }) => <a {...p} target="_blank" className="text-blue-400 hover:text-blue-300 underline transition">{children}</a>,
-  strong:     ({ children }) => <strong className="font-bold text-white">{children}</strong>,
+  strong:     ({ children }) => <strong className="font-bold text-gray-100">{children}</strong>,
   em:         ({ children }) => <em className="italic text-gray-200">{children}</em>,
-  h1:         ({ children }) => <h1 className="text-xl font-bold text-white mt-4 mb-2">{children}</h1>,
-  h2:         ({ children }) => <h2 className="text-lg font-bold text-white mt-3 mb-2">{children}</h2>,
-  h3:         ({ children }) => <h3 className="text-base font-bold text-white mt-2 mb-1">{children}</h3>,
-  table:      ({ children, ...p }) => <div className="overflow-x-auto my-3 rounded-lg border border-gray-700"><table {...p} className="border-collapse w-full text-left text-xs">{children}</table></div>,
-  thead:      ({ children, ...p }) => <thead {...p} className="bg-gray-900/80 border-b border-gray-700">{children}</thead>,
-  th:         ({ children, ...p }) => <th {...p} className="border border-gray-700 px-3 py-2 font-bold text-yellow-400">{children}</th>,
-  td:         ({ children, ...p }) => <td {...p} className="border border-gray-700 px-3 py-2 text-gray-200">{children}</td>,
-  code:       ({ children, ...p }) => <code {...p} className="bg-gray-900/70 rounded px-1.5 py-0.5 text-yellow-300 font-mono text-xs">{children}</code>,
-  ul:         ({ children }) => <ul className="list-disc ml-5 space-y-1.5 my-2 text-white">{children}</ul>,
-  ol:         ({ children }) => <ol className="list-decimal ml-5 space-y-1.5 my-2 text-white">{children}</ol>,
-  li:         ({ children }) => <li className="text-white">{children}</li>,
+  h1:         ({ children }) => <h1 className="text-xl font-bold text-gray-100 mt-4 mb-2">{children}</h1>,
+  h2:         ({ children }) => <h2 className="text-lg font-bold text-gray-100 mt-3 mb-2">{children}</h2>,
+  h3:         ({ children }) => <h3 className="text-base font-bold text-gray-100 mt-2 mb-1">{children}</h3>,
+  table:      ({ children, ...p }) => <div className="overflow-x-auto my-3 rounded-lg border border-line"><table {...p} className="border-collapse w-full text-left text-xs">{children}</table></div>,
+  thead:      ({ children, ...p }) => <thead {...p} className="bg-gray-900/80 border-b border-line">{children}</thead>,
+  th:         ({ children, ...p }) => <th {...p} className="border border-line px-3 py-2 font-bold text-accent-ink">{children}</th>,
+  td:         ({ children, ...p }) => <td {...p} className="border border-line px-3 py-2 text-gray-200">{children}</td>,
+  code:       ({ children, ...p }) => <code {...p} className="bg-gray-900/70 rounded px-1.5 py-0.5 text-accent-ink font-mono text-xs">{children}</code>,
+  ul:         ({ children }) => <ul className="list-disc ml-5 space-y-1.5 my-2 text-gray-100">{children}</ul>,
+  ol:         ({ children }) => <ol className="list-decimal ml-5 space-y-1.5 my-2 text-gray-100">{children}</ol>,
+  li:         ({ children }) => <li className="text-gray-100">{children}</li>,
   blockquote: ({ children }) => <blockquote className="border-l-4 border-yellow-500/50 pl-4 py-2 my-3 italic text-gray-300 bg-gray-900/30 rounded">{children}</blockquote>,
 };
 
@@ -302,7 +302,7 @@ const AIAnalyst = () => {
   // ─────────────────────────────────────────
   const SidebarContent = () => (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700 shrink-0">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-line shrink-0">
         <h2 className="text-sm font-semibold text-gray-200">Market Context</h2>
         {/* close button — mobile only */}
         <button
@@ -315,11 +315,11 @@ const AIAnalyst = () => {
 
       {contextLoading ? (
         <div className="flex-1 flex items-center justify-center">
-          <Spinner className="w-5 h-5 text-yellow-500" />
+          <Spinner className="w-5 h-5 text-accent-ink" />
         </div>
       ) : (
         <Tabs defaultValue="watchlist" className="flex-1 flex flex-col overflow-hidden">
-          <TabsList className="w-full bg-gray-700/50 border-b border-gray-700 rounded-none h-10 shrink-0">
+          <TabsList className="w-full bg-gray-700/50 border-b border-line rounded-none h-10 shrink-0">
             <TabsTrigger value="watchlist" className="flex-1 text-xs">
               <Eye className="w-3 h-3 mr-1" />Watchlist
             </TabsTrigger>
@@ -339,12 +339,12 @@ const AIAnalyst = () => {
                 <button
                   key={item.symbol}
                   onClick={() => { handleSend(`Analyze ${item.symbol} — ${item.company}`); setSidebarOpen(false); }}
-                  className="w-full text-left bg-gray-700/30 rounded-lg px-3 py-3 border border-gray-700/50 hover:border-yellow-500/40 hover:bg-gray-700/60 transition group"
+                  className="w-full text-left bg-gray-700/30 rounded-lg px-3 py-3 border border-line/50 hover:border-yellow-500/40 hover:bg-gray-700/60 transition group"
                   title="Tap to analyze this stock"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-yellow-400 group-hover:text-yellow-300 leading-tight">{item.symbol}</p>
+                      <p className="text-sm font-bold text-accent-ink group-hover:text-accent-ink leading-tight">{item.symbol}</p>
                       <p className="text-xs text-gray-500 truncate mt-0.5">{item.company}</p>
                     </div>
                     <div className="text-right shrink-0">
@@ -372,15 +372,15 @@ const AIAnalyst = () => {
                   href={article.url || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-start gap-2 bg-gray-700/30 rounded-lg px-3 py-3 border border-gray-700/50 hover:border-yellow-500/40 hover:bg-gray-700/50 transition group"
+                  className="flex items-start gap-2 bg-gray-700/30 rounded-lg px-3 py-3 border border-line/50 hover:border-yellow-500/40 hover:bg-gray-700/50 transition group"
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-gray-200 group-hover:text-yellow-400 transition line-clamp-2 leading-relaxed">
+                    <p className="text-xs font-semibold text-gray-200 group-hover:text-accent-ink transition line-clamp-2 leading-relaxed">
                       {article.headline}
                     </p>
                     <p className="text-[10px] text-gray-500 mt-1.5 font-medium">{article.source}</p>
                   </div>
-                  <ExternalLink className="w-3 h-3 text-gray-600 group-hover:text-yellow-500/60 shrink-0 mt-0.5 transition" />
+                  <ExternalLink className="w-3 h-3 text-gray-500 group-hover:text-accent-ink/60 shrink-0 mt-0.5 transition" />
                 </a>
               ))
             )}
@@ -400,13 +400,13 @@ const AIAnalyst = () => {
     <div className="h-below-header flex flex-col overflow-hidden bg-gray-900 text-gray-100">
 
       {/* ── Top Header ── */}
-      <header className="shrink-0 border-b border-gray-700 bg-gray-800/60 backdrop-blur-sm px-4 sm:px-6 py-3">
+      <header className="shrink-0 border-b border-line bg-gray-800/60 backdrop-blur-sm px-4 sm:px-6 py-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
 
           {/* Left: title */}
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-1.5 bg-yellow-500/10 rounded-lg shrink-0">
-              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-yellow-500" />
+              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-accent-ink" />
             </div>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-semibold text-gray-100 leading-tight">Market Analyst</h1>
@@ -484,8 +484,8 @@ const AIAnalyst = () => {
               {messages.length === 0 && (
                 <div className="flex flex-col items-center gap-6 pt-8 sm:pt-16">
                   <div className="flex flex-col items-center gap-3 text-center">
-                    <div className="p-4 bg-gray-800/80 rounded-2xl border border-gray-700/50">
-                      <Sparkles className="w-10 h-10 sm:w-12 sm:h-12 text-yellow-500" />
+                    <div className="p-4 bg-gray-800/80 rounded-2xl border border-line/50">
+                      <Sparkles className="w-10 h-10 sm:w-12 sm:h-12 text-accent-ink" />
                     </div>
                     <div>
                       <p className="text-base sm:text-lg font-semibold text-gray-200">Start analyzing markets</p>
@@ -501,7 +501,7 @@ const AIAnalyst = () => {
                       <button
                         key={chip}
                         onClick={() => handleSend(chip)}
-                        className="px-3 py-1.5 text-xs font-medium bg-gray-800/70 hover:bg-gray-700 border border-gray-700 hover:border-yellow-500/50 text-gray-300 hover:text-yellow-400 rounded-full transition-all duration-200"
+                        className="px-3 py-1.5 text-xs font-medium bg-gray-800/70 hover:bg-gray-700 border border-line hover:border-yellow-500/50 text-gray-300 hover:text-accent-ink rounded-full transition-all duration-200"
                       >
                         {chip}
                       </button>
@@ -526,7 +526,7 @@ const AIAnalyst = () => {
                     <div className={`group relative max-w-[88%] sm:max-w-2xl rounded-2xl px-4 py-3 ${
                       message.role === 'user'
                         ? 'bg-yellow-500 text-gray-900 font-medium rounded-br-sm'
-                        : 'bg-gray-800 text-gray-100 border border-gray-700/60 rounded-bl-sm'
+                        : 'bg-gray-800 text-gray-100 border border-line/60 rounded-bl-sm'
                     }`}>
 
                       {/* Copy button (assistant only) */}
@@ -555,8 +555,8 @@ const AIAnalyst = () => {
               {/* Loading indicator */}
               {isLoading && (
                 <div className="flex justify-start">
-                  <div className="bg-gray-800 border border-gray-700 rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-2">
-                    <Spinner className="w-4 h-4 text-yellow-500" />
+                  <div className="bg-gray-800 border border-line rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-2">
+                    <Spinner className="w-4 h-4 text-accent-ink" />
                     <span className="text-xs text-gray-400">Analyzing…</span>
                   </div>
                 </div>
@@ -567,7 +567,7 @@ const AIAnalyst = () => {
           </div>
 
           {/* ── Input bar ── */}
-          <div className="shrink-0 border-t border-gray-700 bg-gray-800/60 px-3 py-3 pb-safe-4 backdrop-blur-sm sm:px-6 sm:py-4">
+          <div className="shrink-0 border-t border-line bg-gray-800/60 px-3 py-3 pb-safe-4 backdrop-blur-sm sm:px-6 sm:py-4">
             <div className="max-w-3xl mx-auto space-y-2">
 
               {/* Action row */}
@@ -578,7 +578,7 @@ const AIAnalyst = () => {
                     disabled={isLoading}
                     variant="outline"
                     size="sm"
-                    className="gap-1.5 text-xs h-7 bg-gray-700/60 border-gray-600 text-gray-300 hover:bg-gray-600 hover:text-white"
+                    className="gap-1.5 text-xs h-7 bg-gray-700/60 border-gray-600 text-gray-300 hover:bg-gray-600 hover:text-gray-100"
                   >
                     <RefreshCw className="w-3 h-3" />
                     Regenerate
@@ -592,7 +592,7 @@ const AIAnalyst = () => {
                   {/* Mobile context toggle */}
                   <button
                     onClick={() => setSidebarOpen(v => !v)}
-                    className="lg:hidden flex items-center gap-1 text-xs text-gray-500 hover:text-yellow-400 transition px-2 py-1 rounded hover:bg-gray-700/50 ml-auto"
+                    className="lg:hidden flex items-center gap-1 text-xs text-gray-500 hover:text-accent-ink transition px-2 py-1 rounded hover:bg-gray-700/50 ml-auto"
                   >
                     <Eye className="w-3 h-3" />Context
                   </button>
@@ -635,7 +635,7 @@ const AIAnalyst = () => {
                 </Button>
               </div>
 
-              <p className="text-[10px] text-gray-600 text-center">
+              <p className="text-[10px] text-gray-500 text-center">
                 Press <kbd className="px-1 py-0.5 bg-gray-700 rounded text-gray-400 text-[9px]">Enter</kbd> to send · <kbd className="px-1 py-0.5 bg-gray-700 rounded text-gray-400 text-[9px]">Shift+Enter</kbd> for new line
               </p>
             </div>
@@ -643,7 +643,7 @@ const AIAnalyst = () => {
         </div>
 
         {/* ── Desktop sidebar ── */}
-        <aside className="hidden lg:flex w-72 xl:w-80 border-l border-gray-700 bg-gray-800/50 flex-col overflow-hidden shrink-0">
+        <aside className="hidden lg:flex w-72 xl:w-80 border-l border-line bg-gray-800/50 flex-col overflow-hidden shrink-0">
           <SidebarContent />
         </aside>
 
@@ -659,7 +659,7 @@ const AIAnalyst = () => {
               aria-hidden
             />
             <aside
-              className="absolute inset-y-0 right-0 z-50 flex w-full max-w-[380px] flex-col overflow-hidden border-l border-gray-700 bg-gray-800 shadow-2xl lg:hidden"
+              className="absolute inset-y-0 right-0 z-50 flex w-full max-w-[380px] flex-col overflow-hidden border-l border-line bg-gray-800 shadow-2xl lg:hidden"
               aria-label="Market context"
             >
               <SidebarContent />

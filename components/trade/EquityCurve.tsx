@@ -4,6 +4,8 @@ import React, { useMemo, useState } from "react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import type { EquityPoint } from "@/lib/paper-trading/types";
 import { fmtUSD } from "@/components/trade/format";
+import useResolvedTheme from "@/hooks/useResolvedTheme";
+import { chartPalette } from "@/lib/widget-theme";
 
 const RANGES = [
   { key: "1D", ms: 24 * 3600 * 1000 },
@@ -14,6 +16,9 @@ const RANGES = [
 
 export default function EquityCurve({ points, startingCash }: { points: EquityPoint[]; startingCash: number }) {
   const [range, setRange] = useState<(typeof RANGES)[number]["key"]>("All");
+  // recharts writes these onto SVG attributes, so they can't come from CSS.
+  // Dark until resolved: it matches the surface the chart renders on first paint.
+  const c = chartPalette(useResolvedTheme() ?? "dark");
 
   const data = useMemo(() => {
     const cutoff = Date.now() - (RANGES.find((r) => r.key === range)?.ms ?? Infinity);
@@ -22,21 +27,21 @@ export default function EquityCurve({ points, startingCash }: { points: EquityPo
 
   const last = points[points.length - 1]?.equity ?? startingCash;
   const up = last >= startingCash;
-  const stroke = up ? "#34d399" : "#fb7185";
+  const stroke = up ? c.up : c.down;
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
+    <div className="rounded-2xl border border-hairline bg-surface-1 p-4 shadow-elev-1">
       <div className="flex items-center justify-between mb-3">
         <div>
           <h3 className="text-sm font-semibold text-zinc-300">Account Value</h3>
-          <p className="text-2xl font-bold text-white font-mono">{fmtUSD(last)}</p>
+          <p className="text-2xl font-bold text-gray-100 font-mono">{fmtUSD(last)}</p>
         </div>
-        <div className="flex gap-1 rounded-lg bg-zinc-800/60 p-1">
+        <div className="flex gap-1 rounded-lg bg-tint-strong p-1">
           {RANGES.map((r) => (
             <button
               key={r.key}
               onClick={() => setRange(r.key)}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${range === r.key ? "bg-zinc-700 text-white" : "text-zinc-400 hover:text-white"}`}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${range === r.key ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`}
             >
               {r.key}
             </button>
@@ -62,7 +67,7 @@ export default function EquityCurve({ points, startingCash }: { points: EquityPo
               type="number"
               domain={["dataMin", "dataMax"]}
               tickFormatter={(t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-              tick={{ fill: "#71717a", fontSize: 11 }}
+              tick={{ fill: c.axisText, fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               minTickGap={40}
@@ -70,16 +75,16 @@ export default function EquityCurve({ points, startingCash }: { points: EquityPo
             <YAxis
               domain={["auto", "auto"]}
               tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
-              tick={{ fill: "#71717a", fontSize: 11 }}
+              tick={{ fill: c.axisText, fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={48}
             />
-            <ReferenceLine y={startingCash} stroke="#52525b" strokeDasharray="4 4" />
+            <ReferenceLine y={startingCash} stroke={c.refLine} strokeDasharray="4 4" />
             <Tooltip
-              contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 8, fontSize: 12 }}
-              labelStyle={{ color: "#a1a1aa" }}
-              itemStyle={{ color: "#e4e4e7" }}
+              contentStyle={{ background: c.tooltipBg, border: `1px solid ${c.tooltipBorder}`, borderRadius: 8, fontSize: 12 }}
+              labelStyle={{ color: c.tooltipLabel }}
+              itemStyle={{ color: c.tooltipItem }}
               labelFormatter={(t) => new Date(t as number).toLocaleString()}
               formatter={(value) => [fmtUSD(Number(value)), "Equity"]}
             />

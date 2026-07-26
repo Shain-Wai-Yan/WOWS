@@ -29,14 +29,19 @@ const Home = async () => {
   return (
     <div className="flex w-full flex-col gap-5 pb-16 sm:gap-7 lg:gap-8">
 
-      {/* Ticker tape. Sticks *below* the app header: at `top-0` with a lower
-          z-index than the header it simply slid out of sight behind it. */}
-      <section className="sticky top-14 z-30 w-full border-b border-white/[0.06] bg-gray-900/85 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.8)] backdrop-blur-md sm:top-16">
-        <TradingViewWidget
-          scriptUrl={`${scriptUrl}tickers.js`}
-          config={STATIC_TICKER_CONFIG}
-          height={76}
-        />
+      {/* Ticker tape. Scrolls away with the page — deliberately NOT sticky, so it
+          doesn't sit pinned under the nav bar.
+          Inset in `container` rather than full-bleed: its corners are rounded, and
+          at full width they'd sit right on the viewport edge where the rounding
+          reads as a clipping artefact instead of a card. */}
+      <section className="container">
+        <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
+          <TradingViewWidget
+            scriptUrl={`${scriptUrl}tickers.js`}
+            config={STATIC_TICKER_CONFIG}
+            height={76}
+          />
+        </div>
       </section>
 
       {/* Advanced chart — full-bleed on mobile (negative margin cancels the
@@ -58,7 +63,7 @@ const Home = async () => {
 
         {/* Market overview + heatmap */}
         <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-          <Panel className="md:col-span-1">
+          <Panel className="widget-frame md:col-span-1">
             <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
             <PanelBody height="lg">
               <TradingViewWidget
@@ -70,7 +75,7 @@ const Home = async () => {
             </PanelBody>
           </Panel>
 
-          <Panel className="md:col-span-2">
+          <Panel className="widget-frame md:col-span-2">
             <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
             <PanelBody height="lg">
               <TradingViewWidget
@@ -85,7 +90,7 @@ const Home = async () => {
 
         {/* Top stories + market quotes */}
         <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-          <Panel className="md:col-span-1">
+          <Panel className="widget-frame md:col-span-1">
             <PanelHeader title="Top Stories" subtitle="Latest market headlines" />
             <PanelBody height="lg">
               <TradingViewWidget
@@ -97,7 +102,7 @@ const Home = async () => {
             </PanelBody>
           </Panel>
 
-          <Panel className="md:col-span-2">
+          <Panel className="widget-frame md:col-span-2">
             <PanelHeader title="Market Quotes" subtitle="Stocks, commodities & financials" />
             <PanelBody height="lg">
               <TradingViewWidget

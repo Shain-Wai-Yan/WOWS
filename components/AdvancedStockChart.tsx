@@ -1,18 +1,29 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped window.TradingView global */
 
-import { useEffect, useRef, useMemo, useState } from "react";
+import { useEffect, useId, useRef, useMemo, useState } from "react";
 import { UDFDatafeed } from "@/lib/udf-datafeed";
 import { loadChartingLibrary } from "@/lib/charting-library-loader";
 import { ChartError } from "@/components/ChartSkeleton";
+import useResolvedTheme from "@/hooks/useResolvedTheme";
+import useIsCompactViewport from "@/hooks/useIsCompactViewport";
+import { chartingLibraryOverrides } from "@/lib/widget-theme";
 
-// ── Config ──────────────────────────────────────────────────────────────────
-const CHART_CONFIG = {
-  VOLUME_INDICATOR_ENABLED: true,
-  THEME: "dark",
-  BACKGROUND_COLOR: "#131722",
-  TEXT_COLOR: "#ccc",
-};
+/**
+ * Chrome the charting library draws that doesn't survive a phone.
+ *
+ * The vertical drawing toolbar is ~46px of a ~340px-wide panel and its icon
+ * column is taller than the chart, so it clipped. The remaining entries are
+ * header buttons that pushed the top toolbar past the right edge, hiding the
+ * symbol and interval controls that actually matter.
+ */
+const COMPACT_DISABLED_FEATURES = [
+  "left_toolbar",
+  "header_compare",
+  "header_undo_redo",
+  "header_screenshot",
+  "header_fullscreen_button",
+];
 
 interface AdvancedStockChartProps {
   symbol: string;
@@ -39,13 +50,25 @@ const AdvancedStockChart = ({
   const chartReadyRef  = useRef<boolean>(false);
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const theme = useResolvedTheme();
+  const compact = useIsCompactViewport();
 
+  // `useId`, not `Math.random()`. This value is rendered into `data-chart-id`, so
+  // a random fallback produced a different string on the server than on the
+  // client and tripped a hydration mismatch. Dormant while every call site passes
+  // an explicit `containerId`, but a trap for the next one that doesn't.
+  const reactId = useId();
   const stableContainerId = useMemo(
-    () => containerId || `tv_chart_${Math.random().toString(36).substring(2, 9)}`,
-    [containerId],
+    () => containerId || `tv_chart_${reactId.replace(/:/g, "")}`,
+    [containerId, reactId],
   );
 
   useEffect(() => {
+    // `theme` and the feature set are baked in at construction, so wait for both
+    // resolved values rather than building one way and rebuilding the whole chart
+    // a tick later.
+    if (!theme || compact === null) return;
+
     let isMounted = true;
     setFailed(false);
 
@@ -85,7 +108,7 @@ const AdvancedStockChart = ({
           symbol: symbol.toUpperCase(),
           interval: "D",
           container,
-          theme: "dark",
+          theme,
           style,
           datafeed,
           library_path: "/charting_library/",
@@ -104,14 +127,15 @@ const AdvancedStockChart = ({
             "header_settings",
             "header_chart_type",
             "save_chart_properties_to_local_storage",
+            ...(compact ? COMPACT_DISABLED_FEATURES : []),
           ],
 
           overrides: {
+            ...chartingLibraryOverrides(theme),
             "mainSeriesProperties.style": style,
-            "mainSeriesProperties.priceSource": "close",
-            "paneProperties.background": CHART_CONFIG.BACKGROUND_COLOR,
-            "paneProperties.backgroundType": "solid",
-            "scalesProperties.textColor": CHART_CONFIG.TEXT_COLOR,
+            // No `mainSeriesProperties.priceSource`: the charting library rejects
+            // it with "Path ... does not exist" on every chart construction. It
+            // never applied — it only logged.
           },
         };
 
@@ -139,15 +163,18 @@ const AdvancedStockChart = ({
         widgetRef.current = null;
       }
     };
-  }, [symbol, style, height, stableContainerId, retryKey]);
+    // `compact` is in here deliberately: crossing the sm breakpoint changes the
+    // feature set, which the library only reads at construction. In practice that
+    // fires on orientation change or a desktop window resize, not during scroll.
+  }, [symbol, style, height, stableContainerId, retryKey, theme, compact]);
 
   return (
     <div
-      className={`w-full rounded-xl overflow-hidden bg-[#131722] flex flex-col ${className}`}
+      className={`w-full rounded-xl overflow-hidden bg-surface-1 flex flex-col ${className}`}
     >
       {/* Optional label header */}
       {label && (
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/5 bg-[#0F1419] shrink-0">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-hairline bg-surface-1 shrink-0">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{label}</span>
         </div>
       )}

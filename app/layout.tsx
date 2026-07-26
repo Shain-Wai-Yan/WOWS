@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
+import ThemeProvider from "@/components/ThemeProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -24,15 +25,22 @@ const siteConfig = {
 }
 
 export const viewport: Viewport = {
-  // Matches --color-surface-0 so the iOS/Android browser chrome blends into
-  // the page instead of showing a lighter band above the header.
-  themeColor: "#0A0B0E",
-  // NO `colorScheme: "dark"` here. That emits <meta name="color-scheme"
-  // content="dark">, which sets the scheme at the DOCUMENT level and
-  // propagates into child frames in a way a per-iframe `color-scheme`
-  // override cannot beat — giving every transparent TradingView widget an
-  // opaque white canvas. `html { color-scheme: dark }` in globals.css gives us
-  // the same dark scrollbars/form controls and IS overridable per iframe.
+  // Matches --surface-0 in each theme, so the iOS/Android browser chrome blends
+  // into the page instead of showing a mismatched band above the header.
+  // These follow the OS preference rather than the in-app toggle — the tag is
+  // static, and a user who picks light on a dark-mode phone gets dark chrome.
+  // That's the standard trade-off; the alternative is mutating the tag from JS
+  // on every theme change, which flickers on iOS.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F4F6FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#0A0B0E" },
+  ],
+  // NO `colorScheme` here. That emits <meta name="color-scheme">, which sets
+  // the scheme at the DOCUMENT level and propagates into child frames in a way
+  // a per-iframe `color-scheme` override cannot beat — giving every transparent
+  // TradingView widget an opaque white canvas. `html { color-scheme }` in
+  // globals.css gives the same native scrollbars/form controls per theme and IS
+  // overridable per iframe.
   width: "device-width",
   initialScale: 1,
   // Lets the layout paint under the notch/home indicator; components opt into
@@ -100,15 +108,31 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    // No `className="dark"`: next-themes stamps `class="light"` or `"dark"` onto
+    // <html> from a blocking inline script before first paint, so there is no
+    // flash of the wrong theme. `suppressHydrationWarning` is required because
+    // that script mutates the element the server just rendered.
+    <html lang="en" suppressHydrationWarning>
       <head>
         <StructuredData />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} min-h-dvh antialiased`}
       >
-        {children}
-        <Toaster />
+        <ThemeProvider
+          attribute="class"
+          // Follows the OS by default. Anyone who picks a theme explicitly has
+          // it persisted to localStorage and `system` stops applying.
+          defaultTheme="system"
+          enableSystem
+          // Suppresses every transition for the duration of the swap. Without
+          // it, elements with a `transition-colors` animate at different rates
+          // and the flip passes through a muddy in-between state.
+          disableTransitionOnChange
+        >
+          {children}
+          <Toaster />
+        </ThemeProvider>
       </body>
     </html>
   );

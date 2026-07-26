@@ -40,7 +40,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
 
   if (!articles || articles.length === 0) {
     return (
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-line/50 backdrop-blur-sm">
         <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative p-8">
           <div className="flex items-center gap-3 mb-6">
@@ -48,14 +48,14 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
               <TrendingUp className="h-5 w-5 text-blue-500" />
             </div>
             <div>
-              <h2 className="text-2xl font-bold tracking-tight text-white">Market News</h2>
+              <h2 className="text-2xl font-bold tracking-tight text-gray-100">Market News</h2>
               <p className="text-sm text-zinc-400">Latest updates {symbol ? `for ${symbol}` : ''}</p>
             </div>
           </div>
           
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <div className="text-zinc-500 mb-2">No news articles available</div>
-            <p className="text-sm text-zinc-600">Check back later for updates</p>
+            <p className="text-sm text-zinc-500">Check back later for updates</p>
           </div>
         </div>
       </div>
@@ -63,7 +63,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-line/50 backdrop-blur-sm">
       <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
       
       <div className="relative p-6">
@@ -72,7 +72,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
             <TrendingUp className="h-4 w-4 text-blue-500" />
           </div>
           <div>
-            <h2 className="text-xl font-bold tracking-tight text-white">Market News</h2>
+            <h2 className="text-xl font-bold tracking-tight text-gray-100">Market News</h2>
             <p className="text-xs text-zinc-400">Latest updates {symbol ? `for ${symbol}` : ''}</p>
           </div>
         </div>
@@ -89,7 +89,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
                 rel="noopener noreferrer"
                 className="group block"
               >
-                <div className="relative overflow-hidden rounded-lg bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-all duration-200 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-lg hover:shadow-zinc-900/50">
+                <div className="relative overflow-hidden rounded-lg bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-all duration-200 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-elev-1">
                   <div className="absolute inset-0 bg-gradient-to-r from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                   
                   <div className="relative p-4">
@@ -108,7 +108,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
                       
                       {/* Article Content */}
                       <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-white text-sm leading-tight mb-2 group-hover:text-blue-400 transition-colors line-clamp-2">
+                        <h3 className="font-semibold text-gray-100 text-sm leading-tight mb-2 group-hover:text-blue-400 transition-colors line-clamp-2">
                           {article.headline}
                         </h3>
                         
@@ -118,19 +118,19 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
                         
                         <div className="flex items-center gap-3 text-xs text-zinc-500">
                           <span className="font-medium text-zinc-400">{article.source}</span>
-                          <span className="text-zinc-600">•</span>
+                          <span className="text-zinc-500">•</span>
                           <div className="flex items-center gap-1">
                             <Clock className="h-3 w-3" />
                             <span>{formatTimeAgo(article.datetime)}</span>
                           </div>
                           {article.related && (
                             <>
-                              <span className="text-zinc-600">•</span>
+                              <span className="text-zinc-500">•</span>
                               <span className="text-blue-400 font-mono">{article.related}</span>
                             </>
                           )}
                           <div className="ml-auto">
-                            <ExternalLink className="h-3 w-3 text-zinc-600 group-hover:text-blue-400 transition-colors" />
+                            <ExternalLink className="h-3 w-3 text-zinc-500 group-hover:text-blue-400 transition-colors" />
                           </div>
                         </div>
                       </div>

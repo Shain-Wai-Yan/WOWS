@@ -109,7 +109,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
       </div>
 
       {/* ── Symbol info ticker bar ── */}
-      <div className="mb-4 overflow-hidden rounded-xl border border-white/[0.06] bg-surface-1 sm:mb-6 sm:rounded-2xl">
+      <div className="widget-frame mb-4 overflow-hidden border border-hairline bg-surface-1 sm:mb-6">
         <TradingViewWidget
           scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js"
           config={SYMBOL_INFO_WIDGET_CONFIG(widgetSymbol)}
@@ -150,7 +150,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
 
         {/* Right: analysis widgets — full width on mobile, 2/5 on xl */}
         <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-2">
-          <Panel>
+          <Panel className="widget-frame">
             <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
             <PanelBody className="h-[440px]">
               <TradingViewWidget
@@ -162,7 +162,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
             </PanelBody>
           </Panel>
 
-          <Panel>
+          <Panel className="widget-frame">
             <PanelHeader title="Company Profile" />
             <PanelBody className="h-[460px]">
               <TradingViewWidget
@@ -174,7 +174,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
             </PanelBody>
           </Panel>
 
-          <Panel>
+          <Panel className="widget-frame">
             <PanelHeader title="Financials" subtitle="Income statement & balance sheet" />
             <PanelBody className="h-[620px] sm:h-[800px]">
               <TradingViewWidget

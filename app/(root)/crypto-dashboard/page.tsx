@@ -37,7 +37,7 @@ const TOP_LOSERS = [
 
 function MoverRow({ symbol, name, change, up }: { symbol: string; name: string; change: string; up: boolean }) {
   return (
-    <li className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-surface-2 px-3 py-2.5">
+    <li className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-2 px-3 py-2.5">
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-gray-100">{symbol}</p>
         <p className="truncate text-xs text-gray-500">{name}</p>
@@ -81,7 +81,7 @@ const CryptoDashboard = async () => {
             title="Market Overview"
             subtitle="Key insights & statistics"
             actions={
-              <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+              <span className="rounded-md border border-hairline-strong bg-tint px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
                 Sample
               </span>
             }
@@ -95,7 +95,7 @@ const CryptoDashboard = async () => {
               </h3>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
                 {GLOBAL_METRICS.map((stat) => (
-                  <div key={stat.label} className="rounded-xl border border-white/[0.06] bg-surface-2 p-3">
+                  <div key={stat.label} className="rounded-xl border border-hairline bg-surface-2 p-3">
                     <p className="mb-1 text-xs text-gray-400">{stat.label}</p>
                     <p className="text-base font-bold text-gray-100 tnum sm:text-lg">{stat.value}</p>
                     <p className={`mt-1 text-xs font-medium tnum ${stat.up ? "text-green-400" : "text-red-400"}`}>
@@ -134,7 +134,7 @@ const CryptoDashboard = async () => {
       {/* ── Row 2: Screener + top cryptos ── */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
 
-        <Panel className="min-w-0 lg:col-span-2">
+        <Panel className="widget-frame min-w-0 lg:col-span-2">
           <PanelHeader
             title="Crypto Market Screener"
             subtitle="Browse all cryptocurrencies by market cap and trends"

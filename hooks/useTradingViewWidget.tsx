@@ -12,7 +12,14 @@ const useTradingViewWidget = (
   scriptUrl: string,
   config: Record<string, any>,
   height?: number,
-  containerId?: string
+  containerId?: string,
+  /**
+   * Set false to hold off creating the widget while keeping the container (and
+   * its loading veil) mounted. Used to wait for the resolved colour theme:
+   * building the widget first and correcting it afterwards would tear down and
+   * refetch the entire third-party iframe.
+   */
+  enabled = true
 ) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetInstanceRef = useRef<any>(null);
@@ -32,6 +39,12 @@ const useTradingViewWidget = (
     let readyTimer = 0;
     let iframeObserver: MutationObserver | null = null;
     container.classList.remove('tv-ready');
+
+    // Veil stays up, nothing is injected, and the effect re-runs once the caller
+    // is ready. Deliberately before the fallback timer below: while disabled
+    // there is no widget to give up waiting on.
+    if (!enabled) return;
+
     const markReady = () => {
       if (!container.isConnected) return;
       container.classList.add('tv-ready');
@@ -104,11 +117,14 @@ const useTradingViewWidget = (
                 }
               }
 
+              // Caller overrides come LAST so they win. This used to hardcode
+              // `paneProperties.background: '#131722'` after the spread, which
+              // silently overrode every colour the caller passed and pinned the
+              // chart to one dark surface. Colours now belong to the caller —
+              // see `chartingLibraryOverrides` in lib/widget-theme.ts.
               widgetConfig.overrides = {
-                ...(config.overrides || {}),
                 'mainSeriesProperties.style': config.style || 1,
-                'paneProperties.background': '#131722',
-                'paneProperties.backgroundType': 'solid',
+                ...(config.overrides || {}),
               };
               widgetConfig.disabled_features = [
                 ...(config.disabled_features || []),
@@ -172,8 +188,11 @@ const useTradingViewWidget = (
     }
 
     return cleanup;
+  // Rebuilds whenever the config changes, which is how a theme switch reaches
+  // the widget: the themed config hashes differently and the iframe is recreated
+  // with the new `colorTheme`.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scriptUrl, JSON.stringify(config), height]);
+  }, [scriptUrl, JSON.stringify(config), height, enabled]);
 
   return containerRef;
 };

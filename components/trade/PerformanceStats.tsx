@@ -6,9 +6,9 @@ import { fmtUSD, pnlColor } from "@/components/trade/format";
 
 function Cell({ label, value, tone, hint }: { label: string; value: string; tone?: string; hint?: string }) {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3" title={hint}>
+    <div className="rounded-xl border border-line bg-zinc-900/40 p-3" title={hint}>
       <div className="text-xs text-zinc-500 mb-1">{label}</div>
-      <div className={`text-base font-bold font-mono ${tone ?? "text-white"}`}>{value}</div>
+      <div className={`text-base font-bold font-mono ${tone ?? "text-gray-100"}`}>{value}</div>
     </div>
   );
 }

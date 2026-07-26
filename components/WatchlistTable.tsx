@@ -35,8 +35,8 @@ function EmptyState() {
       <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
       <div className="relative p-6 sm:p-8">
         <div className="mb-1.5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.06] bg-surface-2">
-            <Star className="h-5 w-5 text-yellow-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-surface-2">
+            <Star className="h-5 w-5 text-accent-ink" />
           </div>
           <h2 className="text-xl font-bold tracking-tight text-gray-100 sm:text-2xl">Watchlist</h2>
         </div>
@@ -45,8 +45,8 @@ function EmptyState() {
         <div className="flex flex-col items-center justify-center py-12 text-center sm:py-16">
           <div className="relative mb-6">
             <div className="absolute inset-0 rounded-full bg-yellow-500/20 blur-3xl" aria-hidden />
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-white/[0.06] bg-surface-2">
-              <Star className="h-10 w-10 text-yellow-500/60" />
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-hairline bg-surface-2">
+              <Star className="h-10 w-10 text-accent-ink/60" />
             </div>
           </div>
           <h3 className="mb-2 text-lg font-semibold text-gray-100 sm:text-xl">No stocks in your watchlist</h3>
@@ -97,8 +97,8 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
       <div className="relative p-4 sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-surface-2">
-              <Star className="h-4 w-4 text-yellow-500" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface-2">
+              <Star className="h-4 w-4 text-accent-ink" />
             </div>
             <div className="min-w-0">
               <h2 className="text-lg font-bold tracking-tight text-gray-100 sm:text-xl">Watchlist</h2>
@@ -115,7 +115,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
               aria-label="Sort watchlist"
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as SortKey)}
-              className="cursor-pointer rounded-lg border border-white/10 bg-surface-2 px-2.5 py-2 text-xs text-zinc-300 outline-none focus:border-yellow-500/50 sm:text-sm"
+              className="cursor-pointer rounded-lg border border-hairline-strong bg-surface-2 px-2.5 py-2 text-xs text-zinc-300 outline-none focus:border-yellow-500/50 sm:text-sm"
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -135,7 +135,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
               <li key={stock.symbol} className="group relative">
                 <Link
                   href={`/stocks/${stock.symbol}`}
-                  className="block rounded-xl border border-white/[0.06] bg-surface-2 transition-colors hover:border-white/10 hover:bg-white/[0.05]"
+                  className="block rounded-xl border border-hairline bg-surface-2 transition-colors hover:border-hairline-strong hover:bg-tint-strong"
                 >
                   {/* Actions sit in the row's own flow rather than in a
                       floating overlay, so on touch (where they're always
@@ -143,7 +143,10 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                   <div className="flex items-center gap-3 p-3 sm:gap-4 sm:p-3.5">
 
                     {/* Logo */}
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white sm:h-10 sm:w-10">
+                    {/* Stays literal white in both themes — the logos are PNGs
+                        drawn for a white background. The ring gives the plate an
+                        edge in light mode, where white-on-white would vanish. */}
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-hairline sm:h-10 sm:w-10">
                       <img
                         src={`https://financialmodelingprep.com/image-stock/${stock.symbol}.png`}
                         alt=""
@@ -157,7 +160,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
 
                     {/* Symbol + company */}
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-yellow-500 sm:text-base">
+                      <div className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink sm:text-base">
                         {stock.symbol}
                       </div>
                       {/* Was `hidden xs:block` with no `xs` breakpoint defined,
@@ -178,7 +181,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                             ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
                             : isNegative
                             ? "border-rose-500/20 bg-rose-500/10 text-rose-400"
-                            : "border-white/10 bg-white/5 text-zinc-400"
+                            : "border-hairline-strong bg-tint-strong text-zinc-400"
                         }`}
                       >
                         {isPositive && <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
@@ -205,7 +208,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                         onClick={() => openTicket(stock.symbol)}
                         title={`Paper trade ${stock.symbol}`}
                         aria-label={`Paper trade ${stock.symbol}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-yellow-500/30 bg-yellow-500/15 text-yellow-400 transition-colors hover:bg-yellow-500/25"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-yellow-500/30 bg-yellow-500/15 text-accent-ink transition-colors hover:bg-yellow-500/25"
                       >
                         <LineChart className="h-4 w-4" />
                       </button>

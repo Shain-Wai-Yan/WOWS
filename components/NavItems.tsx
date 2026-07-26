@@ -41,8 +41,8 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                             initialStocks={initialStocks}
                             className={
                                 vertical
-                                    ? "w-full justify-start rounded-lg px-3 py-2.5 text-base text-gray-400 hover:bg-white/5 hover:text-gray-100"
-                                    : "rounded-lg px-3 py-2 text-gray-400 hover:bg-white/5 hover:text-gray-100"
+                                    ? "w-full justify-start rounded-lg px-3 py-2.5 text-base text-gray-400 hover:bg-tint-strong hover:text-gray-100"
+                                    : "rounded-lg px-3 py-2 text-gray-400 hover:bg-tint-strong hover:text-gray-100"
                             }
                         />
                     </li>
@@ -62,8 +62,8 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                                     ? "px-3 py-2.5 text-base"
                                     : "px-3 py-2 whitespace-nowrap",
                                 active
-                                    ? "bg-white/[0.06] text-gray-100"
-                                    : "text-gray-400 hover:bg-white/5 hover:text-gray-100",
+                                    ? "bg-tint-strong text-gray-100"
+                                    : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
                             ].join(" ")}
                         >
                             {label}

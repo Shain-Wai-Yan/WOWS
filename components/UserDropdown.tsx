@@ -39,11 +39,11 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                 <Button
                     variant="ghost"
                     aria-label="Account menu"
-                    className="flex h-9 items-center gap-2 px-1.5 hover:bg-white/5 sm:px-2"
+                    className="flex h-9 items-center gap-2 px-1.5 hover:bg-tint-strong sm:px-2"
                 >
                     <Avatar className="h-7 w-7">
                         <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
-                        <AvatarFallback className="bg-yellow-500 text-xs font-bold text-gray-950">
+                        <AvatarFallback className="bg-yellow-500 text-xs font-bold text-ink">
                             {initial}
                         </AvatarFallback>
                     </Avatar>
@@ -57,7 +57,7 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                     <div className="flex items-center gap-3 py-1">
                         <Avatar className="h-9 w-9">
                             <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
-                            <AvatarFallback className="bg-yellow-500 text-sm font-bold text-gray-950">
+                            <AvatarFallback className="bg-yellow-500 text-sm font-bold text-ink">
                                 {initial}
                             </AvatarFallback>
                         </Avatar>

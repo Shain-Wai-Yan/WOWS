@@ -88,18 +88,18 @@ function sanitizeAndRenderHTML(html: string): string {
 
     doc.querySelectorAll('code').forEach((code) => {
       if (!code.parentElement?.tagName.toLowerCase().includes('pre')) {
-        code.className = 'bg-gray-800 text-yellow-400 px-2 py-1 rounded text-sm font-mono';
+        code.className = 'bg-gray-800 text-accent-ink px-2 py-1 rounded text-sm font-mono';
       }
     });
 
     doc.querySelectorAll('pre').forEach((pre) => {
-      pre.className = 'bg-gray-900 border border-gray-700 p-4 rounded-lg overflow-x-auto my-4';
+      pre.className = 'bg-gray-900 border border-line p-4 rounded-lg overflow-x-auto my-4';
       pre.style.whiteSpace = 'pre-wrap';
       pre.style.wordWrap = 'break-word';
     });
 
     doc.querySelectorAll('a').forEach((a) => {
-      a.className = 'text-yellow-400 hover:text-yellow-300 underline transition-colors';
+      a.className = 'text-accent-ink hover:text-accent-ink underline transition-colors';
       a.rel = 'nofollow noopener noreferrer';
       if (!a.hasAttribute('target')) {
         a.target = '_blank';
@@ -107,14 +107,14 @@ function sanitizeAndRenderHTML(html: string): string {
     });
 
     doc.querySelectorAll('img').forEach((img) => {
-      img.className = 'max-w-full h-auto rounded-lg my-6 border border-gray-700';
+      img.className = 'max-w-full h-auto rounded-lg my-6 border border-line';
       img.loading = 'lazy';
       img.alt = img.alt || 'Blog content image';
       
       img.onerror = function() {
         this.style.display = 'none';
         const placeholder = document.createElement('div');
-        placeholder.className = 'bg-gray-800 rounded-lg border border-gray-700 h-96 flex items-center justify-center my-6';
+        placeholder.className = 'bg-gray-800 rounded-lg border border-line h-96 flex items-center justify-center my-6';
         placeholder.textContent = '📸 Image not available';
         if (this.parentElement) {
             this.parentElement.replaceChild(placeholder, this);
@@ -127,11 +127,11 @@ function sanitizeAndRenderHTML(html: string): string {
     });
 
     doc.querySelectorAll('th, td').forEach((cell) => {
-      cell.className = 'border border-gray-700 px-3 py-2 text-left text-gray-300';
+      cell.className = 'border border-line px-3 py-2 text-left text-gray-300';
     });
 
     doc.querySelectorAll('th').forEach((th) => {
-      th.className = 'bg-gray-800 text-yellow-400 font-bold border border-gray-700 px-3 py-2';
+      th.className = 'bg-gray-800 text-accent-ink font-bold border border-line px-3 py-2';
     });
 
     doc.querySelectorAll('strong, b').forEach((tag) => {
@@ -181,7 +181,7 @@ export default function BlogPost({ slug }: BlogPostProps) {
     return (
       <div className="min-h-screen bg-gray-950 text-gray-100 flex items-center justify-center">
         <div className="text-center">
-          <Spinner className="w-8 h-8 text-yellow-500 mx-auto mb-3" />
+          <Spinner className="w-8 h-8 text-accent-ink mx-auto mb-3" />
           <p className="text-gray-400">Loading article...</p>
         </div>
       </div>
@@ -259,13 +259,13 @@ export default function BlogPost({ slug }: BlogPostProps) {
       />
 
       <div className="min-h-screen bg-gray-950 text-gray-100">
-        <div className="bg-gradient-to-br from-gray-900/60 to-gray-900/30 border-b border-gray-700/50 backdrop-blur-sm sticky top-0 z-40">
+        <div className="bg-gradient-to-br from-gray-900/60 to-gray-900/30 border-b border-line/50 backdrop-blur-sm sticky top-0 z-40">
           <div className="max-w-4xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
             <Link href="/blogs">
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-2 bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700 hover:text-gray-100"
+                className="gap-2 bg-gray-800 border-line text-gray-300 hover:bg-gray-700 hover:text-gray-100"
               >
                 <ArrowLeft className="w-4 h-4" />
                 Back to Articles
@@ -293,30 +293,30 @@ export default function BlogPost({ slug }: BlogPostProps) {
               {post.title}
             </h1>
 
-            <div className="flex flex-col gap-4 text-sm text-gray-400 border-t border-b border-gray-700/50 py-4 mb-8">
+            <div className="flex flex-col gap-4 text-sm text-gray-400 border-t border-b border-line/50 py-4 mb-8">
               <div className="flex flex-wrap gap-6">
                 {post.author && (
                   <div className="flex items-center gap-2">
-                    <User className="w-4 h-4 text-yellow-500" />
+                    <User className="w-4 h-4 text-accent-ink" />
                     <span>{post.author}</span>
                   </div>
                 )}
 
                 <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-yellow-500" />
+                  <Calendar className="w-4 h-4 text-accent-ink" />
                   <time dateTime={post.publishDate}>Published on {formattedDate}</time>
                 </div>
 
                 {updatedDate && (
                   <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-yellow-500" />
+                    <Calendar className="w-4 h-4 text-accent-ink" />
                     <time dateTime={post.updatedAt}>Updated {updatedDate}</time>
                   </div>
                 )}
 
                 {post.readingTime && (
                   <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-yellow-500" />
+                    <Clock className="w-4 h-4 text-accent-ink" />
                     <span>{post.readingTime}</span>
                   </div>
                 )}
@@ -335,14 +335,14 @@ export default function BlogPost({ slug }: BlogPostProps) {
             />
 
             {post.tags && post.tags.length > 0 && (
-              <div className="mb-8 pt-8 border-t border-gray-700/50">
+              <div className="mb-8 pt-8 border-t border-line/50">
                 <h2 className="text-sm font-semibold text-gray-400 mb-3">Tags</h2>
                 <div className="flex flex-wrap gap-2">
                   {post.tags.map((tag) => (
                     <Badge
                       key={tag}
                       variant="secondary"
-                      className="bg-gray-800/50 text-gray-300 hover:bg-gray-800 hover:text-yellow-400"
+                      className="bg-gray-800/50 text-gray-300 hover:bg-gray-800 hover:text-accent-ink"
                     >
                       #{tag}
                     </Badge>
@@ -352,7 +352,7 @@ export default function BlogPost({ slug }: BlogPostProps) {
             )}
           </article>
 
-          <div className="pt-8 border-t border-gray-700/50">
+          <div className="pt-8 border-t border-line/50">
             <Link href="/blogs">
               <Button className="gap-2 bg-yellow-500 text-gray-900 hover:bg-yellow-600">
                 <ArrowLeft className="w-4 h-4" />

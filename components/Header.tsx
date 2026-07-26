@@ -6,12 +6,13 @@ import SearchCommand from "@/components/SearchCommand";
 import {searchStocks} from "@/lib/actions/finnhub.actions";
 import { Button } from "@/components/ui/button";
 import { MobileNav } from "./MobileNav";
+import ThemeToggle from "@/components/ThemeToggle";
 
 const Header = async ({ user }: { user: User | null }) => {
     const initialStocks = await searchStocks();
 
     return (
-        <header className="sticky top-0 z-50 w-full border-b border-white/[0.06] bg-gray-900/85 backdrop-blur-xl pt-safe">
+        <header className="sticky top-0 z-50 w-full border-b border-hairline bg-gray-900/85 backdrop-blur-xl pt-safe">
             {/* h-14 / h-16 is assumed by the `h-below-header` utility used by
                 full-height views (AI Analyst). Keep them in sync. */}
             <div className="container flex h-14 items-center gap-2 sm:h-16 sm:gap-4">
@@ -52,14 +53,19 @@ const Header = async ({ user }: { user: User | null }) => {
                         it would otherwise be buried in the menu sheet. */}
                     <SearchCommand renderAs="icon" initialStocks={initialStocks} className="lg:hidden" />
 
+                    {/* Below sm the bar is already full (menu, wordmark, search,
+                        auth buttons), so the toggle lives in the nav sheet
+                        instead — see MobileNav. */}
+                    <ThemeToggle className="hidden sm:inline-flex" />
+
                     {user ? (
                         <UserDropdown user={user} />
                     ) : (
                         <div className="flex items-center gap-1 sm:gap-2">
-                            <Button variant="ghost" asChild className="h-9 px-2.5 text-sm text-gray-400 hover:bg-white/5 hover:text-yellow-500 sm:px-3">
+                            <Button variant="ghost" asChild className="h-9 px-2.5 text-sm text-gray-400 hover:bg-tint-strong hover:text-accent-ink sm:px-3">
                                 <Link href="/sign-in">Sign in</Link>
                             </Button>
-                            <Button asChild className="h-9 bg-yellow-500 px-3 text-sm font-bold text-gray-950 hover:bg-yellow-400">
+                            <Button asChild className="h-9 bg-yellow-500 px-3 text-sm font-bold text-ink hover:bg-yellow-400">
                                 <Link href="/sign-up">Sign up</Link>
                             </Button>
                         </div>

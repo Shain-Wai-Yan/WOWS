@@ -8,7 +8,7 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
  */
 export function ChartError({ onRetry }: { onRetry?: () => void }) {
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#131722] px-4">
+    <div className="absolute inset-0 z-30 flex items-center justify-center bg-surface-1 px-4">
       <div className="text-center">
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-rose-500/10 border border-rose-500/20">
           <AlertTriangle className="h-6 w-6 text-rose-400" />
@@ -18,7 +18,7 @@ export function ChartError({ onRetry }: { onRetry?: () => void }) {
         {onRetry && (
           <button
             onClick={onRetry}
-            className="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-black font-semibold px-3 py-1.5 text-xs transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-ink font-semibold px-3 py-1.5 text-xs transition-colors"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Try again

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { UDFDatafeed } from "@/lib/udf-datafeed";
 import { loadChartingLibrary } from "@/lib/charting-library-loader";
 import { ChartError } from "@/components/ChartSkeleton";
+import useResolvedTheme from "@/hooks/useResolvedTheme";
+import { chartingLibraryOverrides } from "@/lib/widget-theme";
 
 const SYMBOLS = [
   { label: 'NVDA', value: 'NVDA' },
@@ -39,9 +41,15 @@ const AdvancedChart = () => {
   const chartReadyRef = useRef(false);
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const theme = useResolvedTheme();
 
   // Create the widget once; subsequent control changes update it in place.
   useEffect(() => {
+    // Wait for the resolved theme rather than guessing: the charting library
+    // bakes `theme` in at construction, so getting it wrong means a full
+    // teardown and re-download of the library's chart.
+    if (!theme) return;
+
     let isMounted = true;
     chartReadyRef.current = false;
     setFailed(false);
@@ -57,7 +65,7 @@ const AdvancedChart = () => {
           symbol,
           interval,
           container: containerRef.current,
-          theme: 'dark',
+          theme,
           timezone: 'Etc/UTC',
           datafeed: new UDFDatafeed('/api/tradingview'),
           library_path: '/charting_library/',
@@ -70,12 +78,10 @@ const AdvancedChart = () => {
             'study_templates',
           ],
           overrides: {
-            'mainSeriesProperties.style': chartStyle,
-            // Kept in sync with --color-surface-1 / --color-text-tertiary so the
+            // Surface, grid and scale colours tracking the app tokens, so the
             // chart canvas blends into its card instead of showing a seam.
-            'paneProperties.background': '#111318',
-            'paneProperties.backgroundType': 'solid',
-            'scalesProperties.textColor': '#7C8492',
+            ...chartingLibraryOverrides(theme),
+            'mainSeriesProperties.style': chartStyle,
           },
         });
         widgetRef.current = widget;
@@ -97,9 +103,10 @@ const AdvancedChart = () => {
         widgetRef.current = null;
       }
     };
-    // Recreate only on explicit retry — control changes are handled live below.
+    // Recreate on explicit retry or a theme change — other control changes are
+    // handled live below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retryKey]);
+  }, [retryKey, theme]);
 
   // Live updates — no teardown/rebuild.
   useEffect(() => {
@@ -122,13 +129,13 @@ const AdvancedChart = () => {
     <div className="advanced-chart-root w-full relative">
       {/* Ambient glow layers */}
       <div className="pointer-events-none absolute -inset-px sm:rounded-2xl bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl" />
-      <div className="pointer-events-none absolute inset-0 sm:rounded-2xl ring-1 ring-white/5" />
+      <div className="pointer-events-none absolute inset-0 sm:rounded-2xl ring-1 ring-hairline" />
 
       {/* Card — square edges on mobile (full-bleed), rounded on sm+ */}
-      <div className="relative overflow-hidden border-y border-white/[0.06] bg-surface-1 shadow-[0_8px_60px_rgba(0,0,0,0.7)] sm:rounded-2xl sm:border">
+      <div className="relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 sm:rounded-2xl sm:border">
 
         {/* Header */}
-        <div className="flex flex-col gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-3 py-2.5 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center">
+        <div className="flex flex-col gap-2.5 border-b border-hairline bg-tint px-3 py-2.5 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center">
 
           {/* Left — Title + Live Badge */}
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
@@ -136,10 +143,10 @@ const AdvancedChart = () => {
               <span className="live-indicator" aria-label="Live" />
               <span className="text-[10px] font-semibold uppercase tracking-widest text-emerald-400">Live</span>
             </div>
-            <div className="h-4 w-px bg-white/10" />
+            <div className="h-4 w-px bg-tint-strong" />
             <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">
               Advanced Chart
-              <span className="ml-2 font-mono text-yellow-400">{symbol}</span>
+              <span className="ml-2 font-mono text-accent-ink">{symbol}</span>
             </h2>
           </div>
 
@@ -152,7 +159,7 @@ const AdvancedChart = () => {
             <div
               role="group"
               aria-label="Symbol"
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-1"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1"
             >
               {SYMBOLS.map((s) => (
                 <button
@@ -161,8 +168,8 @@ const AdvancedChart = () => {
                   aria-pressed={symbol === s.value}
                   className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     symbol === s.value
-                      ? 'bg-yellow-400 text-gray-950 shadow-sm shadow-yellow-400/30'
-                      : 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
+                      ? 'bg-yellow-400 text-ink shadow-sm shadow-yellow-400/30'
+                      : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
                   }`}
                 >
                   {s.label}
@@ -174,7 +181,7 @@ const AdvancedChart = () => {
             <div
               role="group"
               aria-label="Interval"
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-1"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1"
             >
               {INTERVALS.map((iv) => (
                 <button
@@ -184,7 +191,7 @@ const AdvancedChart = () => {
                   className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     interval === iv.value
                       ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
-                      : 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
+                      : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
                   }`}
                 >
                   {iv.label}
@@ -196,7 +203,7 @@ const AdvancedChart = () => {
             <div
               role="group"
               aria-label="Chart style"
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-1"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1"
             >
               {CHART_STYLES.map((cs) => (
                 <button
@@ -206,7 +213,7 @@ const AdvancedChart = () => {
                   className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     chartStyle === cs.value
                       ? 'bg-purple-600 text-white shadow-sm shadow-purple-600/30'
-                      : 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
+                      : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
                   }`}
                 >
                   {cs.label}
@@ -228,13 +235,15 @@ const AdvancedChart = () => {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-4 py-2 border-t border-white/[0.04] bg-black/20">
-          <span className="text-[10px] text-gray-600 tracking-wide uppercase">WOWS Market Terminal</span>
+        {/* `bg-tint`, not `bg-black/20`: this is a footer strip inside a card, not
+            a scrim over imagery — a 20% black wash turns a white card grey. */}
+        <div className="flex items-center justify-between px-4 py-2 border-t border-hairline bg-tint">
+          <span className="text-[10px] text-gray-500 tracking-wide uppercase">WOWS Market Terminal</span>
           <a
             href="https://www.tradingview.com/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[10px] text-gray-600 hover:text-yellow-400 transition-colors"
+            className="text-[10px] text-gray-500 hover:text-accent-ink transition-colors"
           >
             Powered by TradingView
           </a>

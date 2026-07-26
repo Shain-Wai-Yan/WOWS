@@ -1,16 +1,22 @@
 "use client"
 
 import { Toaster as Sonner, ToasterProps } from "sonner"
+import { useTheme } from "next-themes"
 
 /**
- * The app renders dark-only (`<html class="dark">`), so the toaster is pinned
- * to dark. It previously read `useTheme()` with no ThemeProvider mounted,
- * which resolved to "system" and produced light toasts on a light-mode OS.
+ * Follows the app theme. `resolvedTheme` (not `theme`) is what we want: it
+ * collapses "system" down to the concrete light/dark that is actually applied,
+ * whereas sonner has no notion of "system" and would fall back to light.
+ *
+ * The --normal-* variables below point at the shadcn popover tokens, so the
+ * toast surface flips with everything else and only `theme` needs wiring here.
  */
 const Toaster = ({ ...props }: ToasterProps) => {
+  const { resolvedTheme } = useTheme()
+
   return (
     <Sonner
-      theme="dark"
+      theme={resolvedTheme === "light" ? "light" : "dark"}
       className="toaster group"
       // Top-center keeps toasts clear of the bottom input bars (AI Analyst,
       // order ticket) and the iOS home indicator. Offsets clear the notch and

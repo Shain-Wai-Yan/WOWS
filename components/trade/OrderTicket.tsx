@@ -100,7 +100,7 @@ export default function OrderTicket() {
         {!authed ? (
           <div className="py-6 text-center">
             <p className="text-sm text-zinc-300 mb-4">Sign in to start paper trading.</p>
-            <Button asChild className="bg-yellow-500 font-bold text-gray-950 hover:bg-yellow-400"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
+            <Button asChild className="bg-yellow-500 font-bold text-ink hover:bg-yellow-400"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
           </div>
         ) : (
           <div className="space-y-4">
@@ -111,7 +111,7 @@ export default function OrderTicket() {
               </div>
               <div className="text-right">
                 <div className="text-xs text-zinc-500">Live price</div>
-                <div className="text-lg font-bold text-white font-mono h-7 flex items-center justify-end">
+                <div className="text-lg font-bold text-gray-100 font-mono h-7 flex items-center justify-end">
                   {loadingPrice ? <Loader2 className="h-4 w-4 animate-spin text-zinc-500" /> : fmtUSD(live)}
                 </div>
               </div>
@@ -184,10 +184,10 @@ export default function OrderTicket() {
             )}
 
             {/* Plain-English confirmation */}
-            <div className="space-y-1 rounded-lg border border-white/[0.06] bg-surface-2 p-3 text-sm">
+            <div className="space-y-1 rounded-lg border border-hairline bg-surface-2 p-3 text-sm">
               <div className="text-zinc-300">
                 {effectiveQty > 0 && symbol
-                  ? <>{side === "buy" ? "Buy" : "Sell"} <span className="font-mono text-white">{fmtQty(effectiveQty)}</span> {symbol}{type !== "market" ? ` (${type})` : ""} {estCost ? <>≈ <span className="font-mono text-white">{fmtUSD(estCost)}</span> incl. {fmtUSD(COMMISSION)} fee</> : ""}</>
+                  ? <>{side === "buy" ? "Buy" : "Sell"} <span className="font-mono text-gray-100">{fmtQty(effectiveQty)}</span> {symbol}{type !== "market" ? ` (${type})` : ""} {estCost ? <>≈ <span className="font-mono text-gray-100">{fmtUSD(estCost)}</span> incl. {fmtUSD(COMMISSION)} fee</> : ""}</>
                   : "Enter a symbol and amount."}
               </div>
               <div className="flex justify-between text-xs"><span className="text-zinc-500">Buying power</span><span className="text-zinc-300 font-mono">{fmtUSD(buyingPower)}</span></div>

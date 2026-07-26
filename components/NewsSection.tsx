@@ -40,14 +40,14 @@ export default function NewsSection({ articles }: NewsSectionProps) {
 
   if (!articles || articles.length === 0) {
     return (
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-line/50 backdrop-blur-sm">
         <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative p-8">
           <div className="flex items-center gap-3 mb-8">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
               <Newspaper className="h-5 w-5 text-blue-500" />
             </div>
-            <h2 className="text-2xl font-bold tracking-tight text-white">Market News</h2>
+            <h2 className="text-2xl font-bold tracking-tight text-gray-100">Market News</h2>
           </div>
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <div className="relative mb-6">
@@ -56,7 +56,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                 <Newspaper className="h-10 w-10 text-blue-500/60" />
               </div>
             </div>
-            <h3 className="text-xl font-semibold text-white mb-2">No news available</h3>
+            <h3 className="text-xl font-semibold text-gray-100 mb-2">No news available</h3>
             <p className="text-sm text-zinc-400 max-w-sm">
               Check back later for the latest market news and updates
             </p>
@@ -82,7 +82,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
   };
 
   return (
-    <div className="relative w-full rounded-2xl overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50">
+    <div className="relative w-full rounded-2xl overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-line/50">
       <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
       <div className="relative p-4 sm:p-6 md:p-8">
         <div className="flex items-center gap-3 mb-5 sm:mb-8">
@@ -90,7 +90,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
             <Newspaper className="h-4 w-4 sm:h-5 sm:w-5 text-blue-500" />
           </div>
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Market News</h2>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-gray-100">Market News</h2>
             <p className="text-xs sm:text-sm text-zinc-400">Latest updates from financial markets</p>
           </div>
         </div>
@@ -110,7 +110,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                href={article.url}
                target="_blank"
                rel="noopener noreferrer"
-               className="group relative flex flex-col overflow-hidden rounded-xl bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-shadow duration-300 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-xl hover:shadow-zinc-900/50"
+               className="group relative flex flex-col overflow-hidden rounded-xl bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-shadow duration-300 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-elev-2"
               >
               <div className="absolute inset-0 bg-gradient-to-br from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
               
@@ -126,7 +126,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                       const target = e.target as HTMLImageElement;
                       const parent = target.parentElement;
                       if (parent) {
-                        parent.innerHTML = '<div class="flex items-center justify-center h-full bg-zinc-800/80"><svg class="h-10 w-10 text-zinc-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg></div>';
+                        parent.innerHTML = '<div class="flex items-center justify-center h-full bg-zinc-800/80"><svg class="h-10 w-10 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg></div>';
                       }
                     }}
                   />
@@ -141,7 +141,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
               )}
 
               <div className="relative p-4">
-                <h3 className="text-base font-bold text-white leading-tight mb-2 line-clamp-2 group-hover:text-blue-400 transition-colors">
+                <h3 className="text-base font-bold text-gray-100 leading-tight mb-2 line-clamp-2 group-hover:text-blue-400 transition-colors">
                   {article.headline}
                 </h3>
 
@@ -165,7 +165,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
 
                 {article.related && (
                   <div className="mt-2">
-                    <span className="inline-block px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs font-semibold text-amber-400">
+                    <span className="inline-block px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs font-semibold text-accent-ink">
                       {article.related}
                     </span>
                   </div>

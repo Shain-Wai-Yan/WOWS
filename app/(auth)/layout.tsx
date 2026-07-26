@@ -4,6 +4,7 @@ import Image from "next/image";
 import { getAuth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,12 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
         // includes the collapsing address bar, which pushed the submit button
         // below the fold.
         <main className="flex min-h-dvh bg-gray-900">
+            {/* These pages render without the app header, so this is the only
+                theme control available before signing in. */}
+            <div className="absolute right-4 top-4 z-30 pt-safe sm:right-6 sm:top-6">
+                <ThemeToggle />
+            </div>
+
             {/* LEFT SIDE: Auth Form */}
             <section className="z-20 flex w-full flex-col items-center justify-center bg-gray-900 px-5 py-8 pb-safe-4 sm:px-6 sm:py-12 lg:w-1/2 lg:px-16">
                 <div className="w-full max-w-md">
@@ -42,7 +49,7 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
             </section>
 
             {/* RIGHT SIDE: Full Background Image */}
-            <section className="relative hidden overflow-hidden border-l border-white/[0.06] lg:flex lg:w-1/2">
+            <section className="relative hidden overflow-hidden border-l border-hairline lg:flex lg:w-1/2">
                 <Image
                     src="/assets/images/dashboard.png"
                     alt="WOWS dashboard preview"
@@ -52,8 +59,12 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
                     className="object-cover object-center"
                 />
 
-                {/* Fades the image into the dark theme */}
+                {/* Fades the image into the page surface — `from-gray-900` is the
+                    page token, so this blends in either theme. */}
                 <div className="absolute inset-0 z-10 bg-gradient-to-r from-gray-900 via-transparent to-transparent" />
+                {/* Deliberately literal black: a scrim over a photograph reads as
+                    shade in both themes, and the token version would wash the
+                    image out to near-white in light mode. */}
                 <div className="absolute inset-0 z-10 bg-black/20" />
             </section>
         </main>

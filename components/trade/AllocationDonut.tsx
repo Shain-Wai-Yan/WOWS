@@ -4,11 +4,15 @@ import React, { useMemo } from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import type { ValuedPosition } from "@/lib/paper-trading/engine";
 import { fmtUSD } from "@/components/trade/format";
-
-const COLORS = ["#f59e0b", "#3b82f6", "#10b981", "#a855f7", "#ec4899", "#06b6d4", "#ef4444", "#84cc16", "#eab308"];
-const CASH_COLOR = "#52525b";
+import useResolvedTheme from "@/hooks/useResolvedTheme";
+import { chartPalette } from "@/lib/widget-theme";
 
 export default function AllocationDonut({ positions, cash }: { positions: ValuedPosition[]; cash: number }) {
+  // recharts writes these onto SVG attributes, so they can't come from CSS.
+  const c = chartPalette(useResolvedTheme() ?? "dark");
+  const COLORS = c.series;
+  const CASH_COLOR = c.cash;
+
   const data = useMemo(() => {
     const slices = positions
       .map((p) => ({ name: p.symbol, value: Math.abs(p.marketValue) }))
@@ -21,7 +25,7 @@ export default function AllocationDonut({ positions, cash }: { positions: Valued
   const total = data.reduce((s, d) => s + d.value, 0);
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
+    <div className="rounded-2xl border border-hairline bg-surface-1 p-4 shadow-elev-1">
       <h3 className="text-sm font-semibold text-zinc-300 mb-3">Allocation</h3>
       {total <= 0 ? (
         <div className="h-[240px] flex items-center justify-center text-sm text-zinc-500">No holdings yet.</div>
@@ -35,9 +39,9 @@ export default function AllocationDonut({ positions, cash }: { positions: Valued
                 ))}
               </Pie>
               <Tooltip
-                contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 8, fontSize: 12 }}
-                itemStyle={{ color: "#e4e4e7" }}
-                labelStyle={{ color: "#e4e4e7" }}
+                contentStyle={{ background: c.tooltipBg, border: `1px solid ${c.tooltipBorder}`, borderRadius: 8, fontSize: 12 }}
+                itemStyle={{ color: c.tooltipItem }}
+                labelStyle={{ color: c.tooltipItem }}
                 formatter={(value, name) => {
                   const v = Number(value);
                   return [`${fmtUSD(v)} (${((v / total) * 100).toFixed(1)}%)`, name];

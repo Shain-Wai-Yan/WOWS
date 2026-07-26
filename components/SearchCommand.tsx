@@ -104,7 +104,7 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Search stocks"
-          className={`flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-white/5 hover:text-gray-100 ${className}`}
+          className={`flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100 ${className}`}
         >
           <SearchIcon className="h-5 w-5" />
         </button>

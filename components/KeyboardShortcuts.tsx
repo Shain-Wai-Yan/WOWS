@@ -87,9 +87,9 @@ export default function KeyboardShortcuts() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-md bg-zinc-900 border-zinc-800">
+      <DialogContent className="max-w-md bg-zinc-900 border-line">
         <DialogHeader>
-          <DialogTitle className="text-white">Keyboard shortcuts</DialogTitle>
+          <DialogTitle className="text-gray-100">Keyboard shortcuts</DialogTitle>
           <DialogDescription className="text-zinc-400">
             Speed up navigation around the app.
           </DialogDescription>

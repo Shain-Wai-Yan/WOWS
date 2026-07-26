@@ -36,7 +36,7 @@ export default function BlogCard({
 
   return (
     <Link href={`/blogs/${slug}`}>
-      <article className="group h-full rounded-lg border border-gray-700 overflow-hidden bg-gradient-to-br from-gray-900/50 to-gray-900/30 hover:border-yellow-500/50 transition-all duration-300 hover:shadow-lg hover:shadow-yellow-500/10 flex flex-col hover:-translate-y-1">
+      <article className="group h-full rounded-lg border border-line overflow-hidden bg-gradient-to-br from-gray-900/50 to-gray-900/30 hover:border-yellow-500/50 transition-all duration-300 hover:shadow-lg hover:shadow-yellow-500/10 flex flex-col hover:-translate-y-1">
         {/* Image Container */}
         <div className="relative h-48 w-full overflow-hidden bg-gray-800">
           <Image
@@ -58,7 +58,7 @@ export default function BlogCard({
         {/* Content Container */}
         <div className="flex flex-col flex-1 p-5">
           {/* Title */}
-          <h3 className="text-lg font-bold text-gray-100 group-hover:text-yellow-400 transition-colors line-clamp-2 mb-2">
+          <h3 className="text-lg font-bold text-gray-100 group-hover:text-accent-ink transition-colors line-clamp-2 mb-2">
             {title}
           </h3>
 
@@ -68,7 +68,7 @@ export default function BlogCard({
           </p>
 
           {/* Meta Info */}
-          <div className="space-y-3 border-t border-gray-700/50 pt-4">
+          <div className="space-y-3 border-t border-line/50 pt-4">
             {/* Author and Date */}
             <div className="flex items-center justify-between text-xs text-gray-500">
               <span>{author}</span>
@@ -87,7 +87,7 @@ export default function BlogCard({
                   <Badge
                     key={idx}
                     variant="secondary"
-                    className="text-xs bg-gray-800/50 text-gray-300 hover:bg-gray-800 hover:text-yellow-400 transition-colors"
+                    className="text-xs bg-gray-800/50 text-gray-300 hover:bg-gray-800 hover:text-accent-ink transition-colors"
                   >
                     #{tag}
                   </Badge>

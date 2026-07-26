@@ -56,14 +56,14 @@ const WatchlistButton = ({
         aria-pressed={added}
         className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
           added
-            ? "border-yellow-500/40 bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500/15"
-            : "border-white/10 bg-white/[0.04] text-gray-300 hover:border-yellow-500/30 hover:text-yellow-400"
+            ? "border-yellow-500/40 bg-yellow-500/10 text-accent-ink hover:bg-yellow-500/15"
+            : "border-hairline-strong bg-tint text-gray-300 hover:border-yellow-500/30 hover:text-accent-ink"
         }`}
       >
         {pending ? (
           <Spinner className="h-4 w-4" />
         ) : (
-          <Star className={`h-4 w-4 ${added ? "fill-yellow-400" : "fill-none"}`} />
+          <Star className={`h-4 w-4 ${added ? "fill-accent-ink" : "fill-none"}`} />
         )}
         <span className="hidden xs:inline">{added ? "Watching" : "Watchlist"}</span>
       </button>
@@ -80,14 +80,14 @@ const WatchlistButton = ({
         disabled={pending}
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-all duration-200 disabled:opacity-50 ${
           added
-            ? "border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
-            : "border-zinc-700/60 bg-zinc-800/40 text-zinc-500 hover:border-amber-500/30 hover:bg-amber-500/5 hover:text-amber-400"
+            ? "border-amber-500/30 bg-amber-500/10 text-accent-ink hover:bg-amber-500/20"
+            : "border-zinc-700/60 bg-zinc-800/40 text-zinc-500 hover:border-amber-500/30 hover:bg-amber-500/5 hover:text-accent-ink"
         }`}
       >
         {pending ? (
           <Spinner className="h-4 w-4" />
         ) : (
-          <Star className={`h-[18px] w-[18px] ${added ? "fill-amber-400" : "fill-none"}`} />
+          <Star className={`h-[18px] w-[18px] ${added ? "fill-accent-ink" : "fill-none"}`} />
         )}
       </button>
     );

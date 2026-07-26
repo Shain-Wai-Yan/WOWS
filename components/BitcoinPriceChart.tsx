@@ -39,20 +39,20 @@ const BitcoinPriceChart = () => {
     autosize: true,
     enabled_features: [],
     disabled_features: ['use_localstorage_for_settings', 'study_templates'],
+    // Surface, grid and scale colours are injected by `themeWidgetConfig` in
+    // TradingViewWidget, so only non-colour overrides belong here.
     overrides: {
       "mainSeriesProperties.style": 1,
-      "paneProperties.background": "#131722",
-      "paneProperties.backgroundType": "solid",
     },
   };
 
   const isUp = change24h !== null && change24h >= 0;
 
   return (
-    <div className="bg-[#0F1419] rounded-2xl overflow-hidden border border-white/5 flex flex-col w-full glass-panel">
+    <div className="bg-surface-1 rounded-2xl overflow-hidden border border-hairline flex flex-col w-full glass-panel">
 
       {/* ── Header ── */}
-      <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-white/5 bg-[#0F1419] shrink-0">
+      <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-hairline bg-surface-1 shrink-0">
         <div className="flex items-center justify-between gap-3 min-w-0">
 
           {/* Left: BTC info */}
@@ -65,13 +65,13 @@ const BitcoinPriceChart = () => {
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2">
-                <h2 className="text-white text-sm sm:text-base font-bold tracking-tight truncate">
+                <h2 className="text-gray-100 text-sm sm:text-base font-bold tracking-tight truncate">
                   BITCOIN (BTC)
                 </h2>
                 <div className="live-indicator shrink-0" />
               </div>
               {price && (
-                <p className="text-lg sm:text-2xl font-bold text-white glow-text tick-up leading-tight">
+                <p className="text-lg sm:text-2xl font-bold text-gray-100 glow-text tick-up leading-tight">
                   {price}
                 </p>
               )}

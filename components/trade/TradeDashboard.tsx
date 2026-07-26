@@ -27,7 +27,7 @@ import { Plus, RotateCcw, TrendingUp, AlertTriangle, Trophy, Info, ArrowUp, Arro
 
 function MetricCard({ label, value, sub, tone, hint }: { label: string; value: string; sub?: React.ReactNode; tone?: string; hint: string }) {
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-surface-2 p-3 sm:p-4">
+    <div className="rounded-xl border border-hairline bg-surface-2 p-3 sm:p-4">
       <div className="mb-1 flex items-center gap-1 text-[11px] text-zinc-500 sm:text-xs">
         <span className="truncate">{label}</span>
         <Tooltip>
@@ -78,13 +78,13 @@ export default function TradeDashboard({
     return (
       <div className="flex flex-col items-center justify-center px-4 py-20 text-center sm:py-24">
         <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-yellow-500/20 bg-yellow-500/10">
-          <TrendingUp className="h-8 w-8 text-yellow-500" />
+          <TrendingUp className="h-8 w-8 text-accent-ink" />
         </div>
         <h2 className="mb-2 text-xl font-semibold text-gray-100">Paper Trading is for members</h2>
         <p className="mb-6 max-w-sm text-sm text-zinc-400">
           Sign in to get a $100,000 virtual account and practice trading stocks & crypto with real prices.
         </p>
-        <Button asChild className="bg-yellow-500 font-bold text-gray-950 hover:bg-yellow-400">
+        <Button asChild className="bg-yellow-500 font-bold text-ink hover:bg-yellow-400">
           <Link href="/sign-in">Sign In</Link>
         </Button>
       </div>
@@ -123,13 +123,13 @@ export default function TradeDashboard({
             <p className="text-sm text-zinc-400">Virtual $100,000 account · real-time prices</p>
           </div>
           <div className="flex shrink-0 gap-2">
-            <Button onClick={() => openTicket()} className="h-10 bg-yellow-500 font-bold text-gray-950 hover:bg-yellow-400">
+            <Button onClick={() => openTicket()} className="h-10 bg-yellow-500 font-bold text-ink hover:bg-yellow-400">
               <Plus className="mr-1 h-4 w-4" /> New Order
             </Button>
             <Button
               onClick={() => setResetOpen(true)}
               variant="ghost"
-              className="h-10 border border-white/10 text-zinc-400 hover:text-red-400"
+              className="h-10 border border-hairline-strong text-zinc-400 hover:text-red-400"
             >
               <RotateCcw className="h-4 w-4 sm:mr-1" />
               <span className="hidden sm:inline">Reset</span>
@@ -156,7 +156,7 @@ export default function TradeDashboard({
         </div>
 
         {/* Buying power gauge */}
-        <div className="rounded-xl border border-white/[0.06] bg-surface-2 p-4">
+        <div className="rounded-xl border border-hairline bg-surface-2 p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
             <span className="flex items-center gap-1 text-zinc-400">
               Buying Power
@@ -215,7 +215,7 @@ export default function TradeDashboard({
                         value={sortKey}
                         onChange={(e) => setSortKey(e.target.value as SortKey)}
                         aria-label="Sort positions"
-                        className="rounded-md border border-white/10 bg-surface-3 px-2 py-1 text-xs text-zinc-300"
+                        className="rounded-md border border-hairline-strong bg-surface-3 px-2 py-1 text-xs text-zinc-300"
                       >
                         {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
                           <option key={k} value={k}>{SORT_LABELS[k]}</option>
@@ -225,10 +225,10 @@ export default function TradeDashboard({
                   </div>
 
                   {sortedPositions.map((p) => (
-                    <div key={p.symbol} className="rounded-xl border border-white/[0.06] bg-surface-1 p-3.5">
+                    <div key={p.symbol} className="rounded-xl border border-hairline bg-surface-1 p-3.5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <Link href={`/stocks/${p.symbol}`} className="font-bold text-gray-100 hover:text-yellow-500">
+                          <Link href={`/stocks/${p.symbol}`} className="font-bold text-gray-100 hover:text-accent-ink">
                             {p.symbol}
                           </Link>
                           {p.quantity < 0 && (
@@ -244,7 +244,7 @@ export default function TradeDashboard({
                         </div>
                       </div>
 
-                      <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3 text-xs">
+                      <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-hairline pt-3 text-xs">
                         <div>
                           <dt className="text-zinc-500">Value</dt>
                           <dd className="font-mono text-zinc-200">{fmtUSD(Math.abs(p.marketValue))}</dd>
@@ -262,7 +262,7 @@ export default function TradeDashboard({
                       <div className="mt-3 flex gap-2">
                         <button
                           onClick={() => openTicket(p.symbol, p.assetType)}
-                          className="h-9 flex-1 rounded-lg bg-surface-3 text-sm font-semibold text-zinc-200 hover:bg-white/10"
+                          className="h-9 flex-1 rounded-lg bg-surface-3 text-sm font-semibold text-zinc-200 hover:bg-tint-hover"
                         >
                           Trade
                         </button>
@@ -287,8 +287,8 @@ export default function TradeDashboard({
                     <SortHead key="w" k="portfolioWeight">% Port</SortHead>, "",
                   ]}>
                     {sortedPositions.map((p) => (
-                      <tr key={p.symbol} className="border-t border-white/[0.06] hover:bg-white/[0.03]">
-                        <Td><Link href={`/stocks/${p.symbol}`} className="font-bold text-gray-100 hover:text-yellow-500">{p.symbol}</Link>{p.quantity < 0 && <span className="ml-2 rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">SHORT</span>}</Td>
+                      <tr key={p.symbol} className="border-t border-hairline hover:bg-tint">
+                        <Td><Link href={`/stocks/${p.symbol}`} className="font-bold text-gray-100 hover:text-accent-ink">{p.symbol}</Link>{p.quantity < 0 && <span className="ml-2 rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">SHORT</span>}</Td>
                         <Td mono>{fmtQty(p.quantity)}</Td>
                         <Td mono>{fmtUSD(p.avgCost)}</Td>
                         <Td mono>{fmtUSD(p.price)}</Td>
@@ -298,7 +298,7 @@ export default function TradeDashboard({
                         <Td mono>{p.portfolioWeight.toFixed(1)}%</Td>
                         <Td>
                           <div className="flex justify-end gap-1">
-                            <button onClick={() => openTicket(p.symbol, p.assetType)} className="rounded bg-surface-3 px-2 py-1.5 text-xs text-zinc-200 hover:bg-white/10">Trade</button>
+                            <button onClick={() => openTicket(p.symbol, p.assetType)} className="rounded bg-surface-3 px-2 py-1.5 text-xs text-zinc-200 hover:bg-tint-hover">Trade</button>
                             <button onClick={() => closePosition(p.symbol, p.assetType, p.quantity)} disabled={isPending} className="rounded bg-red-500/10 px-2 py-1.5 text-xs text-rose-300 hover:bg-red-500/20 disabled:opacity-50">Close</button>
                           </div>
                         </Td>
@@ -318,7 +318,7 @@ export default function TradeDashboard({
               <>
                 <div className="space-y-2 md:hidden">
                   {snap.openOrders.map((o) => (
-                    <div key={o.id} className="rounded-xl border border-white/[0.06] bg-surface-1 p-3.5">
+                    <div key={o.id} className="rounded-xl border border-hairline bg-surface-1 p-3.5">
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <span className="font-bold text-gray-100">{o.symbol}</span>
@@ -339,7 +339,7 @@ export default function TradeDashboard({
                       <button
                         onClick={() => cancel(o.id)}
                         disabled={isPending}
-                        className="mt-3 h-9 w-full rounded-lg bg-surface-3 text-sm font-semibold text-zinc-200 hover:bg-white/10 disabled:opacity-50"
+                        className="mt-3 h-9 w-full rounded-lg bg-surface-3 text-sm font-semibold text-zinc-200 hover:bg-tint-hover disabled:opacity-50"
                       >
                         Cancel order
                       </button>
@@ -350,14 +350,14 @@ export default function TradeDashboard({
                 <div className="hidden md:block">
                   <Table headers={["Symbol", "Side", "Type", "Qty", "Trigger", "TIF", ""]}>
                     {snap.openOrders.map((o) => (
-                      <tr key={o.id} className="border-t border-white/[0.06] hover:bg-white/[0.03]">
+                      <tr key={o.id} className="border-t border-hairline hover:bg-tint">
                         <Td><span className="font-bold text-gray-100">{o.symbol}</span></Td>
                         <Td className={o.side === "buy" ? "text-emerald-400" : "text-rose-400"}>{o.side.toUpperCase()}</Td>
                         <Td className="capitalize">{o.type}</Td>
                         <Td mono>{fmtQty(o.quantity)}</Td>
                         <Td mono>{o.type === "limit" ? fmtUSD(o.limitPrice) : o.type === "stop" ? fmtUSD(o.stopPrice) : "—"}</Td>
                         <Td className="uppercase">{o.timeInForce}</Td>
-                        <Td><div className="flex justify-end"><button onClick={() => cancel(o.id)} disabled={isPending} className="rounded bg-surface-3 px-2 py-1.5 text-xs text-zinc-200 hover:bg-white/10 disabled:opacity-50">Cancel</button></div></Td>
+                        <Td><div className="flex justify-end"><button onClick={() => cancel(o.id)} disabled={isPending} className="rounded bg-surface-3 px-2 py-1.5 text-xs text-zinc-200 hover:bg-tint-hover disabled:opacity-50">Cancel</button></div></Td>
                       </tr>
                     ))}
                   </Table>
@@ -374,7 +374,7 @@ export default function TradeDashboard({
               <>
                 <div className="space-y-2 md:hidden">
                   {snap.recentTrades.map((t) => (
-                    <div key={t.id} className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.06] bg-surface-1 p-3.5">
+                    <div key={t.id} className="flex items-start justify-between gap-3 rounded-xl border border-hairline bg-surface-1 p-3.5">
                       <div className="min-w-0">
                         <span className="font-bold text-gray-100">{t.symbol}</span>
                         <span className={`ml-2 text-xs font-semibold ${t.side === "buy" ? "text-emerald-400" : "text-rose-400"}`}>
@@ -397,7 +397,7 @@ export default function TradeDashboard({
                 <div className="hidden md:block">
                   <Table headers={["Date", "Symbol", "Side", "Qty", "Price", "Realized P&L"]}>
                     {snap.recentTrades.map((t) => (
-                      <tr key={t.id} className="border-t border-white/[0.06] hover:bg-white/[0.03]">
+                      <tr key={t.id} className="border-t border-hairline hover:bg-tint">
                         <Td className="text-zinc-400">{new Date(t.executedAt).toLocaleString()}</Td>
                         <Td><span className="font-bold text-gray-100">{t.symbol}</span></Td>
                         <Td className={t.side === "buy" ? "text-emerald-400" : "text-rose-400"}>{t.side.toUpperCase()}</Td>
@@ -419,9 +419,9 @@ export default function TradeDashboard({
             ) : (
               <Table headers={["Rank", "Trader", "Equity", "Return"]}>
                 {initialLeaderboard.map((e) => (
-                  <tr key={e.rank} className={`border-t border-white/[0.06] ${e.isCurrentUser ? "bg-yellow-500/5" : "hover:bg-white/[0.03]"}`}>
-                    <Td><span className="inline-flex items-center gap-1 font-bold text-gray-100">{e.rank <= 3 && <Trophy className="h-3.5 w-3.5 text-yellow-400" />}{e.rank}</span></Td>
-                    <Td className="max-w-[12ch] truncate sm:max-w-none">{e.name}{e.isCurrentUser && <span className="ml-2 text-[10px] text-yellow-400">(you)</span>}</Td>
+                  <tr key={e.rank} className={`border-t border-hairline ${e.isCurrentUser ? "bg-yellow-500/5" : "hover:bg-tint"}`}>
+                    <Td><span className="inline-flex items-center gap-1 font-bold text-gray-100">{e.rank <= 3 && <Trophy className="h-3.5 w-3.5 text-accent-ink" />}{e.rank}</span></Td>
+                    <Td className="max-w-[12ch] truncate sm:max-w-none">{e.name}{e.isCurrentUser && <span className="ml-2 text-[10px] text-accent-ink">(you)</span>}</Td>
                     <Td mono>{fmtUSD(e.equity)}</Td>
                     <Td mono className={pnlColor(e.totalReturnPercent)}>{fmtPct(e.totalReturnPercent)}</Td>
                   </tr>
@@ -447,7 +447,7 @@ export default function TradeDashboard({
             <AlertDialogCancel>Keep my account</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => reset()}
-              className="bg-red-500 text-gray-100 hover:bg-red-600"
+              className="bg-red-500 text-white hover:bg-red-600"
             >
               Reset to $100,000
             </AlertDialogAction>
@@ -460,7 +460,7 @@ export default function TradeDashboard({
 
 function Table({ headers, children }: { headers: React.ReactNode[]; children: React.ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/[0.06] bg-surface-1">
+    <div className="overflow-x-auto rounded-xl border border-hairline bg-surface-1">
       <table className="w-full min-w-[36rem] text-sm">
         <thead>
           <tr className="text-left text-xs text-zinc-500">
@@ -478,5 +478,5 @@ function Td({ children, mono, className = "" }: { children: React.ReactNode; mon
 }
 
 function Empty({ text }: { text: string }) {
-  return <div className="rounded-xl border border-white/[0.06] bg-surface-1 py-12 text-center text-sm text-zinc-500">{text}</div>;
+  return <div className="rounded-xl border border-hairline bg-surface-1 py-12 text-center text-sm text-zinc-500">{text}</div>;
 }

@@ -41,6 +41,13 @@ export const CONDITION_OPTIONS = [
 ];
 
 // TradingView Widgets
+//
+// Widgets rendered inside a fixed-height `PanelBody` MUST declare
+// `height: "100%"`, not a pixel value. TradingView lays the widget out at the
+// declared height and the panel clips the overflow, so a hardcoded 600 inside a
+// 580px panel silently ate the bottom 20px — the row carrying TradingView's
+// attribution logo. Widgets in auto-height frames (the ticker tape, the
+// symbol-info bar) keep their intrinsic height on purpose.
 export const MARKET_OVERVIEW_WIDGET_CONFIG = {
   colorTheme: "dark", // dark mode
   dateRange: "12M", // last 12 months
@@ -107,7 +114,7 @@ export const MARKET_OVERVIEW_WIDGET_CONFIG = {
   support_host: "https://www.tradingview.com", // TradingView host
   backgroundColor: "#141414", // background color
   width: "100%", // full width
-  height: 600, // height in px
+  height: "100%", // fills its panel — see note below
   showSymbolLogo: true, // show logo next to symbols
   showChart: true, // display mini chart
 };
@@ -128,7 +135,7 @@ export const HEATMAP_WIDGET_CONFIG = {
   hasSymbolTooltip: true,
   isMonoSize: false,
   width: "100%",
-  height: "600",
+  height: "100%",
 };
 
 export const TOP_STORIES_WIDGET_CONFIG = {
@@ -139,13 +146,13 @@ export const TOP_STORIES_WIDGET_CONFIG = {
   locale: "en",
   market: "stock",
   width: "100%",
-  height: "600",
+  height: "100%",
 };
 
 export const MARKET_DATA_WIDGET_CONFIG = {
   title: "Stocks",
   width: "100%",
-  height: 600,
+  height: "100%",
   locale: "en",
   showSymbolLogo: true,
   colorTheme: "dark",
@@ -263,7 +270,7 @@ export const TECHNICAL_ANALYSIS_WIDGET_CONFIG = (symbol: string) => ({
   isTransparent: "true",
   locale: "en",
   width: "100%",
-  height: 400,
+  height: "100%",
   interval: "1h",
   largeChartUrl: "",
 });
@@ -274,7 +281,7 @@ export const COMPANY_PROFILE_WIDGET_CONFIG = (symbol: string) => ({
   isTransparent: "true",
   locale: "en",
   width: "100%",
-  height: 440,
+  height: "100%",
 });
 
 export const COMPANY_FINANCIALS_WIDGET_CONFIG = (symbol: string) => ({
@@ -283,7 +290,7 @@ export const COMPANY_FINANCIALS_WIDGET_CONFIG = (symbol: string) => ({
   isTransparent: "true",
   locale: "en",
   width: "100%",
-  height: 800,
+  height: "100%",
   displayMode: "regular",
   largeChartUrl: "",
 });

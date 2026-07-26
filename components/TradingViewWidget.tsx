@@ -2,6 +2,8 @@
 
 import React from 'react';
 import useTradingViewWidget from "@/hooks/useTradingViewWidget";
+import useResolvedTheme from "@/hooks/useResolvedTheme";
+import { themeWidgetConfig } from "@/lib/widget-theme";
 import { cn } from "@/lib/utils";
 
 interface TradingViewWidgetProps {
@@ -35,7 +37,24 @@ export default function TradingViewWidget({
     // Ensure a consistent ID between server and client renders
     const uniqueId = containerId || `tv-widget-${id.replace(/:/g, '')}`;
 
-    const containerRef = useTradingViewWidget(scriptUrl, config, height, uniqueId);
+    // Single point where app theme reaches TradingView. Every embedded widget in
+    // the app renders through this component, so the static dark-only configs in
+    // lib/constants.ts get rewritten here instead of being duplicated per theme.
+    // `null` until the theme is known — the hook holds the widget back rather
+    // than building it dark and refetching the iframe a tick later.
+    const theme = useResolvedTheme();
+    const themedConfig = React.useMemo(
+        () => (theme ? themeWidgetConfig(config, theme) : config),
+        [config, theme]
+    );
+
+    const containerRef = useTradingViewWidget(
+        scriptUrl,
+        themedConfig,
+        height,
+        uniqueId,
+        theme !== null
+    );
 
     return (
         <div
@@ -61,7 +80,7 @@ export default function TradingViewWidget({
                         href="https://www.tradingview.com/"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-yellow-500/80 hover:text-yellow-400 transition-colors"
+                        className="text-accent-ink/80 hover:text-accent-ink transition-colors"
                     >
                         TradingView
                     </a>

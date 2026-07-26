@@ -4,10 +4,11 @@ export type WatchlistButtonProps = {
   /**
    * Render variant:
    * - 'button' (default): full text button ("Add/Remove from Watchlist")
+   * - 'compact': labelled secondary button, sized to sit beside a primary CTA
    * - 'icon': star toggle icon
    * - 'remove': compact X button used inside the watchlist table
    */
-  type?: 'button' | 'icon' | 'remove';
+  type?: 'button' | 'compact' | 'icon' | 'remove';
   showTrashIcon?: boolean;
 };
 

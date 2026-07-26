@@ -41,7 +41,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
   if (!articles || articles.length === 0) {
     return (
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
-        <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
+        <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative p-8">
           <div className="flex items-center gap-3 mb-6">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
@@ -64,7 +64,7 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
 
   return (
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
-      <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
+      <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
       
       <div className="relative p-6">
         <div className="flex items-center gap-3 mb-6">

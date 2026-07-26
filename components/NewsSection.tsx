@@ -41,7 +41,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
   if (!articles || articles.length === 0) {
     return (
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
-        <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
+        <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative p-8">
           <div className="flex items-center gap-3 mb-8">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
@@ -83,7 +83,7 @@ export default function NewsSection({ articles }: NewsSectionProps) {
 
   return (
     <div className="relative w-full rounded-2xl overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50">
-      <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
+      <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
       <div className="relative p-4 sm:p-6 md:p-8">
         <div className="flex items-center gap-3 mb-5 sm:mb-8">
           <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50 shrink-0">
@@ -115,10 +115,12 @@ export default function NewsSection({ articles }: NewsSectionProps) {
               <div className="absolute inset-0 bg-gradient-to-br from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
               
               {article.image && (
-                <div className="relative h-36 sm:h-44 w-full overflow-hidden bg-zinc-800/50 shrink-0">
+                <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-surface-2">
                   <img
                     src={article.image}
-                    alt={article.headline}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     onError={(e) => {
                       const target = e.target as HTMLImageElement;
@@ -153,7 +155,9 @@ export default function NewsSection({ articles }: NewsSectionProps) {
                     <span>{mounted ? formatTimeAgo(article.datetime) : '...'}</span>
                   </div>
                   
-                  <div className="flex items-center gap-1.5 text-xs text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {/* Was `opacity-0 group-hover:opacity-100`, i.e. invisible on
+                      any touch device. Dimmed-but-present instead. */}
+                  <div className="flex items-center gap-1.5 text-xs text-blue-400 opacity-70 transition-opacity group-hover:opacity-100">
                     <span>Read more</span>
                     <ExternalLink className="h-3 w-3" />
                   </div>

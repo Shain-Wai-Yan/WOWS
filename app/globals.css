@@ -78,72 +78,224 @@
   --sidebar-ring: oklch(0.704 0.04 256.788);
 }
 
+/* Dark theme is the product's only theme. These shadcn/ui variables are mapped
+   onto the same neutral ramp + brand accent as the rest of the app so dialogs,
+   inputs and selects can't drift into a different (slate-blue) family. */
 .dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --background: var(--color-surface-0);
+  --foreground: var(--color-text-primary);
+  --card: var(--color-surface-1);
+  --card-foreground: var(--color-text-primary);
+  --popover: var(--color-surface-2);
+  --popover-foreground: var(--color-text-primary);
+  --primary: var(--color-brand-400);
+  --primary-foreground: var(--color-surface-0);
+  --secondary: var(--color-surface-2);
+  --secondary-foreground: var(--color-text-primary);
+  --muted: var(--color-surface-2);
+  --muted-foreground: var(--color-text-tertiary);
+  --accent: var(--color-surface-3);
+  --accent-foreground: var(--color-text-primary);
+  --destructive: var(--color-negative);
+  --border: var(--color-line);
+  --input: var(--color-line-strong);
+  --ring: var(--color-brand-400);
+  --chart-1: var(--color-brand-400);
+  --chart-2: var(--color-positive);
+  --chart-3: #5862FF;
+  --chart-4: #D13BFF;
+  --chart-5: var(--color-negative);
+  --sidebar: var(--color-surface-1);
+  --sidebar-foreground: var(--color-text-primary);
+  --sidebar-primary: var(--color-brand-400);
+  --sidebar-primary-foreground: var(--color-surface-0);
+  --sidebar-accent: var(--color-surface-3);
+  --sidebar-accent-foreground: var(--color-text-primary);
+  --sidebar-border: var(--color-line);
+  --sidebar-ring: var(--color-brand-400);
 }
 
-/* === CUSTOM COLOR THEME === */
-@theme {
-  /* Extended Gray Scale */
-  --color-gray-900: #050505;
-  --color-gray-800: #141414;
-  --color-gray-700: #212328;
-  --color-gray-600: #30333A;
-  --color-gray-500: #9095A1;
-  --color-gray-400: #CCDADC;
+/* ============================================================================
+   DESIGN TOKENS
 
-  /* Vibrant Colors */
+   The app grew two parallel neutral palettes (a custom `gray-*` ramp and
+   Tailwind's `zinc-*`) plus three accents (`yellow-*`, `amber-*`, default
+   `green/red`). Panels built with one and panels built with the other sat
+   side by side with visibly different surfaces and borders.
+
+   Both ramps are now aliased onto ONE neutral scale, offset by a step so each
+   keeps its existing meaning in the code that already uses it:
+
+     page background   gray-900  ==  zinc-950   surface-0
+     card / panel      gray-800  ==  zinc-900   surface-1
+     elevated / header gray-700  ==  zinc-800   surface-2
+     hover / input     gray-600  ==  zinc-700   surface-3
+     muted text        gray-500  ==  zinc-500   text-tertiary
+     body text         gray-400  ==  zinc-300   text-secondary
+
+   That means existing class names keep working — they just resolve to
+   consistent values.
+   ========================================================================= */
+@theme {
+  /* Extra breakpoint — `xs:` was already used in components but never
+     defined, so those utilities silently compiled to nothing. */
+  --breakpoint-xs: 26rem;
+
+  /* --- Semantic surfaces --------------------------------------------- */
+  --color-surface-0: #0A0B0E; /* page */
+  --color-surface-1: #111318; /* card / panel */
+  --color-surface-2: #191C22; /* panel header, elevated row */
+  --color-surface-3: #23272F; /* input, hover, pressed */
+
+  --color-line: #262A32;      /* default border */
+  --color-line-strong: #333842;
+
+  --color-text-primary: #F2F4F7;
+  --color-text-secondary: #C0C6D0;
+  --color-text-tertiary: #7C8492;
+
+  /* --- Brand accent (WOWS gold) -------------------------------------- */
+  --color-brand-300: #FEE38C;
+  --color-brand-400: #FDD458;
+  --color-brand-500: #F0BE3C;
+  --color-brand-600: #D9A527;
+
+  /* --- Market direction ---------------------------------------------- */
+  --color-positive: #34D399;
+  --color-negative: #FB7185;
+
+  /* --- Neutral ramp: custom gray scale ------------------------------- */
+  --color-gray-950: #06070A;
+  --color-gray-900: var(--color-surface-0);
+  --color-gray-800: var(--color-surface-1);
+  --color-gray-700: var(--color-surface-2);
+  --color-gray-600: var(--color-line);
+  --color-gray-500: var(--color-text-tertiary);
+  --color-gray-400: var(--color-text-secondary);
+  --color-gray-300: #D6DAE2;
+  --color-gray-200: #E6E9EE;
+  --color-gray-100: var(--color-text-primary);
+
+  /* --- Neutral ramp: zinc aliased onto the same scale ---------------- */
+  --color-zinc-950: var(--color-surface-0);
+  --color-zinc-900: var(--color-surface-1);
+  --color-zinc-800: var(--color-surface-2);
+  --color-zinc-700: var(--color-line);
+  --color-zinc-600: var(--color-line-strong);
+  --color-zinc-500: var(--color-text-tertiary);
+  --color-zinc-400: #A6ADB9;
+  --color-zinc-300: var(--color-text-secondary);
+  --color-zinc-200: #D6DAE2;
+  --color-zinc-100: #E6E9EE;
+  --color-zinc-50: var(--color-text-primary);
+
+  /* --- Accent aliases: yellow and amber resolve to the same gold ----- */
+  --color-yellow-300: var(--color-brand-300);
+  --color-yellow-400: var(--color-brand-400);
+  --color-yellow-500: var(--color-brand-500);
+  --color-yellow-600: var(--color-brand-600);
+  --color-amber-300: var(--color-brand-300);
+  --color-amber-400: var(--color-brand-400);
+  --color-amber-500: var(--color-brand-500);
+  --color-amber-600: var(--color-brand-600);
+
+  /* --- Direction aliases: green/emerald and red/rose agree ----------- */
+  --color-green-400: var(--color-positive);
+  --color-green-500: #10B981;
+  --color-emerald-400: var(--color-positive);
+  --color-emerald-500: #10B981;
+  --color-emerald-600: #059669;
+  --color-red-400: var(--color-negative);
+  --color-red-500: #F43F5E;
+  --color-rose-300: #FDA4AF;
+  --color-rose-400: var(--color-negative);
+  --color-rose-500: #F43F5E;
+  --color-rose-600: #E11D48;
+
+  /* --- Remaining vibrant accents ------------------------------------- */
   --color-blue-600: #5862FF;
-  --color-yellow-400: #FDD458;
-  --color-yellow-500: #E8BA40;
   --color-teal-400: #0FEDBE;
-  --color-red-500: #FF495B;
   --color-orange-500: #FF8243;
   --color-purple-500: #D13BFF;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
+
+  html {
+    /* Stop iOS Safari from inflating text in landscape. */
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
   body {
     @apply bg-gray-900 text-foreground;
+    min-height: 100dvh;
+    /* `clip` (not `hidden`) contains stray wide children without breaking
+       `position: sticky` on descendants the way an overflow scroll container
+       would. */
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* One visible, consistent keyboard-focus treatment for every interactive
+     element, including the many plain <button>s used across the app. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-400);
+    outline-offset: 2px;
+  }
+  /* Pointer interactions shouldn't paint the ring. */
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  button,
+  [role="button"],
+  a,
+  label,
+  select {
+    /* Removes the 300ms tap delay and the grey flash on iOS. */
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Financial figures must not jitter as digits change. */
+  .font-mono,
+  [class*="font-mono"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Respect the OS "reduce motion" setting across framer-motion,
+     tw-animate-css and every hand-written keyframe in this file. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
 @layer utilities {
+  /* Page shell. Max width matches the `max-w-[1600px]` the dashboard pages
+     were already asking for (the old 1536px cap silently overrode them). */
   .container {
-    @apply mx-auto max-w-screen-2xl px-4 md:px-6 lg:px-8;
+    @apply mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8;
+  }
+  /* Standard vertical rhythm for a page body. Deliberately repeats the
+     `.container` declarations instead of `@apply container`: `@apply` resolves
+     `container` to Tailwind's BUILT-IN container utility (width + breakpoint
+     max-widths only), not to the `.container` class above — which left every
+     page-shell page uncentred and with no horizontal gutter. */
+  .page-shell {
+    @apply mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10;
   }
   .yellow-btn {
     @apply h-12 cursor-pointer bg-gradient-to-b from-yellow-400 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-gray-950 font-medium text-base rounded-lg shadow-lg disabled:opacity-50;
@@ -260,7 +412,9 @@
     @apply bg-red-500! hover:bg-red-500! text-gray-900!
   }
   .watchlist-empty-container {
-    @apply container gap-8 flex-col items-center md:mt-10 p-6 text-center;
+    /* `mx-auto` is explicit for the same reason as `.page-shell`: `@apply
+       container` brings in the built-in utility, which does not centre. */
+    @apply container mx-auto gap-8 flex-col items-center md:mt-10 p-6 text-center;
   }
   .watchlist-empty {
     @apply flex flex-col items-center justify-center text-center;
@@ -391,30 +545,62 @@
 /* TradingView Advanced Chart Widget Styles */
 .tradingview-widget-container {
   position: relative;
-  background-color: #141414 !important;
+  background-color: var(--color-surface-1) !important;
   border-radius: 8px !important;
   overflow: hidden !important;
 }
 
 .tv-embed-widget-wrapper__body {
-  background-color: #141414 !important;
+  background-color: var(--color-surface-1) !important;
 }
 
 .tradingview-widget-container__widget {
-  background-color: #141414 !important;
+  background-color: var(--color-surface-1) !important;
   height: 100% !important;
 
 }
 
+/* Dark loading veil over third-party widgets. The widget iframe's own document
+   paints white before its dark theme applies; this hides that flash. The hook
+   adds `tv-ready` on iframe load (or after a 3s fallback) to reveal it. */
+.tradingview-widget-container:not(.tv-ready)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-color: var(--color-surface-1);
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in oklab, var(--color-surface-3) 55%, transparent) 50%,
+    transparent 80%
+  );
+  background-size: 220% 100%;
+  animation: tv-veil-sweep 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes tv-veil-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tradingview-widget-container:not(.tv-ready)::after {
+    animation: none;
+    background-image: none;
+  }
+}
+
 .widget-stock-heatmap-container .screenerMapWrapper-BBVfGP0b {
   overflow: hidden !important;
-  background: #141414 !important;
-  background-color: #141414 !important;
+  background: var(--color-surface-1) !important;
+  background-color: var(--color-surface-1) !important;
 }
 
 .canvasContainer-tyaAU8aH {
-  background: #141414 !important;
-  background-color: #141414 !important;
+  background: var(--color-surface-1) !important;
+  background-color: var(--color-surface-1) !important;
 }
 
 .tv-site-widget--bg_none {
@@ -441,17 +627,29 @@
 }
 
 .tv-embed-widget-wrapper .tv-embed-widget-wrapper__body {
-  background: #141414 !important;
-  background-color: #141414 !important;
+  background: var(--color-surface-1) !important;
+  background-color: var(--color-surface-1) !important;
 }
 
-.tradingview-widget-container iframe {
-  background-color: #141414 !important;
+.tradingview-widget-container iframe,
+iframe[src*="tradingview"] {
+  background-color: var(--color-surface-1) !important;
   width: 100% !important;
+
+  /* CRITICAL: do not let `color-scheme: dark` (set on <html> for dark native
+     scrollbars and form controls) reach these frames.
+     TradingView's widget documents declare a light colour-scheme. When a
+     light-scheme document is framed inside a dark-scheme embedder, the browser
+     gives the frame an OPAQUE WHITE canvas instead of a transparent one — so
+     every widget configured with `isTransparent: true` rendered as a white box
+     with dark-theme text on it. Widgets that paint their own opaque background
+     (heatmap, advanced chart) were unaffected, which is why only some broke.
+     `normal` restores the transparent canvas so our dark surface shows through. */
+  color-scheme: normal;
 }
 
 .custom-chart.tradingview-widget-container iframe {
-  border: 1px solid #30333A;
+  border: 1px solid var(--color-line);
   border-radius: 8px !important;
   overflow: hidden !important;
 }
@@ -477,15 +675,15 @@
 }
 
 .scrollbar-hide-default:hover {
-  scrollbar-color: #30333A transparent;
+  scrollbar-color: var(--color-line) transparent;
 }
 
 .scrollbar-hide-default:hover::-webkit-scrollbar-thumb {
-  background-color: #30333A;
+  background-color: var(--color-line);
 }
 
 .scrollbar-hide-default::-webkit-scrollbar-thumb:hover {
-  background-color: #9095A1;
+  background-color: var(--color-text-tertiary);
 }
 
 .mask-fade-top {
@@ -523,11 +721,13 @@
 
 /* === FINTECH UI UPGRADES === */
 .glass-panel {
-  @apply bg-zinc-900/40 backdrop-blur-xl border border-white/5 shadow-2xl shadow-black/50;
+  background-color: color-mix(in oklab, var(--color-surface-1) 70%, transparent);
+  backdrop-filter: blur(20px);
+  @apply border border-white/[0.06] shadow-xl shadow-black/40;
 }
 
 .glass-panel-hover {
-  @apply transition-all duration-300 hover:bg-zinc-800/50 hover:border-white/10 hover:shadow-cyan-900/20 hover:-translate-y-1;
+  @apply transition-all duration-300 hover:border-white/10 hover:shadow-2xl hover:shadow-black/50 hover:-translate-y-0.5;
 }
 
 .glow-text {
@@ -604,4 +804,145 @@
   height: 100% !important;
   width: 100% !important;
   border: none !important;
+}
+
+/* ============================================================================
+   RESPONSIVE + PRODUCTION UTILITIES
+
+   Declared with `@utility` rather than `@layer utilities` so Tailwind variants
+   (`sm:`, `lg:`, `hover:`) work on them — variants are not generated for plain
+   classes written inside `@layer utilities` in v4.
+   ========================================================================= */
+
+/* --- Panel primitives -------------------------------------------------------
+   Every dashboard page had hand-rolled "rounded card with a header strip",
+   each with slightly different radius, border and header padding. These are
+   the single source of truth for that pattern. */
+@utility panel {
+  @apply relative flex flex-col overflow-hidden rounded-xl border
+         border-white/[0.06] bg-surface-1 shadow-lg shadow-black/30 sm:rounded-2xl;
+}
+@utility panel-head {
+  @apply flex shrink-0 items-start justify-between gap-3 border-b
+         border-white/[0.06] bg-white/[0.02] px-4 py-3 sm:px-5;
+}
+@utility panel-title {
+  @apply text-sm font-semibold text-gray-100 sm:text-[0.9375rem];
+}
+@utility panel-subtitle {
+  @apply mt-0.5 text-xs text-gray-500;
+}
+@utility panel-body {
+  @apply min-w-0 flex-1;
+}
+
+/* --- Grid texture -----------------------------------------------------------
+   Replaces `bg-grid-white/[0.02]`, which several components used but no plugin
+   ever defined, so the intended texture never rendered. */
+@utility grid-texture {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.025) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse at top, black 0%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse at top, black 0%, transparent 75%);
+}
+
+/* --- Safe areas (iPhone notch / home indicator) --------------------------- */
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+@utility pt-safe {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+@utility px-safe {
+  padding-left: max(env(safe-area-inset-left), 0px);
+  padding-right: max(env(safe-area-inset-right), 0px);
+}
+/* Adds the inset on top of an existing pad, for sticky bottom bars. */
+@utility pb-safe-4 {
+  padding-bottom: calc(1rem + max(env(safe-area-inset-bottom), 0px));
+}
+
+/* --- Viewport heights that account for mobile browser chrome ---------------
+   `dvh` (not `vh`) so the address bar collapsing doesn't clip the layout.
+   Assumes the app header is 3.5rem on mobile and 4rem from sm up. */
+@utility h-below-header {
+  height: calc(100dvh - 3.5rem);
+  @media (width >= 40rem) {
+    height: calc(100dvh - 4rem);
+  }
+}
+
+/* --- Horizontal scrollers (tab strips, chart controls) --------------------- */
+@utility scroll-x {
+  @apply flex overflow-x-auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+/* Fades the cut-off edge so it reads as "more to the right". Only needed on
+   narrow screens, where these strips actually overflow. */
+@utility scroll-x-fade {
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 24px), transparent 100%);
+  @media (width >= 64rem) {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}
+
+/* --- Minimum comfortable touch target -------------------------------------
+   Expands the hit area of a small icon button to 44px on touch devices
+   without changing how big it looks. */
+@utility tap-target {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 50% 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    &::after {
+      display: none;
+    }
+  }
+}
+
+/* --- Number alignment for tables ------------------------------------------ */
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Themed scrollbars app-wide, so nested scroll regions stop showing the
+   default light-on-dark OS bars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-line-strong);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-text-tertiary);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }

@@ -24,9 +24,20 @@ const siteConfig = {
 }
 
 export const viewport: Viewport = {
-  themeColor: "#0F1115",
+  // Matches --color-surface-0 so the iOS/Android browser chrome blends into
+  // the page instead of showing a lighter band above the header.
+  themeColor: "#0A0B0E",
+  // NO `colorScheme: "dark"` here. That emits <meta name="color-scheme"
+  // content="dark">, which sets the scheme at the DOCUMENT level and
+  // propagates into child frames in a way a per-iframe `color-scheme`
+  // override cannot beat — giving every transparent TradingView widget an
+  // opaque white canvas. `html { color-scheme: dark }` in globals.css gives us
+  // the same dark scrollbars/form controls and IS overridable per iframe.
   width: "device-width",
   initialScale: 1,
+  // Lets the layout paint under the notch/home indicator; components opt into
+  // the inset with the `pb-safe` / `pt-safe` utilities.
+  viewportFit: "cover",
 }
 
 export const metadata: Metadata = {
@@ -89,12 +100,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <StructuredData />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} min-h-dvh antialiased`}
       >
         {children}
         <Toaster />

@@ -14,45 +14,47 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
     if (session?.user) redirect('/');
 
     return (
-        <main className="flex min-h-screen bg-gray-900">
+        // `min-h-dvh` rather than `min-h-screen`: on mobile browsers `100vh`
+        // includes the collapsing address bar, which pushed the submit button
+        // below the fold.
+        <main className="flex min-h-dvh bg-gray-900">
             {/* LEFT SIDE: Auth Form */}
-            <section className="w-full lg:w-1/2 flex flex-col items-center justify-center px-6 lg:px-16 py-12 z-20 bg-gray-900">
+            <section className="z-20 flex w-full flex-col items-center justify-center bg-gray-900 px-5 py-8 pb-safe-4 sm:px-6 sm:py-12 lg:w-1/2 lg:px-16">
                 <div className="w-full max-w-md">
-                    <Link href="/" className="flex items-center gap-3 mb-12">
-                        <Image 
+                    <Link href="/" className="mb-8 flex items-center gap-3 sm:mb-10 lg:mb-12">
+                        <Image
                             src="/assets/icons/wolf-logo.png"
-                            alt="WOWS" 
-                            width={40} 
-                            height={40} 
-                            className='h-10 w-10' 
+                            alt=""
+                            width={40}
+                            height={40}
+                            priority
+                            className="h-9 w-9 sm:h-10 sm:w-10"
                         />
-                        <span className="text-3xl font-bold text-gray-100 tracking-tight">WOWS</span>
+                        <span className="text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">WOWS</span>
                     </Link>
 
                     <div>{children}</div>
 
-                    <p className="text-sm text-gray-500 mt-8 text-center">
-                        Your data is stored locally and never shared
+                    <p className="mt-8 text-center text-xs text-gray-500 sm:text-sm">
+                        Your data is stored securely and never shared
                     </p>
                 </div>
             </section>
 
             {/* RIGHT SIDE: Full Background Image */}
-            <section className="hidden lg:flex lg:w-1/2 relative overflow-hidden border-l border-gray-800">
-                {/* The Background Image */}
-                <Image 
-                    src="/assets/images/dashboard.png" 
-                    alt="Dashboard Preview" 
+            <section className="relative hidden overflow-hidden border-l border-white/[0.06] lg:flex lg:w-1/2">
+                <Image
+                    src="/assets/images/dashboard.png"
+                    alt="WOWS dashboard preview"
                     fill
                     priority
-                    className="object-cover object-center" 
+                    sizes="50vw"
+                    className="object-cover object-center"
                 />
 
-                {/* Overlay Gradient: Fades the image into the dark theme */}
-                <div className="absolute inset-0 bg-gradient-to-r from-gray-900 via-transparent to-transparent z-10" />
-                
-                {/* Optional: Subtle Vignette to keep focus on the UI */}
-                <div className="absolute inset-0 bg-black/20 z-10" />
+                {/* Fades the image into the dark theme */}
+                <div className="absolute inset-0 z-10 bg-gradient-to-r from-gray-900 via-transparent to-transparent" />
+                <div className="absolute inset-0 z-10 bg-black/20" />
             </section>
         </main>
     );

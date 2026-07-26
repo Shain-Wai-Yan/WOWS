@@ -23,7 +23,45 @@ const useTradingViewWidget = (
 
     let embedRaf = 0;
 
+    // The widget's own iframe document paints white before its dark theme
+    // applies, which flashes against this dark UI. `.tradingview-widget-container`
+    // covers itself with an opaque surface-coloured overlay until we add
+    // `tv-ready`. The timeout is a safety net: if the third-party script is
+    // blocked or never loads, we still reveal the container rather than leaving
+    // a permanently blank panel.
+    let readyTimer = 0;
+    let iframeObserver: MutationObserver | null = null;
+    container.classList.remove('tv-ready');
+    const markReady = () => {
+      if (!container.isConnected) return;
+      container.classList.add('tv-ready');
+      if (iframeObserver) { iframeObserver.disconnect(); iframeObserver = null; }
+    };
+    readyTimer = window.setTimeout(markReady, 3000);
+
+    // Reveal shortly after the widget iframe reports load. `load` fires when the
+    // iframe document arrives, which is before TradingView paints its dark
+    // theme — revealing on it directly still shows a white frame — so allow a
+    // short grace period. The 3s cap above always wins, so this can only ever
+    // shorten the veil, never extend it.
+    const watchForIframe = () => {
+      const existing = container.querySelector('iframe');
+      if (existing) {
+        existing.addEventListener('load', () => {
+          window.setTimeout(markReady, 500);
+        }, { once: true });
+        return true;
+      }
+      return false;
+    };
+    if (!watchForIframe()) {
+      iframeObserver = new MutationObserver(() => { if (watchForIframe()) iframeObserver?.disconnect(); });
+      iframeObserver.observe(container, { childList: true, subtree: true });
+    }
+
     const cleanup = () => {
+      window.clearTimeout(readyTimer);
+      if (iframeObserver) { iframeObserver.disconnect(); iframeObserver = null; }
       if (embedRaf) cancelAnimationFrame(embedRaf);
       if (widgetInstanceRef.current && typeof widgetInstanceRef.current.remove === 'function') {
         try { widgetInstanceRef.current.remove(); } catch { /* silent */ }

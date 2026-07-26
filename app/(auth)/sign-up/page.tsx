@@ -50,8 +50,8 @@ const SignUp = () => {
 
     return (
         <>
-            <h1 className="text-3xl font-bold text-gray-100 mb-2">Create your account</h1>
-            <p className="text-gray-400 mb-8">Join WOWS and start tracking</p>
+            <h1 className="mb-2 text-2xl font-bold text-gray-100 sm:text-3xl">Create your account</h1>
+            <p className="mb-6 text-sm text-gray-400 sm:mb-8 sm:text-base">Join WOWS and start tracking</p>
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
                 <InputField

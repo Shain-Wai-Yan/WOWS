@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { CommandDialog, CommandInput, CommandList } from "@/components/ui/command"
 import { Button } from "@/components/ui/button";
-import { Clock, Loader2, TrendingUp } from "lucide-react";
+import { Clock, Loader2, Search as SearchIcon, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { searchStocks } from "@/lib/actions/finnhub.actions";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -46,7 +46,7 @@ function SkeletonRows() {
   );
 }
 
-export default function SearchCommand({ renderAs = 'button', label = 'Add stock', initialStocks }: SearchCommandProps) {
+export default function SearchCommand({ renderAs = 'button', label = 'Add stock', initialStocks, className = '' }: SearchCommandProps) {
   const [open, setOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(false)
@@ -97,10 +97,26 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
 
   return (
     <>
-      {renderAs === 'text' ? (
-        <span onClick={() => setOpen(true)} className="search-text">
+      {/* Was a <span onClick>, which no keyboard or screen-reader user could
+          reach. All three variants are real buttons now. */}
+      {renderAs === 'icon' ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Search stocks"
+          className={`flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-white/5 hover:text-gray-100 ${className}`}
+        >
+          <SearchIcon className="h-5 w-5" />
+        </button>
+      ) : renderAs === 'text' ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`flex cursor-pointer items-center gap-2 transition-colors ${className || 'search-text'}`}
+        >
+          <SearchIcon className="h-4 w-4 opacity-70" />
           {label}
-        </span>
+        </button>
       ) : (
         <Button onClick={() => setOpen(true)} className="search-btn">
           {label}

@@ -41,8 +41,8 @@ const SignIn = () => {
 
     return (
         <>
-            <h1 className="text-3xl font-bold text-gray-100 mb-2">Welcome back</h1>
-            <p className="text-gray-400 mb-8">Track stocks like a pro</p>
+            <h1 className="mb-2 text-2xl font-bold text-gray-100 sm:text-3xl">Welcome back</h1>
+            <p className="mb-6 text-sm text-gray-400 sm:mb-8 sm:text-base">Track stocks like a pro</p>
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
                 <InputField

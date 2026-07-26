@@ -394,7 +394,10 @@ const AIAnalyst = () => {
   // Render
   // ─────────────────────────────────────────
   return (
-    <div className="h-screen flex flex-col bg-gray-900 text-gray-100 overflow-hidden">
+    // `h-below-header` is `100dvh` minus the app header, so the composer stays
+    // on screen: `h-screen` here overflowed the viewport by the height of the
+    // sticky site header (and ignored mobile browser chrome entirely).
+    <div className="h-below-header flex flex-col overflow-hidden bg-gray-900 text-gray-100">
 
       {/* ── Top Header ── */}
       <header className="shrink-0 border-b border-gray-700 bg-gray-800/60 backdrop-blur-sm px-4 sm:px-6 py-3">
@@ -564,7 +567,7 @@ const AIAnalyst = () => {
           </div>
 
           {/* ── Input bar ── */}
-          <div className="shrink-0 border-t border-gray-700 bg-gray-800/60 backdrop-blur-sm px-3 sm:px-6 py-3 sm:py-4">
+          <div className="shrink-0 border-t border-gray-700 bg-gray-800/60 px-3 py-3 pb-safe-4 backdrop-blur-sm sm:px-6 sm:py-4">
             <div className="max-w-3xl mx-auto space-y-2">
 
               {/* Action row */}
@@ -644,16 +647,21 @@ const AIAnalyst = () => {
           <SidebarContent />
         </aside>
 
-        {/* ── Mobile sidebar drawer (overlay) ── */}
+        {/* ── Mobile sidebar drawer (overlay) ──
+            Absolute inside this pane rather than fixed to the viewport, so it
+            can't be offset wrongly when the app header height changes between
+            breakpoints (it was hardcoded to `top-16` at every size). */}
         {sidebarOpen && (
           <>
-            {/* Backdrop — starts below navbar */}
             <div
-              className="lg:hidden fixed inset-x-0 top-16 bottom-0 bg-black/60 z-[110]"
+              className="absolute inset-0 z-40 bg-black/60 lg:hidden"
               onClick={() => setSidebarOpen(false)}
+              aria-hidden
             />
-            {/* Drawer — full width on mobile, fixed width on sm+, starts below navbar */}
-            <aside className="lg:hidden fixed right-0 top-16 bottom-0 w-full sm:w-[360px] bg-gray-800 border-l border-gray-700 z-[120] flex flex-col overflow-hidden shadow-2xl">
+            <aside
+              className="absolute inset-y-0 right-0 z-50 flex w-full max-w-[380px] flex-col overflow-hidden border-l border-gray-700 bg-gray-800 shadow-2xl lg:hidden"
+              aria-label="Market context"
+            >
               <SidebarContent />
             </aside>
           </>

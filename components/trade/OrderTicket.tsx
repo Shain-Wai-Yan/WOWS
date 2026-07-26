@@ -83,27 +83,31 @@ export default function OrderTicket() {
     if (ok) closeTicket();
   };
 
-  const seg = (active: boolean) => `flex-1 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${active ? "bg-zinc-700 text-white" : "text-zinc-400 hover:text-white"}`;
+  // 36px tall — the old py-1.5 pills were ~28px, below a comfortable tap size.
+  const seg = (active: boolean) => `flex-1 rounded-md px-3 py-2 text-sm font-semibold transition-colors ${active ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`;
 
   return (
     <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
-      <DialogContent className="bg-zinc-900 border-zinc-800 sm:max-w-md">
+      {/* Capped height with internal scroll: with the limit/stop fields shown
+          this form is taller than a small phone in landscape, and DialogContent
+          has no max-height of its own. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-white">Place Paper Order</DialogTitle>
-          <DialogDescription className="text-zinc-400">Practice with virtual money — real prices, no real risk.</DialogDescription>
+          <DialogTitle>Place Paper Order</DialogTitle>
+          <DialogDescription>Practice with virtual money — real prices, no real risk.</DialogDescription>
         </DialogHeader>
 
         {!authed ? (
           <div className="py-6 text-center">
             <p className="text-sm text-zinc-300 mb-4">Sign in to start paper trading.</p>
-            <Button asChild className="bg-amber-500 hover:bg-amber-600 text-black font-bold"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
+            <Button asChild className="bg-yellow-500 font-bold text-gray-950 hover:bg-yellow-400"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
           </div>
         ) : (
           <div className="space-y-4">
             <div className="flex items-end gap-3">
               <div className="flex-1">
                 <label className="text-xs text-zinc-500 mb-1 block">Symbol</label>
-                <Input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="AAPL" className="bg-zinc-800 border-zinc-700 text-white uppercase" />
+                <Input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="AAPL" className="h-11 uppercase" />
               </div>
               <div className="text-right">
                 <div className="text-xs text-zinc-500">Live price</div>
@@ -113,19 +117,19 @@ export default function OrderTicket() {
               </div>
             </div>
 
-            <div className="flex gap-1 rounded-lg bg-zinc-800/60 p-1">
-              <button className={seg(assetType === "stock")} onClick={() => setAssetType("stock")}>Stock</button>
-              <button className={seg(assetType === "crypto")} onClick={() => setAssetType("crypto")}>Crypto</button>
+            <div role="group" aria-label="Asset type" className="flex gap-1 rounded-lg bg-surface-2 p-1">
+              <button aria-pressed={assetType === "stock"} className={seg(assetType === "stock")} onClick={() => setAssetType("stock")}>Stock</button>
+              <button aria-pressed={assetType === "crypto"} className={seg(assetType === "crypto")} onClick={() => setAssetType("crypto")}>Crypto</button>
             </div>
 
-            <div className="flex gap-1 rounded-lg bg-zinc-800/60 p-1">
-              <button className={`flex-1 rounded-md px-3 py-1.5 text-sm font-bold transition-colors ${side === "buy" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"}`} onClick={() => setSide("buy")}>Buy / Cover</button>
-              <button className={`flex-1 rounded-md px-3 py-1.5 text-sm font-bold transition-colors ${side === "sell" ? "bg-rose-600 text-white" : "text-zinc-400 hover:text-white"}`} onClick={() => setSide("sell")}>Sell / Short</button>
+            <div role="group" aria-label="Order side" className="flex gap-1 rounded-lg bg-surface-2 p-1">
+              <button aria-pressed={side === "buy"} className={`flex-1 rounded-md px-3 py-2 text-sm font-bold transition-colors ${side === "buy" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setSide("buy")}>Buy / Cover</button>
+              <button aria-pressed={side === "sell"} className={`flex-1 rounded-md px-3 py-2 text-sm font-bold transition-colors ${side === "sell" ? "bg-rose-600 text-white" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setSide("sell")}>Sell / Short</button>
             </div>
 
-            <div className="flex gap-1 rounded-lg bg-zinc-800/60 p-1">
+            <div role="group" aria-label="Order type" className="flex gap-1 rounded-lg bg-surface-2 p-1">
               {(["market", "limit", "stop"] as OrderType[]).map((t) => (
-                <button key={t} className={seg(type === t)} onClick={() => setType(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</button>
+                <button key={t} aria-pressed={type === t} className={seg(type === t)} onClick={() => setType(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</button>
               ))}
             </div>
 
@@ -133,15 +137,15 @@ export default function OrderTicket() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs text-zinc-500">Amount</label>
-                <div className="flex gap-1 rounded-md bg-zinc-800/60 p-0.5 text-xs">
-                  <button className={`px-2 py-0.5 rounded ${mode === "shares" ? "bg-zinc-700 text-white" : "text-zinc-400"}`} onClick={() => setMode("shares")}>Shares</button>
-                  <button className={`px-2 py-0.5 rounded ${mode === "dollars" ? "bg-zinc-700 text-white" : "text-zinc-400"}`} onClick={() => setMode("dollars")}>Dollars</button>
+                <div role="group" aria-label="Amount unit" className="flex gap-1 rounded-md bg-surface-2 p-0.5 text-xs">
+                  <button aria-pressed={mode === "shares"} className={`rounded px-2.5 py-1.5 font-medium ${mode === "shares" ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setMode("shares")}>Shares</button>
+                  <button aria-pressed={mode === "dollars"} className={`rounded px-2.5 py-1.5 font-medium ${mode === "dollars" ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setMode("dollars")}>Dollars</button>
                 </div>
               </div>
               {mode === "shares" ? (
-                <Input type="number" min="0" step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="bg-zinc-800 border-zinc-700 text-white" />
+                <Input type="number" min="0" step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="h-11" />
               ) : (
-                <Input type="number" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$ amount" className="bg-zinc-800 border-zinc-700 text-white" />
+                <Input type="number" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$ amount" className="h-11" />
               )}
               <div className="text-xs text-zinc-500 mt-1">
                 {mode === "dollars" ? `≈ ${fmtQty(effectiveQty)} shares` : refPrice ? `≈ ${fmtUSD(effectiveQty * refPrice)}` : ""}
@@ -151,7 +155,11 @@ export default function OrderTicket() {
             {/* Buying-power presets */}
             <div className="flex gap-1.5">
               {[0.25, 0.5, 0.75, 1].map((pct) => (
-                <button key={pct} onClick={() => applyPreset(pct)} className="flex-1 rounded-md bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 text-xs py-1.5 font-semibold">
+                <button
+                  key={pct}
+                  onClick={() => applyPreset(pct)}
+                  className="flex-1 rounded-md bg-surface-2 py-2 text-xs font-semibold text-zinc-300 hover:bg-surface-3"
+                >
                   {pct === 1 ? "Max" : `${pct * 100}%`}
                 </button>
               ))}
@@ -163,20 +171,20 @@ export default function OrderTicket() {
                   <label className="text-xs text-zinc-500 mb-1 block">{type === "limit" ? "Limit price" : "Stop price"}</label>
                   <Input type="number" min="0" step="any" value={type === "limit" ? limitPrice : stopPrice}
                     onChange={(e) => (type === "limit" ? setLimitPrice(e.target.value) : setStopPrice(e.target.value))}
-                    className="bg-zinc-800 border-zinc-700 text-white" />
+                    className="h-11" />
                 </div>
                 <div>
                   <label className="text-xs text-zinc-500 mb-1 block">Time in force</label>
-                  <div className="flex gap-1 rounded-lg bg-zinc-800/60 p-1">
-                    <button className={seg(tif === "gtc")} onClick={() => setTif("gtc")}>GTC</button>
-                    <button className={seg(tif === "day")} onClick={() => setTif("day")}>Day</button>
+                  <div role="group" aria-label="Time in force" className="flex gap-1 rounded-lg bg-surface-2 p-1">
+                    <button aria-pressed={tif === "gtc"} className={seg(tif === "gtc")} onClick={() => setTif("gtc")}>GTC</button>
+                    <button aria-pressed={tif === "day"} className={seg(tif === "day")} onClick={() => setTif("day")}>Day</button>
                   </div>
                 </div>
               </div>
             )}
 
             {/* Plain-English confirmation */}
-            <div className="rounded-lg bg-zinc-800/40 border border-zinc-700/40 p-3 text-sm space-y-1">
+            <div className="space-y-1 rounded-lg border border-white/[0.06] bg-surface-2 p-3 text-sm">
               <div className="text-zinc-300">
                 {effectiveQty > 0 && symbol
                   ? <>{side === "buy" ? "Buy" : "Sell"} <span className="font-mono text-white">{fmtQty(effectiveQty)}</span> {symbol}{type !== "market" ? ` (${type})` : ""} {estCost ? <>≈ <span className="font-mono text-white">{fmtUSD(estCost)}</span> incl. {fmtUSD(COMMISSION)} fee</> : ""}</>
@@ -185,8 +193,10 @@ export default function OrderTicket() {
               <div className="flex justify-between text-xs"><span className="text-zinc-500">Buying power</span><span className="text-zinc-300 font-mono">{fmtUSD(buyingPower)}</span></div>
             </div>
 
+            {/* Sticky so the confirm action stays reachable while the form
+                scrolls inside the capped-height dialog. */}
             <Button onClick={onSubmit} disabled={submitting || !symbol.trim() || effectiveQty <= 0}
-              className={`w-full font-bold ${side === "buy" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"} text-white`}>
+              className={`sticky bottom-0 h-12 w-full text-base font-bold text-white ${side === "buy" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}>
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : `${side === "buy" ? "Buy" : "Sell"} ${symbol || ""}`.trim()}
             </Button>
           </div>

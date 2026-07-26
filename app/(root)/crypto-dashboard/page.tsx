@@ -1,6 +1,7 @@
 import BitcoinPriceChart from "@/components/BitcoinPriceChart";
 import TopCryptoOverview from "@/components/TopCryptoOverview";
 import TradingViewWidget from "@/components/TradingViewWidget";
+import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -11,53 +12,93 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * Placeholder figures for the sidebar. These are NOT live — they are hardcoded
+ * sample values, so the UI labels them as such rather than presenting them as
+ * market data. Wire them to a metrics endpoint to make the section real.
+ */
+const GLOBAL_METRICS = [
+  { label: "Total Market Cap", value: "$2.1T", change: "+2.4%", up: true },
+  { label: "BTC Dominance", value: "44.2%", change: "-0.8%", up: false },
+  { label: "24h Volume", value: "$92.5B", change: "+5.2%", up: true },
+];
+
+const TOP_GAINERS = [
+  { symbol: "SOL", name: "Solana", change: "+8.4%" },
+  { symbol: "XRP", name: "Ripple", change: "+6.2%" },
+  { symbol: "DOGE", name: "Dogecoin", change: "+4.1%" },
+];
+
+const TOP_LOSERS = [
+  { symbol: "BCH", name: "Bitcoin Cash", change: "-3.2%" },
+  { symbol: "LTC", name: "Litecoin", change: "-2.8%" },
+  { symbol: "LINK", name: "Chainlink", change: "-2.1%" },
+];
+
+function MoverRow({ symbol, name, change, up }: { symbol: string; name: string; change: string; up: boolean }) {
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-surface-2 px-3 py-2.5">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-gray-100">{symbol}</p>
+        <p className="truncate text-xs text-gray-500">{name}</p>
+      </div>
+      <span
+        className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-bold tnum ${
+          up ? "bg-green-500/10 text-green-400" : "bg-red-500/10 text-red-400"
+        }`}
+      >
+        {change}
+      </span>
+    </li>
+  );
+}
+
 const CryptoDashboard = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
-    <main className="min-h-screen bg-[#0B0E11] px-4 py-6 sm:px-6 lg:px-8 pb-20">
+    <div className="page-shell pb-16">
 
-      {/* ── Page Header ── */}
-      <div className="mb-6 sm:mb-8">
-        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white mb-1 sm:mb-2">
+      {/* ── Page header ── */}
+      <header className="mb-5 sm:mb-7">
+        <h1 className="text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl lg:text-4xl">
           Crypto Market Dashboard
         </h1>
-        <p className="text-sm sm:text-base text-gray-400">
-          Monitor Bitcoin and cryptocurrency market trends in real-time
+        <p className="mt-1 text-sm text-gray-400 sm:text-base">
+          Monitor Bitcoin and cryptocurrency market trends in real time
         </p>
-      </div>
+      </header>
 
-      {/* ── Row 1: Bitcoin Chart + Sidebar ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-4 sm:mb-6">
+      {/* ── Row 1: Bitcoin chart + sidebar ── */}
+      <div className="mb-4 grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
 
-        {/* BTC Chart — full width mobile, 2/3 desktop */}
-        <section className="lg:col-span-2 min-w-0">
+        <section className="min-w-0 lg:col-span-2">
           <BitcoinPriceChart />
         </section>
 
-        {/* Sidebar — stacks below on mobile, 1/3 on desktop */}
-        <section className="bg-[#131722] rounded-2xl overflow-hidden border border-white/5 flex flex-col">
-          <div className="p-4 sm:p-5 border-b border-white/5 bg-[#0F1419] shrink-0">
-            <h2 className="text-base sm:text-lg font-semibold text-white">Market Overview</h2>
-            <p className="text-xs sm:text-sm text-gray-400 mt-0.5">Key insights &amp; statistics</p>
-          </div>
+        <Panel>
+          <PanelHeader
+            title="Market Overview"
+            subtitle="Key insights & statistics"
+            actions={
+              <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                Sample
+              </span>
+            }
+          />
 
-          <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
-            {/* Global Metrics — 2-col grid on mobile */}
+          <div className="space-y-5 overflow-y-auto p-4 sm:p-5">
+            {/* Global metrics — 2-up on mobile, stacked in the desktop rail */}
             <div>
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
                 Global Metrics
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-1 gap-3">
-                {[
-                  { label: 'Total Market Cap', value: '$2.1T',  change: '+2.4%', up: true  },
-                  { label: 'BTC Dominance',    value: '44.2%', change: '-0.8%', up: false },
-                  { label: '24h Volume',       value: '$92.5B', change: '+5.2%', up: true  },
-                ].map((stat) => (
-                  <div key={stat.label} className="bg-[#0F1419] rounded-xl p-3 border border-white/5">
-                    <p className="text-xs text-gray-400 mb-1">{stat.label}</p>
-                    <p className="text-base sm:text-lg font-bold text-white">{stat.value}</p>
-                    <p className={`text-xs mt-1 font-medium ${stat.up ? 'text-green-400' : 'text-red-400'}`}>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
+                {GLOBAL_METRICS.map((stat) => (
+                  <div key={stat.label} className="rounded-xl border border-white/[0.06] bg-surface-2 p-3">
+                    <p className="mb-1 text-xs text-gray-400">{stat.label}</p>
+                    <p className="text-base font-bold text-gray-100 tnum sm:text-lg">{stat.value}</p>
+                    <p className={`mt-1 text-xs font-medium tnum ${stat.up ? "text-green-400" : "text-red-400"}`}>
                       {stat.change} (24h)
                     </p>
                   </div>
@@ -65,74 +106,45 @@ const CryptoDashboard = async () => {
               </div>
             </div>
 
-            {/* Top Gainers */}
             <div>
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
                 Top Gainers
               </h3>
-              <div className="space-y-2">
-                {[
-                  { symbol: 'SOL',  name: 'Solana',   change: '+8.4%' },
-                  { symbol: 'XRP',  name: 'Ripple',   change: '+6.2%' },
-                  { symbol: 'DOGE', name: 'Dogecoin', change: '+4.1%' },
-                ].map((c) => (
-                  <div key={c.symbol} className="flex items-center justify-between bg-[#0F1419] rounded-xl px-3 py-2.5 border border-white/5">
-                    <div>
-                      <p className="text-sm font-semibold text-white">{c.symbol}</p>
-                      <p className="text-xs text-gray-500">{c.name}</p>
-                    </div>
-                    <span className="text-xs font-bold text-green-400 bg-green-500/10 px-2 py-0.5 rounded-md">
-                      {c.change}
-                    </span>
-                  </div>
+              <ul className="space-y-2">
+                {TOP_GAINERS.map((c) => (
+                  <MoverRow key={c.symbol} {...c} up />
                 ))}
-              </div>
+              </ul>
             </div>
 
-            {/* Top Losers */}
             <div>
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
                 Top Losers
               </h3>
-              <div className="space-y-2">
-                {[
-                  { symbol: 'BCH',  name: 'Bitcoin Cash', change: '-3.2%' },
-                  { symbol: 'LTC',  name: 'Litecoin',     change: '-2.8%' },
-                  { symbol: 'LINK', name: 'Chainlink',    change: '-2.1%' },
-                ].map((c) => (
-                  <div key={c.symbol} className="flex items-center justify-between bg-[#0F1419] rounded-xl px-3 py-2.5 border border-white/5">
-                    <div>
-                      <p className="text-sm font-semibold text-white">{c.symbol}</p>
-                      <p className="text-xs text-gray-500">{c.name}</p>
-                    </div>
-                    <span className="text-xs font-bold text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md">
-                      {c.change}
-                    </span>
-                  </div>
+              <ul className="space-y-2">
+                {TOP_LOSERS.map((c) => (
+                  <MoverRow key={c.symbol} {...c} up={false} />
                 ))}
-              </div>
+              </ul>
             </div>
           </div>
-        </section>
+        </Panel>
       </div>
 
-      {/* ── Row 2: Screener + Top Cryptos ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+      {/* ── Row 2: Screener + top cryptos ── */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
 
-        {/* Crypto Screener — full width mobile, 2/3 desktop */}
-        <section className="lg:col-span-2 bg-[#131722] rounded-2xl overflow-hidden border border-white/5 min-w-0">
-          <div className="p-4 sm:p-5 border-b border-white/5 bg-[#0F1419]">
-            <h2 className="text-base sm:text-lg font-semibold text-white">Crypto Market Screener</h2>
-            <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
-              Browse all cryptocurrencies by market cap and trends
-            </p>
-          </div>
-          <div className="h-[480px] sm:h-[560px] w-full">
+        <Panel className="min-w-0 lg:col-span-2">
+          <PanelHeader
+            title="Crypto Market Screener"
+            subtitle="Browse all cryptocurrencies by market cap and trends"
+          />
+          <PanelBody height="lg">
             <TradingViewWidget
               scriptUrl={`${scriptUrl}screener.js`}
               config={{
                 width: "100%",
-                height: 560,
+                height: "100%",
                 defaultColumn: "overview",
                 screener_type: "crypto_mkt",
                 displayCurrency: "USD",
@@ -140,26 +152,21 @@ const CryptoDashboard = async () => {
                 locale: "en",
                 isTransparent: true,
               }}
-              height={560}
+              className="h-full w-full"
               hideAttribution
             />
-          </div>
-        </section>
+          </PanelBody>
+        </Panel>
 
-        {/* Top Cryptos — full width mobile, 1/3 desktop. Fixed list region so it
-            shows ~5 at a time and scrolls, matching the screener height (no gap). */}
-        <section className="bg-[#131722] rounded-2xl overflow-hidden border border-white/5 flex flex-col">
-          <div className="p-4 sm:p-5 border-b border-white/5 bg-[#0F1419] shrink-0">
-            <h2 className="text-base sm:text-lg font-semibold text-white">Top Cryptocurrencies</h2>
-            <p className="text-xs sm:text-sm text-gray-400 mt-0.5">Popular crypto assets by market cap</p>
-          </div>
-          <div className="h-[480px] sm:h-[560px] overflow-hidden">
+        <Panel>
+          <PanelHeader title="Top Cryptocurrencies" subtitle="Popular crypto assets by market cap" />
+          <PanelBody height="lg" className="overflow-hidden">
             <TopCryptoOverview />
-          </div>
-        </section>
+          </PanelBody>
+        </Panel>
 
       </div>
-    </main>
+    </div>
   );
 };
 

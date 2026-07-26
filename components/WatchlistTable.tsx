@@ -29,27 +29,29 @@ function parseMarketCap(value?: string): number {
 
 function EmptyState() {
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
-      <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
-      <div className="relative p-8">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-800/50 border border-zinc-700/50">
-            <Star className="h-5 w-5 text-amber-500" />
+    <div className="panel">
+      {/* `grid-texture` replaces `bg-grid-white/[0.02]`, which was never a real
+          utility in this project, so this overlay rendered nothing. */}
+      <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
+      <div className="relative p-6 sm:p-8">
+        <div className="mb-1.5 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.06] bg-surface-2">
+            <Star className="h-5 w-5 text-yellow-500" />
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">Watchlist</h2>
+          <h2 className="text-xl font-bold tracking-tight text-gray-100 sm:text-2xl">Watchlist</h2>
         </div>
-        <p className="text-sm text-zinc-400 mb-8">Track your favorite stocks in real-time</p>
+        <p className="text-sm text-zinc-400">Track your favourite stocks in real time</p>
 
-        <div className="flex flex-col items-center justify-center py-16 text-center">
+        <div className="flex flex-col items-center justify-center py-12 text-center sm:py-16">
           <div className="relative mb-6">
-            <div className="absolute inset-0 bg-amber-500/20 blur-3xl rounded-full" />
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl bg-zinc-800/50 border border-zinc-700/50">
-              <Star className="h-10 w-10 text-amber-500/60" />
+            <div className="absolute inset-0 rounded-full bg-yellow-500/20 blur-3xl" aria-hidden />
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-white/[0.06] bg-surface-2">
+              <Star className="h-10 w-10 text-yellow-500/60" />
             </div>
           </div>
-          <h3 className="text-xl font-semibold text-white mb-2">No stocks in your watchlist</h3>
-          <p className="text-sm text-zinc-400 max-w-sm">
-            Start tracking stocks by clicking the star icon on any stock page or in search (⌘K)
+          <h3 className="mb-2 text-lg font-semibold text-gray-100 sm:text-xl">No stocks in your watchlist</h3>
+          <p className="max-w-sm text-sm text-zinc-400">
+            Tap the star on any stock page, or search for a ticker to add your first one.
           </p>
         </div>
       </div>
@@ -89,17 +91,17 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 border border-zinc-800/50 backdrop-blur-sm">
-      <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:60px_60px]" />
+    <div className="panel">
+      <div className="grid-texture pointer-events-none absolute inset-0" aria-hidden />
 
-      <div className="relative p-6">
-        <div className="flex items-center justify-between mb-6 gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-800/50 border border-zinc-700/50 shrink-0">
-              <Star className="h-4 w-4 text-amber-500" />
+      <div className="relative p-4 sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-surface-2">
+              <Star className="h-4 w-4 text-yellow-500" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-xl font-bold tracking-tight text-white">Watchlist</h2>
+              <h2 className="text-lg font-bold tracking-tight text-gray-100 sm:text-xl">Watchlist</h2>
               <p className="text-xs text-zinc-400">
                 {sorted.length} {sorted.length === 1 ? "stock" : "stocks"} tracked
               </p>
@@ -107,13 +109,13 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
           </div>
 
           {/* Sort control */}
-          <div className="flex items-center gap-2 shrink-0">
-            <ArrowUpDown className="h-3.5 w-3.5 text-zinc-500 hidden sm:block" />
+          <div className="flex shrink-0 items-center gap-2">
+            <ArrowUpDown className="hidden h-3.5 w-3.5 text-zinc-500 sm:block" />
             <select
               aria-label="Sort watchlist"
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as SortKey)}
-              className="rounded-lg bg-zinc-800/60 border border-zinc-700/50 text-xs sm:text-sm text-zinc-300 px-2.5 py-1.5 outline-none focus:border-amber-500/50 cursor-pointer"
+              className="cursor-pointer rounded-lg border border-white/10 bg-surface-2 px-2.5 py-2 text-xs text-zinc-300 outline-none focus:border-yellow-500/50 sm:text-sm"
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -124,97 +126,101 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
           </div>
         </div>
 
-        <div className="space-y-2">
+        <ul className="space-y-2">
           {sorted.map((stock) => {
             const isPositive = stock.changePercent != null && stock.changePercent > 0;
             const isNegative = stock.changePercent != null && stock.changePercent < 0;
 
             return (
-              <div key={stock.symbol} className="group relative">
-                <Link href={`/stocks/${stock.symbol}`} className="block">
-                  <div className="relative overflow-hidden rounded-lg bg-zinc-800/30 border border-zinc-700/50 backdrop-blur-sm transition-all duration-200 hover:bg-zinc-800/50 hover:border-zinc-600/50 hover:shadow-lg hover:shadow-zinc-900/50">
-                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-zinc-700/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+              <li key={stock.symbol} className="group relative">
+                <Link
+                  href={`/stocks/${stock.symbol}`}
+                  className="block rounded-xl border border-white/[0.06] bg-surface-2 transition-colors hover:border-white/10 hover:bg-white/[0.05]"
+                >
+                  {/* Actions sit in the row's own flow rather than in a
+                      floating overlay, so on touch (where they're always
+                      visible) they no longer cover the price and market cap. */}
+                  <div className="flex items-center gap-3 p-3 sm:gap-4 sm:p-3.5">
 
-                    <div className="relative p-3.5">
-                      <div className="flex items-center justify-between">
-                        {/* Left: Logo + Symbol & Company */}
-                        <div className="flex items-center gap-2 sm:gap-3 w-[50%] sm:w-[35%] min-w-0 flex-shrink-0">
-                          <div className="relative h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-lg overflow-hidden bg-white flex items-center justify-center">
-                            <img
-                              src={`https://financialmodelingprep.com/image-stock/${stock.symbol}.png`}
-                              alt={stock.symbol}
-                              className="w-full h-full object-contain p-1"
-                            />
-                          </div>
+                    {/* Logo */}
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white sm:h-10 sm:w-10">
+                      <img
+                        src={`https://financialmodelingprep.com/image-stock/${stock.symbol}.png`}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        width={40}
+                        height={40}
+                        className="h-full w-full object-contain p-1"
+                      />
+                    </div>
 
-                          <div className="min-w-0 flex-1">
-                            <div className="font-bold text-white text-sm sm:text-base tracking-tight group-hover:text-amber-500 transition-colors truncate">
-                              {stock.symbol}
-                            </div>
-                            <div className="text-[10px] sm:text-xs text-zinc-500 truncate hidden xs:block">
-                              {stock.company}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Center: Price + Change Badge */}
-                        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3 w-[50%] sm:w-auto sm:flex-1 justify-end sm:justify-center pr-8 sm:pr-0">
-                          <div className="text-base sm:text-lg font-bold text-white font-mono leading-none">
-                            {stock.priceFormatted}
-                          </div>
-
-                          <div
-                            className={`inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-semibold text-[10px] sm:text-xs leading-none ${
-                              isPositive
-                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                : isNegative
-                                ? "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                                : "bg-zinc-700/30 text-zinc-400 border border-zinc-600/30"
-                            }`}
-                          >
-                            {isPositive && <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
-                            {isNegative && <TrendingDown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
-                            <span className="font-mono">{stock.changeFormatted}</span>
-                          </div>
-                        </div>
-
-                        {/* Right: Market Cap (Hidden on Mobile). Fades out on hover so the
-                            Trade + remove buttons take its place — no overlap. */}
-                        <div className="hidden sm:block text-right pr-12 w-[25%] flex-shrink-0 transition-opacity duration-200 sm:group-hover:opacity-0 sm:group-hover:pointer-events-none">
-                          <div className="text-xs text-zinc-500 mb-0.5">Market Cap</div>
-                          <div className="text-sm font-mono font-semibold text-zinc-300">
-                            {stock.marketCap}
-                          </div>
-                        </div>
+                    {/* Symbol + company */}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-yellow-500 sm:text-base">
+                        {stock.symbol}
                       </div>
+                      {/* Was `hidden xs:block` with no `xs` breakpoint defined,
+                          so the company name never rendered at any width. */}
+                      <div className="truncate text-[11px] text-zinc-500 sm:text-xs">
+                        {stock.company}
+                      </div>
+                    </div>
+
+                    {/* Price + change */}
+                    <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+                      <div className="font-mono text-sm font-bold leading-none text-gray-100 sm:text-base">
+                        {stock.priceFormatted}
+                      </div>
+                      <div
+                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none sm:px-2 sm:py-1 sm:text-xs ${
+                          isPositive
+                            ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+                            : isNegative
+                            ? "border-rose-500/20 bg-rose-500/10 text-rose-400"
+                            : "border-white/10 bg-white/5 text-zinc-400"
+                        }`}
+                      >
+                        {isPositive && <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
+                        {isNegative && <TrendingDown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
+                        <span className="font-mono">{stock.changeFormatted}</span>
+                      </div>
+                    </div>
+
+                    {/* Market cap — a column of its own from md up, tucked
+                        under the price on smaller screens rather than dropped. */}
+                    <div className="hidden w-24 shrink-0 text-right md:block">
+                      <div className="mb-0.5 text-xs text-zinc-500">Market Cap</div>
+                      <div className="font-mono text-sm font-semibold text-zinc-300">
+                        {stock.marketCap}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex shrink-0 items-center gap-1.5"
+                      // Keeps taps on these buttons from following the row link.
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                    >
+                      <button
+                        onClick={() => openTicket(stock.symbol)}
+                        title={`Paper trade ${stock.symbol}`}
+                        aria-label={`Paper trade ${stock.symbol}`}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-yellow-500/30 bg-yellow-500/15 text-yellow-400 transition-colors hover:bg-yellow-500/25"
+                      >
+                        <LineChart className="h-4 w-4" />
+                      </button>
+                      <WatchlistButton
+                        symbol={stock.symbol}
+                        company={stock.company}
+                        type="remove"
+                      />
                     </div>
                   </div>
                 </Link>
-
-                {/* Trade + Remove — an opaque floating toolbar so nothing shows
-                    through behind it (visible on hover; always shown on touch). */}
-                <div
-                  className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 p-1 shadow-lg shadow-black/40 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 z-20"
-                  onClick={(e) => e.preventDefault()}
-                >
-                  <button
-                    onClick={() => openTicket(stock.symbol)}
-                    title={`Paper trade ${stock.symbol}`}
-                    aria-label={`Paper trade ${stock.symbol}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 transition-colors"
-                  >
-                    <LineChart className="h-4 w-4" />
-                  </button>
-                  <WatchlistButton
-                    symbol={stock.symbol}
-                    company={stock.company}
-                    type="remove"
-                  />
-                </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       </div>
     </div>
   );

@@ -13,10 +13,8 @@ const TradePage = async () => {
   const [snapshot, leaderboard] = await Promise.all([getPortfolio(), getLeaderboard()]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 px-4 py-6 sm:px-6 lg:px-8 pb-20">
-      <div className="max-w-[1400px] mx-auto">
-        <TradeDashboard initialSnapshot={snapshot} initialLeaderboard={leaderboard} />
-      </div>
+    <div className="page-shell pb-16">
+      <TradeDashboard initialSnapshot={snapshot} initialLeaderboard={leaderboard} />
     </div>
   );
 };

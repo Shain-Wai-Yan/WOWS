@@ -1,7 +1,16 @@
 "use client";
 
-import { motion, Variants } from "framer-motion";
+import { MotionConfig, motion, Variants } from "framer-motion";
 import { ReactNode } from "react";
+
+/**
+ * Honours the OS "reduce motion" setting for every framer-motion element in the
+ * tree. The CSS `prefers-reduced-motion` block in globals.css can't reach these
+ * — Framer animates via inline styles, so it needs to be told separately.
+ */
+export const MotionProvider = ({ children }: { children: ReactNode }) => (
+  <MotionConfig reducedMotion="user">{children}</MotionConfig>
+);
 
 export const StaggerContainer = ({ children, className }: { children: ReactNode, className?: string }) => {
   const containerVariants: Variants = {

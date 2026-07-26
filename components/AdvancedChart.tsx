@@ -71,9 +71,11 @@ const AdvancedChart = () => {
           ],
           overrides: {
             'mainSeriesProperties.style': chartStyle,
-            'paneProperties.background': '#0d0f14',
+            // Kept in sync with --color-surface-1 / --color-text-tertiary so the
+            // chart canvas blends into its card instead of showing a seam.
+            'paneProperties.background': '#111318',
             'paneProperties.backgroundType': 'solid',
-            'scalesProperties.textColor': '#9095A1',
+            'scalesProperties.textColor': '#7C8492',
           },
         });
         widgetRef.current = widget;
@@ -123,37 +125,44 @@ const AdvancedChart = () => {
       <div className="pointer-events-none absolute inset-0 sm:rounded-2xl ring-1 ring-white/5" />
 
       {/* Card — square edges on mobile (full-bleed), rounded on sm+ */}
-      <div className="relative sm:rounded-2xl overflow-hidden bg-[#0d0f14] border-y sm:border border-white/[0.06] shadow-[0_8px_60px_rgba(0,0,0,0.7)]">
+      <div className="relative overflow-hidden border-y border-white/[0.06] bg-surface-1 shadow-[0_8px_60px_rgba(0,0,0,0.7)] sm:rounded-2xl sm:border">
 
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 border-b border-white/[0.06] bg-white/[0.02] backdrop-blur-sm">
+        <div className="flex flex-col gap-2.5 border-b border-white/[0.06] bg-white/[0.02] px-3 py-2.5 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center">
 
           {/* Left — Title + Live Badge */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <div className="flex items-center gap-2">
               <span className="live-indicator" aria-label="Live" />
-              <span className="text-[10px] font-semibold tracking-widest text-emerald-400 uppercase">Live</span>
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-emerald-400">Live</span>
             </div>
             <div className="h-4 w-px bg-white/10" />
-            <h2 className="text-sm font-semibold text-gray-200 tracking-wide truncate">
+            <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">
               Advanced Chart
-              <span className="ml-2 text-yellow-400 font-mono">{symbol}</span>
+              <span className="ml-2 font-mono text-yellow-400">{symbol}</span>
             </h2>
           </div>
 
-          {/* Right Controls */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:ml-auto">
+          {/* Controls. Fourteen buttons can't share one row on a phone: below lg
+              the three groups sit on a single horizontally scrollable strip
+              with comfortable 32px-tall targets. */}
+          <div className="scroll-x scroll-x-fade -mx-3 gap-2 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:ml-auto lg:flex-nowrap lg:px-0">
 
             {/* Symbol Picker */}
-            <div className="flex items-center gap-1 bg-white/5 rounded-lg p-1">
+            <div
+              role="group"
+              aria-label="Symbol"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-1"
+            >
               {SYMBOLS.map((s) => (
                 <button
                   key={s.value}
                   onClick={() => setSymbol(s.value)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ${
+                  aria-pressed={symbol === s.value}
+                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     symbol === s.value
-                      ? 'bg-yellow-400 text-black shadow-sm shadow-yellow-400/30'
-                      : 'text-gray-400 hover:text-white hover:bg-white/10'
+                      ? 'bg-yellow-400 text-gray-950 shadow-sm shadow-yellow-400/30'
+                      : 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
                   }`}
                 >
                   {s.label}
@@ -162,15 +171,20 @@ const AdvancedChart = () => {
             </div>
 
             {/* Interval Picker */}
-            <div className="flex items-center gap-1 bg-white/5 rounded-lg p-1">
+            <div
+              role="group"
+              aria-label="Interval"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-1"
+            >
               {INTERVALS.map((iv) => (
                 <button
                   key={iv.value}
                   onClick={() => setIntervalState(iv.value)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ${
+                  aria-pressed={interval === iv.value}
+                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     interval === iv.value
                       ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
-                      : 'text-gray-400 hover:text-white hover:bg-white/10'
+                      : 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
                   }`}
                 >
                   {iv.label}
@@ -179,15 +193,20 @@ const AdvancedChart = () => {
             </div>
 
             {/* Chart Style Picker */}
-            <div className="flex items-center gap-1 bg-white/5 rounded-lg p-1">
+            <div
+              role="group"
+              aria-label="Chart style"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-1"
+            >
               {CHART_STYLES.map((cs) => (
                 <button
                   key={cs.value}
                   onClick={() => setChartStyle(cs.value)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ${
+                  aria-pressed={chartStyle === cs.value}
+                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     chartStyle === cs.value
                       ? 'bg-purple-600 text-white shadow-sm shadow-purple-600/30'
-                      : 'text-gray-400 hover:text-white hover:bg-white/10'
+                      : 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
                   }`}
                 >
                   {cs.label}
@@ -197,8 +216,9 @@ const AdvancedChart = () => {
           </div>
         </div>
 
-        {/* Chart Body */}
-        <div className="relative w-full h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]">
+        {/* Chart Body — a chart shorter than ~420px is unusable, and it should
+            grow with the viewport on large displays. */}
+        <div className="relative h-[420px] w-full sm:h-[520px] md:h-[600px] xl:h-[680px]">
           <div
             id="tv_advanced_chart_container"
             ref={containerRef}

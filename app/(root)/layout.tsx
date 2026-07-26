@@ -6,6 +6,7 @@ import { WatchlistProvider } from "@/components/WatchlistProvider";
 import { PaperTradingProvider } from "@/components/PaperTradingProvider";
 import { getWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
+import { MotionProvider } from "@/components/MotionWrappers";
 
 export const dynamic = 'force-dynamic';
 
@@ -24,17 +25,25 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
 
     return (
         // Adding the warning here stops the specific error in your logs
-        <main className="min-h-screen text-gray-400" suppressHydrationWarning>
+        <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400" suppressHydrationWarning>
+            <MotionProvider>
             <WatchlistProvider initialSymbols={watchlistSymbols}>
                 <PaperTradingProvider>
                     <Header user={user} />
-                    <div className="container py-10">
+                    {/* No padding or max-width here on purpose: each route owns
+                        its own shell. Wrapping children in a padded container
+                        double-padded every page (the pages already pad
+                        themselves) and nested their `min-h-screen` inside
+                        vertical padding, which forced a scrollbar on views
+                        that should have fit exactly. */}
+                    <main className="flex-1">
                         {children}
-                    </div>
+                    </main>
                     <KeyboardShortcuts />
                 </PaperTradingProvider>
             </WatchlistProvider>
-        </main>
+            </MotionProvider>
+        </div>
     )
 }
 

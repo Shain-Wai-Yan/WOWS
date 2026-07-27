@@ -1,107 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub/Yahoo symbol JSON */
 import { NextResponse } from 'next/server';
+import {
+  exchangeSessions,
+  exchangeTimezones,
+  normalizeExchange,
+  sessionFromTradingPeriod,
+} from '@/lib/exchange-metadata';
 
 const CACHE_TTL = 1 * 60 * 60 * 1000;
 // Symbol metadata is stable — let the browser/CDN cache it so resolveSymbol
 // (which runs before the first candle request) isn't a fresh round-trip.
 const SYMBOL_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
 const symbolCache = new Map<string, { data: any; timestamp: number }>();
-
-const exchangeSessions: { [key: string]: string } = {
-  'NASDAQ': '0930-1600', 'NYSE': '0930-1600', 'ARCA': '0930-1600', 'AMEX': '0930-1600',
-  'BATS': '0930-1600', 'OTC': '0930-1600', 'BINANCE': '24x7', 'COINBASE': '24x7',
-  'EURONEXT': '0900-1730', 'XETRA': '0800-2200', 'FWB': '0800-2200', 'LSE': '0800-1630',
-  'VIE': '0900-1730', 'TSE': '0900-1500', 'TSX': '0930-1600', 'TSXV': '0930-1600',
-  'BOVESPA': '1000-1755', 'BMV': '0830-1500', 'SGX': '0900-1700', 'SSE': '0930-1500',
-  'SZSE': '0930-1500', 'HKEX': '0930-1600', 'IDX': '0900-1600', 'KRX': '0900-1530',
-  'TWSE': '0900-1330', 'TASE': '0930-1702', 'STO': '0900-1730', 'OSL': '0900-1625',
-  'NSE': '0915-1530', 'BSE': '0915-1530', 'ATHEN': '1000-1720', 'BURSA': '0900-1700',
-  'SET': '1000-1640', 'SIX': '0900-1730', 'CPH': '0900-1700', 'HEL': '1000-1830',
-  'ICE': '0915-1616', 'ASX': '1000-1600', 'JSE': '0900-1700', 'DEFAULT': '24x7',
-};
-
-/**
- * The timezone each session above is expressed in. These two maps must be kept in
- * step: a session of '0930-1600' is meaningless without knowing it means 09:30 in
- * New York, not UTC. The charting library uses the pair to place intraday session
- * boundaries and to compute the bar-close countdown.
- */
-const exchangeTimezones: { [key: string]: string } = {
-  'NASDAQ': 'America/New_York', 'NYSE': 'America/New_York', 'ARCA': 'America/New_York',
-  'AMEX': 'America/New_York', 'BATS': 'America/New_York', 'OTC': 'America/New_York',
-  'BINANCE': 'Etc/UTC', 'COINBASE': 'Etc/UTC',
-  'EURONEXT': 'Europe/Paris', 'XETRA': 'Europe/Berlin', 'FWB': 'Europe/Berlin',
-  'LSE': 'Europe/London', 'VIE': 'Europe/Vienna', 'TSE': 'Asia/Tokyo',
-  'TSX': 'America/Toronto', 'TSXV': 'America/Toronto', 'BOVESPA': 'America/Sao_Paulo',
-  'BMV': 'America/Mexico_City', 'SGX': 'Asia/Singapore', 'SSE': 'Asia/Shanghai',
-  'SZSE': 'Asia/Shanghai', 'HKEX': 'Asia/Hong_Kong', 'IDX': 'Asia/Jakarta',
-  'KRX': 'Asia/Seoul', 'TWSE': 'Asia/Taipei', 'TASE': 'Asia/Jerusalem',
-  'STO': 'Europe/Stockholm', 'OSL': 'Europe/Oslo', 'NSE': 'Asia/Kolkata',
-  'BSE': 'Asia/Kolkata', 'ATHEN': 'Europe/Athens', 'BURSA': 'Asia/Kuala_Lumpur',
-  'SET': 'Asia/Bangkok', 'SIX': 'Europe/Zurich', 'CPH': 'Europe/Copenhagen',
-  'HEL': 'Europe/Helsinki', 'ICE': 'Atlantic/Reykjavik', 'ASX': 'Australia/Sydney',
-  'JSE': 'Africa/Johannesburg', 'DEFAULT': 'Etc/UTC',
-};
-
-/**
- * Upstream exchange names are human-readable and inconsistent — Yahoo's
- * `price.exchangeName` yields "NASDAQ NMS - GLOBAL MARKET", "NasdaqGS", "Tokyo";
- * Finnhub yields its own set. Both session and timezone maps above are keyed on
- * canonical codes, so without this every lookup fell through to DEFAULT and every
- * stock was reported as a 24x7 symbol in UTC.
- *
- * Ordered most-specific-first: the first substring hit wins.
- */
-const exchangeAliases: [RegExp, string][] = [
-  [/NASDAQ|NMS|NGM|NCM|NASD/i, 'NASDAQ'],
-  [/NYSE\s*ARCA|ARCA/i, 'ARCA'],
-  [/NYSE\s*(MKT|AMERICAN)|AMEX/i, 'AMEX'],
-  [/NYSE|NEW YORK/i, 'NYSE'],
-  [/BATS|CBOE/i, 'BATS'],
-  [/OTC|PINK/i, 'OTC'],
-  [/XETRA/i, 'XETRA'],
-  [/FRANKFURT|BOERSE/i, 'FWB'],
-  [/LONDON|\bLSE\b/i, 'LSE'],
-  [/PARIS|AMSTERDAM|BRUSSELS|LISBON|MILAN|EURONEXT/i, 'EURONEXT'],
-  [/SWISS|\bSIX\b|ZURICH/i, 'SIX'],
-  [/VIENNA/i, 'VIE'],
-  [/STOCKHOLM/i, 'STO'],
-  [/COPENHAGEN/i, 'CPH'],
-  [/HELSINKI/i, 'HEL'],
-  [/OSLO/i, 'OSL'],
-  [/ATHENS/i, 'ATHEN'],
-  [/TORONTO|\bTSX\b/i, 'TSX'],
-  [/VENTURE|TSXV/i, 'TSXV'],
-  [/SAO PAULO|SAO PAOLO|BOVESPA|\bB3\b/i, 'BOVESPA'],
-  [/MEXICO/i, 'BMV'],
-  [/TOKYO/i, 'TSE'],
-  [/HONG KONG|HKEX/i, 'HKEX'],
-  [/SHANGHAI/i, 'SSE'],
-  [/SHENZHEN/i, 'SZSE'],
-  [/KOREA|\bKSE\b|KOSDAQ/i, 'KRX'],
-  [/TAIWAN/i, 'TWSE'],
-  [/SINGAPORE|\bSGX\b/i, 'SGX'],
-  [/JAKARTA|INDONESIA/i, 'IDX'],
-  [/KUALA LUMPUR|KLSE|BURSA/i, 'BURSA'],
-  [/THAIL|BANGKOK/i, 'SET'],
-  [/NATIONAL STOCK EXCHANGE|\bNSE\b/i, 'NSE'],
-  [/BOMBAY|\bBSE\b/i, 'BSE'],
-  [/TEL AVIV|TASE/i, 'TASE'],
-  [/JOHANNESBURG|\bJSE\b/i, 'JSE'],
-  [/AUSTRALIAN|\bASX\b|SYDNEY/i, 'ASX'],
-  [/BINANCE/i, 'BINANCE'],
-  [/COINBASE|\bCCC\b|CRYPTO/i, 'COINBASE'],
-];
-
-function normalizeExchange(raw: string | undefined): string {
-  if (!raw) return 'DEFAULT';
-  const trimmed = raw.trim();
-  if (exchangeSessions[trimmed.toUpperCase()]) return trimmed.toUpperCase();
-  for (const [pattern, code] of exchangeAliases) {
-    if (pattern.test(trimmed)) return code;
-  }
-  return 'DEFAULT';
-}
 
 const finnhubSuffixes: { [key: string]: string } = {
   'EURONEXT': '.PA', 'LSE': '.L', 'FWB': '.F', 'XETRA': '.DE', 'TSE': '.T',
@@ -120,23 +30,6 @@ function guessPriceScale(price: number | null): number {
   if (price < 1) return 1000000;
   if (price < 10) return 10000;
   return 100;
-}
-
-function cleanYahooSymbol(symbol: string): string {
-  const suffixes = [
-    '.PA', '.AS', '.BR', '.LS', '.MI', '.OL', '.DE', '.F', '.L',
-    '.VI', '.HK', '.T', '.TO', '.V', '.SA', '.MX', '.SI', '.SS',
-    '.SZ', '.JK', '.KS', '.TW', '.TA', '.ST', '.NS', '.BO', '.EL',
-    '.KL', '.BK', '.SW', '.AT', '.MT', '.BA', '.CR', '.IS', '.CO',
-    '.HE', '.IR', '.IC', '.PR', '.UR', '.AX',
-  ];
-  
-  for (const suffix of suffixes) {
-    if (symbol.toUpperCase().endsWith(suffix)) {
-      return symbol.slice(0, -suffix.length);
-    }
-  }
-  return symbol;
 }
 
 export async function GET(request: Request) {
@@ -222,46 +115,66 @@ export async function GET(request: Request) {
     return null;
   };
 
+  // Set when Yahoo reports this symbol's real session/timezone, so the winning
+  // resolver can take them even if that resolver was Finnhub.
+  let reportedSession: string | null = null;
+  let reportedTimezone: string | null = null;
+
   // Function to try Yahoo
   const tryYahoo = async () => {
     console.log(`[Symbols] Trying Yahoo for ${ticker}`);
     try {
-        const yahooTicker = cleanYahooSymbol(ticker);
-        const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(yahooTicker)}?modules=price,summaryProfile,quoteType`;
-        
-        const res = await fetch(url, { 
+        // v8/chart rather than v10/quoteSummary: the latter now answers 401 without
+        // an authenticated crumb, for every symbol. This endpoint also carries the
+        // exchange's IANA timezone and the day's actual trading period, which the
+        // per-exchange maps only approximate.
+        //
+        // The exchange suffix must be preserved here — "SHEL.L" is the London
+        // listing, "SHEL" is a different security, and "7203" is not a ticker at all.
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`;
+
+        const res = await fetch(url, {
             headers: { 'User-Agent': 'Mozilla/5.0' },
             signal: AbortSignal.timeout(5000),
         });
-        
+
         if (res.ok) {
             const data = await res.json();
-            const result = data.quoteSummary?.result?.[0];
-            
-            if (result && result.price) {
-                const price = result.price;
-                const isCrypto = price.quoteType === 'CRYPTOCURRENCY';
-                const rawExchange = price.exchangeName || exchange;
+            const meta = data?.chart?.result?.[0]?.meta;
+
+            if (meta) {
+                const isCrypto = meta.instrumentType === 'CRYPTOCURRENCY';
+                const rawExchange = meta.fullExchangeName || meta.exchangeName || exchange;
                 // Canonical code, so the session/timezone lookups below actually hit.
                 const exchangeKey = normalizeExchange(rawExchange);
                 const resolvedExchange = exchangeKey === 'DEFAULT' ? (rawExchange || 'NASDAQ') : exchangeKey;
-                const priceValue = price.regularMarketPrice?.raw;
+
+                const metaTimezone = typeof meta.exchangeTimezoneName === 'string'
+                  ? meta.exchangeTimezoneName
+                  : null;
+                const metaSession = sessionFromTradingPeriod(meta.currentTradingPeriod?.regular, metaTimezone);
+
+                if (!isCrypto) {
+                  reportedTimezone = metaTimezone;
+                  reportedSession = metaSession;
+                }
 
                 return {
-                    name: price.longName || price.shortName || symbol,
+                    name: meta.longName || meta.shortName || symbol,
                     ticker: symbol,
-                    description: price.longName || symbol,
+                    description: meta.longName || meta.shortName || symbol,
                     exchange: resolvedExchange,
                     type: isCrypto ? 'crypto' : 'stock',
-                    session: isCrypto ? '24x7' : (exchangeSessions[exchangeKey] || exchangeSessions['DEFAULT']),
-                    timezone: isCrypto ? 'Etc/UTC' : (exchangeTimezones[exchangeKey] || exchangeTimezones['DEFAULT']),
+                    // Real metadata first; the maps are the fallback.
+                    session: isCrypto ? '24x7' : (metaSession || exchangeSessions[exchangeKey] || exchangeSessions['DEFAULT']),
+                    timezone: isCrypto ? 'Etc/UTC' : (metaTimezone || exchangeTimezones[exchangeKey] || exchangeTimezones['DEFAULT']),
                     minmov: 1,
-                    pricescale: guessPriceScale(priceValue),
+                    pricescale: guessPriceScale(meta.regularMarketPrice ?? null),
                     has_intraday: true,
                     has_daily: true,
                     has_weekly_and_monthly: true,
                     supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-                    currency_code: price.currency,
+                    currency_code: meta.currency,
                 };
             }
         }
@@ -274,6 +187,14 @@ export async function GET(request: Request) {
   // Run both in parallel and pick the first successful result
   const results = await Promise.all([tryFinnhub(), tryYahoo()]);
   symbolInfo = results.find(r => r !== null);
+
+  // Finnhub wins on identity (it carries a logo), but it has no session or
+  // timezone of its own — those came from the per-exchange maps. Where Yahoo
+  // reported the symbol's actual values, prefer them.
+  if (symbolInfo && symbolInfo.type !== 'crypto') {
+    if (reportedSession) symbolInfo.session = reportedSession;
+    if (reportedTimezone) symbolInfo.timezone = reportedTimezone;
+  }
 
   // 3️⃣ Default fallback
   if (!symbolInfo) {

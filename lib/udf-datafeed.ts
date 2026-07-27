@@ -282,7 +282,12 @@ export class UDFDatafeed {
           supported_resolutions: symbolInfo.supported_resolutions || ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
           currency_code: symbolInfo.currency_code,
           // `logo` is not a LibrarySymbolInfo field; the library reads `logo_urls`.
-          ...(symbolInfo.logo ? { logo_urls: [symbolInfo.logo] as [string] } : {}),
+          // Routed through our own origin because the library requests logos
+          // cross-origin and the upstream CDN sends no CORS header, so every
+          // direct load is blocked by the browser.
+          ...(symbolInfo.logo
+            ? { logo_urls: [`/api/logo?u=${encodeURIComponent(symbolInfo.logo)}`] as [string] }
+            : {}),
         };
         this.symbolCache.set(decodedSymbol, info);
         onSymbolResolvedCallback(info);

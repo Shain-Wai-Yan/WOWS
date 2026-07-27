@@ -115,6 +115,13 @@ const useTradingViewWidget = (
                 // rather than in the caller's `config` so it stays out of the
                 // JSON.stringify(config) effect dependency below.
                 workers: { enabled: true },
+                // Required for the above: the worker URL is resolved against
+                // document.baseURI, which in the default blob: iframe cannot resolve
+                // a relative path — worker startup then fails silently.
+                enabled_features: [
+                  'iframe_loading_same_origin',
+                  ...(config.enabled_features || []),
+                ],
               };
               delete widgetConfig.container_id;
 

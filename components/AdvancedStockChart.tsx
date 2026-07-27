@@ -141,6 +141,11 @@ const AdvancedStockChart = ({
           ],
 
           enabled_features: [
+            // Required for workers.enabled above: the library resolves the worker
+            // URL against document.baseURI, and in its default blob: iframe that
+            // relative path cannot resolve, so worker startup fails silently and
+            // the chart quietly stays on the main thread.
+            "iframe_loading_same_origin",
             "show_symbol_logos",
             "show_symbol_logo_in_legend",
           ],

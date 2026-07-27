@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
+import { usePolledJson } from '@/hooks/usePolledJson';
 import { motion, AnimatePresence, Variants } from 'framer-motion';
 
 interface CryptoData {
@@ -40,43 +41,32 @@ function CoinLogo({ src, symbol, className = "" }: { src?: string; symbol: strin
   return <img src={src} alt={symbol} onError={() => setOk(false)} className={`rounded-full shrink-0 object-contain ${className}`} />;
 }
 
+const TOP_CRYPTO_SYMBOLS = 'BTC,ETH,SOL,BNB,XRP,ADA,DOGE,TRX,LINK,AVAX';
+
 const TopCryptoOverview = () => {
-  const [cryptos, setCryptos] = useState<CryptoData[]>([]);
-  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('top10');
 
-  useEffect(() => {
-    const fetchTopCryptos = async () => {
-      try {
-        const symbols = 'BTC,ETH,SOL,BNB,XRP,ADA,DOGE,TRX,LINK,AVAX';
-        const response = await fetch(`/api/tradingview/quote?symbols=${symbols}`);
-        const data = await response.json();
-        
-        if (Array.isArray(data)) {
-          const mappedData: CryptoData[] = data.map((item: QuoteResult) => ({
-            id: item.symbol,
-            symbol: item.symbol.replace('-USD', '').toLowerCase(),
-            name: item.name,
-            image: item.image,
-            current_price: item.price,
-            price_change_percentage_24h: item.changePercent,
-            market_cap: item.marketCap || 0, // Yahoo might not have all these in the compact quote
-            total_volume: item.volume || 0,
-            circulating_supply: 0,
-          }));
-          setCryptos(mappedData);
-          setLoading(false);
-        }
-      } catch (error) {
-        console.error('Error fetching crypto data:', error);
-        setLoading(false);
-      }
-    };
+  // Each symbol costs one upstream request, so this is ten per poll. The hook
+  // pauses entirely while the tab is hidden and aborts in flight on unmount.
+  const { data: quotes, loading } = usePolledJson<QuoteResult[]>(
+    `/api/tradingview/quote?symbols=${TOP_CRYPTO_SYMBOLS}`,
+    60_000,
+  );
 
-    fetchTopCryptos();
-    const interval = setInterval(fetchTopCryptos, 60000);
-    return () => clearInterval(interval);
-  }, []);
+  const cryptos: CryptoData[] = useMemo(() => {
+    if (!Array.isArray(quotes)) return [];
+    return quotes.map((item: QuoteResult) => ({
+      id: item.symbol,
+      symbol: item.symbol.replace('-USD', '').toLowerCase(),
+      name: item.name,
+      image: item.image,
+      current_price: item.price,
+      price_change_percentage_24h: item.changePercent,
+      market_cap: item.marketCap || 0, // Yahoo might not have all these in the compact quote
+      total_volume: item.volume || 0,
+      circulating_supply: 0,
+    }));
+  }, [quotes]);
 
   const formatNumber = (num: number) => {
     if (num >= 1e12) return `$${(num / 1e12).toFixed(2)}T`;

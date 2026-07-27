@@ -1,30 +1,23 @@
 'use client';
 
-import { useState, useEffect } from 'react';
 import TradingViewWidget from "@/components/TradingViewWidget";
+import { usePolledJson } from "@/hooks/usePolledJson";
+
+interface BtcQuote {
+  price?: number;
+  changePercent?: number;
+  /** Present only on the error shape. */
+  s?: string;
+}
 
 const BitcoinPriceChart = () => {
-  const [price, setPrice]       = useState<string | null>(null);
-  const [change24h, setChange24h] = useState<number | null>(null);
+  // Pauses while the tab is hidden and aborts in flight on unmount — this is a
+  // free-tier upstream, so a backgrounded tab should not keep spending it.
+  const { data } = usePolledJson<BtcQuote>('/api/tradingview/quote?symbol=BTC', 30_000);
 
-  useEffect(() => {
-    const fetchBitcoinData = async () => {
-      try {
-        const res  = await fetch('/api/tradingview/quote?symbol=BTC');
-        const data = await res.json();
-        if (data && !data.s) {
-          setPrice(data.price?.toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
-          setChange24h(data.changePercent);
-        }
-      } catch (e) {
-        console.error('Error fetching Bitcoin data:', e);
-      }
-    };
-
-    fetchBitcoinData();
-    const iv = setInterval(fetchBitcoinData, 30000);
-    return () => clearInterval(iv);
-  }, []);
+  const quote = data && !data.s ? data : null;
+  const price = quote?.price?.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) ?? null;
+  const change24h = quote?.changePercent ?? null;
 
   const scriptUrl = '/charting_library/charting_library.standalone.js';
 

@@ -76,7 +76,11 @@ const AdvancedStockChart = ({
       if (!widgetRef.current || !chartReadyRef.current) return;
       try {
         const chart = widgetRef.current.chart?.();
-        if (chart && typeof chart.setChartType === "function") chart.setChartType(style);
+        // Since CL v32 setChartType returns a promise that rejects when the new
+        // type cannot load data; a bare try/catch would leave it unhandled.
+        if (chart && typeof chart.setChartType === "function") {
+          chart.setChartType(style)?.catch?.(() => {});
+        }
       } catch { /* silent */ }
     };
 

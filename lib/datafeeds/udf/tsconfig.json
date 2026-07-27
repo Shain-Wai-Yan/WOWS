@@ -1,5 +1,6 @@
 {
 	"compilerOptions": {
+		"preserveConstEnums": true,
 		"allowSyntheticDefaultImports": true,
 		"importHelpers": true,
 		"lib": [

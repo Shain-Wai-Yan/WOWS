@@ -111,18 +111,20 @@ const AdvancedChart = () => {
   // Live updates — no teardown/rebuild.
   useEffect(() => {
     if (!chartReadyRef.current || !widgetRef.current) return;
-    try { widgetRef.current.activeChart().setSymbol(symbol); } catch { /* silent */ }
+    try { widgetRef.current.activeChart().setSymbol(symbol)?.catch?.(() => {}); } catch { /* silent */ }
   }, [symbol]);
 
   useEffect(() => {
     if (!chartReadyRef.current || !widgetRef.current) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    try { widgetRef.current.activeChart().setResolution(interval as any); } catch { /* silent */ }
+    try { widgetRef.current.activeChart().setResolution(interval as any)?.catch?.(() => {}); } catch { /* silent */ }
   }, [interval]);
 
   useEffect(() => {
     if (!chartReadyRef.current || !widgetRef.current) return;
-    try { widgetRef.current.activeChart().setChartType(chartStyle); } catch { /* silent */ }
+    // Since CL v32 setChartType returns a promise that rejects when the new type
+    // cannot load data; a bare try/catch would leave that rejection unhandled.
+    try { widgetRef.current.activeChart().setChartType(chartStyle)?.catch?.(() => {}); } catch { /* silent */ }
   }, [chartStyle]);
 
   return (

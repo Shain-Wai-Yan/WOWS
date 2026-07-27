@@ -8,28 +8,6 @@
 declare const LINESTYLE_DASHED = 2;
 declare const LINESTYLE_DOTTED = 1;
 declare const LINESTYLE_SOLID = 0;
-/* eslint-disable jsdoc/require-jsdoc */
-declare const dateFormatFunctions: {
-	readonly "qq 'yy": (date: Date, local: boolean) => string;
-	readonly "qq yyyy": (date: Date, local: boolean) => string;
-	readonly "dd MMM 'yy": (date: Date, local: boolean) => string;
-	readonly "MMM 'yy": (date: Date, local: boolean) => string;
-	readonly "MMM dd, yyyy": (date: Date, local: boolean) => string;
-	readonly "MMM yyyy": (date: Date, local: boolean) => string;
-	readonly "MMM dd": (date: Date, local: boolean) => string;
-	readonly "dd MMM": (date: Date, local: boolean) => string;
-	readonly "yyyy-MM-dd": (date: Date, local: boolean) => string;
-	readonly "yy-MM-dd": (date: Date, local: boolean) => string;
-	readonly "yy/MM/dd": (date: Date, local: boolean) => string;
-	readonly "yyyy/MM/dd": (date: Date, local: boolean) => string;
-	readonly "dd-MM-yyyy": (date: Date, local: boolean) => string;
-	readonly "dd-MM-yy": (date: Date, local: boolean) => string;
-	readonly "dd/MM/yy": (date: Date, local: boolean) => string;
-	readonly "dd/MM/yyyy": (date: Date, local: boolean) => string;
-	readonly "MM/dd/yy": (date: Date, local: boolean) => string;
-	readonly "MM/dd/yyyy": (date: Date, local: boolean) => string;
-};
-/* eslint-enable jsdoc/require-jsdoc */
 declare enum ColorType {
 	Solid = "solid",
 	Gradient = "gradient"
@@ -60,6 +38,10 @@ declare enum StopType {
 	TrailingStop = 1,
 	GuaranteedStop = 2
 }
+export declare const SaveChartError: {
+	readonly prototype: SaveChartError;
+	new (info: SaveChartErrorInfo): SaveChartError;
+};
 export declare const enum BottomWidgetBarMode {
 	Minimized = "minimized",
 	Normal = "normal",
@@ -81,6 +63,28 @@ export declare const enum SearchInitiationPoint {
 	Watchlist = "watchlist",
 	Compare = "compare",
 	IndicatorInputs = "indicatorInputs"
+}
+export declare const enum SharingMode {
+	NotShared = 0,
+	SharedInLayout = 1,
+	GloballyShared = 2
+}
+export declare const enum Status {
+	Offline = 0,
+	Resolving = 1,
+	Loading = 2,
+	Ready = 3,
+	InvalidSymbol = 4,
+	Snapshot = 5,
+	EOD = 6,
+	Pulse = 7,
+	Delayed = 8,
+	DelayedSteaming = 9,
+	NoBars = 10,
+	Replay = 11,
+	Error = 12,
+	CalculationError = 13,
+	UnsupportedResolution = 14
 }
 export declare const widget: ChartingLibraryWidgetConstructor;
 export declare enum ActionId {
@@ -225,6 +229,7 @@ export declare enum ActionId {
 	ChartSourceVisualOrderSendBackward = "Chart.Source.VisualOrder.SendBackward",
 	ChartSourceVisualOrderSendToBack = "Chart.Source.VisualOrder.SendToBack",
 	ChartSourceResetInputPoints = "Chart.Source.ResetInputPoints",
+	ChartOpenTableView = "Chart.OpenTableView",
 	ChartTimeScaleReset = "Chart.TimeScale.Reset",
 	ChartUndo = "Chart.Undo",
 	ChartSourceIntervalsVisibility = "Chart.Source.IntervalsVisibility",
@@ -401,6 +406,7 @@ export declare enum MarketStatus {
 	Open = "market",
 	Pre = "pre_market",
 	Post = "post_market",
+	Overnight = "night",
 	Close = "out_of_session",
 	Holiday = "holiday"
 }
@@ -538,14 +544,17 @@ export declare enum StandardFormatterName {
 	FormatQuantity = "formatQuantity",
 	FormatPrice = "formatPrice",
 	FormatPriceForexSup = "formatPriceForexSup",
+	FormatExitLevels = "formatExitLevels",
 	FormatPriceInCurrency = "formatPriceInCurrency",
 	IntegerSeparated = "integerSeparated",
 	LocalDate = "localDate",
 	LocalDateOrDateTime = "localDateOrDateTime",
 	Percentage = "percentage",
+	ColoredPercentage = "coloredPercentage",
 	Pips = "pips",
 	Profit = "profit",
 	ProfitInInstrumentCurrency = "profitInInstrumentCurrency",
+	ProfitInInstrumentCurrencyFloored = "profitInInstrumentCurrencyFloored",
 	ProfitInPercent = "profitInPercent",
 	Side = "side",
 	PositionSide = "positionSide",
@@ -577,7 +586,7 @@ export declare enum StudyPlotDisplayTarget {
 	DataWindow = 2,
 	PriceScale = 4,
 	StatusLine = 8,
-	All = 15
+	All = 4294967295
 }
 export declare enum StudyPlotType {
 	Line = "line",
@@ -629,6 +638,9 @@ export declare enum VisibilityType {
  * @returns The build version string.
  */
 export declare function version(): string;
+export declare type DeepPartial<T> = {
+	[P in keyof T]?: T[P] extends (infer U)[] ? DeepPartial<U>[] : T[P] extends readonly (infer X)[] ? readonly DeepPartial<X>[] : DeepPartial<T[P]>;
+};
 /**
  * This is the generic type useful for declaring a nominal type,
  * which does not structurally matches with the base type and
@@ -646,7 +658,7 @@ export declare type Nominal<T, Name extends string> = T & { /* eslint-disable-ne
 	[Symbol.species]: Name;
 };
 /**
- * Override properties for the Abcd drawing tool.
+ * Override properties for the ABCD pattern drawing tool.
  */
 export interface AbcdLineToolOverrides {
 	/** Default value: `false` */
@@ -865,8 +877,6 @@ export interface AccountManagerInfo {
 	pages: AccountManagerPage[];
 	/** Optional list of statuses to be used in the orders filter. Default list is used if it hasn't been set. */
 	possibleOrderStatuses?: OrderStatus[];
-	/** Margin used */
-	marginUsed?: IWatchedValue<number>;
 	/**
 	 * A function for creating a custom [context menu](https://www.tradingview.com/charting-library-docs/latest/ui_elements/context-menu) for positions and orders in the [Account Manager](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/account-manager/).
 	 * @param contextMenuEvent - MouseEvent or TouchEvent object passed by a browser
@@ -1150,7 +1160,7 @@ export interface AdvanceDeclineIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Overrides for the 'Anchored VWAP' indicator.
+ * Overrides for the 'anchored VWAP' indicator.
  *
  * Use these properties to customize indicator via {@link IChartWidgetApi.createStudy} and {@link IStudyApi.applyOverrides}.
  */
@@ -1262,7 +1272,7 @@ export interface AnchoredVWAPIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Anchoredvp drawing tool.
+ * Override properties for the anchored volume profile drawing tool.
  */
 export interface AnchoredvpLineToolOverrides {
 	/** Default value: `undefined` */
@@ -1293,7 +1303,7 @@ export interface AnchoredvpLineToolOverrides {
 	"linetoolanchoredvp.styles.developingVALow.color": string;
 }
 /**
- * Override properties for the Anchoredvwap drawing tool.
+ * Override properties for the anchored VWAP drawing tool.
  */
 export interface AnchoredvwapLineToolOverrides {
 	/** Default value: `#4caf50` */
@@ -1428,7 +1438,7 @@ export interface AnchoredvwapLineToolOverrides {
 	"linetoolanchoredvwap.styles.VWAP.transparency": number;
 }
 /**
- * Override properties for the Arc drawing tool.
+ * Override properties for the arc drawing tool.
  */
 export interface ArcLineToolOverrides {
 	/** Default value: `rgba(233, 30, 99, 0.2)` */
@@ -1521,7 +1531,7 @@ export interface AroonIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Arrow drawing tool.
+ * Override properties for the arrow drawing tool.
  */
 export interface ArrowLineToolOverrides {
 	/** Default value: `false` */
@@ -1574,7 +1584,7 @@ export interface ArrowLineToolOverrides {
 	"linetoolarrow.vertLabelsAlign": string;
 }
 /**
- * Override properties for the Arrowmarkdown drawing tool.
+ * Override properties for the arrow mark down drawing tool.
  */
 export interface ArrowmarkdownLineToolOverrides {
 	/** Default value: `#CC2F3C` */
@@ -1591,7 +1601,7 @@ export interface ArrowmarkdownLineToolOverrides {
 	"linetoolarrowmarkdown.showLabel": boolean;
 }
 /**
- * Override properties for the Arrowmarker drawing tool.
+ * Override properties for the arrow marker drawing tool.
  */
 export interface ArrowmarkerLineToolOverrides {
 	/** Default value: `#1E53E5` */
@@ -1606,7 +1616,7 @@ export interface ArrowmarkerLineToolOverrides {
 	"linetoolarrowmarker.textColor": string;
 }
 /**
- * Override properties for the Arrowmarkleft drawing tool.
+ * Override properties for the arrow mark left drawing tool.
  */
 export interface ArrowmarkleftLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -1623,7 +1633,7 @@ export interface ArrowmarkleftLineToolOverrides {
 	"linetoolarrowmarkleft.showLabel": boolean;
 }
 /**
- * Override properties for the Arrowmarkright drawing tool.
+ * Override properties for the arrow mark right drawing tool.
  */
 export interface ArrowmarkrightLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -1640,7 +1650,7 @@ export interface ArrowmarkrightLineToolOverrides {
 	"linetoolarrowmarkright.showLabel": boolean;
 }
 /**
- * Override properties for the Arrowmarkup drawing tool.
+ * Override properties for the arrow mark up drawing tool.
  */
 export interface ArrowmarkupLineToolOverrides {
 	/** Default value: `#089981` */
@@ -1777,7 +1787,7 @@ export interface BalanceofPowerIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Balloon drawing tool.
+ * Override properties for the balloon drawing tool.
  */
 export interface BalloonLineToolOverrides {
 	/** Default value: `rgba(156, 39, 176, 0.7)` */
@@ -1828,7 +1838,7 @@ export interface BarStylePreferences {
 	thinBars: boolean;
 }
 /**
- * Override properties for the Barspattern drawing tool.
+ * Override properties for the bars pattern drawing tool.
  */
 export interface BarspatternLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -1879,7 +1889,7 @@ export interface BaselineStylePreferences {
 	baseLevelPercentage: number;
 }
 /**
- * Override properties for the Beziercubic drawing tool.
+ * Override properties for the Bezier cubic drawing tool.
  */
 export interface BeziercubicLineToolOverrides {
 	/** Default value: `rgba(103, 58, 183, 0.2)` */
@@ -1904,7 +1914,7 @@ export interface BeziercubicLineToolOverrides {
 	"linetoolbeziercubic.transparency": number;
 }
 /**
- * Override properties for the Bezierquadro drawing tool.
+ * Override properties for the Bezier quadro drawing tool.
  */
 export interface BezierquadroLineToolOverrides {
 	/** Default value: `rgba(41, 98, 255, 0.2)` */
@@ -2066,6 +2076,8 @@ export interface BracketOrderBase extends PlacedOrderBase {
 	parentId: string;
 	/** Type of the bracket's parent. */
 	parentType: ParentType;
+	/** Exit level ID. The way we distinguish exit levels */
+	exitLevelId?: string;
 }
 export interface Brackets {
 	/** Stop loss */
@@ -2076,6 +2088,11 @@ export interface Brackets {
 	takeProfit?: number;
 	/** Trailing Stop Pips */
 	trailingStopPips?: number;
+	/**
+	 * [Exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) associated with the position/order.
+	 * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+	 */
+	exitLevels?: ExitLevel[];
 }
 export interface BrokerConfigFlags {
 	/**
@@ -2155,20 +2172,26 @@ export interface BrokerConfigFlags {
 	supportCloseIndividualPosition?: boolean;
 	/**
 	 * Enables order price editing.
-	 * If you set this flag to `false`, the price control in the _Order Ticket_ will be disabled when users modify orders.
+	 * If you set this flag to `false`, the price control in the [_Order Ticket_](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/order-ticket) will be disabled when users modify orders.
+	 *
+	 * To completely disable the ability to modify an order (including hiding the _Modify_ button and disabling drag-and-drop actions on the chart), this flag must be set to `false` in conjunction with {@link BrokerConfigFlags.supportEditAmount} and {@link BrokerConfigFlags.supportModifyBrackets}.
 	 * @default true
 	 */
 	supportModifyOrderPrice?: boolean;
 	/**
 	 * Enables order quantity editing.
-	 * If you set this flag to `false`, the quantity control in the _Order Ticket_ will be disabled when users modify orders.
+	 * If you set this flag to `false`, the quantity control in the [_Order Ticket_](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/order-ticket) will be disabled when users modify orders.
+	 *
+	 * To completely disable the ability to modify an order (including hiding the _Modify_ button and disabling drag-and-drop actions on the chart), this flag must be set to `false` in conjunction with {@link BrokerConfigFlags.supportModifyOrderPrice} and {@link BrokerConfigFlags.supportModifyBrackets}.
 	 * @default true
 	 */
 	supportEditAmount?: boolean;
 	/**
-	 * Enables order brackets editing.
-	 * If you set this flag to `false`, the bracket's control in the Order Ticket will be disabled,
+	 * Enables [order brackets](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets) editing.
+	 * If you set this flag to `false`, the bracket's control in the [_Order Ticket_](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/order-ticket) will be disabled,
 	 * and the _Modify_ button will be hidden from the chart and in the [Account Manager](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/account-manager/).
+	 *
+	 * To completely disable the ability to modify an order (including hiding the _Modify_ button and disabling drag-and-drop actions on the chart), this flag must be set to `false` in conjunction with {@link BrokerConfigFlags.supportModifyOrderPrice} and {@link BrokerConfigFlags.supportEditAmount}.
 	 * @default true
 	 */
 	supportModifyBrackets?: boolean;
@@ -2258,8 +2281,9 @@ export interface BrokerConfigFlags {
 	 */
 	supportModifyTrailingStop?: boolean;
 	/**
-	 * Allows margin.
-	 * If `supportMargin` is set to `true`, you should call {@link IBrokerConnectionAdapterHost.marginAvailableUpdate} when the Trading Platform subscribes to margin available updates using {@link IBrokerTerminal.subscribeMarginAvailable}.
+	 * Enables the margin meter in the [Order Ticket](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/order-ticket#enable-margin-meter), which visually indicates how much available margin an order will use.
+	 * When set to `true`, you must implement {@link IBrokerTerminal.subscribeMarginAvailable} and provide margin updates via {@link IBrokerConnectionAdapterHost.marginAvailableUpdate}.
+	 * You should also return {@link InstrumentInfo.marginRate} from the {@link IBrokerTerminal.symbolInfo} method.
 	 * @default false
 	 */
 	supportMargin?: boolean;
@@ -2340,6 +2364,11 @@ export interface BrokerConfigFlags {
 	 */
 	supportCryptoExchangeOrderTicket?: boolean;
 	/**
+	 * This flag automatically switches Order Ticket to the Crypto Exchange mode if symbol type is `crypto`
+	 * @default false
+	 */
+	supportSymbolSpecificCryptoOrderTicket?: boolean;
+	/**
 	 * Enables displaying Profit & Loss values in instrument currency.
 	 * @default false
 	 */
@@ -2414,6 +2443,20 @@ export interface BrokerConfigFlags {
 	 */
 	requiresFIFOCloseIndividualPositions?: boolean;
 	/**
+	 * Enables [multiple exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) (multiple take-profit and stop-loss orders) for a single parent order or position.
+	 * When enabled, the [Order Ticket](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/order-ticket) allows users to *Add level* for brackets.
+	 * @default false
+	 */
+	supportMultipleExitLevels?: boolean;
+	/**
+	 * Enables support for unpaired [exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels)
+	 * within brackets.
+	 * Allows an exit level to consist of either a single bracket
+	 * (take-profit or stop-loss) or a paired combination of both.
+	 * @default false
+	 */
+	supportUnpairedExitLevels?: boolean;
+	/**
 	 * Allows brokers to add their own parameters that will be displayed in Order info.
 	 * @default false
 	 */
@@ -2457,12 +2500,10 @@ export interface BrokerCustomUI {
 /**
  * Override properties that can be used within {@link TradingCustomization.brokerOrder} of the {@link TradingTerminalWidgetOptions.trading_customization} object.
  *
- * In a property name, "normal" indicates the line is active and visible in the UI, while "disabled" means the line is inactive, such as when another dialog is open.
+ * These properties follow a hierarchical naming pattern: `{Side}.{State}.{Element}.{Property}`.
+ * Refer to [Override properties](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/trading-overrides#override-properties) section for a detailed explanation of this naming pattern.
  */
 export interface BrokerOrderOverrides {
-	"buy.normal.anchor.backgroundColor": string;
-	"buy.normal.anchor.borderColor": string;
-	"buy.normal.anchor.shadowColor": string;
 	"buy.normal.borderBackgroundColor": string;
 	"buy.normal.borderColor": string;
 	"buy.normal.close.activeColor": string;
@@ -2477,7 +2518,6 @@ export interface BrokerOrderOverrides {
 	"buy.normal.disabledLineColor": string;
 	"buy.normal.informer.backgroundColor": string;
 	"buy.normal.informer.iconColor": string;
-	"buy.normal.labelTickColor": string;
 	"buy.normal.lineColor": string;
 	"buy.normal.negativePlColor": string;
 	"buy.normal.pointBackgroundColor": string;
@@ -2492,9 +2532,6 @@ export interface BrokerOrderOverrides {
 	"buy.normal.text.dividerColor": string;
 	"buy.normal.text.textColor": string;
 	"buy.normal.text.activeColor": string;
-	"buy.disabled.anchor.backgroundColor": string;
-	"buy.disabled.anchor.borderColor": string;
-	"buy.disabled.anchor.shadowColor": string;
 	"buy.disabled.borderBackgroundColor": string;
 	"buy.disabled.borderColor": string;
 	"buy.disabled.close.activeColor": string;
@@ -2509,7 +2546,6 @@ export interface BrokerOrderOverrides {
 	"buy.disabled.disabledLineColor": string;
 	"buy.disabled.informer.backgroundColor": string;
 	"buy.disabled.informer.iconColor": string;
-	"buy.disabled.labelTickColor": string;
 	"buy.disabled.lineColor": string;
 	"buy.disabled.negativePlColor": string;
 	"buy.disabled.pointBackgroundColor": string;
@@ -2524,9 +2560,6 @@ export interface BrokerOrderOverrides {
 	"buy.disabled.text.dividerColor": string;
 	"buy.disabled.text.textColor": string;
 	"buy.disabled.text.activeColor": string;
-	"sell.normal.anchor.backgroundColor": string;
-	"sell.normal.anchor.borderColor": string;
-	"sell.normal.anchor.shadowColor": string;
 	"sell.normal.borderBackgroundColor": string;
 	"sell.normal.borderColor": string;
 	"sell.normal.close.activeColor": string;
@@ -2541,7 +2574,6 @@ export interface BrokerOrderOverrides {
 	"sell.normal.disabledLineColor": string;
 	"sell.normal.informer.backgroundColor": string;
 	"sell.normal.informer.iconColor": string;
-	"sell.normal.labelTickColor": string;
 	"sell.normal.lineColor": string;
 	"sell.normal.negativePlColor": string;
 	"sell.normal.pointBackgroundColor": string;
@@ -2556,9 +2588,6 @@ export interface BrokerOrderOverrides {
 	"sell.normal.text.dividerColor": string;
 	"sell.normal.text.textColor": string;
 	"sell.normal.text.activeColor": string;
-	"sell.disabled.anchor.backgroundColor": string;
-	"sell.disabled.anchor.borderColor": string;
-	"sell.disabled.anchor.shadowColor": string;
 	"sell.disabled.borderBackgroundColor": string;
 	"sell.disabled.borderColor": string;
 	"sell.disabled.close.activeColor": string;
@@ -2573,7 +2602,6 @@ export interface BrokerOrderOverrides {
 	"sell.disabled.disabledLineColor": string;
 	"sell.disabled.informer.backgroundColor": string;
 	"sell.disabled.informer.iconColor": string;
-	"sell.disabled.labelTickColor": string;
 	"sell.disabled.lineColor": string;
 	"sell.disabled.negativePlColor": string;
 	"sell.disabled.pointBackgroundColor": string;
@@ -2588,9 +2616,6 @@ export interface BrokerOrderOverrides {
 	"sell.disabled.text.dividerColor": string;
 	"sell.disabled.text.textColor": string;
 	"sell.disabled.text.activeColor": string;
-	"takeProfit.normal.anchor.backgroundColor": string;
-	"takeProfit.normal.anchor.borderColor": string;
-	"takeProfit.normal.anchor.shadowColor": string;
 	"takeProfit.normal.borderBackgroundColor": string;
 	"takeProfit.normal.borderColor": string;
 	"takeProfit.normal.close.activeColor": string;
@@ -2605,7 +2630,6 @@ export interface BrokerOrderOverrides {
 	"takeProfit.normal.disabledLineColor": string;
 	"takeProfit.normal.informer.backgroundColor": string;
 	"takeProfit.normal.informer.iconColor": string;
-	"takeProfit.normal.labelTickColor": string;
 	"takeProfit.normal.lineColor": string;
 	"takeProfit.normal.negativePlColor": string;
 	"takeProfit.normal.pointBackgroundColor": string;
@@ -2622,9 +2646,6 @@ export interface BrokerOrderOverrides {
 	"takeProfit.normal.text.activeColor": string;
 	"takeProfit.normal.text.hintAreaColor": string;
 	"takeProfit.normal.movingBackgroundColor": string;
-	"takeProfit.disabled.anchor.backgroundColor": string;
-	"takeProfit.disabled.anchor.borderColor": string;
-	"takeProfit.disabled.anchor.shadowColor": string;
 	"takeProfit.disabled.borderBackgroundColor": string;
 	"takeProfit.disabled.borderColor": string;
 	"takeProfit.disabled.close.activeColor": string;
@@ -2639,7 +2660,6 @@ export interface BrokerOrderOverrides {
 	"takeProfit.disabled.disabledLineColor": string;
 	"takeProfit.disabled.informer.backgroundColor": string;
 	"takeProfit.disabled.informer.iconColor": string;
-	"takeProfit.disabled.labelTickColor": string;
 	"takeProfit.disabled.lineColor": string;
 	"takeProfit.disabled.negativePlColor": string;
 	"takeProfit.disabled.pointBackgroundColor": string;
@@ -2656,9 +2676,6 @@ export interface BrokerOrderOverrides {
 	"takeProfit.disabled.text.activeColor": string;
 	"takeProfit.disabled.text.hintAreaColor": string;
 	"takeProfit.disabled.movingBackgroundColor": string;
-	"stopLoss.normal.anchor.backgroundColor": string;
-	"stopLoss.normal.anchor.borderColor": string;
-	"stopLoss.normal.anchor.shadowColor": string;
 	"stopLoss.normal.borderBackgroundColor": string;
 	"stopLoss.normal.borderColor": string;
 	"stopLoss.normal.close.activeColor": string;
@@ -2673,7 +2690,6 @@ export interface BrokerOrderOverrides {
 	"stopLoss.normal.disabledLineColor": string;
 	"stopLoss.normal.informer.backgroundColor": string;
 	"stopLoss.normal.informer.iconColor": string;
-	"stopLoss.normal.labelTickColor": string;
 	"stopLoss.normal.lineColor": string;
 	"stopLoss.normal.negativePlColor": string;
 	"stopLoss.normal.pointBackgroundColor": string;
@@ -2690,9 +2706,6 @@ export interface BrokerOrderOverrides {
 	"stopLoss.normal.text.activeColor": string;
 	"stopLoss.normal.text.hintAreaColor": string;
 	"stopLoss.normal.movingBackgroundColor": string;
-	"stopLoss.disabled.anchor.backgroundColor": string;
-	"stopLoss.disabled.anchor.borderColor": string;
-	"stopLoss.disabled.anchor.shadowColor": string;
 	"stopLoss.disabled.borderBackgroundColor": string;
 	"stopLoss.disabled.borderColor": string;
 	"stopLoss.disabled.close.activeColor": string;
@@ -2707,7 +2720,6 @@ export interface BrokerOrderOverrides {
 	"stopLoss.disabled.disabledLineColor": string;
 	"stopLoss.disabled.informer.backgroundColor": string;
 	"stopLoss.disabled.informer.iconColor": string;
-	"stopLoss.disabled.labelTickColor": string;
 	"stopLoss.disabled.lineColor": string;
 	"stopLoss.disabled.negativePlColor": string;
 	"stopLoss.disabled.pointBackgroundColor": string;
@@ -2728,7 +2740,8 @@ export interface BrokerOrderOverrides {
 /**
  * Override properties that can be used within {@link TradingCustomization.brokerPosition} of the {@link TradingTerminalWidgetOptions.trading_customization} object.
  *
- * In a property name, "normal" indicates the line is active and visible in the UI, while "disabled" means the line is inactive, such as when another dialog is open.
+ * These properties follow a hierarchical naming pattern: `{Side}.{State}.{Element}.{Property}`.
+ * Refer to [Override properties](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/trading-overrides#override-properties) section for a detailed explanation of this naming pattern.
  */
 export interface BrokerPositionOverrides {
 	"buy.normal.borderBackgroundColor": string;
@@ -2853,7 +2866,7 @@ export interface BrokerPositionOverrides {
 	"sell.disabled.text.textColor": string;
 }
 /**
- * Override properties for the Brush drawing tool.
+ * Override properties for the brush drawing tool.
  */
 export interface BrushLineToolOverrides {
 	/** Default value: `#00bcd4` */
@@ -2874,7 +2887,7 @@ export interface BrushLineToolOverrides {
 	"linetoolbrush.transparency": number;
 }
 /**
- * Override properties for the Callout drawing tool.
+ * Override properties for the callout drawing tool.
  */
 export interface CalloutLineToolOverrides {
 	/** Default value: `rgba(0, 151, 167, 0.7)` */
@@ -2898,17 +2911,21 @@ export interface CalloutLineToolOverrides {
 	/** Default value: `200` */
 	"linetoolcallout.wordWrapWidth": number;
 }
-export interface CandleStylePreferences {
-	/** Body color for an up candle */
-	upColor: string;
-	/** Body color for a down candle */
-	downColor: string;
+export interface CandleStyleNonThemePreferences {
 	/** Whether to draw the candle wick */
 	drawWick: boolean;
 	/** Whether to draw the candle body border */
 	drawBorder: boolean;
+	/** Bar color determined by previous close value */
+	barColorsOnPrevClose: boolean;
 	/** Whether to draw the candle body */
 	drawBody: boolean;
+}
+export interface CandleStylePreferences extends CandleStyleNonThemePreferences {
+	/** Body color for an up candle */
+	upColor: string;
+	/** Body color for a down candle */
+	downColor: string;
 	/** Candle border color */
 	borderColor: string;
 	/** Up candle border color */
@@ -2921,8 +2938,6 @@ export interface CandleStylePreferences {
 	wickUpColor: string;
 	/** Down candle wick color */
 	wickDownColor: string;
-	/** Bar color determined by previous close value */
-	barColorsOnPrevClose: boolean;
 }
 /**
  * Overrides for the 'Chaikin Money Flow' indicator.
@@ -3447,7 +3462,7 @@ export interface ChartPropertiesOverrides {
 	 */
 	"mainSeriesProperties.style": ChartStyle;
 	/**
-	 * Displays the countdown to the bar closing on the price scale. Available only for [intraday](https://www.tradingview.com/charting-library-docs/latest/connecting_data/time-and-sessions/configure-datafeed-resolutions#resolution-in-minutes-intraday) resolutions.
+	 * Displays the countdown to the bar closing on the price scale.
 	 *
 	 * @default false
 	 */
@@ -4659,7 +4674,7 @@ export interface ChartingLibraryWidgetOptions {
 	 *     type: 'black',
 	 *     tools: [
 	 *         {
-	 *             name: 'Trend Line',
+	 *             name: 'Trendline',
 	 *             grayed: true
 	 *         },
 	 *     ]
@@ -4692,11 +4707,46 @@ export interface ChartingLibraryWidgetOptions {
 	 * library_path: "charting_library/",
 	 * ```
 	 *
-	 * * If you would like to host the library on a separate origin to the page containing the chart then please view the following guide: [Hosting the library on a separate origin](https://www.tradingview.com/charting-library-docs/latest/getting_started/Hosting-Library-Cross-Origin).
+	 * * If you would like to host the library on a separate origin to the page containing the chart then please view the following guide: [Hosting the library on a separate origin](https://www.tradingview.com/charting-library-docs/latest/configuration/Hosting-Library-Cross-Origin).
 	 */
 	library_path?: string;
 	/**
-	 * Locale to be used by the library. See [Localization](https://www.tradingview.com/charting-library-docs/latest/core_concepts/Localization) section for details.
+	 * A cryptographic nonce (number used once) for Content Security Policy (CSP)
+	 * compliance. When provided, the library applies this nonce to all `<script>`
+	 * and `<style>` elements it creates inside its iframe, enabling the library to
+	 * work on pages with a strict `script-src` or `style-src` CSP directive
+	 * that uses nonce-based allowlisting (e.g., `script-src 'nonce-abc123'`).
+	 * Script nonce propagation is supported. Strict nonce-based `style-src`
+	 * CSP is not currently supported; library styles still require
+	 * `style-src 'unsafe-inline'`.
+	 *
+	 * If omitted, the library attempts to infer a nonce automatically by:
+	 * 1. Checking `window.__tvCspNonce` on the host page.
+	 * 2. Scanning the host page for any `<script>` element with a `nonce` attribute.
+	 *
+	 * **Important:** The nonce value must match the nonce served in your
+	 * server's `Content-Security-Policy` header for the current response. Nonces
+	 * must be unique per page load and should be cryptographically random
+	 * (at least 128 bits of entropy, base64-encoded).
+	 *
+	 * **Same-origin loading ([`iframe_loading_same_origin`](https://www.tradingview.com/charting-library-docs/latest/customization/Featuresets#iframe_loading_same_origin.md)):** If you use
+	 * same-origin loading via `sameorigin.html`, set `window.__tvCspNonce`
+	 * in a server-rendered inline script within that HTML file so the library
+	 * iframe can pick up the correct nonce before it loads its bundles.
+	 *
+	 * @example
+	 * ```js
+	 * new TradingView.widget({
+	 *   // ... other options
+	 *   nonce: 'server-generated-nonce-value',
+	 * });
+	 * ```
+	 *
+	 * @see {@link https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/nonce | MDN: nonce attribute}
+	 */
+	nonce?: string;
+	/**
+	 * Locale to be used by the library. See [Localization](https://www.tradingview.com/charting-library-docs/latest/configuration/Localization) section for details.
 	 *
 	 * ```javascript
 	 * locale: 'en',
@@ -5013,7 +5063,7 @@ export interface ChartingLibraryWidgetOptions {
 	 * If you want to customize fonts outside the chart, for example, within [Watchlist](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/Watch-List) or another widget,
 	 * you should use the {@link ChartingLibraryWidgetOptions.custom_css_url} property to provide custom CSS styles.
 	 *
-	 * Specify `custom_font_family` in [Widget Constructor](https://www.tradingview.com/charting-library-docs/latest/core_concepts/Widget-Constructor) as follows:
+	 * Specify `custom_font_family` in [Widget Constructor](https://www.tradingview.com/charting-library-docs/latest/configuration/Widget-Constructor) as follows:
 	 *
 	 * ```javascript
 	 * custom_font_family: "'Inconsolata', monospace",
@@ -5171,12 +5221,12 @@ export interface ChartingLibraryWidgetOptions {
 	 * It accepts the original text, the singular form of the text, and the translated text as arguments.
 	 * The function should return a string with the new translation or `null` to fall back to the default translation.
 	 *
-	 * The example below shows how to rename the "Trend Line" drawing to "Line Drawing".
+	 * The example below shows how to rename the "trendline" drawing to "line drawing".
 	 *
 	 * ```javascript
 	 * custom_translate_function: (originalText, singularOriginalText, translatedText) => {
-	 *     if (originalText === "Trend Line") {
-	 *         return "Line Drawing";
+	 *     if (originalText === "trendline") {
+	 *         return "line drawing";
 	 *     }
 	 *     return null;
 	 * }
@@ -5250,6 +5300,12 @@ export interface ChartingLibraryWidgetOptions {
 	 * By default images have no size limit and are saved in the chart layout which may not be suitable, depending on your chart storage implementation.
 	 */
 	image_storage_adapter?: IImageStorageAdapter;
+	/**
+	 * Configures whether the library should attempt to use a worker thread for supported internal chart workloads.
+	 *
+	 * When enabled, the library attempts to run chart calculations and processing, including indicator calculations, off the main thread. If the worker cannot be started, the library automatically falls back to the main-thread implementation.
+	 */
+	workers?: WorkersConfiguration;
 }
 export interface CheckboxFieldMetaInfo extends CustomFieldMetaInfoBase {
 	/** @inheritDoc */
@@ -5332,7 +5388,7 @@ export interface ChoppinessIndexIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Circle drawing tool.
+ * Override properties for the circle drawing tool.
  */
 export interface CircleLineToolOverrides {
 	/** Default value: `rgba(255, 152, 0, 0.2)` */
@@ -5358,7 +5414,7 @@ export interface ClientSnapshotOptions {
 	/** Border color */
 	borderColor: string;
 	/** Font */
-	font: string;
+	font?: string;
 	/** Size of font */
 	fontSize: number;
 	/** Legend Mode. */
@@ -5387,7 +5443,7 @@ export interface ColumnStylePreferences {
 	baselinePosition: ColumnStyleBaselinePosition;
 }
 /**
- * Override properties for the Comment drawing tool.
+ * Override properties for the comment drawing tool.
  */
 export interface CommentLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -5966,7 +6022,7 @@ export interface CrossHairMovedEventSourceValue {
 	value: string;
 }
 /**
- * Override properties for the Crossline drawing tool.
+ * Override properties for the crossline drawing tool.
  */
 export interface CrosslineLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -6282,7 +6338,7 @@ export interface CustomTimezoneInfo {
 	title: string;
 }
 /**
- * Override properties for the Cypherpattern drawing tool.
+ * Override properties for the cypher pattern drawing tool.
  */
 export interface CypherpatternLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -6414,7 +6470,7 @@ export interface DatafeedConfiguration {
 export interface DatafeedQuoteValues {
 	/**
 	 * Price change. It is usually calculated as a difference between the current price and close price of the previous day (regular session).
-	 * In the UI, `ch` and {@link chp} are represented as the last day change parameter in *Data Window*.
+	 * In the UI, `ch` and {@link chp} are represented as the last day change parameter in *data window*.
 	 * You can also display these values in the [legend](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Legend#last-day-change-values).
 	 * If `ch` and `chp` are not provided, `0.00 (0.00%)` is displayed instead.
 	 *
@@ -6422,7 +6478,7 @@ export interface DatafeedQuoteValues {
 	 */
 	ch?: number;
 	/**
-	 * Price change percentage. In the UI, `chp` and {@link ch} are represented as the last day change parameter in *Data Window*.
+	 * Price change percentage. In the UI, `chp` and {@link ch} are represented as the last day change parameter in *data window*.
 	 * You can also display these values in the [Legend](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Legend#last-day-change-values).
 	 * If `ch` and `chp` are not provided, `0.00 (0.00%)` is displayed instead.
 	 *
@@ -6479,7 +6535,7 @@ export interface DatafeedSymbolType {
 	value: string;
 }
 /**
- * Override properties for the Dateandpricerange drawing tool.
+ * Override properties for the date and price range drawing tool.
  */
 export interface DateandpricerangeLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -6536,7 +6592,7 @@ export interface DateandpricerangeLineToolOverrides {
 	"linetooldateandpricerange.textColor": string;
 }
 /**
- * Override properties for the Daterange drawing tool.
+ * Override properties for the date range drawing tool.
  */
 export interface DaterangeLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -6713,7 +6769,7 @@ export interface DisconnectionInfo {
 	disconnectType?: DisconnectType;
 }
 /**
- * Override properties for the Disjointangle drawing tool.
+ * Override properties for the disjoint angle drawing tool.
  */
 export interface DisjointangleLineToolOverrides {
 	/** Default value: `rgba(8, 153, 129, 0.2)` */
@@ -7012,7 +7068,7 @@ export interface EldersForceIndexIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Elliottcorrection drawing tool.
+ * Override properties for the Elliott correction wave (ABC) drawing tool.
  */
 export interface ElliottcorrectionLineToolOverrides {
 	/** Default value: `#3d85c6` */
@@ -7025,7 +7081,7 @@ export interface ElliottcorrectionLineToolOverrides {
 	"linetoolelliottcorrection.showWave": boolean;
 }
 /**
- * Override properties for the Elliottdoublecombo drawing tool.
+ * Override properties for the Elliott double combo wave (WXY) drawing tool.
  */
 export interface ElliottdoublecomboLineToolOverrides {
 	/** Default value: `#6aa84f` */
@@ -7038,7 +7094,7 @@ export interface ElliottdoublecomboLineToolOverrides {
 	"linetoolelliottdoublecombo.showWave": boolean;
 }
 /**
- * Override properties for the Elliottimpulse drawing tool.
+ * Override properties for the Elliott impulse wave (12345) drawing tool.
  */
 export interface ElliottimpulseLineToolOverrides {
 	/** Default value: `#3d85c6` */
@@ -7051,7 +7107,7 @@ export interface ElliottimpulseLineToolOverrides {
 	"linetoolelliottimpulse.showWave": boolean;
 }
 /**
- * Override properties for the Elliotttriangle drawing tool.
+ * Override properties for the Elliott triangle wave (ABCDE) drawing tool.
  */
 export interface ElliotttriangleLineToolOverrides {
 	/** Default value: `#FF9800` */
@@ -7064,7 +7120,7 @@ export interface ElliotttriangleLineToolOverrides {
 	"linetoolelliotttriangle.showWave": boolean;
 }
 /**
- * Override properties for the Elliotttriplecombo drawing tool.
+ * Override properties for the Elliott triple combo wave (WXYXZ) drawing tool.
  */
 export interface ElliotttriplecomboLineToolOverrides {
 	/** Default value: `#6aa84f` */
@@ -7077,7 +7133,7 @@ export interface ElliotttriplecomboLineToolOverrides {
 	"linetoolelliotttriplecombo.showWave": boolean;
 }
 /**
- * Override properties for the Ellipse drawing tool.
+ * Override properties for the ellipse drawing tool.
  */
 export interface EllipseLineToolOverrides {
 	/** Default value: `rgba(242, 54, 69, 0.2)` */
@@ -7100,7 +7156,7 @@ export interface EllipseLineToolOverrides {
 	"linetoolellipse.transparency": number;
 }
 /**
- * Override properties for the Emoji drawing tool.
+ * Override properties for the emoji drawing tool.
  */
 export interface EmojiLineToolOverrides {
 	/** Default value: `1.5707963267948966` */
@@ -7212,11 +7268,15 @@ export interface Execution extends CustomFields {
 	time: number;
 	/** Commission amount for executed trade */
 	commission?: number;
+	/** Fee amount for executed trade */
+	fee?: number;
 	/** Net amount for executed trade */
 	netAmount?: number;
+	/** The conversion rate between account and symbol currency */
+	currencyRate?: number;
 }
 /**
- * Override properties for the Execution drawing tool.
+ * Override properties for the execution drawing tool.
  */
 export interface ExecutionLineToolOverrides {
 	/** Default value: `#4094e8` */
@@ -7245,6 +7305,39 @@ export interface ExecutionLineToolOverrides {
 	"linetoolexecution.textTransparency": number;
 	/** Default value: `undefined` */
 	"linetoolexecution.tooltip": string;
+}
+/**
+ * Describes a specific [exit level](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) (bracket) for an order or position.
+ * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+ */
+export interface ExitLevel {
+	/** Unique identifier for the exit level. */
+	id: string;
+	/** Quantity to close at this level. */
+	qty: number;
+	/** Take profit price. */
+	takeProfit?: number;
+	/** Stop loss price. */
+	stopLoss?: number;
+	/** Guaranteed stop loss price. */
+	guaranteedStop?: number;
+	/** Trailing stop value in pips. */
+	trailingStopPips?: number;
+	/**
+	 * Indicates whether the exit level already exists.
+	 * @default true
+	 */
+	isExisting?: boolean;
+}
+export interface ExitLevelTemplate extends ExitLevel {
+	tpPips?: number;
+	slPips?: number;
+	tpRiskInPercent?: number;
+	slRiskInPercent?: number;
+	tpParentPricePercent?: number;
+	slParentPricePercent?: number;
+	tpRiskInCurrency?: number;
+	slRiskInCurrency?: number;
 }
 export interface ExportDataOptions {
 	/**
@@ -7312,7 +7405,7 @@ export interface ExportedData {
 	displayedData: string[][];
 }
 /**
- * Override properties for the Extended drawing tool.
+ * Override properties for the extended line drawing tool.
  */
 export interface ExtendedLineToolOverrides {
 	/** Default value: `false` */
@@ -7398,7 +7491,7 @@ export interface Favorites<TChartTypeFavorites> {
 	drawingTools?: DrawingToolIdentifier[];
 }
 /**
- * Override properties for the Fibchannel drawing tool.
+ * Override properties for the fib channel drawing tool.
  */
 export interface FibchannelLineToolOverrides {
 	/** Default value: `false` */
@@ -7571,7 +7664,7 @@ export interface FibchannelLineToolOverrides {
 	"linetoolfibchannel.vertLabelsAlign": string;
 }
 /**
- * Override properties for the Fibcircles drawing tool.
+ * Override properties for the fib circles drawing tool.
  */
 export interface FibcirclesLineToolOverrides {
 	/** Default value: `false` */
@@ -7702,7 +7795,7 @@ export interface FibcirclesLineToolOverrides {
 	"linetoolfibcircles.trendline.visible": boolean;
 }
 /**
- * Override properties for the Fibretracement drawing tool.
+ * Override properties for the fib retracement drawing tool.
  */
 export interface FibretracementLineToolOverrides {
 	/** Default value: `false` */
@@ -7941,7 +8034,7 @@ export interface FibretracementLineToolOverrides {
 	"linetoolfibretracement.vertTextAlign": string;
 }
 /**
- * Override properties for the Fibspeedresistancearcs drawing tool.
+ * Override properties for the fib speed resistance arcs drawing tool.
  */
 export interface FibspeedresistancearcsLineToolOverrides {
 	/** Default value: `true` */
@@ -8072,7 +8165,7 @@ export interface FibspeedresistancearcsLineToolOverrides {
 	"linetoolfibspeedresistancearcs.trendline.visible": boolean;
 }
 /**
- * Override properties for the Fibspeedresistancefan drawing tool.
+ * Override properties for the fib speed resistance fan drawing tool.
  */
 export interface FibspeedresistancefanLineToolOverrides {
 	/** Default value: `true` */
@@ -8187,7 +8280,7 @@ export interface FibspeedresistancefanLineToolOverrides {
 	"linetoolfibspeedresistancefan.vlevel7.visible": boolean;
 }
 /**
- * Override properties for the Fibtimezone drawing tool.
+ * Override properties for the fib time zone drawing tool.
  */
 export interface FibtimezoneLineToolOverrides {
 	/** Default value: `false` */
@@ -8320,7 +8413,7 @@ export interface FibtimezoneLineToolOverrides {
 	"linetoolfibtimezone.vertLabelsAlign": string;
 }
 /**
- * Override properties for the Fibwedge drawing tool.
+ * Override properties for the fib wedge drawing tool.
  */
 export interface FibwedgeLineToolOverrides {
 	/** Default value: `true` */
@@ -8503,7 +8596,7 @@ export interface FisherTransformIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Fivepointspattern drawing tool.
+ * Override properties for the XABCD pattern drawing tool.
  */
 export interface FivepointspatternLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -8576,14 +8669,14 @@ export interface FixedRangeIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Flagmark drawing tool.
+ * Override properties for the flag mark drawing tool.
  */
 export interface FlagmarkLineToolOverrides {
 	/** Default value: `#2962FF` */
 	"linetoolflagmark.flagColor": string;
 }
 /**
- * Override properties for the Flatbottom drawing tool.
+ * Override properties for the flat bottom drawing tool.
  */
 export interface FlatbottomLineToolOverrides {
 	/** Default value: `rgba(255, 152, 0, 0.2)` */
@@ -8660,7 +8753,7 @@ export interface FormatterParseResult {
 	res: boolean;
 }
 /**
- * Override properties for the Ganncomplex drawing tool.
+ * Override properties for the Gann square drawing tool.
  */
 export interface GanncomplexLineToolOverrides {
 	/** Default value: `#FF9800` */
@@ -8939,7 +9032,7 @@ export interface GanncomplexLineToolOverrides {
 	"linetoolganncomplex.showLabels": boolean;
 }
 /**
- * Override properties for the Gannfan drawing tool.
+ * Override properties for the Gann fan drawing tool.
  */
 export interface GannfanLineToolOverrides {
 	/** Default value: `true` */
@@ -9060,7 +9153,7 @@ export interface GannfanLineToolOverrides {
 	"linetoolgannfan.transparency": number;
 }
 /**
- * Override properties for the Gannfixed drawing tool.
+ * Override properties for the Gann square fixed drawing tool.
  */
 export interface GannfixedLineToolOverrides {
 	/** Default value: `#FF9800` */
@@ -9329,7 +9422,7 @@ export interface GannfixedLineToolOverrides {
 	"linetoolgannfixed.reverse": boolean;
 }
 /**
- * Override properties for the Gannsquare drawing tool.
+ * Override properties for the Gann box drawing tool.
  */
 export interface GannsquareLineToolOverrides {
 	/** Default value: `rgba(21, 56, 153, 0.8)` */
@@ -9452,7 +9545,7 @@ export interface GetNewsResponse {
 	newsItems: NewsItem[];
 }
 /**
- * Override properties for the Ghostfeed drawing tool.
+ * Override properties for the ghost feed drawing tool.
  */
 export interface GhostfeedLineToolOverrides {
 	/** Default value: `20` */
@@ -9726,7 +9819,7 @@ export interface HLine {
 	id: string;
 }
 /**
- * Override properties for the Headandshoulders drawing tool.
+ * Override properties for the head and shoulders drawing tool.
  */
 export interface HeadandshouldersLineToolOverrides {
 	/** Default value: `#089981` */
@@ -9791,7 +9884,7 @@ export interface HiLoStylePreferences {
 	drawBody: boolean;
 }
 /**
- * Override properties for the Highlighter drawing tool.
+ * Override properties for the highlighter drawing tool.
  */
 export interface HighlighterLineToolOverrides {
 	/** Default value: `rgba(242, 54, 69, 0.2)` */
@@ -9874,7 +9967,7 @@ export interface HollowCandleStylePreferences {
 	wickDownColor: string;
 }
 /**
- * Horizontal Line Preferences
+ * Horizontal line preferences
  */
 export interface HorizLinePreferences {
 	/** Is visible if set to `true` */
@@ -9889,7 +9982,7 @@ export interface HorizLinePreferences {
 	showPrice?: boolean;
 }
 /**
- * Override properties for the Horzline drawing tool.
+ * Override properties for the horizontal line drawing tool.
  */
 export interface HorzlineLineToolOverrides {
 	/** Default value: `false` */
@@ -9914,7 +10007,7 @@ export interface HorzlineLineToolOverrides {
 	"linetoolhorzline.vertLabelsAlign": string;
 }
 /**
- * Override properties for the Horzray drawing tool.
+ * Override properties for the horizontal ray drawing tool.
  */
 export interface HorzrayLineToolOverrides {
 	/** Default value: `false` */
@@ -10581,9 +10674,8 @@ export interface IBrokerTerminal extends IBrokerCommon, IBrokerAccountInfo {
 	 */
 	subscribeEquity?(): void;
 	/**
-	 * The method should be implemented if you use the standard Order Ticket and want to show the margin meter.
-	 *
-	 * Once this method is called the broker should provide margin available updates via {@link IBrokerConnectionAdapterHost.marginAvailableUpdate} method.
+	 * The library calls `subscribeMarginAvailable` to request margin updates for the given symbol to display the margin meter in the Order Ticket.
+	 * Once called, your implementation should provide the current margin available value via {@link IBrokerConnectionAdapterHost.marginAvailableUpdate}.
 	 * @param  {string} symbol - symbol identifier
 	 */
 	subscribeMarginAvailable?(symbol: string): void;
@@ -10604,9 +10696,8 @@ export interface IBrokerTerminal extends IBrokerCommon, IBrokerAccountInfo {
 	 */
 	unsubscribePipValue?(symbol: string): void;
 	/**
-	 * The method should be implemented if you use the standard Order Ticket want to show the margin meter.
-	 *
-	 * Once this method is called the broker should stop providing margin available updates.
+	 * The library calls `unsubscribeMarginAvailable` when it no longer needs margin available updates for the given symbol.
+	 * Once called, your implementation should stop providing updates via {@link IBrokerConnectionAdapterHost.marginAvailableUpdate} for this symbol.
 	 * @param  {string} symbol - symbol identifier
 	 */
 	unsubscribeMarginAvailable?(symbol: string): void;
@@ -10650,7 +10741,7 @@ export interface IChartWidgetApi {
 	 */
 	onSymbolChanged(): ISubscription<(symbol: LibrarySymbolInfo) => void>;
 	/**
-	 * Get a subscription object for the chart resolution (interval) changing. This method also allows you to track whether the chart's [date range](https://www.tradingview.com/charting-library-docs/latest/getting_started/glossary#date-range) is changed.
+	 * Get a subscription object for the chart resolution (interval) changing. This method also allows you to track whether the chart's [date range](https://www.tradingview.com/charting-library-docs/latest/resources/glossary#date-range) is changed.
 	 * The `timeframe` argument represents if a user clicks on the [time frame toolbar](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Time-Scale#time-frame-toolbar) or changes the date range manually.
 	 * If `timeframe` is `undefined`, you can change a date range before data loading starts.
 	 * To do this, you can specify a time frame value or a certain date range.
@@ -10709,19 +10800,31 @@ export interface IChartWidgetApi {
 	 */
 	onChartTypeChanged(): ISubscription<(chartType: SeriesType) => void>;
 	/**
-	 * Provide a callback function that will be called when chart data is loaded.
-	 * If chart data is already loaded when this method is called, the callback is called immediately.
+	 * Returns a promise that resolves when chart data is loaded.
+	 * If chart data is already loaded when this method is called, the promise resolves immediately.
+	 *
+	 * Starting from version 32, calling `dataReady()` without a callback returns a `Promise<boolean>`.
+	 * Code that needs to run after the data is loaded should await the promise. Code that relied on the
+	 * previous synchronous boolean return value should be migrated to an explicit synchronous state check.
 	 *
 	 * **Example**
 	 * ```javascript
-	 * widget.activeChart().dataReady(() => {
+	 * widget.activeChart().dataReady().then(() => {
 	 *     // ...
-	 * }
+	 * });
 	 * ```
 	 *
-	 * @param callback A callback function called when chart data is loaded.
+	 * @returns A promise that resolves with `true` when chart data is loaded.
 	 */
-	dataReady(callback?: () => void): boolean;
+	dataReady(): Promise<boolean>;
+	/**
+	 * Provide a callback function that will be called when chart data is loaded.
+	 * If chart data is already loaded when this method is called, the callback is called immediately.
+	 *
+	 * @param callback A callback function called when chart data is loaded.
+	 * @deprecated Use {@link dataReady} instead.
+	 */
+	dataReady(callback: () => void): boolean;
 	/**
 	 * Get a subscription object for the crosshair moving over the chart.
 	 *
@@ -10797,10 +10900,25 @@ export interface IChartWidgetApi {
 	 * ```
 	 *
 	 * @param type A chart type.
-	 * @param callback An optional callback function. Called when the chart type has changed and data has loaded.
-	 * @returns A promise that resolves with a boolean value. It's `true` when the chart type has been set and `false` when setting the chart type is not possible.
+	 * @returns A promise that resolves when the chart type has changed and data has loaded.
+	 * @throws {Error} If the new chart type cannot load data. The error is created within the
+	 * library iframe, so an `instanceof Error` check in the embedding page will fail. Check the
+	 * `name` and `message` properties instead.
 	 */
-	setChartType(type: SeriesType, callback?: () => void): void;
+	setChartType(type: SeriesType): Promise<void>;
+	/**
+	 * Change the chart's type.
+	 *
+	 * **Example**
+	 * ```javascript
+	 * widget.activeChart().setChartType(12); // Specifies the High-low type
+	 * ```
+	 *
+	 * @param type A chart type.
+	 * @param callback An optional callback function. Called when the chart type has changed and data has loaded.
+	 * @deprecated Use {@link setChartType} instead.
+	 */
+	setChartType(type: SeriesType, callback: () => void): void;
 	/**
 	 * Force the chart to re-request data, for example if there are [internet connection issues](https://www.tradingview.com/charting-library-docs/latest/connecting_data/Datafeed-Issues#internet-connection-issues).
 	 * Before calling this function the {@link IChartWidgetApi.resetCache} method should be called.
@@ -11445,7 +11563,7 @@ export interface IChartWidgetApi {
 	 */
 	canZoomOutWV(): IWatchedValueReadonly<boolean>;
 	/**
-	 * Zoom out. The method has the same effect as clicking on the "Zoom out" button.
+	 * Zoom out. The method has the same effect as clicking on the "zoom out" button.
 	 */
 	zoomOut(): void;
 	/**
@@ -11610,7 +11728,7 @@ export interface IChartWidgetApi {
 }
 /**
  * The main interface for interacting with the library, returned by {@link ChartingLibraryWidgetConstructor}.
- * For more information, refer to the [Widget methods](https://www.tradingview.com/charting-library-docs/latest/core_concepts/widget-methods) article.
+ * For more information, refer to the [Widget methods](https://www.tradingview.com/charting-library-docs/latest/configuration/widget-methods) article.
  */
 export interface IChartingLibraryWidget {
 	/**
@@ -11621,8 +11739,13 @@ export interface IChartingLibraryWidget {
 	 * The library will call `callback` when the chart is ready to be used.
 	 *
 	 * @param callback A function that will be called when the chart is ready to be used.
+	 * @deprecated Use {@link chartReady} instead.
 	 */
 	onChartReady(callback: EmptyCallback): void;
+	/**
+	 * A promise that resolves when the chart is ready to be used.
+	 */
+	chartReady(): Promise<void>;
 	/**
 	 * The library will call `callback` when a greyed-out drawing tool or study is clicked.
 	 *
@@ -11636,7 +11759,7 @@ export interface IChartingLibraryWidget {
 	 * To do this, pass a keyboard shortcut and a callback function as parameters.
 	 * The library invokes the callback when the `shortCut` keys are pressed.
 	 *
-	 * Note that the `shortCut` argument depends on the key types. Refer to the [Manage shortcuts](https://www.tradingview.com/charting-library-docs/latest/getting_started/Shortcuts#manage-shortcuts) section for more information and examples.
+	 * Note that the `shortCut` argument depends on the key types. Refer to the [Manage shortcuts](https://www.tradingview.com/charting-library-docs/latest/configuration/Shortcuts#manage-shortcuts) section for more information and examples.
 	 *
 	 * @param shortCut A number, a string, or an array of numbers and strings.
 	 * @param callback A function that is called when the `shortCut` keys are pressed.
@@ -11674,6 +11797,7 @@ export interface IChartingLibraryWidget {
 	 * @param symbol A symbol to load.
 	 * @param interval A interval (resolution) to load.
 	 * @param callback A callback. Called when the symbol's data has finished loading.
+	 * @deprecated Use {@link IChartWidgetApi.setSymbol widget.activeChart().setSymbol} instead.
 	 */
 	setSymbol(symbol: string, interval: ResolutionString, callback: EmptyCallback): void;
 	/**
@@ -11705,10 +11829,10 @@ export interface IChartingLibraryWidget {
 	 */
 	selectLineTool(linetool: "icon", options?: IconOptions): Promise<void>;
 	/**
-	 * Select the Emoji line tool. It's the same as clicking on the corresponding button in the left toolbar.
+	 * Select the emoji line tool. It's the same as clicking on the corresponding button in the left toolbar.
 	 *
 	 * @param linetool Emoji line tool.
-	 * @param options Options for the Emoji line tool
+	 * @param options Options for the emoji line tool
 	 */
 	selectLineTool(linetool: "emoji", options?: EmojiOptions): Promise<void>;
 	/**
@@ -11727,8 +11851,16 @@ export interface IChartingLibraryWidget {
 	/**
 	 * Saves the chart state to an object. This method is part of the [low-level save/load API](https://www.tradingview.com/charting-library-docs/latest/saving_loading/low-level-api).
 	 *
+	 * @param options Options for customising the saved data.
+	 * @returns A promise that resolves with the chart state.
+	 */
+	save(options?: SaveChartOptions): Promise<object>;
+	/**
+	 * Saves the chart state to an object. This method is part of the [low-level save/load API](https://www.tradingview.com/charting-library-docs/latest/saving_loading/low-level-api).
+	 *
 	 * @param callback A function called with the chart state as the first argument.
 	 * @param options Options for customising the saved data.
+	 * @deprecated Use {@link save} instead.
 	 */
 	save(callback: (state: object) => void, options?: SaveChartOptions): void;
 	/**
@@ -11741,7 +11873,14 @@ export interface IChartingLibraryWidget {
 	/**
 	 * Get a list of chart descriptions saved to the server for the current user.
 	 *
+	 * @returns A promise that resolves with an array of saved chart information.
+	 */
+	getSavedCharts(): Promise<SaveLoadChartRecord[]>;
+	/**
+	 * Get a list of chart descriptions saved to the server for the current user.
+	 *
 	 * @param callback A function called with an array of saved chart information as the first argument.
+	 * @deprecated Use {@link getSavedCharts} instead.
 	 */
 	getSavedCharts(callback: (chartRecords: SaveLoadChartRecord[]) => void): void;
 	/**
@@ -11753,16 +11892,33 @@ export interface IChartingLibraryWidget {
 	/**
 	 * Save the current chart to the server.
 	 *
+	 * @param options An optional object of options for saving the chart.
+	 * @returns A promise that resolves when the chart is successfully saved.
+	 * @throws {SaveChartError} If the chart fails to save.
+	 */
+	saveChartToServer(options?: SaveChartToServerOptions): Promise<void>;
+	/**
+	 * Save the current chart to the server.
+	 *
 	 * @param onComplete An optional callback function called when the chart is successfully saved.
 	 * @param onFail An optional callback function called when the chart fails to save.
 	 * @param options An optional object of options for saving the chart.
+	 * @deprecated Use {@link saveChartToServer} instead.
 	 */
 	saveChartToServer(onComplete?: EmptyCallback, onFail?: (error: SaveChartErrorInfo) => void, options?: SaveChartToServerOptions): void;
 	/**
 	 * Remove a saved chart from the server.
 	 *
 	 * @param chartId A chart ID from a {@link SaveLoadChartRecord} (returned by {@link getSavedCharts}).
-	 * @param onCompleteCallback A callback function called when the chart is successfully saved.
+	 * @returns A promise that resolves when the chart is removed.
+	 */
+	removeChartFromServer(chartId: string | number): Promise<void>;
+	/**
+	 * Remove a saved chart from the server.
+	 *
+	 * @param chartId A chart ID from a {@link SaveLoadChartRecord} (returned by {@link getSavedCharts}).
+	 * @param onCompleteCallback A callback function called when the chart is successfully removed.
+	 * @deprecated Use {@link removeChartFromServer} instead.
 	 */
 	removeChartFromServer(chartId: string | number, onCompleteCallback: EmptyCallback): void;
 	/**
@@ -11771,7 +11927,7 @@ export interface IChartingLibraryWidget {
 	 *
 	 * **Example**
 	 * ```javascript
-	 * widget.onChartReady(function() {
+	 * widget.chartReady().then(function() {
 	 *     widget.onContextMenu(function(unixtime, price) {
 	 *         return [{
 	 *             position: "top",
@@ -11858,7 +12014,7 @@ export interface IChartingLibraryWidget {
 	 *             },
 	 *             {
 	 *                 title: 'item#2',
-	 *                 onSelect: () => {widget.setSymbol('IBM', '1D');},
+	 *                 onSelect: () => {widget.activeChart().setSymbol('IBM').then(() => widget.activeChart().setResolution('1D'));},
 	 *             },
 	 *             {
 	 *                 title: 'item#3',
@@ -11895,12 +12051,27 @@ export interface IChartingLibraryWidget {
 	/**
 	 * Show a dialog with custom title and text along with an "OK" buttons.
 	 * @param params A object of options for the created dialog.
+	 * @returns A promise that resolves when the dialog is closed.
+	 */
+	showNoticeDialog(params: NoticeDialogParams): Promise<void>;
+	/**
+	 * Show a dialog with custom title and text along with an "OK" buttons.
+	 * @param params A object of options for the created dialog.
+	 * @deprecated Use {@link showNoticeDialog} instead.
 	 */
 	showNoticeDialog(params: DialogParams<() => void>): void;
 	/**
 	 * Show a dialog with custom title and text along with "OK" and "CANCEL" buttons.
 	 *
 	 * @param params A object of options for the created dialog.
+	 * @returns A promise that resolves with the confirmation result.
+	 */
+	showConfirmDialog(params: ConfirmDialogParams): Promise<boolean>;
+	/**
+	 * Show a dialog with custom title and text along with "OK" and "CANCEL" buttons.
+	 *
+	 * @param params A object of options for the created dialog.
+	 * @deprecated Use {@link showConfirmDialog} instead.
 	 */
 	showConfirmDialog(params: DialogParams<(confirmed: boolean) => void>): void;
 	/**
@@ -12126,15 +12297,15 @@ export interface IChartingLibraryWidget {
 	 */
 	takeClientScreenshot(options?: Partial<ClientSnapshotOptions>): Promise<HTMLCanvasElement>;
 	/**
-	 * Get a watched value that can be used to read/write/subscribe to the state of the "Lock All Drawing Tools" button.
+	 * Get a watched value that can be used to read/write/subscribe to the state of the "lock all drawing tools" button.
 	 *
-	 * @returns A watched value of the state of the "Lock All Drawing Tools" button.
+	 * @returns A watched value of the state of the "lock all drawing tools" button.
 	 */
 	lockAllDrawingTools(): IWatchedValue<boolean>;
 	/**
-	 * Get a watched value that can be used to read/write/subscribe to the state of the "Hide All Drawing Tools" button.
+	 * Get a watched value that can be used to read/write/subscribe to the state of the "hide all drawing tools" button.
 	 *
-	 * @returns A watched value of the state of the "Hide All Drawing Tools" button.
+	 * @returns A watched value of the state of the "hide all drawing tools" button.
 	 */
 	hideAllDrawingTools(): IWatchedValue<boolean>;
 	/**
@@ -12285,7 +12456,7 @@ export interface IChartingLibraryWidget {
 	supportedChartTypes(): IWatchedValueReadonly<ChartStyle[]>;
 	/**
 	 * Get an API object for adjusting the watermarks present on the charts.
-	 * This can only be accessed when the chart is ready to be used. ({@link onChartReady})
+	 * This can only be accessed when the chart is ready to be used. ({@link chartReady})
 	 *
 	 * @returns An API object for adjusting the watermark settings.
 	 */
@@ -12977,15 +13148,16 @@ export interface IExternalSaveLoadAdapter {
 	 * Save drawings and drawing groups associated with a chart layout.
 	 *
 	 * @param layoutId The chart layout ID
-	 * @param chartId The chart ID
+	 * @param chartId The chart ID within the layout
 	 * @param state The drawings and drawing groups state
+	 * @param context Optional save context with explicit sharing semantics
 	 */
-	saveLineToolsAndGroups(layoutId: string | undefined, chartId: string | number, state: LineToolsAndGroupsState): Promise<void>;
+	saveLineToolsAndGroups(layoutId: string | undefined, chartId: string | number, state: LineToolsAndGroupsState, context?: SaveLineToolsContext): Promise<void>;
 	/**
 	 * Load drawings and drawing groups associated with a chart layout.
 	 *
-	 * @param layoutId The chart layout ID
-	 * @param chartId The chart ID
+	 * @param layoutId The current chart layout ID
+	 * @param chartId The chart ID within the layout
 	 * @param requestType Type of load request
 	 * @param requestContext Additional information for the request
 	 *
@@ -13033,12 +13205,12 @@ export interface ILineDataSourceApi {
 	 */
 	setSavingEnabled(enable: boolean): void;
 	/**
-	 * Is the drawing shown in the Object Tree Panel
+	 * Is the drawing shown in the object tree panel
 	 * @returns `true` when the drawing is visible in the tree.
 	 */
 	isShowInObjectsTreeEnabled(): boolean;
 	/**
-	 * Enables or disables the visibility of the drawing in the Object Tree panel
+	 * Enables or disables the visibility of the drawing in the object tree panel
 	 * @param  {boolean} enabled - if `true` then the drawing will be visible
 	 */
 	setShowInObjectsTreeEnabled(enabled: boolean): void;
@@ -13997,12 +14169,14 @@ export interface IProjectionStudyResult {
 	projectionTime?: number;
 }
 /**
- * Allows you to select entities ([drawings](https://www.tradingview.com/charting-library-docs/latest/ui_elements/drawings/) and [indicators](https://www.tradingview.com/charting-library-docs/latest/ui_elements/indicators/)) on the chart. Consider the following example:
+ * Allows you to select entities ([drawings](https://www.tradingview.com/charting-library-docs/latest/ui_elements/drawings/),
+ * [indicators](https://www.tradingview.com/charting-library-docs/latest/ui_elements/indicators/), and drawings groups) on the chart.
+ * Consider the following example:
  *
  * ```js
  * var chart = tvWidget.activeChart();
  * // Prints all selection changes to the console
- * chart.selection().onChanged().subscribe(null, s => console.log(chart.selection().allSources()));
+ * chart.selection().onChanged().subscribe(null, s => console.log(chart.selection().allItems()));
  * // Creates an indicator and saves its ID
  * var studyId = chart.createStudy("Moving Average", false, false, { length: 10 });
  * // Adds the indicator to the selection ([<id>] is printed to the console)
@@ -14015,36 +14189,41 @@ export interface IProjectionStudyResult {
  *
  * Multiple selection has the following specifics:
  *
- * - Either indicators or drawings can be selected at the same time.
+ * - Either indicators or drawings (including drawings groups) can be selected at the same time.
+ * - Drawings groups are multi-selectable and can coexist with symbol-bound drawings in the selection.
  * - If you add an indicator to the selection, other entities are removed from it.
  * - Adding an array of objects to the selection works the same as adding these objects one by one.
  */
 export interface ISelectionApi {
 	/**
-	 * Add entity / entities to selection
-	 * @param  {EntityId[]|EntityId} entities - entities to be added to selection
+	 * Add entity / entities to selection. Accepts drawing/indicator ids as well as drawings-group ids.
+	 * @param  {SelectableItem[]|SelectableItem} entities - entities to be added to selection
 	 */
-	add(entities: EntityId[] | EntityId): void;
+	add(entities: SelectableItem[] | SelectableItem): void;
 	/**
-	 * Set entity / entities as the selection
-	 * @param  {EntityId[]|EntityId} entities - entities to be selected
+	 * Set entity / entities as the selection. Accepts drawing/indicator ids as well as drawings-group ids.
+	 * @param  {SelectableItem[]|SelectableItem} entities - entities to be selected
 	 */
-	set(entities: EntityId[] | EntityId): void;
+	set(entities: SelectableItem[] | SelectableItem): void;
 	/**
-	 * Remove entities from the selection
-	 * @param  {EntityId[]} entities - entities to be removed from the selection
+	 * Remove entities from the selection. Accepts drawing/indicator ids as well as drawings-group ids.
+	 * @param  {SelectableItem[]|SelectableItem} entities - entities to be removed from the selection
 	 */
-	remove(entities: EntityId[]): void;
+	remove(entities: SelectableItem[] | SelectableItem): void;
 	/**
-	 * Does the selection contain the entity
-	 * @param  {EntityId} entity - entity to be checked
+	 * Does the selection contain the entity. Accepts a drawing/indicator id or a drawings-group id.
+	 * @param  {SelectableItem} entity - entity to be checked
 	 * @returns `true` when entity is in the selection
 	 */
-	contains(entity: EntityId): boolean;
+	contains(entity: SelectableItem): boolean;
 	/**
-	 * Returns all the entities in the selection
+	 * @deprecated Use {@link allItems} instead.
 	 */
-	allSources(): EntityId[];
+	allSources(): SelectableItem[];
+	/**
+	 * Returns all selected entities — drawings, indicators, and drawings groups.
+	 */
+	allItems(): SelectableItem[];
 	/**
 	 * Is the selection empty
 	 * @returns `true` when empty
@@ -14059,11 +14238,11 @@ export interface ISelectionApi {
 	 */
 	onChanged(): ISubscription<() => void>;
 	/**
-	 * Whether the entity can be added to the selection
-	 * @param  {EntityId} entity - entity to be checked
+	 * Whether the entity can be added to the selection. Accepts a drawing/indicator id or a drawings-group id.
+	 * @param  {SelectableItem} entity - entity to be checked
 	 * @returns `true` when entity can be added to the selection
 	 */
-	canBeAddedToSelection(entity: EntityId): boolean;
+	canBeAddedToSelection(entity: SelectableItem): boolean;
 }
 export interface ISeparator extends IMenuItem {
 	/** @inheritDoc */
@@ -14111,6 +14290,10 @@ export interface ISeriesApi {
 	chartStyleProperties<T extends ChartStyle>(chartStyle: T): SeriesPreferencesMap[T];
 	/** Sets properties for a specific chart style */
 	setChartStyleProperties<T extends ChartStyle>(chartStyle: T, newPrefs: DeepPartial<SeriesPreferencesMap[T]>): void;
+	/**
+	 * Returns a watched value representing the current series status.
+	 */
+	statusVW(): IWatchedValueReadonly<Status>;
 }
 /**
  * Properties of the {@link ChartingLibraryWidgetOptions.settings_adapter} property that allows saving [user settings](https://www.tradingview.com/charting-library-docs/latest/saving_loading/user-settings) to your preferred storage, including server-side.
@@ -14554,9 +14737,9 @@ export interface ITimeScaleApi {
 	rightOffsetChanged(): ISubscription<(rightOffset: number) => void>;
 	/** To set a new right offset */
 	setRightOffset(offset: number): void;
-	/** Sets a new [bar spacing](https://www.tradingview.com/charting-library-docs/latest/getting_started/glossary#bar-spacing). You can call {@link barSpacing} to get the current value. */
+	/** Sets a new [bar spacing](https://www.tradingview.com/charting-library-docs/latest/resources/glossary#bar-spacing). You can call {@link barSpacing} to get the current value. */
 	setBarSpacing(newBarSpacing: number): void;
-	/** Returns the current [bar spacing](https://www.tradingview.com/charting-library-docs/latest/getting_started/glossary#bar-spacing). */
+	/** Returns the current [bar spacing](https://www.tradingview.com/charting-library-docs/latest/resources/glossary#bar-spacing). */
 	barSpacing(): number;
 	/** Returns the current right offset */
 	rightOffset(): number;
@@ -14661,9 +14844,10 @@ export interface IWatchListApi {
 	 * Create a list of symbols with `listName` name. If the `listName` parameter is not provided or there is no WatchList then `null` will be returned;
 	 * @param  {string} [listName] - name for the watchlist
 	 * @param  {string[]} [symbols] - Symbol IDs for the watchlist. Any list item that has the `###` prefix is considered a section divider in the watchlist.
+	 * @param  {string} [listId] - Custom ID for the watchlist. When provided, if a watchlist with this ID already exists it will be updated with the given `symbols` instead of creating a duplicate. This allows syncing watchlist IDs with a remote backend to ensure consistency across tabs and prevent duplicate lists from being created. If omitted, a random ID is generated.
 	 * @returns WatchListSymbolList
 	 */
-	createList(listName?: string, symbols?: string[]): WatchListSymbolList | null;
+	createList(listName?: string, symbols?: string[], listId?: string): WatchListSymbolList | null;
 	/**
 	 * Save a list of symbols.
 	 * @param  {WatchListSymbolList} list
@@ -14886,7 +15070,7 @@ export interface IchimokuCloudIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Icon drawing tool.
+ * Override properties for the icon drawing tool.
  */
 export interface IconLineToolOverrides {
 	/** Default value: `1.5707963267948966` */
@@ -14906,7 +15090,7 @@ export interface IconOptions {
 	icon: number;
 }
 /**
- * Override properties for the Image drawing tool.
+ * Override properties for the image drawing tool.
  */
 export interface ImageLineToolOverrides {
 	/** Default value: `0` */
@@ -14945,9 +15129,14 @@ export interface IndividualPositionBase {
 	price: number;
 	/** Determines whether individual position can be closed */
 	canBeClosed?: boolean;
+	/**
+	 * [Exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) associated with the position.
+	 * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+	 */
+	exitLevels?: ExitLevel[];
 }
 /**
- * Override properties for the Infoline drawing tool.
+ * Override properties for the info line drawing tool.
  */
 export interface InfolineLineToolOverrides {
 	/** Default value: `true` */
@@ -15011,7 +15200,7 @@ export interface InputFunctions {
 	symbol(defaultValue: string, title: string, options?: Partial<SymbolInputOptions>): string;
 }
 /**
- * Override properties for the Insidepitchfork drawing tool.
+ * Override properties for the inside pitchfork drawing tool.
  */
 export interface InsidepitchforkLineToolOverrides {
 	/** Default value: `false` */
@@ -15203,6 +15392,11 @@ export interface IsTradableResult {
 	solutions?: TradableSolutions;
 	/** shortReason is displayed in the legend */
 	shortReason?: string;
+	/**
+	 * Text of the main action button in the non-tradable symbol dialog.
+	 * Ignored when `solutions` is provided — in that case the solution's title is used as the button text.
+	 */
+	confirmButtonText?: string;
 }
 export interface KagiStylePreferences {
 	/** Up line color */
@@ -15373,6 +15567,16 @@ export interface LeastSquaresMovingAverageIndicatorOverrides {
 	/** Default value: `#2196F3` */
 	"plot.color": string;
 	[key: string]: StudyOverrideValueType;
+}
+export interface LevelsFormatterProperties {
+	base: [
+		priceProperty: string
+	];
+	withLevels: [
+		priceProperty: string,
+		exitLevels: string,
+		qty: string
+	];
 }
 /**
  * An API object representing leverage info for an order.
@@ -16003,6 +16207,10 @@ export interface LineToolState {
 export interface LineToolsAndGroupsLoadRequestContext {
 	/** The name / identifier of the symbol displayed as the main series on the chart. */
 	symbol?: string;
+	/** Optional sharing mode for the current load request. */
+	sharingMode?: SharingMode;
+	/** Optional main series source id associated with this load request. */
+	seriesSourceId?: string;
 }
 /**
  * Represents the state of drawings and groups
@@ -16881,7 +17089,7 @@ export interface NewsProvider {
 	id: string;
 	/** Name of the news provider  */
 	name: string;
-	/** Provider-related logo ID. It is used to generate a link to the provider’s logo */
+	/** Provider-related logo ID. It is used to generate a link to the provider's logo */
 	logo_id?: string;
 	url?: string;
 }
@@ -16999,7 +17207,7 @@ export interface OrderDurationMetaInfo {
 	supportedOrderTypes?: OrderType[];
 }
 /**
- * Override properties for the Order drawing tool.
+ * Override properties for the order drawing tool.
  */
 export interface OrderLineToolOverrides {
 	/** Default value: `rgba(255, 255, 255, 0.25)` */
@@ -17160,6 +17368,11 @@ export interface OrderRule {
  * This information is not sufficient to place an order.
  */
 export interface OrderTemplate extends OrderTemplateBase {
+	/**
+	 * [Exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) associated with the order template.
+	 * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+	 */
+	exitLevels?: ExitLevelTemplate[];
 }
 export interface OrderTemplateBase {
 	/** Symbol identifier */
@@ -17344,7 +17557,7 @@ export interface ParabolicSARIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Parallelchannel drawing tool.
+ * Override properties for the parallel channel drawing tool.
  */
 export interface ParallelchannelLineToolOverrides {
 	/** Default value: `rgba(41, 98, 255, 0.2)` */
@@ -17387,7 +17600,7 @@ export interface ParallelchannelLineToolOverrides {
 	"linetoolparallelchannel.transparency": number;
 }
 /**
- * Override properties for the Path drawing tool.
+ * Override properties for the path drawing tool.
  */
 export interface PathLineToolOverrides {
 	/** Default value: `0` */
@@ -18329,7 +18542,7 @@ export interface PipValues {
 	sellPipValue: number;
 }
 /**
- * Override properties for the Pitchfan drawing tool.
+ * Override properties for the pitchfan drawing tool.
  */
 export interface PitchfanLineToolOverrides {
 	/** Default value: `true` */
@@ -18436,7 +18649,7 @@ export interface PitchfanLineToolOverrides {
 	"linetoolpitchfan.transparency": number;
 }
 /**
- * Override properties for the Pitchfork drawing tool.
+ * Override properties for the pitchfork drawing tool.
  */
 export interface PitchforkLineToolOverrides {
 	/** Default value: `false` */
@@ -18586,6 +18799,11 @@ export interface PlacedOrderBase {
 	stopType?: StopType;
 	/** Take profit price (double). Available when Brackets are enabled */
 	takeProfit?: number;
+	/**
+	 * [Exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) associated with the placed order.
+	 * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+	 */
+	exitLevels?: ExitLevel[];
 	/** Order duration */
 	duration?: OrderDuration;
 	/**
@@ -18646,7 +18864,7 @@ export interface PolygonPreferences {
 	color: string;
 }
 /**
- * Override properties for the Polyline drawing tool.
+ * Override properties for the polyline drawing tool.
  */
 export interface PolylineLineToolOverrides {
 	/** Default value: `rgba(0, 188, 212, 0.2)` */
@@ -18691,11 +18909,16 @@ export interface PositionBase {
 	updateTime?: number;
 	/** Message describing the state of the position */
 	message?: OrderOrPositionMessage;
+	/**
+	 * [Exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) associated with the position.
+	 * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+	 */
+	exitLevels?: ExitLevel[];
 }
 export interface PositionDialogOptions extends TradingDialogOptions {
 }
 /**
- * Override properties for the Position drawing tool.
+ * Override properties for the position drawing tool.
  */
 export interface PositionLineToolOverrides {
 	/** Default value: `rgba(255, 255, 255, 0.25)` */
@@ -18822,9 +19045,14 @@ export interface PreOrder extends OrderTemplateBase {
 	 * It is set to `true`, if the order closes a position.
 	 */
 	isClose?: boolean;
+	/**
+	 * [Exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) associated with the order.
+	 * Used when {@link BrokerConfigFlags.supportMultipleExitLevels} is enabled.
+	 */
+	exitLevels?: ExitLevel[];
 }
 /**
- * Override properties for the Prediction drawing tool.
+ * Override properties for the position forecast drawing tool.
  */
 export interface PredictionLineToolOverrides {
 	/** Default value: `#202020` */
@@ -18974,7 +19202,7 @@ export interface PricedPoint extends TimePoint {
 	price: number;
 }
 /**
- * Override properties for the Pricelabel drawing tool.
+ * Override properties for the price label drawing tool.
  */
 export interface PricelabelLineToolOverrides {
 	/** Default value: `#2962FF` */
@@ -18991,7 +19219,7 @@ export interface PricelabelLineToolOverrides {
 	"linetoolpricelabel.transparency": number;
 }
 /**
- * Override properties for the Projection drawing tool.
+ * Override properties for the sector drawing tool.
  */
 export interface ProjectionLineToolOverrides {
 	/** Default value: `rgba(41, 98, 255, 0.2)` */
@@ -19247,14 +19475,14 @@ export interface RawStudyMetaInfoBase {
 	/** array with study plots info. See dedicated article: [Custom Studies OHLC Plots](https://www.tradingview.com/charting-library-docs/latest/custom_studies/Custom-Studies-OHLC-Plots) */
 	readonly ohlcPlots?: MappedObject<Readonly<StudyOhlcStylesInfo>>;
 	/** Financial Period */
-	readonly financialPeriod?: FinancialPeriod;
+	readonly financialPeriod?: FinancialPeriodOrAggregated;
 	/** Key for grouping studies */
 	readonly groupingKey?: string;
 	/** Define should be study on series level or not */
 	readonly behind_chart?: boolean;
 }
 /**
- * Override properties for the Ray drawing tool.
+ * Override properties for the ray drawing tool.
  */
 export interface RayLineToolOverrides {
 	/** Default value: `false` */
@@ -19307,7 +19535,7 @@ export interface RayLineToolOverrides {
 	"linetoolray.vertLabelsAlign": string;
 }
 /**
- * Overrides for the 'Regression Trend' indicator.
+ * Overrides for the 'regression trend' indicator.
  *
  * Use these properties to customize indicator via {@link IChartWidgetApi.createStudy} and {@link IStudyApi.applyOverrides}.
  */
@@ -19315,7 +19543,7 @@ export interface RegressionTrendIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Regressiontrend drawing tool.
+ * Override properties for the regression trend drawing tool.
  */
 export interface RegressiontrendLineToolOverrides {
 	/** Default value: `0` */
@@ -19658,7 +19886,7 @@ export interface RiskrewardshortLineToolOverrides {
 	"linetoolriskrewardshort.textcolor": string;
 }
 /**
- * Override properties for the Rotatedrectangle drawing tool.
+ * Override properties for the rotated rectangle drawing tool.
  */
 export interface RotatedrectangleLineToolOverrides {
 	/** Default value: `rgba(76, 175, 80, 0.2)` */
@@ -19740,6 +19968,10 @@ export interface SMIErgodicIndicatorOscillatorIndicatorOverrides {
 	"oscillator.color": string;
 	[key: string]: StudyOverrideValueType;
 }
+export interface SaveChartError extends Error {
+	readonly info: SaveChartErrorInfo;
+	readonly status: number | undefined;
+}
 /**
  * Save chart error information
  */
@@ -19767,6 +19999,17 @@ export interface SaveChartToServerOptions {
 	/** Default chart name */
 	defaultChartName?: string;
 }
+/**
+ * Additional information for the {@link IExternalSaveLoadAdapter.saveLineToolsAndGroups} request.
+ */
+export interface SaveLineToolsContext {
+	/** The sharing mode for the current save request. The library uses this property to determine how to handle the saved data, and your adapter uses it to route the data to the correct storage destination. */
+	sharingMode: SharingMode;
+	/** A unique identifier for the save request that can be used for debugging and logging purposes. */
+	requestId: string;
+	/** The name or identifier of the symbol displayed as the main series on the chart. Use this value to determine where or how to save the data. */
+	symbol?: string;
+}
 export interface SaveLoadChartRecord {
 	/** Unique id for chart */
 	id: string | number;
@@ -19790,7 +20033,7 @@ export interface SavedStateMetaInfo {
 	description: string;
 }
 /**
- * Override properties for the Schiffpitchfork2 drawing tool.
+ * Override properties for the Schiff pitchfork drawing tool.
  */
 export interface Schiffpitchfork2LineToolOverrides {
 	/** Default value: `false` */
@@ -19901,7 +20144,7 @@ export interface Schiffpitchfork2LineToolOverrides {
 	"linetoolschiffpitchfork2.transparency": number;
 }
 /**
- * Override properties for the Schiffpitchfork drawing tool.
+ * Override properties for the modified Schiff pitchfork drawing tool.
  */
 export interface SchiffpitchforkLineToolOverrides {
 	/** Default value: `false` */
@@ -20223,7 +20466,7 @@ export interface SetVisibleRangeOptions {
 	rejectByTimeout?: number;
 }
 /**
- * Override properties for the Signpost drawing tool.
+ * Override properties for the signpost drawing tool.
  */
 export interface SignpostLineToolOverrides {
 	/** Default value: `false` */
@@ -20240,7 +20483,7 @@ export interface SignpostLineToolOverrides {
 	"linetoolsignpost.showImage": boolean;
 }
 /**
- * Override properties for the Sineline drawing tool.
+ * Override properties for the sine line drawing tool.
  */
 export interface SinelineLineToolOverrides {
 	/** Default value: `#159980` */
@@ -20255,6 +20498,13 @@ export interface SingleBrokerMetaInfo {
 	 * Broker Configuration Flags
 	 */
 	configFlags: BrokerConfigFlags;
+	/**
+	 * A traded group is a combination of elements that are drawn on the chart for single position or order.
+	 *
+	 * It represents a position or order along with its brackets, plus all the UI controls—such as TP/SL buttons,
+	 * various lines, and dots—that indicate where the position's brackets are located and what is currently selected.
+	 */
+	tradedGroupConfig?: TradedGroupConfig;
 	/**
 	 * Optional field. You can use it if you have custom fields in orders or positions that should be taken into account when showing notifications.
 	 *
@@ -20502,6 +20752,7 @@ export interface StandardFormattersDependenciesMapping {
 	[StandardFormatterName.FormatPriceForexSup]: [
 		priceProperty: string
 	];
+	[StandardFormatterName.FormatExitLevels]: LevelsFormatterProperties[keyof LevelsFormatterProperties];
 	[StandardFormatterName.FormatPriceInCurrency]: [
 		priceProperty: string,
 		currencyProperty: string
@@ -20547,10 +20798,17 @@ export interface StandardFormattersDependenciesMapping {
 		profitProperty: string,
 		currencyProperty: string
 	];
+	[StandardFormatterName.ProfitInInstrumentCurrencyFloored]: [
+		profitProperty: string,
+		currencyProperty: string
+	];
 	[StandardFormatterName.ProfitInPercent]: [
 		plPercent: string
 	];
 	[StandardFormatterName.Percentage]: [
+		valueProperty: string
+	];
+	[StandardFormatterName.ColoredPercentage]: [
 		valueProperty: string
 	];
 	[StandardFormatterName.MarginPercent]: [
@@ -20568,7 +20826,7 @@ export interface StickedPoint extends TimePoint {
 	channel: "open" | "high" | "low" | "close";
 }
 /**
- * Override properties for the Sticker drawing tool.
+ * Override properties for the sticker drawing tool.
  */
 export interface StickerLineToolOverrides {
 	/** Default value: `1.5707963267948966` */
@@ -20742,6 +21000,14 @@ export interface StudyBandBackgroundPreferences {
 	/** Whether the background area should be filled with the `backgroundColor` */
 	fillBackground: boolean;
 }
+export interface StudyBandDefaultStyle extends Omit<StudyBandStyle, "color"> {
+	/**
+	 * Color.
+	 *
+	 * @example '#ffffff'.
+	 */
+	color: string | null;
+}
 /**
  * A description of a study band.
  */
@@ -20845,6 +21111,16 @@ export interface StudyCandleWickColorerPlotInfo extends StudyPalettedPlotInfo, S
 	/** @inheritDoc */
 	readonly type: StudyPlotType.CandleWickColorer;
 }
+export interface StudyCharsPlotDefaultPreferences extends Omit<StudyCharsPlotPreferences, "color" | "textColor"> {
+	/**
+	 * Color.
+	 */
+	color: string | null;
+	/**
+	 * Text color.
+	 */
+	textColor: string | null;
+}
 /**
  * A description of a study characters plot.
  */
@@ -20895,7 +21171,7 @@ export interface StudyDefaults {
 	/** Defaults for the bands background */
 	bandsBackground: StudyBandBackgroundPreferences;
 	/** Defaults for the bands */
-	bands: readonly Required<StudyBandStyle>[];
+	bands: readonly Required<StudyBandDefaultStyle>[];
 	/** Defaults for the filled area styles */
 	filledAreasStyle: MappedObject<StudyFilledAreaStyle>;
 	/** Defaults for the study inputs */
@@ -20905,9 +21181,9 @@ export interface StudyDefaults {
 	/** Default for the study precision */
 	precision: number | string;
 	/** Defaults for the study styles */
-	styles: MappedObject<StudyPlotPreferences>;
+	styles: MappedObject<StudyPlotDefaultPreferences>;
 	/** Defaults for the OHLC plots */
-	ohlcPlots: MappedObject<StudyOhlcPlotPreferences>;
+	ohlcPlots: MappedObject<StudyOhlcPlotDefaultPreferences>;
 	/** Defaults for the study graphics */
 	graphics: StudyGraphicsDefaults;
 }
@@ -21043,7 +21319,7 @@ export interface StudyFilledAreaInfo {
  */
 export interface StudyFilledAreaSolidColorStyle extends StudyFilledAreaStyleBase {
 	/** Solid Fill type */
-	fillType: undefined;
+	fillType?: undefined;
 	/**
 	 * Color.
 	 *
@@ -21098,6 +21374,8 @@ export interface StudyInputBaseInfo {
 	readonly hideWhenPlotsHidden?: string[];
 	/** Whether the input should be rendered based on user inputs */
 	readonly active?: boolean;
+	/** Creates a header above all inputs that share the same `group` string. This string is used as the header's display text in the *Settings* dialog. */
+	readonly group?: string;
 }
 /**
  * A description of a study input.
@@ -21138,6 +21416,12 @@ export interface StudyInputValueItem {
 }
 export interface StudyInputsSimple {
 	[inputId: string]: StudyInputValue;
+}
+export interface StudyLinePlotDefaultPreferences extends Omit<StudyLinePlotPreferences, "color"> {
+	/**
+	 * Line color.
+	 */
+	color: string | null;
 }
 /**
  * A description of a study line plot.
@@ -21217,6 +21501,10 @@ export interface StudyOhlcPlotCandlesStylePreferences extends StudyOhlcPlotBaseS
 	wickColor: string;
 	/** Candle border color */
 	borderColor: string;
+}
+export interface StudyOhlcPlotDefaultPreferences extends Omit<StudyOhlcPlotPreferences, "color"> {
+	/** OHLC plot color */
+	color: string | null;
 }
 /**
  * A description of an OHLC plot.
@@ -26512,6 +26800,16 @@ export interface StudySessionInputInfo extends StudyInputBaseInfo {
 	/** Options for Input Titles */
 	readonly optionsTitles?: StudyInputOptionsTitles;
 }
+export interface StudyShapesPlotDefaultPreferences extends Omit<StudyShapesPlotPreferences, "color" | "textColor"> {
+	/**
+	 * Color.
+	 */
+	color: string | null;
+	/**
+	 * Text color.
+	 */
+	textColor: string | null;
+}
 /**
  * A description of a study shapes plot.
  */
@@ -26586,7 +26884,7 @@ export interface StudyStyleInfoDefaults {
 	/**
 	 * Default study bands style preferences.
 	 */
-	bands?: readonly StudyBandStyle[];
+	bands?: readonly StudyBandDefaultStyle[];
 	/**
 	 * Default study filled areas style preferences.
 	 */
@@ -26598,11 +26896,11 @@ export interface StudyStyleInfoDefaults {
 	/**
 	 * Default study styles.
 	 */
-	styles?: Record<string, StudyPlotPreferences | undefined>;
+	styles?: Record<string, StudyPlotDefaultPreferences | undefined>;
 	/**
 	 * Default study OHLC plot style preferences.
 	 */
-	ohlcPlots?: Record<string, StudyOhlcPlotPreferences | undefined>;
+	ohlcPlots?: Record<string, StudyOhlcPlotDefaultPreferences | undefined>;
 	/**
 	 * Default study graphics style preferences.
 	 */
@@ -27298,17 +27596,33 @@ export interface SymbolSpecificTradingOptions {
 	 */
 	warningMessage?: string;
 	/**
-	 * Whether the integration supports the modification of existing position brackets.
+	 * Whether existing position brackets modification is supported for a symbol.
 	 */
 	supportModifyPositionBrackets?: boolean;
 	/**
-	 * Whether the integration supports the modification of existing order brackets.
+	 * Whether existing order brackets modification is supported for a symbol.
 	 */
 	supportModifyOrderBrackets?: boolean;
 	/**
 	 * Whether the risk controls and order info should be shown.
 	 */
 	supportRiskControlsAndInfo?: boolean;
+	/**
+	 * Whether Stop Loss bracket is supported for a symbol.
+	 */
+	supportStopLoss?: boolean;
+	/**
+	 * Whether Trailing Stop bracket is supported for a symbol.
+	 */
+	supportTrailingStop?: boolean;
+	/**
+	 * Whether Guaranteed Stop bracket is supported for a symbol.
+	 */
+	supportGuaranteedStop?: boolean;
+	/**
+	 * Whether crypto exchange order placement mode is supported for a symbol.
+	 */
+	supportCryptoExchange?: boolean;
 }
 export interface SymbolValueFormatterFormatOptions extends NumberFormatterFormatOptions {
 	/** Add plus sign to result string */
@@ -27385,7 +27699,7 @@ export interface TextFieldMetaInfo extends CustomInputFieldMetaInfo {
 	maskWithAsterisk?: boolean;
 }
 /**
- * Override properties for the Text drawing tool.
+ * Override properties for the text drawing tool.
  */
 export interface TextLineToolOverrides {
 	/** Default value: `rgba(41, 98, 255, 0.25)` */
@@ -27439,7 +27753,7 @@ export interface TextWithCheckboxValue {
 	checked: boolean;
 }
 /**
- * Override properties for the Textabsolute drawing tool.
+ * Override properties for the anchored text drawing tool.
  */
 export interface TextabsoluteLineToolOverrides {
 	/** Default value: `rgba(41, 98, 255, 0.25)` */
@@ -27468,7 +27782,7 @@ export interface TextabsoluteLineToolOverrides {
 	"linetooltextabsolute.wordWrapWidth": number;
 }
 /**
- * Override properties for the Threedrivers drawing tool.
+ * Override properties for the three drives pattern drawing tool.
  */
 export interface ThreedriversLineToolOverrides {
 	/** Default value: `rgba(149, 40, 204, 0.5)` */
@@ -27548,7 +27862,7 @@ export interface TimePoint {
  */
 export interface TimeScaleOptions {
 	/**
-	 * Minimum allowed [bar spacing](https://www.tradingview.com/charting-library-docs/latest/getting_started/glossary#bar-spacing). Should be greater than 0.
+	 * Minimum allowed [bar spacing](https://www.tradingview.com/charting-library-docs/latest/resources/glossary#bar-spacing). Should be greater than 0.
 	 *
 	 * ```javascript
 	 * time_scale: {
@@ -27566,7 +27880,7 @@ export interface TimeScaleOptions {
 	min_bar_spacing?: number;
 }
 /**
- * Override properties for the Timecycles drawing tool.
+ * Override properties for the time cycles drawing tool.
  */
 export interface TimecyclesLineToolOverrides {
 	/** Default value: `rgba(106, 168, 79, 0.5)` */
@@ -27662,6 +27976,15 @@ export interface TradeContext {
 	/** Previous value */
 	last: number;
 }
+export interface TradedGroupConfig {
+	/**
+	 * Enables the adaptive layout for trading buttons (TP/SL, P&L) on position and order lines.
+	 * When `true` (default), these buttons are automatically hidden on narrow viewports to optimize the layout.
+	 * When `false`, these buttons will always be visible, regardless of screen width.
+	 * @default true
+	 */
+	supportAdaptiveLayout: boolean;
+}
 /**
  * Represents the structure of {@link TradingTerminalWidgetOptions.trading_customization}.
  */
@@ -27701,6 +28024,10 @@ export interface TradingDialogOptions {
 	 *
 	 */
 	customFields?: TradingDialogCustomField[];
+	/**
+	 * Specifies the maximum number of [exit levels](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets#multiple-exit-levels) (brackets) that can be attached to a single parent order or position.
+	 */
+	maxExitLevelsCount?: number;
 }
 export interface TradingQuotes {
 	/** Trade */
@@ -27725,6 +28052,8 @@ export interface TradingQuotes {
 	isHardToBorrow?: boolean;
 	/** Whether quotes are can not be shorted */
 	isNotShortable?: boolean;
+	/** Last trade size */
+	lastSize?: number;
 }
 export interface TradingTerminalWidgetOptions extends Omit<ChartingLibraryWidgetOptions, "enabled_features" | "disabled_features" | "favorites"> {
 	/**
@@ -27861,7 +28190,7 @@ export interface TrendStrengthIndexIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
- * Override properties for the Trendangle drawing tool.
+ * Override properties for the trend angle drawing tool.
  */
 export interface TrendangleLineToolOverrides {
 	/** Default value: `false` */
@@ -27898,7 +28227,7 @@ export interface TrendangleLineToolOverrides {
 	"linetooltrendangle.statsPosition": number;
 }
 /**
- * Override properties for the Trendbasedfibextension drawing tool.
+ * Override properties for the trend-based fib extension drawing tool.
  */
 export interface TrendbasedfibextensionLineToolOverrides {
 	/** Default value: `false` */
@@ -28137,7 +28466,7 @@ export interface TrendbasedfibextensionLineToolOverrides {
 	"linetooltrendbasedfibextension.vertTextAlign": string;
 }
 /**
- * Override properties for the Trendbasedfibtime drawing tool.
+ * Override properties for the trend-based fib time drawing tool.
  */
 export interface TrendbasedfibtimeLineToolOverrides {
 	/** Default value: `true` */
@@ -28270,7 +28599,7 @@ export interface TrendbasedfibtimeLineToolOverrides {
 	"linetooltrendbasedfibtime.vertLabelsAlign": string;
 }
 /**
- * Override properties for the Trendline drawing tool.
+ * Override properties for the trendline drawing tool.
  */
 export interface TrendlineLineToolOverrides {
 	/** Default value: `false` */
@@ -28323,7 +28652,7 @@ export interface TrendlineLineToolOverrides {
 	"linetooltrendline.vertLabelsAlign": string;
 }
 /**
- * Override properties for the Triangle drawing tool.
+ * Override properties for the triangle drawing tool.
  */
 export interface TriangleLineToolOverrides {
 	/** Default value: `rgba(8, 153, 129, 0.2)` */
@@ -28338,7 +28667,7 @@ export interface TriangleLineToolOverrides {
 	"linetooltriangle.transparency": number;
 }
 /**
- * Override properties for the Trianglepattern drawing tool.
+ * Override properties for the triangle pattern drawing tool.
  */
 export interface TrianglepatternLineToolOverrides {
 	/** Default value: `#673ab7` */
@@ -28572,7 +28901,7 @@ export interface ValueByStyleId<TValue> {
 	[styleId: string]: TValue | undefined;
 }
 /**
- * Vertical Line Preferences
+ * Vertical line preferences
  */
 export interface VertLinePreferences {
 	/** Is visible if set to `true` */
@@ -28585,7 +28914,7 @@ export interface VertLinePreferences {
 	style: LineStyle;
 }
 /**
- * Override properties for the Vertline drawing tool.
+ * Override properties for the vertical line drawing tool.
  */
 export interface VertlineLineToolOverrides {
 	/** Default value: `false` */
@@ -29181,6 +29510,21 @@ export interface WilliamsRIndicatorOverrides {
 	[key: string]: StudyOverrideValueType;
 }
 /**
+ * Configures worker-thread usage for chart calculations and processing.
+ */
+export interface WorkersConfiguration {
+	/**
+	 * Allows the library to use a dedicated worker thread for chart calculations and processing, including indicator calculations.
+	 *
+	 * Set this property to `true` to attempt worker mode. Set it to `false` to keep chart calculations and processing on the main thread.
+	 *
+	 * **Note:** If you are using custom indicators via the `custom_indicators_getter` option, your indicators must be pure.
+	 * They should not access any global variables, DOM APIs, or any values outside of the indicator's `init` and `main` functions,
+	 * as these will not be available within the worker thread context.
+	 */
+	enabled: boolean;
+}
+/**
  * Overrides for the 'Zig Zag' indicator.
  *
  * Use these properties to customize indicator via {@link IChartWidgetApi.createStudy} and {@link IStudyApi.applyOverrides}.
@@ -29611,7 +29955,9 @@ export type ChartingLibraryFeatureset =
  */
 "long_press_floating_tooltip" | 
 /**
- * Enables dynamic coloring of bar change values in the legend based on their value (positive, negative, or zero). Applies only to non-OHLC chart types.
+ * Enables dynamic coloring of bar change values in the legend.
+ * For non-OHLC chart types, values are colored based on their value (positive, negative, or zero).
+ * For OHLC chart types, the library uses the specific color settings of the series.
  * @default false
  */
 "legend_bar_change_colors_based_on_value" | 
@@ -29656,6 +30002,7 @@ export type ColorTypes = "solid" | "gradient";
  * Determines the baseline position for column series, either at the bottom of the pane or aligned with the price scale's zero value.
  */
 export type ColumnStyleBaselinePosition = "bottom" | "zero";
+export type ConfirmDialogParams = Omit<DialogParams<(confirmed: boolean) => void>, "callback">;
 /**
  * Context menu items processor signature
  * @param  {readonlyIActionVariant[]} items - an array of items the library wants to display
@@ -29684,7 +30031,7 @@ export type CustomTableFormatElementFunction<T extends TableFormatterInputValues
  * Identifier for a custom timezone (string).
  */
 export type CustomTimezoneId = Nominal<"CustomTimezoneId", string>;
-export type CustomTimezones = "Africa/Cairo" | "Africa/Casablanca" | "Africa/Johannesburg" | "Africa/Lagos" | "Africa/Nairobi" | "Africa/Tunis" | "America/Anchorage" | "America/Argentina/Buenos_Aires" | "America/Bogota" | "America/Caracas" | "America/Chicago" | "America/El_Salvador" | "America/Juneau" | "America/Lima" | "America/Los_Angeles" | "America/Mexico_City" | "America/New_York" | "America/Phoenix" | "America/Santiago" | "America/Sao_Paulo" | "America/Toronto" | "America/Vancouver" | "Asia/Almaty" | "Asia/Ashkhabad" | "Asia/Bahrain" | "Asia/Bangkok" | "Asia/Chongqing" | "Asia/Colombo" | "Asia/Dhaka" | "Asia/Dubai" | "Asia/Ho_Chi_Minh" | "Asia/Hong_Kong" | "Asia/Jakarta" | "Asia/Jerusalem" | "Asia/Kabul" | "Asia/Karachi" | "Asia/Kathmandu" | "Asia/Kolkata" | "Asia/Kuala_Lumpur" | "Asia/Kuwait" | "Asia/Manila" | "Asia/Muscat" | "Asia/Nicosia" | "Asia/Qatar" | "Asia/Riyadh" | "Asia/Seoul" | "Asia/Shanghai" | "Asia/Singapore" | "Asia/Taipei" | "Asia/Tehran" | "Asia/Tokyo" | "Asia/Yangon" | "Atlantic/Azores" | "Atlantic/Reykjavik" | "Australia/Adelaide" | "Australia/Brisbane" | "Australia/Perth" | "Australia/Sydney" | "Europe/Amsterdam" | "Europe/Athens" | "Europe/Belgrade" | "Europe/Berlin" | "Europe/Bratislava" | "Europe/Brussels" | "Europe/Bucharest" | "Europe/Budapest" | "Europe/Copenhagen" | "Europe/Dublin" | "Europe/Helsinki" | "Europe/Istanbul" | "Europe/Lisbon" | "Europe/London" | "Europe/Luxembourg" | "Europe/Madrid" | "Europe/Malta" | "Europe/Moscow" | "Europe/Oslo" | "Europe/Paris" | "Europe/Prague" | "Europe/Riga" | "Europe/Rome" | "Europe/Stockholm" | "Europe/Tallinn" | "Europe/Vienna" | "Europe/Vilnius" | "Europe/Warsaw" | "Europe/Zurich" | "Pacific/Auckland" | "Pacific/Chatham" | "Pacific/Fakaofo" | "Pacific/Honolulu" | "Pacific/Norfolk" | "US/Mountain";
+export type CustomTimezones = "Africa/Cairo" | "Africa/Casablanca" | "Africa/Johannesburg" | "Africa/Lagos" | "Africa/Nairobi" | "Africa/Tunis" | "America/Anchorage" | "America/Argentina/Buenos_Aires" | "America/Bogota" | "America/Caracas" | "America/Chicago" | "America/El_Salvador" | "America/Halifax" | "America/Juneau" | "America/Lima" | "America/Los_Angeles" | "America/Mexico_City" | "America/New_York" | "America/Phoenix" | "America/Santiago" | "America/Sao_Paulo" | "America/Toronto" | "America/Vancouver" | "Asia/Almaty" | "Asia/Ashkhabad" | "Asia/Bahrain" | "Asia/Bangkok" | "Asia/Chongqing" | "Asia/Colombo" | "Asia/Dhaka" | "Asia/Dubai" | "Asia/Ho_Chi_Minh" | "Asia/Hong_Kong" | "Asia/Jakarta" | "Asia/Jerusalem" | "Asia/Kabul" | "Asia/Karachi" | "Asia/Kathmandu" | "Asia/Kolkata" | "Asia/Kuala_Lumpur" | "Asia/Kuwait" | "Asia/Manila" | "Asia/Muscat" | "Asia/Nicosia" | "Asia/Qatar" | "Asia/Riyadh" | "Asia/Seoul" | "Asia/Shanghai" | "Asia/Singapore" | "Asia/Taipei" | "Asia/Tehran" | "Asia/Tokyo" | "Asia/Yangon" | "Atlantic/Azores" | "Atlantic/Reykjavik" | "Australia/Adelaide" | "Australia/Brisbane" | "Australia/Perth" | "Australia/Sydney" | "Europe/Amsterdam" | "Europe/Athens" | "Europe/Belgrade" | "Europe/Berlin" | "Europe/Bratislava" | "Europe/Brussels" | "Europe/Bucharest" | "Europe/Budapest" | "Europe/Copenhagen" | "Europe/Dublin" | "Europe/Helsinki" | "Europe/Istanbul" | "Europe/Lisbon" | "Europe/Ljubljana" | "Europe/London" | "Europe/Luxembourg" | "Europe/Madrid" | "Europe/Malta" | "Europe/Moscow" | "Europe/Oslo" | "Europe/Paris" | "Europe/Prague" | "Europe/Riga" | "Europe/Rome" | "Europe/Sofia" | "Europe/Stockholm" | "Europe/Tallinn" | "Europe/Vienna" | "Europe/Vilnius" | "Europe/Warsaw" | "Europe/Zagreb" | "Europe/Zurich" | "Pacific/Auckland" | "Pacific/Chatham" | "Pacific/Fakaofo" | "Pacific/Honolulu" | "Pacific/Norfolk" | "US/Mountain";
 /**
  * Custom translation function
  * @param  {string} originalText - original raw text taking into account pluralization rules
@@ -29694,7 +30041,7 @@ export type CustomTimezones = "Africa/Cairo" | "Africa/Casablanca" | "Africa/Joh
 export type CustomTranslateFunction = (originalText: string, singularOriginalText: string, translatedText?: string) => string | null;
 export type DOMCallback = (data: DOMData) => void;
 export type DatafeedErrorCallback = (reason: string) => void;
-export type DateFormat = keyof typeof dateFormatFunctions;
+export type DateFormat = "qq 'yy" | "qq yyyy" | "dd MMM 'yy" | "MMM 'yy" | "MMM dd, yyyy" | "MMM d, yyyy" | "MMM yyyy" | "MMM dd" | "dd MMM" | "yyyy-MM-dd" | "yy-MM-dd" | "yy/MM/dd" | "yyyy/MM/dd" | "dd-MM-yyyy" | "dd-MM-yy" | "dd/MM/yy" | "dd/MM/yyyy" | "MM/dd/yy" | "MM/dd/yyyy";
 export type DeepWriteable<T> = {
 	-readonly [P in keyof T]: DeepWriteable<T[P]>;
 };
@@ -29762,7 +30109,8 @@ export type EntityId = Nominal<string, "EntityId">;
  */
 export type FieldDescriptor = TimeFieldDescriptor | UserTimeFieldDescriptor | SeriesFieldDescriptor | StudyFieldDescriptor;
 export type FillOptions = SolidFillOptions | GradientFillOptions;
-export type FinancialPeriod = "FY" | "FQ" | "FH" | "TTM";
+export type FinancialPeriod = "FY" | "FQ" | "FH" | "TTM" | "NFY" | "NFQ" | "NFH" | "N4FQ" | "N4FY" | "N4FH" | "NTM";
+export type FinancialPeriodOrAggregated = FinancialPeriod | "AGG" | "NOAGG";
 export type FormatterName = Nominal<string, "FormatterName">;
 export type GetMarksCallback<T> = (marks: T[]) => void;
 export type GetNewsFunction = (symbol: string, callback: (response: GetNewsResponse) => void) => void;
@@ -29846,7 +30194,7 @@ export type LayoutSizes = Record<LayoutType, LayoutSizesState>;
 export type LayoutSizesState = SubLayoutSizesState[];
 export type LayoutType = SingleChartLayoutType | MultipleChartsLayoutType;
 export type LegendMode = "horizontal" | "vertical";
-export type LibrarySessionId = "regular" | "extended" | "premarket" | "postmarket";
+export type LibrarySessionId = "regular" | "extended" | "premarket" | "postmarket" | "24h" | "night";
 /**
  * Plot Style. Used for `plottype` properties within [Indicator overrides](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/indicator-overrides).
  */
@@ -29860,6 +30208,7 @@ export type LineToolsAndGroupsLoadRequestType = "allLineTools" | "lineToolsWitho
 export type MarkConstColors = "red" | "green" | "blue" | "yellow";
 export type MarkupText = (string | HyperlinkInfo)[];
 export type MultipleChartsLayoutType = "2h" | "2v" | "3h" | "3v" | "3s" | "3r" | "2-1" | "1-2" | "4" | "4v" | "4h" | "4s" | "4s-l" | "1-3" | "3-1" | "2-2-l" | "2-2-r" | "2-2" | "1-4" | "5h" | "5v" | "5s" | "5s-l" | "2-3" | "3-2" | "4-1" | "2-3-l" | "2-3-r" | "6" | "6h" | "6v" | "6c" | "2-4" | "4-2" | "4-3" | "7h" | "7s" | "8" | "8c" | "8h" | "8v";
+export type NoticeDialogParams = Omit<DialogParams<() => void>, "callback">;
 export type ObservableCallback<T> = (value: T) => void;
 export type OmitActionId<T extends {
 	actionId: ActionId;
@@ -29934,6 +30283,11 @@ export type ResolveCallback = (symbolInfo: LibrarySymbolInfo) => void;
 export type RssNewsFeedItem = RssNewsFeedInfo | RssNewsFeedInfo[];
 export type SearchSymbolsCallback = (items: SearchSymbolResultItem[]) => void;
 export type SearchSymbolsPaginatedCallback = (items: SearchSymbolResultItem[], symbolsRemaining: number) => void;
+/**
+ * Identifier of an entity that can participate in selection — either a drawing/indicator
+ * ([EntityId]) or a drawings group ([ShapesGroupId]).
+ */
+export type SelectableItem = EntityId | ShapesGroupId;
 /** An event related to the series. Currently the only possible value for this argument is `price_scale_changed` */
 export type SeriesEventType = "price_scale_changed";
 export type SeriesFormat = "price" | "volume";
@@ -29974,6 +30328,7 @@ export type StudyMetaInfo = DeepWriteable<RawStudyMetaInformation> & {
 };
 export type StudyOhlcPlotPreferences = StudyOhlcPlotBarsStylePreferences | StudyOhlcPlotCandlesStylePreferences;
 export type StudyOverrideValueType = string | number | boolean;
+export type StudyPlotDefaultPreferences = StudyLinePlotDefaultPreferences | StudyShapesPlotDefaultPreferences | StudyCharsPlotDefaultPreferences | StudyArrowsPlotPreferences;
 export type StudyPlotDisplayMode = Nominal<number, "StudyPlotDisplayTarget"> | StudyPlotDisplayTarget;
 export type StudyPlotInfo = StudyPlotInformation;
 /**
@@ -30048,11 +30403,11 @@ export type TickerId = Nominal<string, "Ticker">;
  *
  * Examples:
  * 1. a timeframe object, `{type, value}`:
- *     * `type`: `period-back`.
- *     * `value`: valid timeframe is a number with letter D for days and M for months.
+ * * `type`: `period-back`.
+ * * `value`: valid timeframe is a number with letter D for days and M for months.
  * 2. a range object, `{type, from, to}`
- *     * `type`: `time-range`.
- *     * `from`, `to`: UNIX timestamps, UTC.
+ * * `type`: `time-range`.
+ * * `from`, `to`: UNIX timestamps, UTC.
  */
 export type TimeFrameValue = TimeFramePeriodBack | TimeFrameTimeRange;
 export type TimeScaleMarkShape = "circle" | "earningUp" | "earningDown" | "earning";
@@ -30126,7 +30481,7 @@ export type TradingTerminalFeatureset = ChartingLibraryFeatureset |
 "watchlist_import_export" | 
 /** Enables DOM widget visibility @default false */
 "dom_widget" | 
-/** Keeps Object Tree widget in the right toolbar. If the right toolbar is not enabled this feature will have no effect. @default false */
+/** Keeps object tree widget in the right toolbar. If the right toolbar is not enabled this feature will have no effect. @default false */
 "keep_object_tree_widget_in_right_toolbar" | 
 /** Show only the last price and change values in the main series legend @default false */
 "show_last_price_and_change_only_in_series_legend" | 
@@ -30145,6 +30500,16 @@ export type TradingTerminalFeatureset = ChartingLibraryFeatureset |
  * @default true
  */
 "show_symbol_logo_in_account_manager" | 
+/**
+ * Display the symbol's logo in the close position dialog. This requires that `show_symbol_logos` is enabled.
+ * @default true
+ */
+"show_symbol_logo_in_close_position_dialog" | 
+/**
+ * Display the symbol's logo in the cancel order dialog. This requires that `show_symbol_logos` is enabled.
+ * @default true
+ */
+"show_symbol_logo_in_cancel_order_dialog" | 
 /**
  * Display UI (buttons and context menu options) for creating sections within the watchlist.
  * @default true
@@ -30185,7 +30550,19 @@ export type TradingTerminalFeatureset = ChartingLibraryFeatureset |
  * Enables the DOM widget's static mode.
  * @default false
  */
-"static_dom";
+"static_dom" | 
+/**
+ * When enabled, drawings created via {@link IChartWidgetApi.createShape} or
+ * {@link IChartWidgetApi.createMultipointShape} inherit the group of the
+ * previously selected drawing or group, provided no explicit `zOrder` is
+ * passed in the call options.
+ *
+ * Toolbar-, hotkey- and paste-driven drawing creation always uses this
+ * behavior regardless of the featureset.
+ *
+ * @default false
+ */
+"keep_selected_group_on_tool_creation";
 export type VisiblePlotsSet = "ohlcv" | "ohlc" | "c" | "hlc";
 export type WatchListSymbolListAddedCallback = (listId: string, symbols: string[]) => void;
 export type WatchListSymbolListChangedCallback = (listId: string) => void;
@@ -30204,7 +30581,3 @@ export type WidgetOverrides = DrawingOverrides & {
 export as namespace TradingView;
 
 export {};
-
-declare type DeepPartial<T> = {
-	[P in keyof T]?: T[P] extends (infer U)[] ? DeepPartial<U>[] : T[P] extends readonly (infer X)[] ? readonly DeepPartial<X>[] : DeepPartial<T[P]>;
-};

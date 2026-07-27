@@ -23,6 +23,7 @@ const useTradingViewWidget = (
 ) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetInstanceRef = useRef<any>(null);
+  const datafeedRef = useRef<UDFDatafeed | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -80,6 +81,10 @@ const useTradingViewWidget = (
         try { widgetInstanceRef.current.remove(); } catch { /* silent */ }
         widgetInstanceRef.current = null;
       }
+      // Cancels polling and any in-flight request the widget can't reach itself.
+      // `destroy` is idempotent, which StrictMode's mount→cleanup→mount needs.
+      datafeedRef.current?.destroy();
+      datafeedRef.current = null;
       if (container) container.innerHTML = '';
     };
 
@@ -106,12 +111,18 @@ const useTradingViewWidget = (
                 ...(useAutosize
                   ? { autosize: true }
                   : { height: height || 600, width: '100%', autosize: false }),
+                // Runs indicator calculations off the main thread (CL v32). Set here
+                // rather than in the caller's `config` so it stays out of the
+                // JSON.stringify(config) effect dependency below.
+                workers: { enabled: true },
               };
               delete widgetConfig.container_id;
 
               if ((config as any).datafeedUrl) {
                 try {
-                  widgetConfig.datafeed = new UDFDatafeed((config as any).datafeedUrl);
+                  const datafeed = new UDFDatafeed((config as any).datafeedUrl);
+                  datafeedRef.current = datafeed;
+                  widgetConfig.datafeed = datafeed;
                 } catch (e) {
                   console.error('Failed to create UDF datafeed:', e);
                 }

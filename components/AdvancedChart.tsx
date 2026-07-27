@@ -38,6 +38,7 @@ const AdvancedChart = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const widgetRef = useRef<any>(null);
+  const datafeedRef = useRef<UDFDatafeed | null>(null);
   const chartReadyRef = useRef(false);
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -60,6 +61,9 @@ const AdvancedChart = () => {
         const TV = (window as unknown as { TradingView?: { widget?: new (c: object) => unknown } }).TradingView;
         if (!TV?.widget) throw new Error('TradingView unavailable');
 
+        const datafeed = new UDFDatafeed('/api/tradingview');
+        datafeedRef.current = datafeed;
+
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const widget: any = new TV.widget({
           symbol,
@@ -67,28 +71,43 @@ const AdvancedChart = () => {
           container: containerRef.current,
           theme,
           timezone: 'Etc/UTC',
-          datafeed: new UDFDatafeed('/api/tradingview'),
+          datafeed,
           library_path: '/charting_library/',
           autosize: true,
           fullscreen: false,
           style: chartStyle,
+          // Runs indicator calculations off the main thread (CL v32). Falls back
+          // to the main thread by itself if the worker fails to start.
+          workers: { enabled: true },
           disabled_features: [
             'use_localstorage_for_settings',
             'save_chart_properties_to_local_storage',
             'study_templates',
+          ],
+          enabled_features: [
+            'show_symbol_logos',
+            'show_symbol_logo_in_legend',
           ],
           overrides: {
             // Surface, grid and scale colours tracking the app tokens, so the
             // chart canvas blends into its card instead of showing a seam.
             ...chartingLibraryOverrides(theme),
             'mainSeriesProperties.style': chartStyle,
+            // v32 extends the bar-close countdown to daily/weekly/monthly.
+            'mainSeriesProperties.showCountdown': true,
           },
         });
         widgetRef.current = widget;
-        widget.onChartReady(() => {
-          if (!isMounted) return;
-          chartReadyRef.current = true;
-        });
+
+        // v32 deprecates the onChartReady callback in favour of a promise, but the
+        // library is reached through an untyped global, so feature-detect it.
+        const whenReady: Promise<void> = typeof widget.chartReady === 'function'
+          ? widget.chartReady()
+          : new Promise<void>((resolve) => widget.onChartReady(resolve));
+
+        whenReady
+          .then(() => { if (isMounted) chartReadyRef.current = true; })
+          .catch(() => { /* torn down before ready */ });
       })
       .catch((e) => {
         console.error('[AdvancedChart] load error:', e);
@@ -102,6 +121,9 @@ const AdvancedChart = () => {
         try { widgetRef.current.remove(); } catch { /* silent */ }
         widgetRef.current = null;
       }
+      // Cancels polling and any in-flight request the widget can't reach itself.
+      datafeedRef.current?.destroy();
+      datafeedRef.current = null;
     };
     // Recreate on explicit retry or a theme change — other control changes are
     // handled live below.

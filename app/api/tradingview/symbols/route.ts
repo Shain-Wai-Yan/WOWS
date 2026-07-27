@@ -20,6 +20,89 @@ const exchangeSessions: { [key: string]: string } = {
   'ICE': '0915-1616', 'ASX': '1000-1600', 'JSE': '0900-1700', 'DEFAULT': '24x7',
 };
 
+/**
+ * The timezone each session above is expressed in. These two maps must be kept in
+ * step: a session of '0930-1600' is meaningless without knowing it means 09:30 in
+ * New York, not UTC. The charting library uses the pair to place intraday session
+ * boundaries and to compute the bar-close countdown.
+ */
+const exchangeTimezones: { [key: string]: string } = {
+  'NASDAQ': 'America/New_York', 'NYSE': 'America/New_York', 'ARCA': 'America/New_York',
+  'AMEX': 'America/New_York', 'BATS': 'America/New_York', 'OTC': 'America/New_York',
+  'BINANCE': 'Etc/UTC', 'COINBASE': 'Etc/UTC',
+  'EURONEXT': 'Europe/Paris', 'XETRA': 'Europe/Berlin', 'FWB': 'Europe/Berlin',
+  'LSE': 'Europe/London', 'VIE': 'Europe/Vienna', 'TSE': 'Asia/Tokyo',
+  'TSX': 'America/Toronto', 'TSXV': 'America/Toronto', 'BOVESPA': 'America/Sao_Paulo',
+  'BMV': 'America/Mexico_City', 'SGX': 'Asia/Singapore', 'SSE': 'Asia/Shanghai',
+  'SZSE': 'Asia/Shanghai', 'HKEX': 'Asia/Hong_Kong', 'IDX': 'Asia/Jakarta',
+  'KRX': 'Asia/Seoul', 'TWSE': 'Asia/Taipei', 'TASE': 'Asia/Jerusalem',
+  'STO': 'Europe/Stockholm', 'OSL': 'Europe/Oslo', 'NSE': 'Asia/Kolkata',
+  'BSE': 'Asia/Kolkata', 'ATHEN': 'Europe/Athens', 'BURSA': 'Asia/Kuala_Lumpur',
+  'SET': 'Asia/Bangkok', 'SIX': 'Europe/Zurich', 'CPH': 'Europe/Copenhagen',
+  'HEL': 'Europe/Helsinki', 'ICE': 'Atlantic/Reykjavik', 'ASX': 'Australia/Sydney',
+  'JSE': 'Africa/Johannesburg', 'DEFAULT': 'Etc/UTC',
+};
+
+/**
+ * Upstream exchange names are human-readable and inconsistent — Yahoo's
+ * `price.exchangeName` yields "NASDAQ NMS - GLOBAL MARKET", "NasdaqGS", "Tokyo";
+ * Finnhub yields its own set. Both session and timezone maps above are keyed on
+ * canonical codes, so without this every lookup fell through to DEFAULT and every
+ * stock was reported as a 24x7 symbol in UTC.
+ *
+ * Ordered most-specific-first: the first substring hit wins.
+ */
+const exchangeAliases: [RegExp, string][] = [
+  [/NASDAQ|NMS|NGM|NCM|NASD/i, 'NASDAQ'],
+  [/NYSE\s*ARCA|ARCA/i, 'ARCA'],
+  [/NYSE\s*(MKT|AMERICAN)|AMEX/i, 'AMEX'],
+  [/NYSE|NEW YORK/i, 'NYSE'],
+  [/BATS|CBOE/i, 'BATS'],
+  [/OTC|PINK/i, 'OTC'],
+  [/XETRA/i, 'XETRA'],
+  [/FRANKFURT|BOERSE/i, 'FWB'],
+  [/LONDON|\bLSE\b/i, 'LSE'],
+  [/PARIS|AMSTERDAM|BRUSSELS|LISBON|MILAN|EURONEXT/i, 'EURONEXT'],
+  [/SWISS|\bSIX\b|ZURICH/i, 'SIX'],
+  [/VIENNA/i, 'VIE'],
+  [/STOCKHOLM/i, 'STO'],
+  [/COPENHAGEN/i, 'CPH'],
+  [/HELSINKI/i, 'HEL'],
+  [/OSLO/i, 'OSL'],
+  [/ATHENS/i, 'ATHEN'],
+  [/TORONTO|\bTSX\b/i, 'TSX'],
+  [/VENTURE|TSXV/i, 'TSXV'],
+  [/SAO PAULO|SAO PAOLO|BOVESPA|\bB3\b/i, 'BOVESPA'],
+  [/MEXICO/i, 'BMV'],
+  [/TOKYO/i, 'TSE'],
+  [/HONG KONG|HKEX/i, 'HKEX'],
+  [/SHANGHAI/i, 'SSE'],
+  [/SHENZHEN/i, 'SZSE'],
+  [/KOREA|\bKSE\b|KOSDAQ/i, 'KRX'],
+  [/TAIWAN/i, 'TWSE'],
+  [/SINGAPORE|\bSGX\b/i, 'SGX'],
+  [/JAKARTA|INDONESIA/i, 'IDX'],
+  [/KUALA LUMPUR|KLSE|BURSA/i, 'BURSA'],
+  [/THAIL|BANGKOK/i, 'SET'],
+  [/NATIONAL STOCK EXCHANGE|\bNSE\b/i, 'NSE'],
+  [/BOMBAY|\bBSE\b/i, 'BSE'],
+  [/TEL AVIV|TASE/i, 'TASE'],
+  [/JOHANNESBURG|\bJSE\b/i, 'JSE'],
+  [/AUSTRALIAN|\bASX\b|SYDNEY/i, 'ASX'],
+  [/BINANCE/i, 'BINANCE'],
+  [/COINBASE|\bCCC\b|CRYPTO/i, 'COINBASE'],
+];
+
+function normalizeExchange(raw: string | undefined): string {
+  if (!raw) return 'DEFAULT';
+  const trimmed = raw.trim();
+  if (exchangeSessions[trimmed.toUpperCase()]) return trimmed.toUpperCase();
+  for (const [pattern, code] of exchangeAliases) {
+    if (pattern.test(trimmed)) return code;
+  }
+  return 'DEFAULT';
+}
+
 const finnhubSuffixes: { [key: string]: string } = {
   'EURONEXT': '.PA', 'LSE': '.L', 'FWB': '.F', 'XETRA': '.DE', 'TSE': '.T',
   'SSE': '.SS', 'SZSE': '.SZ', 'HKEX': '.HK', 'ASX': '.AX', 'TSX': '.TO',
@@ -113,7 +196,10 @@ export async function GET(request: Request) {
         if (data) {
             const isCrypto = data.finnhubIndustry === 'Crypto' || 
                            (data.exchange && data.exchange.toUpperCase().includes('CRYPTO'));
-            const resolvedExchange = data.exchange || exchange || 'NASDAQ';
+            const rawExchange = data.exchange || exchange;
+            // Canonical code, so the session/timezone lookups below actually hit.
+            const exchangeKey = normalizeExchange(rawExchange);
+            const resolvedExchange = exchangeKey === 'DEFAULT' ? (rawExchange || 'NASDAQ') : exchangeKey;
             return {
                 name: data.name || symbol,
                 ticker: symbol,
@@ -121,8 +207,8 @@ export async function GET(request: Request) {
                 exchange: resolvedExchange,
                 logo: data.logo,
                 type: isCrypto ? 'crypto' : 'stock',
-                session: isCrypto ? '24x7' : (exchangeSessions[resolvedExchange] || exchangeSessions['DEFAULT']),
-                timezone: 'Etc/UTC',
+                session: isCrypto ? '24x7' : (exchangeSessions[exchangeKey] || exchangeSessions['DEFAULT']),
+                timezone: isCrypto ? 'Etc/UTC' : (exchangeTimezones[exchangeKey] || exchangeTimezones['DEFAULT']),
                 minmov: 1,
                 pricescale: 100,
                 has_intraday: true,
@@ -155,7 +241,10 @@ export async function GET(request: Request) {
             if (result && result.price) {
                 const price = result.price;
                 const isCrypto = price.quoteType === 'CRYPTOCURRENCY';
-                const resolvedExchange = price.exchangeName || exchange || 'NASDAQ';
+                const rawExchange = price.exchangeName || exchange;
+                // Canonical code, so the session/timezone lookups below actually hit.
+                const exchangeKey = normalizeExchange(rawExchange);
+                const resolvedExchange = exchangeKey === 'DEFAULT' ? (rawExchange || 'NASDAQ') : exchangeKey;
                 const priceValue = price.regularMarketPrice?.raw;
 
                 return {
@@ -164,8 +253,8 @@ export async function GET(request: Request) {
                     description: price.longName || symbol,
                     exchange: resolvedExchange,
                     type: isCrypto ? 'crypto' : 'stock',
-                    session: isCrypto ? '24x7' : (exchangeSessions[resolvedExchange] || exchangeSessions['DEFAULT']),
-                    timezone: 'Etc/UTC',
+                    session: isCrypto ? '24x7' : (exchangeSessions[exchangeKey] || exchangeSessions['DEFAULT']),
+                    timezone: isCrypto ? 'Etc/UTC' : (exchangeTimezones[exchangeKey] || exchangeTimezones['DEFAULT']),
                     minmov: 1,
                     pricescale: guessPriceScale(priceValue),
                     has_intraday: true,

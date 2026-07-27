@@ -211,6 +211,17 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
   const query = (searchParams.get('query') || '').trim();
   const limit = Math.min(parseInt(searchParams.get('limit') || '30', 10), 100);
 
+  // The charting library passes these when the user narrows the search dialog.
+  // Applied after the cache read so the cache stays keyed on `query` alone.
+  const exchangeFilter = (searchParams.get('exchange') || '').trim().toUpperCase();
+  const typeFilter = (searchParams.get('type') || '').trim().toLowerCase();
+  const applyFilters = (rows: SearchResult[]): SearchResult[] =>
+    (!exchangeFilter && !typeFilter)
+      ? rows
+      : rows.filter((r) =>
+          (!exchangeFilter || r.exchange.toUpperCase() === exchangeFilter) &&
+          (!typeFilter || r.type.toLowerCase() === typeFilter));
+
   if (!query || query.length < 1) {
     return NextResponse.json([]);
   }
@@ -220,8 +231,9 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
 
   if (cachedEntry && Date.now() - cachedEntry.timestamp < CACHE_TTL) {
     console.log(`[Search] 💾 CACHE HIT: "${query}"`);
-    return NextResponse.json(cachedEntry.data.slice(0, limit), {
-      headers: { 'X-Cache': 'HIT', 'X-Total': cachedEntry.data.length.toString() },
+    const filtered = applyFilters(cachedEntry.data);
+    return NextResponse.json(filtered.slice(0, limit), {
+      headers: { 'X-Cache': 'HIT', 'X-Total': filtered.length.toString() },
     });
   }
 
@@ -252,10 +264,12 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
     console.log(`[Search] ⚠️ No results found for: "${query}"`);
   }
 
-  return NextResponse.json(dedupedResults.slice(0, limit), {
+  const filteredResults = applyFilters(dedupedResults);
+
+  return NextResponse.json(filteredResults.slice(0, limit), {
     headers: {
       'X-Cache': 'MISS',
-      'X-Results': dedupedResults.length.toString(),
+      'X-Results': filteredResults.length.toString(),
       'X-Limit': limit.toString(),
     },
   });

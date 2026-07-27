@@ -47,6 +47,7 @@ const AdvancedStockChart = ({
 }: AdvancedStockChartProps) => {
   const containerRef   = useRef<HTMLDivElement>(null);
   const widgetRef      = useRef<any>(null);
+  const datafeedRef    = useRef<UDFDatafeed | null>(null);
   const chartReadyRef  = useRef<boolean>(false);
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -104,6 +105,7 @@ const AdvancedStockChart = ({
         }
 
         const datafeed = new UDFDatafeed("/api/tradingview");
+        datafeedRef.current = datafeed;
 
         // When height prop is omitted we let autosize fill the CSS container
         const useAutosize = height === undefined;
@@ -125,6 +127,10 @@ const AdvancedStockChart = ({
           autosize: useAutosize,
           ...(useAutosize ? {} : { width: "100%", height }),
 
+          // Runs indicator calculations off the main thread (CL v32). Falls back
+          // to the main thread by itself if the worker fails to start.
+          workers: { enabled: true },
+
           disabled_features: [
             "use_localstorage_for_settings",
             "header_saveload",
@@ -134,9 +140,17 @@ const AdvancedStockChart = ({
             ...(compact ? COMPACT_DISABLED_FEATURES : []),
           ],
 
+          enabled_features: [
+            "show_symbol_logos",
+            "show_symbol_logo_in_legend",
+          ],
+
           overrides: {
             ...chartingLibraryOverrides(theme),
             "mainSeriesProperties.style": style,
+            // v32 extends the bar-close countdown to daily/weekly/monthly. Note
+            // `header_settings` is disabled here, so this can't be toggled off in-app.
+            "mainSeriesProperties.showCountdown": true,
             // No `mainSeriesProperties.priceSource`: the charting library rejects
             // it with "Path ... does not exist" on every chart construction. It
             // never applied — it only logged.
@@ -146,11 +160,19 @@ const AdvancedStockChart = ({
         const widget = new (window as any).TradingView.widget(widgetConfig);
         widgetRef.current = widget;
 
-        widget.onChartReady(() => {
-          if (!isMounted) return;
-          chartReadyRef.current = true;
-          setTimeout(applyStyle, 300);
-        });
+        // v32 deprecates the onChartReady callback in favour of a promise, but the
+        // library is reached through an untyped global, so feature-detect it.
+        const whenReady: Promise<void> = typeof widget.chartReady === "function"
+          ? widget.chartReady()
+          : new Promise<void>((resolve) => widget.onChartReady(resolve));
+
+        whenReady
+          .then(() => {
+            if (!isMounted) return;
+            chartReadyRef.current = true;
+            setTimeout(applyStyle, 300);
+          })
+          .catch(() => { /* torn down before ready */ });
       } catch (e) {
         console.error("Chart init error:", e);
         if (isMounted) setFailed(true);
@@ -166,6 +188,9 @@ const AdvancedStockChart = ({
         try { widgetRef.current.remove?.(); } catch { /* silent */ }
         widgetRef.current = null;
       }
+      // Cancels polling and any in-flight request the widget can't reach itself.
+      datafeedRef.current?.destroy();
+      datafeedRef.current = null;
     };
     // `compact` is in here deliberately: crossing the sm breakpoint changes the
     // feature set, which the library only reads at construction. In practice that

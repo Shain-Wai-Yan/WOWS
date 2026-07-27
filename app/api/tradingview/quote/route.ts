@@ -11,6 +11,19 @@ import { NextResponse } from 'next/server';
  * tickers are normalized to Yahoo's `X-USD` form.
  */
 
+/** Upstream is a third party — never wait on it indefinitely. */
+const UPSTREAM_TIMEOUT_MS = 5000;
+/**
+ * Each ticker costs one upstream request, so an uncapped `?symbols=` list is an
+ * amplifier. The real callers ask for at most 10.
+ */
+const MAX_SYMBOLS_PER_REQUEST = 25;
+/**
+ * Quotes move constantly, but repeats within a few seconds can be served without
+ * another round trip. Matches the 10s server-side revalidate below.
+ */
+const QUOTE_CACHE_CONTROL = 'public, max-age=10, s-maxage=15, stale-while-revalidate=60';
+
 const CRYPTO_NAMES: Record<string, string> = {
   BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', BNB: 'BNB', XRP: 'XRP',
   ADA: 'Cardano', DOGE: 'Dogecoin', TRX: 'TRON', LINK: 'Chainlink', AVAX: 'Avalanche',
@@ -29,6 +42,7 @@ async function fetchQuote(ticker: string) {
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0' },
       next: { revalidate: 10 },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
     if (!res.ok) return null;
 
@@ -76,18 +90,28 @@ export async function GET(request: Request) {
     return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
   }
 
-  const tickers = raw.split(',').map((s) => s.trim()).filter(Boolean).map(toYahooTicker);
+  // Dedupe before fanning out: each ticker is one upstream request, and the cap
+  // keeps a long `?symbols=` list from turning into a request amplifier.
+  const tickers = [...new Set(
+    raw.split(',').map((s) => s.trim()).filter(Boolean).map(toYahooTicker),
+  )].slice(0, MAX_SYMBOLS_PER_REQUEST);
+
+  if (tickers.length === 0) {
+    return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
+  }
 
   const quotes = await Promise.all(tickers.map(fetchQuote));
 
   // Plural form → array (skip any that failed). Singular → single object.
   if (multi && !single) {
-    return NextResponse.json(quotes.filter(Boolean));
+    return NextResponse.json(quotes.filter(Boolean), {
+      headers: { 'Cache-Control': QUOTE_CACHE_CONTROL },
+    });
   }
 
   const quote = quotes[0];
   if (!quote) {
     return NextResponse.json({ s: 'error', errmsg: 'Symbol not found' }, { status: 404 });
   }
-  return NextResponse.json(quote);
+  return NextResponse.json(quote, { headers: { 'Cache-Control': QUOTE_CACHE_CONTROL } });
 }

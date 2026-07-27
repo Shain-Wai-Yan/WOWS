@@ -6,12 +6,15 @@ import {
   normalizeExchange,
   sessionFromTradingPeriod,
 } from '@/lib/exchange-metadata';
+import { TtlCache } from '@/lib/route-cache';
 
 const CACHE_TTL = 1 * 60 * 60 * 1000;
 // Symbol metadata is stable — let the browser/CDN cache it so resolveSymbol
 // (which runs before the first candle request) isn't a fresh round-trip.
 const SYMBOL_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
-const symbolCache = new Map<string, { data: any; timestamp: number }>();
+// Bounded: one entry per distinct symbol ever requested would otherwise persist
+// for the life of the server instance.
+const symbolCache = new TtlCache<any>(500, CACHE_TTL);
 
 const finnhubSuffixes: { [key: string]: string } = {
   'EURONEXT': '.PA', 'LSE': '.L', 'FWB': '.F', 'XETRA': '.DE', 'TSE': '.T',
@@ -40,10 +43,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
   }
 
-  const cachedEntry = symbolCache.get(symbol);
-  if (cachedEntry && (Date.now() - cachedEntry.timestamp < CACHE_TTL)) {
+  const cached = symbolCache.get(symbol);
+  if (cached) {
     console.log(`[Symbols] ✓ Cache HIT: ${symbol}`);
-    return NextResponse.json(cachedEntry.data, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
+    return NextResponse.json(cached, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
   }
   console.log(`[Symbols] Resolving: ${symbol}`);
 
@@ -216,7 +219,7 @@ export async function GET(request: Request) {
     };
   }
 
-  symbolCache.set(symbol, { data: symbolInfo, timestamp: Date.now() });
+  symbolCache.set(symbol, symbolInfo);
   console.log(`[Symbols] ✓ Cached: ${symbol}`);
 
   return NextResponse.json(symbolInfo, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });

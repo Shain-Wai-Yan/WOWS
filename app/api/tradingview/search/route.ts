@@ -1,9 +1,14 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub/Yahoo search JSON */
 import { NextResponse } from 'next/server';
+import { TtlCache } from '@/lib/route-cache';
 
 const CACHE_TTL = 5 * 60 * 1000;
 const SEARCH_TIMEOUT = 6000;
-const searchCache = new Map<string, { data: any[]; timestamp: number }>();
+// Bounded: every distinct query typed would otherwise persist for the life of
+// the server instance, and search terms are unbounded user input.
+const searchCache = new TtlCache<SearchResult[]>(300, CACHE_TTL);
+// Symbol listings barely move. Without this every keystroke was a full round
+// trip even when the server already had the answer.
+const SEARCH_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
 
 const supportedExchanges = new Set([
   'NASDAQ', 'NYSE', 'ARCA', 'AMEX', 'BATS', 'OTC', 'OTCQX', 'OTCQB', 'PINK',
@@ -21,16 +26,6 @@ const exchangeMappings: { [key: string]: string } = {
   'HKG': 'HKEX', 'SHH': 'SSE', 'SHZ': 'SZSE', 'BOM': 'BSE', 'NSE': 'NSE',
   'TYO': 'TSE', 'KRX': 'KRX', 'TWO': 'TWSE', 'IDX': 'IDX', 'BKK': 'SET',
   'AUS': 'ASX', 'JOH': 'JSE', 'TLV': 'TASE', 'ATH': 'ATHEN', 'VIE': 'VIE',
-};
-
-const finnhubSuffixes: { [key: string]: string } = {
-  'EURONEXT': '.PA', 'LSE': '.L', 'FWB': '.F', 'XETRA': '.DE', 'TSE': '.T',
-  'SSE': '.SS', 'SZSE': '.SZ', 'HKEX': '.HK', 'ASX': '.AX', 'TSX': '.TO',
-  'TSXV': '.V', 'SIX': '.SW', 'OSL': '.OL', 'BME': '.MC', 'NSE': '.NS',
-  'BSE': '.BO', 'KRX': '.KS', 'JSE': '.JO', 'BOVESPA': '.SA', 'BMV': '.MX',
-  'TWSE': '.TW', 'VIE': '.VI', 'SGX': '.SI', 'BURSA': '.KL', 'SET': '.BK',
-  'ATHEN': '.EL', 'TASE': '.TA', 'STO': '.ST', 'CPH': '.CO', 'HEL': '.HE',
-  'ICE': '.IC',
 };
 
 const cryptoPatterns = /^(BTC|ETH|ADA|SOL|XRP|DOGE|SHIB|MATIC|LINK|AVAX|DOT|ATOM|NEAR|FTX|CRO|LUNA|USDT|USDC|BUSD|DAI|WETH)/i;
@@ -227,13 +222,17 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
   }
 
   const cacheKey = query.toUpperCase();
-  const cachedEntry = searchCache.get(cacheKey);
+  const cached = searchCache.get(cacheKey);
 
-  if (cachedEntry && Date.now() - cachedEntry.timestamp < CACHE_TTL) {
+  if (cached) {
     console.log(`[Search] 💾 CACHE HIT: "${query}"`);
-    const filtered = applyFilters(cachedEntry.data);
+    const filtered = applyFilters(cached);
     return NextResponse.json(filtered.slice(0, limit), {
-      headers: { 'X-Cache': 'HIT', 'X-Total': filtered.length.toString() },
+      headers: {
+        'Cache-Control': SEARCH_CACHE_CONTROL,
+        'X-Cache': 'HIT',
+        'X-Total': filtered.length.toString(),
+      },
     });
   }
 
@@ -259,7 +258,7 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
 
   if (dedupedResults.length > 0) {
     console.log(`[Search] ✅ Final: ${dedupedResults.length} unique, ranked results`);
-    searchCache.set(cacheKey, { data: dedupedResults, timestamp: Date.now() });
+    searchCache.set(cacheKey, dedupedResults);
   } else {
     console.log(`[Search] ⚠️ No results found for: "${query}"`);
   }
@@ -268,6 +267,7 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
 
   return NextResponse.json(filteredResults.slice(0, limit), {
     headers: {
+      'Cache-Control': SEARCH_CACHE_CONTROL,
       'X-Cache': 'MISS',
       'X-Results': filteredResults.length.toString(),
       'X-Limit': limit.toString(),

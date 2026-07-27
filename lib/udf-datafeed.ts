@@ -417,7 +417,8 @@ export class UDFDatafeed {
     this.onVisibility = () => {
       if (document.hidden) return;
       // Catch up immediately rather than waiting out the rest of the 60s tick.
-      for (const uid of Array.from(this.subscriptions.keys())) this.pollSubscription(uid);
+      // Throttled, so flipping between tabs can't turn into a request burst.
+      for (const uid of Array.from(this.subscriptions.keys())) this.pollSubscription(uid, true);
     };
     document.addEventListener('visibilitychange', this.onVisibility);
   }
@@ -428,32 +429,50 @@ export class UDFDatafeed {
     this.onVisibility = null;
   }
 
-  private pollSubscription(uid: string) {
+  /**
+   * @param throttled Only for polls triggered by the tab regaining focus. The
+   *   scheduled poll must never be throttled: POLL_INTERVAL_MS is the interval,
+   *   and gating it on a separate floor would silently stop polling altogether
+   *   if that interval were ever set below the floor.
+   */
+  private pollSubscription(uid: string, throttled = false) {
     const sub = this.subscriptions.get(uid);
     if (!sub || this.destroyed) return;
 
     // Don't burn free-API quota while the tab is in the background.
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (Date.now() - sub.lastPollAt < MIN_REFRESH_GAP_MS) return;
-    sub.lastPollAt = Date.now();
+    if (throttled && Date.now() - sub.lastPollAt < MIN_REFRESH_GAP_MS) return;
 
-    sub.controller?.abort();
+    // A poll is already in flight. Let it finish rather than cancelling and
+    // starting over — on a slow connection, restarting every tick would mean
+    // never completing a request at all.
+    if (sub.controller) return;
+
+    sub.lastPollAt = Date.now();
     const controller = new AbortController();
     sub.controller = controller;
 
     const to = Math.floor(Date.now() / 1000);
     const from = to - sub.lookback;
 
+    const release = () => {
+      // Clear the in-flight marker, but only if it is still ours — a later poll
+      // may already own the slot. Without this the guard above would latch and
+      // polling would stop after the first request.
+      if (sub.controller === controller) sub.controller = null;
+    };
+
     fetch(this.historyUrl(sub.apiSymbol, sub.resolution, from, to), { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
+        release();
         // The subscription may have been torn down (or replaced) mid-flight.
         if (this.subscriptions.get(uid) !== sub || this.destroyed) return;
         if (data?.s === 'ok' && Array.isArray(data.t) && data.t.length > 0) {
           this.handlePulse(uid, this.mapBars(data));
         }
       })
-      .catch(() => { /* aborted or network blip — the next tick retries */ });
+      .catch(() => { release(); /* aborted or network blip — the next tick retries */ });
   }
 
   subscribeBars = (

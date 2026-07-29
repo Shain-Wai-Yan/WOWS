@@ -1,6 +1,31 @@
 import type { NextConfig } from "next";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { BUNDLES_DIR, findLibraryBundle } from "./lib/charting-library-manifest.ts";
+
+/**
+ * The charting library's main bundle, resolved by its content hash at build time.
+ *
+ * Resolved here rather than at request time on purpose: `public/` is uploaded to
+ * the CDN and is not guaranteed to exist inside a serverless function's
+ * filesystem, so reading it per request would work locally and return nothing in
+ * production. See lib/charting-library-manifest.ts for why the hash is never
+ * hard-coded.
+ */
+function resolveLibraryBundle(): string {
+  try {
+    return findLibraryBundle(readdirSync(join(__dirname, ...BUNDLES_DIR)));
+  } catch {
+    // No charting library checked out (a fresh clone, CI without the private
+    // repo). The preload is skipped and the chart still works.
+    return "";
+  }
+}
 
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_CL_LIBRARY_BUNDLE: resolveLibraryBundle(),
+  },
   // Pin the workspace root to this project so Turbopack resolves node_modules
   // (tailwindcss, etc.) here and never from the parent folder.
   turbopack: {
@@ -23,6 +48,25 @@ const nextConfig: NextConfig = {
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 60,
     dangerouslyAllowSVG: true,
+  },
+  async headers() {
+    return [
+      {
+        // Files under bundles/ carry a content hash in the filename
+        // (library.9fddf5dcc….js), so a given URL can never change meaning and
+        // is safe to cache forever. Next serves public/ as `max-age=0,
+        // must-revalidate` by default, which put a revalidation round trip for
+        // 2.1MB in front of the chart on every single reload.
+        //
+        // Deliberately scoped to bundles/ — charting_library.standalone.js has
+        // no hash in its name, so it must keep revalidating or a library
+        // upgrade would never reach a returning visitor.
+        source: '/charting_library/bundles/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
+      },
+    ];
   },
 };
 

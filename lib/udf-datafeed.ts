@@ -16,7 +16,9 @@
  */
 
 import { chartMetrics } from './chart-metrics.ts';
+import { DATAFEED_CONFIG } from './datafeed-config.ts';
 
+/** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
 /** Gentle on free APIs. The library's own default is 10s. */
 const POLL_INTERVAL_MS = 60_000;
@@ -25,7 +27,51 @@ const MIN_REFRESH_GAP_MS = 30_000;
 /** A cache reset refetches all history — rate-limit it hard. */
 const RESET_COOLDOWN_MS = 5 * 60_000;
 
+/**
+ * How long a loaded series is reused for a fresh first-data request (a symbol
+ * switch, a resolution change). Matched to the poll interval: within one tick
+ * the newest bar cannot have changed in a way the realtime path won't deliver.
+ */
+const SERIES_TTL_MS = POLL_INTERVAL_MS;
+
+/**
+ * History request URLs are snapped to this many seconds so that everyone loading
+ * the same symbol in the same minute produces a byte-identical URL, which a
+ * shared cache can actually serve. Unsnapped, `to` is derived from the viewport
+ * and is effectively unique per user, so the hit rate is ~0%.
+ */
+const CANONICAL_BUCKET_SECONDS = 60;
+
 const DAY_SECONDS = 24 * 3600;
+const YEAR_SECONDS = 365 * DAY_SECONDS;
+
+/**
+ * One loaded series: every bar we hold for a (symbol, resolution), ascending.
+ *
+ * The library pages backwards in small windows, and each page used to be its own
+ * network request. Upstream latency turns out to be per-request rather than
+ * per-byte — 60 years of daily bars costs the same as one month — so a series is
+ * fetched once at full width and every later page is a slice of `bars`.
+ */
+interface Series {
+  bars: any[];
+  /** Earliest time (seconds) that has actually been requested upstream. */
+  coveredFrom: number;
+  /** True once the provider is known to have nothing older. */
+  complete: boolean;
+  fetchedAt: number;
+}
+
+/**
+ * Outcome of loading a series. Modelled as a value rather than as callbacks so a
+ * single in-flight request can be shared between the prefetch and the library's
+ * own request, and each caller can react to it in its own way.
+ */
+type SeriesLoad =
+  | { kind: 'series'; series: Series }
+  | { kind: 'noData'; nextTime?: number }
+  | { kind: 'error'; reason: string }
+  | { kind: 'aborted' };
 
 interface Subscription {
   symbolInfo: any;
@@ -45,8 +91,24 @@ interface Subscription {
 export class UDFDatafeed {
   private baseUrl: string;
   private symbolCache: Map<string, any> = new Map();
-  private historyCache: Map<string, any[]> = new Map();
+  private seriesCache: Map<string, Series> = new Map();
   private subscriptions: Map<string, Subscription> = new Map();
+
+  /** In-flight loads, so a prefetch and the library's own request share one. */
+  private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
+  private pendingSymbols: Map<string, Promise<any>> = new Map();
+
+  /**
+   * Newest bar time (ms) handed to the chart by the realtime path, per series.
+   *
+   * Realtime bars reach the library directly through the subscription callback,
+   * which never touches `seriesCache` — so after a few ticks the library holds
+   * bars newer than anything the cached series knows about. Serving that stale
+   * series to a later first-data request makes the library reject the response
+   * as an overlapping-but-not-current range, retry, and get the same answer
+   * again, forever. This is the high-water mark that prevents it.
+   */
+  private realtimeTip: Map<string, number> = new Map();
 
   private destroyed = false;
   private searchController: AbortController | null = null;
@@ -102,14 +164,18 @@ export class UDFDatafeed {
     return out;
   }
 
+  private seriesKey(apiSymbol: string, resolution: string): string {
+    return `${apiSymbol}-${resolution}`;
+  }
+
   /** Bounded LRU. Map preserves insertion order, so the first key is the oldest. */
-  private cacheHistory(key: string, bars: any[]) {
-    if (this.historyCache.has(key)) this.historyCache.delete(key);
-    this.historyCache.set(key, bars);
-    while (this.historyCache.size > MAX_HISTORY_CACHE_ENTRIES) {
-      const oldest = this.historyCache.keys().next().value as string | undefined;
+  private storeSeries(key: string, series: Series) {
+    if (this.seriesCache.has(key)) this.seriesCache.delete(key);
+    this.seriesCache.set(key, series);
+    while (this.seriesCache.size > MAX_HISTORY_CACHE_ENTRIES) {
+      const oldest = this.seriesCache.keys().next().value as string | undefined;
       if (oldest === undefined) break;
-      this.historyCache.delete(oldest);
+      this.seriesCache.delete(oldest);
     }
     this.reportCacheSize();
   }
@@ -118,8 +184,19 @@ export class UDFDatafeed {
   private reportCacheSize() {
     if (!chartMetrics.on) return;
     let bars = 0;
-    for (const entry of this.historyCache.values()) bars += entry.length;
-    chartMetrics.setSeries(this.historyCache.size, bars);
+    for (const entry of this.seriesCache.values()) bars += entry.bars.length;
+    chartMetrics.setSeries(this.seriesCache.size, bars);
+  }
+
+  /** Index of the first bar at or after `timeMs`. Bars are always ascending. */
+  private lowerBound(bars: any[], timeMs: number): number {
+    let lo = 0, hi = bars.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (bars[mid].time < timeMs) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   }
 
   /**
@@ -152,10 +229,7 @@ export class UDFDatafeed {
   }
 
   private evictHistoryFor(apiSymbol: string, resolution: string) {
-    const prefix = `${apiSymbol}-${resolution}-`;
-    for (const key of Array.from(this.historyCache.keys())) {
-      if (key.startsWith(prefix)) this.historyCache.delete(key);
-    }
+    this.seriesCache.delete(this.seriesKey(apiSymbol, resolution));
     this.reportCacheSize();
   }
 
@@ -233,6 +307,50 @@ export class UDFDatafeed {
   }
 
   /**
+   * The widest span one upstream request can serve for this resolution.
+   *
+   * Measured against Yahoo: a request costs ~320ms whatever its width, so asking
+   * for everything up front is close to free, and it turns every later scroll-back
+   * page into a memory read. The intraday values are the provider's hard caps —
+   * ask for more and it errors rather than truncating.
+   */
+  private overfetchSeconds(resolution: string): number {
+    const upper = resolution.toUpperCase();
+    if (upper === 'M' || upper === '1M') return 60 * YEAR_SECONDS;
+    if (upper === 'W' || upper === '1W') return 40 * YEAR_SECONDS;
+    if (upper === 'D' || upper === '1D') return 60 * YEAR_SECONDS;
+
+    const minutes = parseInt(resolution, 10);
+    if (!Number.isFinite(minutes) || minutes <= 0) return 59 * DAY_SECONDS;
+    if (minutes >= 60) return 729 * DAY_SECONDS;   // hourly: capped at 730d
+    if (minutes === 1) return 7 * DAY_SECONDS;     // 1m: capped at 8d per request
+    return 59 * DAY_SECONDS;                       // 5/15/30m: capped at 60d
+  }
+
+  /**
+   * Whether one over-fetch provably reaches the start of a symbol's history.
+   *
+   * For daily and up the window (40-60 years) outruns any real listing, so
+   * whatever comes back is the whole series and paging can stop there. Intraday
+   * windows are the provider's retention limit instead, so older bars may still
+   * exist and the series has to be extended a chunk at a time.
+   */
+  private isFullHistoryWindow(resolution: string): boolean {
+    const upper = resolution.toUpperCase();
+    return upper === 'D' || upper === '1D' || upper === 'W' || upper === '1W'
+      || upper === 'M' || upper === '1M';
+  }
+
+  /**
+   * Rounds up to the next bucket so concurrent viewers share a URL. Without this
+   * `to` comes straight from the viewport and is unique per user, which is why
+   * the cache hit rate was ~0% however long the TTLs were set.
+   */
+  private snapUp(seconds: number): number {
+    return Math.ceil(seconds / CANONICAL_BUCKET_SECONDS) * CANONICAL_BUCKET_SECONDS;
+  }
+
+  /**
    * How far back a realtime poll looks. Must reliably contain at least 2 bars, since
    * `handlePulse` needs the previously-reported bar to still be in the window.
    *
@@ -254,23 +372,16 @@ export class UDFDatafeed {
   // ── Datafeed API ───────────────────────────────────────────────────────────
   // Arrow-function properties throughout: the library calls these detached.
 
+  /**
+   * Served from a constant rather than from /api/tradingview/config.
+   *
+   * The configuration is static, and the library will not resolve a symbol or
+   * request a single bar until this has called back — so fetching it put a whole
+   * network round trip at the very head of the critical path for no information.
+   * The library requires the callback to be asynchronous, not networked.
+   */
   onReady = (callback: (config: any) => void) => {
-    const signal = this.newSignal();
-    fetch(`${this.baseUrl}/config`, { signal })
-      .then((res) => res.json())
-      .then((config) => { this.settle(signal); callback(config); })
-      .catch(() => {
-        this.settle(signal);
-        if (this.destroyed) return;
-        callback({
-          supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-          supports_search: true,
-          supports_group_request: false,
-          supports_marks: false,
-          supports_time: true,
-          exchanges: [],
-        });
-      });
+    setTimeout(() => { if (!this.destroyed) callback(DATAFEED_CONFIG); }, 0);
   };
 
   searchSymbols = (userInput: string, exchange: string, symbolType: string, onResultReadyCallback: (results: any[]) => void) => {
@@ -291,19 +402,26 @@ export class UDFDatafeed {
       .catch(() => { if (!controller.signal.aborted) onResultReadyCallback([]); });
   };
 
-  resolveSymbol = (symbolName: string, onSymbolResolvedCallback: (symbolInfo: any) => void, onResolveErrorCallback: (reason: string) => void) => {
-    const decodedSymbol = decodeURIComponent(symbolName);
+  /**
+   * Resolves a symbol, sharing one request between concurrent callers.
+   *
+   * The dedupe matters because of `prefetch`: it and the library's own
+   * `resolveSymbol` ask for the same symbol at almost the same moment, and
+   * without this they would each issue a request — turning an optimisation into
+   * an extra round trip.
+   */
+  private ensureSymbol(decodedSymbol: string): Promise<any> {
+    const cached = this.symbolCache.get(decodedSymbol);
+    if (cached) return Promise.resolve(cached);
 
-    if (this.symbolCache.has(decodedSymbol)) {
-      return onSymbolResolvedCallback(this.symbolCache.get(decodedSymbol));
-    }
+    const inflight = this.pendingSymbols.get(decodedSymbol);
+    if (inflight) return inflight;
 
     const signal = this.newSignal();
-    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol)}`, { signal })
+    const request = fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol)}`, { signal })
       .then((res) => res.json())
       .then((symbolInfo) => {
         this.settle(signal);
-        if (this.destroyed) return;
 
         const exchange = symbolInfo.exchange || this.extractExchangeFromSymbol(decodedSymbol);
         const session = symbolInfo.session || '24x7';
@@ -331,53 +449,247 @@ export class UDFDatafeed {
             : {}),
         };
         this.symbolCache.set(decodedSymbol, info);
-        onSymbolResolvedCallback(info);
-      })
-      .catch(() => {
-        this.settle(signal);
-        if (!this.destroyed) onResolveErrorCallback('Symbol not found');
-      });
-  };
-
-  getBars = (symbolInfo: any, resolution: string, periodParams: any, onHistoryCallback: (bars: any[], meta: any) => void, onErrorCallback: (reason: string) => void) => {
-    const { from, to, firstDataRequest } = periodParams;
-    const apiSymbol = symbolInfo.ticker || symbolInfo.name;
-    const cacheKey = `${apiSymbol}-${resolution}-${from}-${to}`;
-
-    if (this.historyCache.has(cacheKey) && !firstDataRequest) {
-      const cachedBars = this.historyCache.get(cacheKey)!;
-      this.cacheHistory(cacheKey, cachedBars); // refresh LRU position
-      chartMetrics.markFirstBars();
-      return onHistoryCallback(cachedBars, { noData: cachedBars.length === 0 });
-    }
-
-    const signal = this.newSignal();
-    this.fetchHistory(this.historyUrl(apiSymbol, resolution, from, to), signal)
-      .then((data) => {
-        this.settle(signal);
-        if (this.destroyed) return;
-        chartMetrics.markFirstBars();
-
-        if (data?.s === 'ok' && Array.isArray(data.t)) {
-          const bars = this.mapBars(data);
-          this.cacheHistory(cacheKey, bars);
-          onHistoryCallback(bars, { noData: bars.length === 0 });
-        } else if (data?.s === 'no_data') {
-          onHistoryCallback([], {
-            noData: true,
-            ...(data.nextTime ? { nextTime: data.nextTime } : {}),
-          });
-        } else {
-          // Previously this fell through to `noData: true`, which makes the library
-          // mark end-of-data and permanently stop paging that range on a transient error.
-          onErrorCallback(data?.errmsg || 'history request failed');
-        }
+        return info;
       })
       .catch((e) => {
         this.settle(signal);
-        if (!this.destroyed && e?.name !== 'AbortError') onErrorCallback(e?.message || 'history request failed');
+        throw e;
+      })
+      .finally(() => {
+        // Only clear the slot if it is still ours; a later request may own it.
+        if (this.pendingSymbols.get(decodedSymbol) === request) {
+          this.pendingSymbols.delete(decodedSymbol);
+        }
       });
+
+    this.pendingSymbols.set(decodedSymbol, request);
+    return request;
+  }
+
+  resolveSymbol = (symbolName: string, onSymbolResolvedCallback: (symbolInfo: any) => void, onResolveErrorCallback: (reason: string) => void) => {
+    const decodedSymbol = decodeURIComponent(symbolName);
+
+    const cached = this.symbolCache.get(decodedSymbol);
+    if (cached) return onSymbolResolvedCallback(cached);
+
+    this.ensureSymbol(decodedSymbol)
+      .then((info) => { if (!this.destroyed) onSymbolResolvedCallback(info); })
+      .catch(() => { if (!this.destroyed) onResolveErrorCallback('Symbol not found'); });
   };
+
+  /**
+   * Warms the symbol and its history before the library asks for them.
+   *
+   * Called at mount, in parallel with the 2.1MB library bundle download. Both
+   * requests are then already in flight — usually already answered — by the time
+   * the library boots and calls `resolveSymbol`/`getBars`, so roughly one upstream
+   * round trip of latency disappears behind a download that had to happen anyway.
+   *
+   * Everything it starts is tracked by the normal abort bookkeeping, so a chart
+   * unmounted before the library loads (StrictMode does exactly this) cancels
+   * both requests rather than leaking them.
+   */
+  prefetch = (symbol: string, resolution: string) => {
+    if (this.destroyed || !symbol) return;
+    // Rejections are handled by whoever actually needs the data; a failed warm-up
+    // must not surface as an unhandled rejection.
+    this.ensureSymbol(symbol).catch(() => {});
+    this.ensureSeries(this.seriesKey(symbol, resolution), symbol, resolution, Infinity)
+      .catch(() => {});
+  };
+
+  /**
+   * Answers a page request out of an already-loaded series.
+   *
+   * `countBack` takes priority over `from` — the library documents it as the exact
+   * number of bars it wants ending at `to`, and honouring only `from` leaves the
+   * leftmost screenful short on resolutions where a window spans few sessions.
+   *
+   * When the window itself is empty but older bars are held, this reports
+   * `nextTime` rather than `noData` alone. That distinction is the difference
+   * between "keep paging from here" and "history ends here": a viewport parked on
+   * a weekend is empty but is emphatically not the start of history.
+   *
+   * `nextTime` is in SECONDS. The library multiplies it by 1000 itself, whatever
+   * datafeed-api.d.ts says about milliseconds.
+   */
+  private deliverSlice(series: Series, from: number, to: number, countBack: number,
+                       onHistoryCallback: (bars: any[], meta: any) => void) {
+    const fromMs = from * 1000;
+    const toMs = to * 1000;
+    const start = this.lowerBound(series.bars, fromMs);
+    const end = this.lowerBound(series.bars, toMs + 1);
+
+    let slice = series.bars.slice(start, end);
+    if (countBack > 0 && slice.length < countBack) {
+      slice = series.bars.slice(Math.max(0, end - countBack), end);
+    }
+
+    chartMetrics.markFirstBars();
+
+    if (slice.length > 0) return onHistoryCallback(slice, { noData: false });
+
+    const older = start > 0 ? series.bars[start - 1] : null;
+    return onHistoryCallback([], older
+      ? { noData: true, nextTime: Math.floor(older.time / 1000) }
+      : { noData: true });
+  }
+
+  getBars = (symbolInfo: any, resolution: string, periodParams: any, onHistoryCallback: (bars: any[], meta: any) => void, onErrorCallback: (reason: string) => void) => {
+    const { from, to, countBack = 0, firstDataRequest } = periodParams;
+    const apiSymbol = symbolInfo.ticker || symbolInfo.name;
+    const key = this.seriesKey(apiSymbol, resolution);
+    const series = this.seriesCache.get(key);
+
+    if (series) {
+      // A first-data request re-reads the right-hand edge, where the forming bar
+      // lives; a paging request never can, so it always answers from memory.
+      //
+      // "Stale" has two meanings here, and the second one is not an optimisation
+      // but a correctness requirement: if the realtime path has already handed
+      // the chart a bar newer than this series holds, replying from the series
+      // gives the library an overlapping range that stops short of what it has.
+      // It rejects that, retries, and — because a cached answer is deterministic
+      // — gets the identical response forever. Always go back to the network.
+      const tip = series.bars.length ? series.bars[series.bars.length - 1].time : -Infinity;
+      const behindRealtime = tip < (this.realtimeTip.get(key) ?? -Infinity);
+      const stale = firstDataRequest
+        && (behindRealtime || Date.now() - series.fetchedAt >= SERIES_TTL_MS);
+      if (!stale) {
+        if (from >= series.coveredFrom || series.complete) {
+          this.storeSeries(key, series); // refresh LRU position
+          return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
+        }
+        return this.extendSeries(key, series, apiSymbol, resolution, from, to, countBack,
+                                 onHistoryCallback, onErrorCallback);
+      }
+    }
+
+    this.loadSeries(key, apiSymbol, resolution, from, to, countBack,
+                    onHistoryCallback, onErrorCallback);
+  };
+
+  /**
+   * First load of a series: fetch the widest window the provider will serve in one
+   * request, not the narrow window the library asked for. Costs the same upstream
+   * and makes every later page free.
+   *
+   * Deduped by key so that `prefetch` and the library's own first `getBars` — which
+   * arrive within a few hundred milliseconds of each other — share one request
+   * rather than each issuing their own.
+   */
+  private ensureSeries(key: string, apiSymbol: string, resolution: string,
+                       from: number): Promise<SeriesLoad> {
+    const inflight = this.pendingSeries.get(key);
+    if (inflight) return inflight;
+
+    const windowTo = this.snapUp(Math.floor(Date.now() / 1000));
+    // Clamped at the epoch: 60 years back from today is 1966, and a negative
+    // `from` would travel through the cache key and out to the provider as a
+    // negative Unix timestamp. No free provider serves pre-1970 daily bars, so
+    // this costs nothing and keeps every downstream consumer on safe values.
+    const windowFrom = Math.max(0, Math.min(from, windowTo - this.overfetchSeconds(resolution)));
+    const signal = this.newSignal();
+
+    const request: Promise<SeriesLoad> = this.fetchHistory(
+      this.historyUrl(apiSymbol, resolution, windowFrom, windowTo), signal,
+    )
+      .then((data): SeriesLoad => {
+        this.settle(signal);
+
+        if (data?.s === 'ok' && Array.isArray(data.t)) {
+          const series: Series = {
+            bars: this.mapBars(data),
+            coveredFrom: windowFrom,
+            // Daily and up: the window outran any real listing, so this is all of it.
+            complete: this.isFullHistoryWindow(resolution),
+            fetchedAt: Date.now(),
+          };
+          this.storeSeries(key, series);
+          return { kind: 'series', series };
+        }
+        if (data?.s === 'no_data') return { kind: 'noData', nextTime: data.nextTime };
+        // Not `noData` — that makes the library mark end-of-data and stop paging
+        // this range permanently on what may be a transient failure.
+        return { kind: 'error', reason: data?.errmsg || 'history request failed' };
+      })
+      .catch((e): SeriesLoad => {
+        this.settle(signal);
+        if (e?.name === 'AbortError') return { kind: 'aborted' };
+        return { kind: 'error', reason: e?.message || 'history request failed' };
+      })
+      .finally(() => {
+        // Only clear the slot if it is still ours; a later load may own it.
+        if (this.pendingSeries.get(key) === request) this.pendingSeries.delete(key);
+      });
+
+    this.pendingSeries.set(key, request);
+    return request;
+  }
+
+  private loadSeries(key: string, apiSymbol: string, resolution: string,
+                     from: number, to: number, countBack: number,
+                     onHistoryCallback: (bars: any[], meta: any) => void,
+                     onErrorCallback: (reason: string) => void) {
+    this.ensureSeries(key, apiSymbol, resolution, from).then((result) => {
+      if (this.destroyed || result.kind === 'aborted') return;
+
+      if (result.kind === 'series') {
+        return this.deliverSlice(result.series, from, to, countBack, onHistoryCallback);
+      }
+      chartMetrics.markFirstBars();
+      if (result.kind === 'noData') {
+        return onHistoryCallback([], {
+          noData: true,
+          ...(result.nextTime ? { nextTime: result.nextTime } : {}),
+        });
+      }
+      onErrorCallback(result.reason);
+    });
+  }
+
+  /**
+   * Intraday only. Daily and up are complete after one load, but intraday windows
+   * are the provider's retention limit, so paging past the loaded range means
+   * fetching another chunk and prepending it.
+   */
+  private extendSeries(key: string, series: Series, apiSymbol: string, resolution: string,
+                       from: number, to: number, countBack: number,
+                       onHistoryCallback: (bars: any[], meta: any) => void,
+                       onErrorCallback: (reason: string) => void) {
+    const chunkTo = series.coveredFrom;
+    const chunkFrom = Math.max(0, Math.min(from, chunkTo - this.overfetchSeconds(resolution)));
+    const signal = this.newSignal();
+
+    this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
+      .then((data) => {
+        this.settle(signal);
+        if (this.destroyed) return;
+
+        const older = data?.s === 'ok' && Array.isArray(data.t) ? this.mapBars(data) : [];
+        const extended: Series = {
+          // Guard the seam: a provider that returns an inclusive boundary bar would
+          // otherwise duplicate it, and the library draws duplicate times badly.
+          bars: older.length > 0
+            ? older.filter((b) => b.time < (series.bars[0]?.time ?? Infinity)).concat(series.bars)
+            : series.bars,
+          coveredFrom: chunkFrom,
+          // Nothing older came back at the retention edge — stop asking.
+          complete: older.length === 0,
+          fetchedAt: series.fetchedAt,
+        };
+        this.storeSeries(key, extended);
+        this.deliverSlice(extended, from, to, countBack, onHistoryCallback);
+      })
+      .catch((e) => {
+        this.settle(signal);
+        if (this.destroyed || e?.name === 'AbortError') return;
+        // The already-loaded bars are still valid; serve them rather than failing
+        // the whole pan on one bad chunk.
+        if (series.bars.length > 0) return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
+        onErrorCallback(e?.message || 'history request failed');
+      });
+  }
 
   /**
    * Called once per chart session; the library keeps the result as a fixed clock
@@ -414,6 +726,20 @@ export class UDFDatafeed {
    *     was already emitted, it asks the library to reset its cache rather than
    *     emitting a run with a hole in it.
    */
+  /**
+   * The single place realtime bars reach the chart.
+   *
+   * Records the high-water mark as well as emitting, because these bars go
+   * straight to the library and never enter `seriesCache` — so without this the
+   * cached series silently falls behind what the chart already holds.
+   */
+  private emit(sub: Subscription, bar: any) {
+    const key = this.seriesKey(sub.apiSymbol, sub.resolution);
+    const tip = this.realtimeTip.get(key) ?? -Infinity;
+    if (bar.time > tip) this.realtimeTip.set(key, bar.time);
+    sub.listener(bar);
+  }
+
   private handlePulse(uid: string, bars: any[]) {
     const sub = this.subscriptions.get(uid);
     if (!sub || bars.length === 0) return;
@@ -426,12 +752,12 @@ export class UDFDatafeed {
 
     if (prevTime === null) {
       sub.lastBarTime = lastBar.time;
-      sub.listener(lastBar);
+      this.emit(sub, lastBar);
       return;
     }
 
     if (lastBar.time === prevTime) {
-      sub.listener(lastBar); // same bar, still forming
+      this.emit(sub, lastBar); // same bar, still forming
       return;
     }
 
@@ -447,15 +773,18 @@ export class UDFDatafeed {
         sub.lastResetAt = now;
         this.evictHistoryFor(sub.apiSymbol, sub.resolution);
         sub.lastBarTime = null;   // re-seed from the refetched history
+        // The library drops its own bars on a reset, so the high-water mark it
+        // was guarding against no longer exists.
+        this.realtimeTip.delete(this.seriesKey(sub.apiSymbol, sub.resolution));
         sub.onResetCacheNeeded(); // library re-requests with firstDataRequest: true
         return;
       }
       sub.lastBarTime = lastBar.time;
-      sub.listener(lastBar);
+      this.emit(sub, lastBar);
       return;
     }
 
-    for (let i = startIdx; i < bars.length; i++) sub.listener(bars[i]);
+    for (let i = startIdx; i < bars.length; i++) this.emit(sub, bars[i]);
     sub.lastBarTime = lastBar.time;
   }
 
@@ -499,7 +828,10 @@ export class UDFDatafeed {
     const controller = new AbortController();
     sub.controller = controller;
 
-    const to = Math.floor(Date.now() / 1000);
+    // Snapped for the same reason history requests are: several viewers polling
+    // the same symbol in the same minute should share one cacheable URL rather
+    // than each minting a unique one.
+    const to = this.snapUp(Math.floor(Date.now() / 1000));
     const from = to - sub.lookback;
 
     const release = () => {
@@ -572,7 +904,12 @@ export class UDFDatafeed {
     for (const controller of this.pending) controller.abort();
     this.pending.clear();
     this.teardownVisibilityListener();
-    this.historyCache.clear();
+    this.seriesCache.clear();
+    // The requests themselves are already aborted above; drop the promise slots
+    // so a rebuilt datafeed cannot inherit a settled load from the old one.
+    this.pendingSeries.clear();
+    this.pendingSymbols.clear();
+    this.realtimeTip.clear();
     this.symbolCache.clear();
   };
 }

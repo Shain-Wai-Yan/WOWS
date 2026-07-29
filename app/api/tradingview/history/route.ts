@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from external market-data APIs */
 import { NextResponse } from 'next/server';
+import { chunkSpans, isOneMinute, MAX_PARALLEL_CHUNKS } from '@/lib/history-chunks';
 
 /**
  * ============================================================================
  * PRODUCTION-GRADE HISTORY ENDPOINT (V5 - FIXED)
  * ============================================================================
  * Enterprise-ready candlestick data with:
- * - 5-tier intelligent waterfall (Binance → Polygon → Finnhub → Yahoo → Fallback)
+ * - Provider waterfall (crypto: Binance → Yahoo; stocks: Yahoo → Polygon)
  * - Per-provider specialized normalization
  * - Sliding window in-memory cache (TTL + LRU)
  * - Automatic data validation & deduplication
@@ -31,10 +32,15 @@ const isHistoricalRange = (to: number): boolean =>
   to < Math.floor(Date.now() / 1000) - RECENT_SECONDS;
 
 // Cache-Control for Vercel's edge CDN (s-maxage) + the browser (max-age).
+// The datafeed snaps request windows to 60s buckets so concurrent viewers share
+// a URL. s-maxage must reach at least that far or the shared entry expires before
+// the URL rotates and the sharing buys nothing; stale-while-revalidate then lets
+// the edge answer instantly while it refreshes behind the request. Staleness on
+// the forming bar is invisible — the realtime poll refreshes it on its own cycle.
 const cacheControlFor = (to: number): string =>
   isHistoricalRange(to)
     ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800'
-    : 'public, max-age=15, s-maxage=30, stale-while-revalidate=60';
+    : 'public, max-age=15, s-maxage=60, stale-while-revalidate=300';
 
 interface CacheEntry {
   data: HistoryResponse;
@@ -116,7 +122,6 @@ function pruneCache(): void {
 interface ResolutionMaps {
   poly: string;
   polyMult: number;
-  finnhub: string;
   binance: string;
   yahoo: string;
 }
@@ -124,20 +129,20 @@ interface ResolutionMaps {
 function mapResolution(res: string): ResolutionMaps {
   const upper = res.toUpperCase();
 
-  if (upper === '1D' || upper === 'D') return { poly: 'day', polyMult: 1, finnhub: 'D', binance: '1d', yahoo: '1d' };
-  if (upper === '1W' || upper === 'W') return { poly: 'week', polyMult: 1, finnhub: 'W', binance: '1w', yahoo: '1wk' };
-  if (upper === '1M' || upper === 'M') return { poly: 'month', polyMult: 1, finnhub: 'M', binance: '1M', yahoo: '1mo' };
+  if (upper === '1D' || upper === 'D') return { poly: 'day', polyMult: 1, binance: '1d', yahoo: '1d' };
+  if (upper === '1W' || upper === 'W') return { poly: 'week', polyMult: 1, binance: '1w', yahoo: '1wk' };
+  if (upper === '1M' || upper === 'M') return { poly: 'month', polyMult: 1, binance: '1M', yahoo: '1mo' };
 
   const n = parseInt(res, 10);
   if (!isNaN(n) && n > 0) {
     if (n >= 60) {
       const hours = n / 60;
-      return { poly: 'hour', polyMult: hours, finnhub: '60', binance: `${hours}h`, yahoo: '60m' };
+      return { poly: 'hour', polyMult: hours, binance: `${hours}h`, yahoo: '60m' };
     }
-    return { poly: 'minute', polyMult: n, finnhub: n.toString(), binance: `${n}m`, yahoo: `${n}m` };
+    return { poly: 'minute', polyMult: n, binance: `${n}m`, yahoo: `${n}m` };
   }
 
-  return { poly: 'day', polyMult: 1, finnhub: 'D', binance: '1d', yahoo: '1d' };
+  return { poly: 'day', polyMult: 1, binance: '1d', yahoo: '1d' };
 }
 
 // ── RESPONSE TYPES ──────────────────────────────────────────────────────
@@ -302,6 +307,45 @@ async function fetchFromBinance(
   }
 }
 
+/**
+ * Fetches a 1m window that exceeds Yahoo's 8-day-per-request cap.
+ *
+ * Without this a wider window came back completely empty and a 1m chart could
+ * not scroll past ~8 days at all — so this is a capability fix as much as a
+ * speed one. Parallel here beats sequential (1,925ms against 3,637ms for 30
+ * days), which is the opposite of every other resolution: see lib/history-chunks.ts.
+ */
+async function fetchFromYahooChunked(
+  yahooTicker: string,
+  mapped: ResolutionMaps,
+  from: number,
+  to: number
+): Promise<BarData[]> {
+  const spans = chunkSpans(from, to);
+  if (spans.length <= 1) return fetchFromYahoo(yahooTicker, mapped, from, to);
+
+  console.log(`[History] 1m window spans ${spans.length} chunks; <=${MAX_PARALLEL_CHUNKS} at a time`);
+
+  const collected: BarData[] = [];
+  for (let i = 0; i < spans.length; i += MAX_PARALLEL_CHUNKS) {
+    const batch = spans.slice(i, i + MAX_PARALLEL_CHUNKS);
+    const results = await Promise.all(
+      batch.map(([f, t]) => fetchFromYahoo(yahooTicker, mapped, f, t))
+    );
+    let empties = 0;
+    for (const bars of results) {
+      if (bars.length === 0) empties++;
+      collected.push(...bars);
+    }
+    // Spans run newest-first, so a wholly empty batch means we have reached the
+    // provider's retention limit and everything older is empty too.
+    if (empties === batch.length) break;
+  }
+
+  // normalizeBars sorts and dedupes, so the shared chunk boundaries are safe.
+  return normalizeBars(collected);
+}
+
 async function fetchFromPolygon(
   ticker: string,
   mapped: ResolutionMaps,
@@ -356,57 +400,6 @@ async function fetchFromPolygon(
   }
 }
 
-async function fetchFromFinnhub(
-  ticker: string,
-  mapped: ResolutionMaps,
-  from: number,
-  to: number,
-  apiKey: string
-): Promise<BarData[]> {
-  if (isCircuitOpen('finnhub')) {
-    console.log('[History] ⏭️ Finnhub circuit OPEN, skipping');
-    return [];
-  }
-
-  try {
-    console.log(`[History] 🔗 Waterfall #3: Trying Finnhub for ${ticker}`);
-
-    const url = `https://finnhub.io/api/v1/stock/candle?symbol=${encodeURIComponent(ticker)}&resolution=${mapped.finnhub}&from=${from}&to=${to}&token=${apiKey}`;
-
-    const res = await Promise.race([
-      fetch(url),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Finnhub timeout')), 10000)
-      ),
-    ]) as Response;
-
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const data = await res.json();
-    // 200 OK → provider healthy; `no_data`/empty is not a failure.
-    recordProviderSuccess('finnhub');
-    if (data.s !== 'ok' || !data.t?.length) {
-      console.log(`[History] ⚪ Finnhub: no data (status: ${data.s})`);
-      return [];
-    }
-
-    const bars: BarData[] = data.t.map((t: number, i: number) => ({
-      time: t,
-      open: data.o[i],
-      high: data.h[i],
-      low: data.l[i],
-      close: data.c[i],
-      volume: data.v[i] || 0,
-    }));
-
-    console.log(`[History] ✅ Finnhub: ${bars.length} bars`);
-    return normalizeBars(bars);
-  } catch (e) {
-    recordProviderFailure('finnhub');
-    console.error(`[History] ❌ Finnhub failed: ${e}`);
-    return [];
-  }
-}
 
 async function fetchFromYahoo(
   yahooTicker: string,
@@ -540,7 +533,6 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   const mapped = mapResolution(resolution);
   const POLYGON = process.env.POLYGON_API_KEY;
-  const FINNHUB = process.env.FINNHUB_API_KEY;
   const BINANCE = process.env.BINANCE_API_KEY;
 
   // Spans the whole waterfall including the no_data probe below, so the number
@@ -548,9 +540,9 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   const upstreamStart = Date.now();
   let bars: BarData[] = [];
 
-  // Crypto → Binance (with Yahoo -USD fallback). Stocks → Yahoo-first, then
-  // Polygon/Finnhub only if Yahoo came back empty (they're rate-limited / dead
-  // on the free tier, so we avoid hammering them on every request).
+  // Crypto → Binance (with Yahoo -USD fallback). Stocks → Yahoo first, then
+  // Polygon only if Yahoo came back empty — it is rate-limited on the free tier,
+  // so we avoid hammering it on every request.
   const yahooTicker = ticker.endsWith('USDT') ? `${ticker.slice(0, -4)}-USD` : ticker;
 
   if (isCrypto) {
@@ -559,15 +551,18 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
       bars = await fetchFromYahoo(yahooTicker, mapped, from, to);
     }
   } else {
-    // 1) Yahoo first — the reliable free source.
-    bars = await fetchFromYahoo(yahooTicker, mapped, from, to);
+    // 1) Yahoo first — the reliable free source. 1m needs splitting because the
+    //    provider caps that resolution at 8 days per request.
+    bars = isOneMinute(resolution)
+      ? await fetchFromYahooChunked(yahooTicker, mapped, from, to)
+      : await fetchFromYahoo(yahooTicker, mapped, from, to);
 
-    // 2) Fall back to Polygon, then Finnhub, only if Yahoo had nothing.
+    // 2) Fall back to Polygon only if Yahoo had nothing. The Finnhub tier that
+    //    used to sit here is gone: /stock/candle is a paid endpoint now, so on
+    //    the free tier it could only ever add a wasted round trip to an already
+    //    slow path. Finnhub is still used for search, symbols, logos and news.
     if (bars.length === 0 && POLYGON) {
       bars = await fetchFromPolygon(ticker, mapped, from, to, POLYGON);
-    }
-    if (bars.length === 0 && FINNHUB) {
-      bars = await fetchFromFinnhub(ticker, mapped, from, to, FINNHUB);
     }
   }
 

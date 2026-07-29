@@ -98,6 +98,18 @@ export class UDFDatafeed {
   private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
   private pendingSymbols: Map<string, Promise<any>> = new Map();
 
+  /**
+   * Newest bar time (ms) handed to the chart by the realtime path, per series.
+   *
+   * Realtime bars reach the library directly through the subscription callback,
+   * which never touches `seriesCache` — so after a few ticks the library holds
+   * bars newer than anything the cached series knows about. Serving that stale
+   * series to a later first-data request makes the library reject the response
+   * as an overlapping-but-not-current range, retry, and get the same answer
+   * again, forever. This is the high-water mark that prevents it.
+   */
+  private realtimeTip: Map<string, number> = new Map();
+
   private destroyed = false;
   private searchController: AbortController | null = null;
   /** Non-subscription requests, so `destroy()` can cancel them too. */
@@ -532,7 +544,17 @@ export class UDFDatafeed {
     if (series) {
       // A first-data request re-reads the right-hand edge, where the forming bar
       // lives; a paging request never can, so it always answers from memory.
-      const stale = firstDataRequest && Date.now() - series.fetchedAt >= SERIES_TTL_MS;
+      //
+      // "Stale" has two meanings here, and the second one is not an optimisation
+      // but a correctness requirement: if the realtime path has already handed
+      // the chart a bar newer than this series holds, replying from the series
+      // gives the library an overlapping range that stops short of what it has.
+      // It rejects that, retries, and — because a cached answer is deterministic
+      // — gets the identical response forever. Always go back to the network.
+      const tip = series.bars.length ? series.bars[series.bars.length - 1].time : -Infinity;
+      const behindRealtime = tip < (this.realtimeTip.get(key) ?? -Infinity);
+      const stale = firstDataRequest
+        && (behindRealtime || Date.now() - series.fetchedAt >= SERIES_TTL_MS);
       if (!stale) {
         if (from >= series.coveredFrom || series.complete) {
           this.storeSeries(key, series); // refresh LRU position
@@ -704,6 +726,20 @@ export class UDFDatafeed {
    *     was already emitted, it asks the library to reset its cache rather than
    *     emitting a run with a hole in it.
    */
+  /**
+   * The single place realtime bars reach the chart.
+   *
+   * Records the high-water mark as well as emitting, because these bars go
+   * straight to the library and never enter `seriesCache` — so without this the
+   * cached series silently falls behind what the chart already holds.
+   */
+  private emit(sub: Subscription, bar: any) {
+    const key = this.seriesKey(sub.apiSymbol, sub.resolution);
+    const tip = this.realtimeTip.get(key) ?? -Infinity;
+    if (bar.time > tip) this.realtimeTip.set(key, bar.time);
+    sub.listener(bar);
+  }
+
   private handlePulse(uid: string, bars: any[]) {
     const sub = this.subscriptions.get(uid);
     if (!sub || bars.length === 0) return;
@@ -716,12 +752,12 @@ export class UDFDatafeed {
 
     if (prevTime === null) {
       sub.lastBarTime = lastBar.time;
-      sub.listener(lastBar);
+      this.emit(sub, lastBar);
       return;
     }
 
     if (lastBar.time === prevTime) {
-      sub.listener(lastBar); // same bar, still forming
+      this.emit(sub, lastBar); // same bar, still forming
       return;
     }
 
@@ -737,15 +773,18 @@ export class UDFDatafeed {
         sub.lastResetAt = now;
         this.evictHistoryFor(sub.apiSymbol, sub.resolution);
         sub.lastBarTime = null;   // re-seed from the refetched history
+        // The library drops its own bars on a reset, so the high-water mark it
+        // was guarding against no longer exists.
+        this.realtimeTip.delete(this.seriesKey(sub.apiSymbol, sub.resolution));
         sub.onResetCacheNeeded(); // library re-requests with firstDataRequest: true
         return;
       }
       sub.lastBarTime = lastBar.time;
-      sub.listener(lastBar);
+      this.emit(sub, lastBar);
       return;
     }
 
-    for (let i = startIdx; i < bars.length; i++) sub.listener(bars[i]);
+    for (let i = startIdx; i < bars.length; i++) this.emit(sub, bars[i]);
     sub.lastBarTime = lastBar.time;
   }
 
@@ -870,6 +909,7 @@ export class UDFDatafeed {
     // so a rebuilt datafeed cannot inherit a settled load from the old one.
     this.pendingSeries.clear();
     this.pendingSymbols.clear();
+    this.realtimeTip.clear();
     this.symbolCache.clear();
   };
 }

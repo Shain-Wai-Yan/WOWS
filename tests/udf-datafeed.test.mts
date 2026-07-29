@@ -502,6 +502,159 @@ describe('UDFDatafeed series cache', () => {
   });
 });
 
+/**
+ * The charting library validates every getBars response against its own bar
+ * cache, and rejects one that overlaps without reaching the cache's newest bar:
+ * "Incremental update failed. Starting full update. Returned data should be in
+ * the requested range."
+ *
+ * That rejection is not recoverable when the answer comes from a cache. The
+ * library retries, a cached response is deterministic, so it gets the identical
+ * bad answer and loops — hundreds of times a second. These tests run the
+ * library's real check, ported verbatim from `_putToCache` in
+ * public/charting_library/bundles/chartapi-local-transport-direct.*.js, so a
+ * change that breaks the contract fails here instead of in a browser.
+ */
+describe('UDFDatafeed against the library cache contract', () => {
+  // Datafeeds are destroyed here rather than at the end of each test. A failing
+  // assertion skips any cleanup written inline, and `subscribeBars` leaves a 60s
+  // interval registered — which keeps Node's event loop alive and hangs the whole
+  // run instead of reporting the failure.
+  let live: UDFDatafeed[] = [];
+  const track = (df: UDFDatafeed) => { live.push(df); return df; };
+
+  afterEach(() => {
+    for (const df of live) df.destroy();
+    live = [];
+    restoreStubs();
+  });
+
+  interface CacheBar { time: number }
+  let libraryCache: CacheBar[] = [];
+
+  /** Verbatim port of the library's _putToCache. false = "incremental update failed". */
+  function putToCache(incoming: CacheBar[]): boolean {
+    if (incoming.length === 0) return true;
+    const last = incoming[incoming.length - 1];
+    if (libraryCache.length === incoming.length
+        && libraryCache[0].time === incoming[0].time
+        && libraryCache[libraryCache.length - 1].time === last.time) return true;
+    if (libraryCache.length !== 0 && last.time === libraryCache[0].time) libraryCache.splice(0, 1);
+    if (libraryCache.length !== 0 && last.time >= libraryCache[0].time) {
+      const endsAtTip = libraryCache[libraryCache.length - 1].time === last.time;
+      libraryCache = [];
+      if (!endsAtTip) return false;
+    }
+    libraryCache = [...incoming, ...libraryCache];
+    return true;
+  }
+
+  /** The realtime path: subscription callbacks land here, never in _putToCache. */
+  function putToCacheNewBar(bar: CacheBar) {
+    const n = libraryCache.length;
+    const tip = n === 0 ? NaN : libraryCache[n - 1].time;
+    if (n === 0 || tip < bar.time) libraryCache.push(bar);
+    else if (tip === bar.time) libraryCache[n - 1] = bar;
+  }
+
+  const MIN = 60;
+  let serverNow = 0;
+  let requests = 0;
+
+  function stubMinuteBackend() {
+    libraryCache = [];
+    requests = 0;
+    serverNow = Math.floor(Date.now() / 1000);
+    serverNow -= serverNow % MIN;
+    (globalThis as Record<string, unknown>).document = {
+      hidden: false, addEventListener() {}, removeEventListener() {},
+    };
+    globalThis.fetch = ((url: string) => {
+      requests++;
+      const u = new URL(url, 'http://x');
+      const from = Number(u.searchParams.get('from'));
+      const to = Number(u.searchParams.get('to'));
+      const inRange: number[] = [];
+      for (let t = serverNow; t >= serverNow - 30 * 1440 * MIN; t -= MIN) {
+        if (t >= from && t <= to) inRange.push(t);
+      }
+      inRange.reverse();
+      const body = inRange.length === 0 ? { s: 'no_data' } : {
+        s: 'ok', t: inRange,
+        o: inRange.map(() => 1), h: inRange.map(() => 1),
+        l: inRange.map(() => 1), c: inRange.map(() => 1), v: inRange.map(() => 1),
+      };
+      return Promise.resolve({
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(''),
+        headers: new Headers(),
+      });
+    }) as unknown as typeof fetch;
+  }
+
+  const info = { ticker: 'NVDA', name: 'NVDA' };
+  const COUNT = 300;
+  const load = (df: UDFDatafeed, from: number, to: number, first: boolean) =>
+    new Promise<CacheBar[]>((resolve) => {
+      df.getBars(info, '1', { from, to, countBack: COUNT, firstDataRequest: first },
+        (b) => resolve(b as CacheBar[]), () => resolve([]));
+    });
+
+  test('paging backwards never violates the contract', async () => {
+    stubMinuteBackend();
+    const df = track(new UDFDatafeed('/api'));
+
+    let to = serverNow;
+    assert.equal(putToCache(await load(df, to - COUNT * MIN, to, true)), true, 'first load');
+
+    for (let i = 1; i <= 6; i++) {
+      to = libraryCache[0].time / 1000;
+      const bars = await load(df, to - COUNT * MIN, to, false);
+      assert.equal(putToCache(bars), true, `page -${i} was rejected by the library`);
+    }
+  });
+
+  test('a first-data request after realtime ticks is not answered from a stale series', async () => {
+    // The regression this exists for. Realtime bars reach the chart through the
+    // subscription callback and never enter the datafeed's series cache, so the
+    // library ends up holding bars newer than the series knows about. Replying
+    // from that series is rejected as an out-of-range overlap — and because the
+    // reply is cached, every retry produces the same rejection, forever.
+    stubMinuteBackend();
+    const df = track(new UDFDatafeed('/api'));
+
+    assert.equal(putToCache(await load(df, serverNow - COUNT * MIN, serverNow, true)), true);
+
+    df.subscribeBars(info, '1', (b) => putToCacheNewBar(b as CacheBar), 'uid-1', () => {});
+    for (let i = 0; i < 3; i++) {
+      serverNow += MIN;
+      internals(df).pollSubscription('uid-1');
+      await flush();
+      await flush();
+    }
+
+    const before = requests;
+    const bars = await load(df, serverNow - COUNT * MIN, serverNow, true);
+
+    assert.ok(requests > before, 'must go back to the network, not serve the stale series');
+    assert.equal(putToCache(bars), true,
+      'the library rejected the response — this is the infinite-loop bug');
+  });
+
+  test('a first-data request with no realtime activity still uses the cache', async () => {
+    // The guard must not cost the prefetch its whole purpose: with nothing newer
+    // delivered, the cached series is still exactly right.
+    stubMinuteBackend();
+    const df = track(new UDFDatafeed('/api'));
+
+    await load(df, serverNow - COUNT * MIN, serverNow, true);
+    const before = requests;
+    await load(df, serverNow - COUNT * MIN, serverNow, true);
+
+    assert.equal(requests, before, 'a repeat first-data request should stay free');
+  });
+});
+
 describe('UDFDatafeed prefetch', () => {
   afterEach(restoreStubs);
 

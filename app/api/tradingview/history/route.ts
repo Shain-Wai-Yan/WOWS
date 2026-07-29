@@ -208,6 +208,17 @@ function probeSpanSeconds(resolution: string): number {
   return Math.min(Math.max(minutes * 60 * 500, 7 * DAY), 60 * DAY);
 }
 
+/**
+ * Separates provider latency from our own overhead, which is the distinction the
+ * whole caching strategy rests on — a slow response caused by Yahoo and one
+ * caused by a cache miss need completely different fixes. DevTools renders this
+ * in Network → Timing with no extra tooling; the client reads it in
+ * lib/chart-metrics.ts.
+ */
+function serverTiming(upstreamMs: number, cache: 'HIT' | 'MISS', bars: number): string {
+  return `upstream;dur=${Math.round(upstreamMs)}, cache;desc="${cache}", bars;desc="${bars}"`;
+}
+
 function barsToUDF(bars: BarData[]): HistoryResponse {
   if (bars.length === 0) return { s: 'no_data' };
 
@@ -501,6 +512,8 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
         'X-Cache': 'HIT',
         'X-Cache-Hits': cached.hits.toString(),
         'Cache-Control': cacheControlFor(to),
+        // No upstream call at all on a hit — that zero is the point of the metric.
+        'Server-Timing': serverTiming(0, 'HIT', cached.data.t?.length ?? 0),
       },
     });
   }
@@ -530,6 +543,9 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   const FINNHUB = process.env.FINNHUB_API_KEY;
   const BINANCE = process.env.BINANCE_API_KEY;
 
+  // Spans the whole waterfall including the no_data probe below, so the number
+  // reported is the real cost of a miss rather than of one lucky provider.
+  const upstreamStart = Date.now();
   let bars: BarData[] = [];
 
   // Crypto → Binance (with Yahoo -USD fallback). Stocks → Yahoo-first, then
@@ -604,6 +620,7 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
       'X-Provider-Status': isCrypto ? 'Binance' : 'Multi-provider',
       // Only cache successful candle data; let no-data/errors be retried.
       'Cache-Control': response.s === 'ok' ? cacheControlFor(to) : 'no-store',
+      'Server-Timing': serverTiming(Date.now() - upstreamStart, 'MISS', response.t?.length ?? 0),
     },
   });
 }

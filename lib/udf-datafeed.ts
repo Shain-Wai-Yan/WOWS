@@ -15,6 +15,8 @@
  * this file was missing. See lib/datafeeds/udf/src/data-pulse-provider.ts.
  */
 
+import { chartMetrics } from './chart-metrics.ts';
+
 const MAX_HISTORY_CACHE_ENTRIES = 60;
 /** Gentle on free APIs. The library's own default is 10s. */
 const POLL_INTERVAL_MS = 60_000;
@@ -109,6 +111,44 @@ export class UDFDatafeed {
       if (oldest === undefined) break;
       this.historyCache.delete(oldest);
     }
+    this.reportCacheSize();
+  }
+
+  /** Guarded on `.on` because the bar tally walks every cache entry. */
+  private reportCacheSize() {
+    if (!chartMetrics.on) return;
+    let bars = 0;
+    for (const entry of this.historyCache.values()) bars += entry.length;
+    chartMetrics.setSeries(this.historyCache.size, bars);
+  }
+
+  /**
+   * Wraps a history fetch so every call site records the same shape. The headers
+   * are the interesting part: `X-Cache` gives the hit rate and `Server-Timing`
+   * separates provider latency from our own overhead.
+   */
+  private async fetchHistory(url: string, signal: AbortSignal): Promise<any> {
+    // Everything metrics-related is behind this flag, so a normal page load does
+    // no timing calls and no header reads at all.
+    const measuring = chartMetrics.on;
+    const started = measuring ? performance.now() : 0;
+    try {
+      const res = await fetch(url, { signal });
+      const data = await res.json();
+      if (measuring) {
+        chartMetrics.recordHistory({
+          ms: performance.now() - started,
+          cache: res.headers?.get('X-Cache') === 'HIT' ? 'HIT' : 'MISS',
+          serverTiming: res.headers?.get('Server-Timing') ?? null,
+          bars: Array.isArray(data?.t) ? data.t.length : 0,
+        });
+      }
+      return data;
+    } catch (e) {
+      // An abort is a torn-down chart, not a failure worth counting.
+      if (measuring && (e as { name?: string })?.name !== 'AbortError') chartMetrics.recordHistoryError();
+      throw e;
+    }
   }
 
   private evictHistoryFor(apiSymbol: string, resolution: string) {
@@ -116,6 +156,7 @@ export class UDFDatafeed {
     for (const key of Array.from(this.historyCache.keys())) {
       if (key.startsWith(prefix)) this.historyCache.delete(key);
     }
+    this.reportCacheSize();
   }
 
   private extractExchangeFromSymbol(symbol: string): string {
@@ -306,15 +347,16 @@ export class UDFDatafeed {
     if (this.historyCache.has(cacheKey) && !firstDataRequest) {
       const cachedBars = this.historyCache.get(cacheKey)!;
       this.cacheHistory(cacheKey, cachedBars); // refresh LRU position
+      chartMetrics.markFirstBars();
       return onHistoryCallback(cachedBars, { noData: cachedBars.length === 0 });
     }
 
     const signal = this.newSignal();
-    fetch(this.historyUrl(apiSymbol, resolution, from, to), { signal })
-      .then((res) => res.json())
+    this.fetchHistory(this.historyUrl(apiSymbol, resolution, from, to), signal)
       .then((data) => {
         this.settle(signal);
         if (this.destroyed) return;
+        chartMetrics.markFirstBars();
 
         if (data?.s === 'ok' && Array.isArray(data.t)) {
           const bars = this.mapBars(data);
@@ -467,8 +509,7 @@ export class UDFDatafeed {
       if (sub.controller === controller) sub.controller = null;
     };
 
-    fetch(this.historyUrl(sub.apiSymbol, sub.resolution, from, to), { signal: controller.signal })
-      .then((res) => res.json())
+    this.fetchHistory(this.historyUrl(sub.apiSymbol, sub.resolution, from, to), controller.signal)
       .then((data) => {
         release();
         // The subscription may have been torn down (or replaced) mid-flight.

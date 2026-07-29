@@ -1,27 +1,19 @@
 import { NextResponse } from 'next/server';
-import { TRADINGVIEW_EXCHANGES } from '@/lib/constants';
+import { DATAFEED_CONFIG } from '@/lib/datafeed-config';
 
 /**
  * Provides the datafeed configuration to the TradingView charting library.
- * This configuration defines the features supported by the datafeed.
+ *
+ * The app's own datafeed no longer calls this — it imports DATAFEED_CONFIG
+ * directly, because a network round trip for a constant sat at the head of the
+ * chart's critical path: the library resolves no symbol and requests no bars
+ * until `onReady` has called back. This route remains the documented UDF
+ * surface, and sharing one constant keeps the two from drifting apart.
+ *
  * @see https://www.tradingview.com/charting-library-docs/latest/connecting_data/UDF/#configuration-data
  */
 export async function GET() {
-  const config = {
-    // An array of supported resolutions (time intervals).
-    supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
-    // Indicates if the datafeed supports symbol search.
-    supports_search: true,
-    // Indicates if the datafeed supports group requests for symbols.
-    supports_group_request: false,
-    // Indicates if the datafeed supports marks on the chart.
-    supports_marks: false,
-    // A list of supported exchanges for symbol filtering.
-    exchanges: TRADINGVIEW_EXCHANGES,
-    
-    // Indicates if the datafeed provides its own time synchronization.
-    supports_time: true
-  };
-
-  return NextResponse.json(config);
+  return NextResponse.json(DATAFEED_CONFIG, {
+    headers: { 'Cache-Control': 'public, max-age=3600, s-maxage=86400' },
+  });
 }

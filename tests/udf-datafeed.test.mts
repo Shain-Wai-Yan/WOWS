@@ -252,6 +252,296 @@ describe('UDFDatafeed history paging', () => {
   });
 });
 
+describe('UDFDatafeed series cache', () => {
+  beforeEach(installStubs);
+  afterEach(restoreStubs);
+
+  /** Captured request URLs, so canonical-window behaviour is checkable. */
+  let urls: string[] = [];
+
+  /** A backend holding `count` daily bars ending today. */
+  function dailyBackend(count: number) {
+    urls = [];
+    const day = 86_400;
+    const end = Math.floor(Date.now() / 1000 / day) * day;
+    const times: number[] = [];
+    for (let i = count - 1; i >= 0; i--) times.push(end - i * day);
+
+    globalThis.fetch = ((url: string) => {
+      urls.push(url);
+      fetchCount++;
+      const u = new URL(url, 'http://x');
+      const from = Number(u.searchParams.get('from'));
+      const to = Number(u.searchParams.get('to'));
+      const inRange = times.filter((t) => t >= from && t <= to);
+      const body = inRange.length === 0
+        ? { s: 'no_data' }
+        : {
+            s: 'ok', t: inRange,
+            o: inRange.map(() => 10), h: inRange.map(() => 11),
+            l: inRange.map(() => 9), c: inRange.map(() => 10.5),
+            v: inRange.map(() => 100),
+          };
+      return Promise.resolve({
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(JSON.stringify(body)),
+        headers: new Headers(),
+      });
+    }) as unknown as typeof fetch;
+    return { times, end, day };
+  }
+
+  interface Emitted { time: number; close: number }
+
+  const page = (df: UDFDatafeed, params: Record<string, unknown>, resolution = 'D') =>
+    new Promise<{ bars: Emitted[]; meta: Record<string, unknown> | null; error?: string }>((resolve) => {
+      df.getBars(symbolInfo, resolution, params,
+        (bars, meta) => resolve({ bars, meta }),
+        (error) => resolve({ bars: [], meta: null, error }));
+    });
+
+  test('pages backwards without touching the network again', async () => {
+    // The whole point of over-fetching: latency upstream is per-request, not
+    // per-byte, so one wide fetch makes every later page a memory read.
+    const { end, day } = dailyBackend(2000);
+    const df = new UDFDatafeed('/api');
+
+    await page(df, { from: end - 200 * day, to: end, countBack: 200, firstDataRequest: true });
+    assert.equal(fetchCount, 1);
+
+    for (let i = 1; i <= 8; i++) {
+      const r = await page(df, {
+        from: end - (200 * (i + 1)) * day, to: end - 200 * i * day,
+        countBack: 200, firstDataRequest: false,
+      });
+      assert.ok(r.bars.length > 0, `page ${i} should be served from cache`);
+    }
+    assert.equal(fetchCount, 1, 'eight scroll-back pages must cost zero extra requests');
+    df.destroy();
+  });
+
+  test('honours countBack even when the from window holds fewer bars', async () => {
+    // The library documents countBack as the exact number of bars it needs
+    // ending at `to`, and treats it as higher priority than `from`.
+    const { end, day } = dailyBackend(2000);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 500 * day, to: end, countBack: 300, firstDataRequest: true });
+
+    const r = await page(df, { from: end - day, to: end, countBack: 120, firstDataRequest: false });
+    assert.equal(r.bars.length, 120, 'a two-day window must still yield countBack bars');
+    df.destroy();
+  });
+
+  test('an empty window with older bars reports nextTime, not end-of-history', async () => {
+    // A viewport parked on a weekend is empty but is not the start of history.
+    // Getting this wrong client-side re-breaks scroll-back exactly as the server
+    // bug did, and the server probe cannot save it.
+    const { times, end, day } = dailyBackend(500);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 400 * day, to: end, countBack: 400, firstDataRequest: true });
+
+    const gapStart = times[10] + 1;
+    const r = await page(df, { from: gapStart, to: times[11] - 1, countBack: 0, firstDataRequest: false });
+    assert.equal(r.bars.length, 0);
+    assert.equal(r.meta?.noData, true);
+    assert.equal(r.meta?.nextTime, times[10],
+      'nextTime must be in SECONDS — the library multiplies by 1000 itself');
+    df.destroy();
+  });
+
+  test('reports end-of-history once, with no nextTime, before the first bar', async () => {
+    const { times } = dailyBackend(300);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: times[0], to: times[299], countBack: 300, firstDataRequest: true });
+
+    const r = await page(df, { from: times[0] - 10 * 86_400, to: times[0] - 1, countBack: 0, firstDataRequest: false });
+    assert.equal(r.meta?.noData, true);
+    assert.equal(r.meta?.nextTime, undefined, 'absent nextTime is how the library learns to stop');
+    df.destroy();
+  });
+
+  test('snaps request windows to a shared bucket', async () => {
+    // Unsnapped, `to` comes from the viewport and is unique per user, so nothing
+    // downstream can ever serve two viewers the same cached response.
+    const { end, day } = dailyBackend(100);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 50 * day, to: end + 37, countBack: 50, firstDataRequest: true });
+
+    const to = Number(new URL(urls[0], 'http://x').searchParams.get('to'));
+    assert.equal(to % 60, 0, 'to must land on a 60s boundary');
+    df.destroy();
+  });
+
+  test('over-fetches far beyond the requested window on a daily chart', async () => {
+    const { end, day } = dailyBackend(100);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 30 * day, to: end, countBack: 30, firstDataRequest: true });
+
+    const u = new URL(urls[0], 'http://x');
+    const span = Number(u.searchParams.get('to')) - Number(u.searchParams.get('from'));
+    assert.ok(span > 40 * 365 * day, `expected a multi-decade window, got ${Math.round(span / (365 * day))}y`);
+    df.destroy();
+  });
+
+  test('never asks for a negative timestamp', async () => {
+    // 60 years back from today lands in the 1960s. A negative `from` would travel
+    // through the cache key and out to the provider as a negative Unix timestamp.
+    const { end, day } = dailyBackend(100);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 30 * day, to: end, countBack: 30, firstDataRequest: true });
+
+    const from = Number(new URL(urls[0], 'http://x').searchParams.get('from'));
+    assert.ok(from >= 0, `from must not be negative, got ${from}`);
+    df.destroy();
+  });
+
+  test('refetches on a first-data request once the series has gone stale', async () => {
+    const { end, day } = dailyBackend(100);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 50 * day, to: end, countBack: 50, firstDataRequest: true });
+    assert.equal(fetchCount, 1);
+
+    // Within the TTL the right-hand edge is still fresh enough to reuse.
+    await page(df, { from: end - 50 * day, to: end, countBack: 50, firstDataRequest: true });
+    assert.equal(fetchCount, 1, 'a repeat first-data request inside the TTL is free');
+
+    const series = (df as unknown as { seriesCache: Map<string, { fetchedAt: number }> }).seriesCache;
+    for (const entry of series.values()) entry.fetchedAt -= 120_000;
+
+    await page(df, { from: end - 50 * day, to: end, countBack: 50, firstDataRequest: true });
+    assert.equal(fetchCount, 2, 'past the TTL it must go back for the forming bar');
+    df.destroy();
+  });
+
+  test('extends intraday series backwards a chunk at a time', async () => {
+    // Daily and up arrive complete in one request. Intraday windows are the
+    // provider's retention limit, so older bars may still exist upstream.
+    const min = 60;
+    const end = Math.floor(Date.now() / 1000 / min) * min;
+    const times: number[] = [];
+    for (let i = 20_000; i >= 0; i--) times.push(end - i * min);
+    fetchCount = 0;
+    globalThis.fetch = ((url: string) => {
+      fetchCount++;
+      const u = new URL(url, 'http://x');
+      const from = Number(u.searchParams.get('from')), to = Number(u.searchParams.get('to'));
+      const inRange = times.filter((t) => t >= from && t <= to);
+      const body = inRange.length === 0 ? { s: 'no_data' } : {
+        s: 'ok', t: inRange,
+        o: inRange.map(() => 10), h: inRange.map(() => 11),
+        l: inRange.map(() => 9), c: inRange.map(() => 10.5), v: inRange.map(() => 1),
+      };
+      return Promise.resolve({
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(JSON.stringify(body)),
+        headers: new Headers(),
+      });
+    }) as unknown as typeof fetch;
+
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 300 * min, to: end, countBack: 300, firstDataRequest: true }, '1');
+    assert.equal(fetchCount, 1);
+
+    // Past the 7-day over-fetch window, so a second chunk is required.
+    const r = await page(df, {
+      from: end - 12 * 1440 * min, to: end - 8 * 1440 * min, countBack: 200, firstDataRequest: false,
+    }, '1');
+    assert.equal(fetchCount, 2, 'intraday must fetch another chunk rather than claim end-of-history');
+    assert.ok(r.bars.length > 0, 'and deliver the older bars');
+    df.destroy();
+  });
+
+  test('does not duplicate the boundary bar when extending', async () => {
+    const min = 60;
+    const end = Math.floor(Date.now() / 1000 / min) * min;
+    const times: number[] = [];
+    for (let i = 20_000; i >= 0; i--) times.push(end - i * min);
+    globalThis.fetch = ((url: string) => {
+      const u = new URL(url, 'http://x');
+      // Deliberately inclusive on both ends, the riskier provider behaviour.
+      const from = Number(u.searchParams.get('from')), to = Number(u.searchParams.get('to'));
+      const inRange = times.filter((t) => t >= from && t <= to);
+      const body = inRange.length === 0 ? { s: 'no_data' } : {
+        s: 'ok', t: inRange,
+        o: inRange.map(() => 10), h: inRange.map(() => 11),
+        l: inRange.map(() => 9), c: inRange.map(() => 10.5), v: inRange.map(() => 1),
+      };
+      return Promise.resolve({
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(JSON.stringify(body)),
+        headers: new Headers(),
+      });
+    }) as unknown as typeof fetch;
+
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 300 * min, to: end, countBack: 300, firstDataRequest: true }, '1');
+    await page(df, {
+      from: end - 12 * 1440 * min, to: end - 8 * 1440 * min, countBack: 200, firstDataRequest: false,
+    }, '1');
+
+    const bars = (df as unknown as { seriesCache: Map<string, { bars: { time: number }[] }> })
+      .seriesCache.values().next().value!.bars;
+    for (let i = 1; i < bars.length; i++) {
+      assert.ok(bars[i].time > bars[i - 1].time, `bars must stay strictly ascending at index ${i}`);
+    }
+    df.destroy();
+  });
+
+  test('a cache reset drops the series so it is refetched', async () => {
+    const { end, day } = dailyBackend(100);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 50 * day, to: end, countBack: 50, firstDataRequest: true });
+    assert.equal(fetchCount, 1);
+
+    (df as unknown as { evictHistoryFor(s: string, r: string): void })
+      .evictHistoryFor('BTCUSDT', 'D');
+
+    await page(df, { from: end - 50 * day, to: end, countBack: 50, firstDataRequest: false });
+    assert.equal(fetchCount, 2, 'an evicted series must be reloaded');
+    df.destroy();
+  });
+});
+
+describe('UDFDatafeed onReady', () => {
+  test('serves the configuration without a network request', async () => {
+    // The library resolves no symbol and requests no bar until onReady calls
+    // back, so a round trip for a constant sat at the head of the critical path.
+    installStubs();
+    fetchCount = 0;
+    const df = new UDFDatafeed('/api');
+    const config = await new Promise<Record<string, unknown>>((resolve) => df.onReady(resolve));
+
+    assert.equal(fetchCount, 0, 'onReady must not hit the network');
+    assert.ok(Array.isArray(config.supported_resolutions));
+    assert.equal(config.supports_time, true, 'getServerTime is implemented, so this must stay true');
+    assert.ok(Array.isArray(config.exchanges) && (config.exchanges as unknown[]).length > 0,
+      'symbol search filters need the real exchange list, not an empty fallback');
+    df.destroy();
+    restoreStubs();
+  });
+
+  test('is asynchronous, as the library requires', async () => {
+    // Serving the config from a constant makes a synchronous callback the easy
+    // mistake, and the library breaks if onReady resolves before it has finished
+    // wiring itself up.
+    installStubs();
+    const df = new UDFDatafeed('/api');
+    let calledBeforeReturn = false;
+    let returned = false;
+    let called = false;
+    df.onReady(() => { called = true; if (!returned) calledBeforeReturn = true; });
+    returned = true;
+
+    assert.equal(calledBeforeReturn, false, 'must not call back within the onReady call itself');
+    // A real timer, not setImmediate: onReady defers with setTimeout, which runs
+    // in a later phase of the event loop than setImmediate does.
+    await wait(5);
+    assert.equal(called, true, 'but must still call back promptly');
+    df.destroy();
+    restoreStubs();
+  });
+});
+
 describe('UDFDatafeed poll scheduling', () => {
   beforeEach(installStubs);
   afterEach(restoreStubs);

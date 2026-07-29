@@ -6,6 +6,7 @@ import { loadChartingLibrary } from "@/lib/charting-library-loader";
 import { ChartError } from "@/components/ChartSkeleton";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
 import { chartingLibraryOverrides } from "@/lib/widget-theme";
+import { chartMetrics } from "@/lib/chart-metrics";
 
 const SYMBOLS = [
   { label: 'NVDA', value: 'NVDA' },
@@ -54,6 +55,9 @@ const AdvancedChart = () => {
     let isMounted = true;
     chartReadyRef.current = false;
     setFailed(false);
+    // Milestones are measured from navigation start, not from here, so they
+    // include the library bundle download — the part that actually dominates.
+    chartMetrics.markChartMount();
 
     loadChartingLibrary()
       .then(() => {
@@ -111,7 +115,11 @@ const AdvancedChart = () => {
           : new Promise<void>((resolve) => widget.onChartReady(resolve));
 
         whenReady
-          .then(() => { if (isMounted) chartReadyRef.current = true; })
+          .then(() => {
+            if (!isMounted) return;
+            chartReadyRef.current = true;
+            chartMetrics.markChartReady();
+          })
           .catch(() => { /* torn down before ready */ });
       })
       .catch((e) => {

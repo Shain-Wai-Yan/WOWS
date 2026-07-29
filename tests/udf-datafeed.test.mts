@@ -13,6 +13,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { UDFDatafeed } from '../lib/udf-datafeed.ts';
+import { chartMetrics } from '../lib/chart-metrics.ts';
 
 const MIN_MS = 60_000;
 
@@ -34,6 +35,9 @@ let serverBars: StubBar[] = [];
 let fetchCount = 0;
 let fetchDelay = 0;
 let failNextFetch = false;
+let responseHeaders: Record<string, string> = {};
+/** Counts header reads, so the "do no work when disabled" guard is observable. */
+let headerReads = 0;
 
 const realFetch = globalThis.fetch;
 const realDocument = (globalThis as Record<string, unknown>).document;
@@ -43,6 +47,8 @@ function installStubs() {
   fetchCount = 0;
   fetchDelay = 0;
   failNextFetch = false;
+  responseHeaders = {};
+  headerReads = 0;
 
   (globalThis as Record<string, unknown>).document = {
     hidden: false,
@@ -65,6 +71,11 @@ function installStubs() {
     const res = {
       json: () => Promise.resolve(body),
       text: () => Promise.resolve(JSON.stringify(body)),
+      // A real Response always carries these; the datafeed reads X-Cache and
+      // Server-Timing off them when metrics are enabled.
+      headers: {
+        get: (name: string) => { headerReads++; return responseHeaders[name] ?? null; },
+      },
     };
     return fetchDelay ? wait(fetchDelay).then(() => res) : Promise.resolve(res);
   }) as unknown as typeof fetch;
@@ -201,6 +212,7 @@ describe('UDFDatafeed history paging', () => {
     globalThis.fetch = (() => Promise.resolve({
       json: () => Promise.resolve(body),
       text: () => Promise.resolve(JSON.stringify(body)),
+      headers: new Headers(),
     })) as unknown as typeof fetch;
     return new Promise<{ bars: number; meta: Record<string, unknown> | null; error?: string }>((resolve) => {
       df.getBars(symbolInfo, 'D', { from: 1, to: 2, firstDataRequest: false },
@@ -327,6 +339,95 @@ describe('UDFDatafeed teardown', () => {
     const df = new UDFDatafeed('/api/tradingview');
     df.destroy();
     assert.doesNotThrow(() => df.destroy(), 'StrictMode runs cleanup twice');
+  });
+});
+
+describe('UDFDatafeed metrics wiring', () => {
+  beforeEach(() => { installStubs(); chartMetrics.reset(); chartMetrics.enable(); });
+  afterEach(() => { restoreStubs(); chartMetrics.disable(); chartMetrics.reset(); });
+
+  const loadBars = (df: UDFDatafeed) => new Promise<void>((resolve) => {
+    df.getBars(symbolInfo, 'D', { from: 1, to: 2, firstDataRequest: true },
+      () => resolve(), () => resolve());
+  });
+
+  test('records the cache outcome and upstream time from response headers', async () => {
+    responseHeaders = { 'X-Cache': 'HIT', 'Server-Timing': 'upstream;dur=0, cache;desc="HIT"' };
+    serverBars = [bar(1, 100), bar(2, 101)];
+
+    const df = new UDFDatafeed('/api/tradingview');
+    await loadBars(df);
+
+    const s = chartMetrics.summary().history;
+    assert.equal(s.requests, 1);
+    assert.equal(s.cacheHits, 1, 'X-Cache: HIT must be counted as a hit');
+    assert.equal(s.barsFetched, 2);
+    assert.equal(s.upstreamMs?.p50, 0, 'a hit reports zero upstream, not "missing"');
+    df.destroy();
+  });
+
+  test('a MISS is counted separately, so hit rate is meaningful', async () => {
+    responseHeaders = { 'X-Cache': 'MISS', 'Server-Timing': 'upstream;dur=412, cache;desc="MISS"' };
+    serverBars = [bar(1, 100)];
+
+    const df = new UDFDatafeed('/api/tradingview');
+    await loadBars(df);
+
+    const s = chartMetrics.summary().history;
+    assert.equal(s.cacheHits, 0);
+    assert.equal(s.cacheMisses, 1);
+    assert.equal(s.upstreamMs?.p50, 412);
+    df.destroy();
+  });
+
+  test('a failed request is counted as an error, not silently dropped', async () => {
+    failNextFetch = true;
+    const df = new UDFDatafeed('/api/tradingview');
+    await loadBars(df);
+
+    const s = chartMetrics.summary().history;
+    assert.equal(s.requests, 1);
+    assert.equal(s.errors, 1);
+    df.destroy();
+  });
+
+  test('reports cached series size so the memory cost stays visible', async () => {
+    responseHeaders = { 'X-Cache': 'MISS' };
+    serverBars = [bar(1, 100), bar(2, 101), bar(3, 102)];
+
+    const df = new UDFDatafeed('/api/tradingview');
+    await loadBars(df);
+
+    const s = chartMetrics.summary().series;
+    assert.equal(s.entries, 1);
+    assert.equal(s.bars, 3);
+    df.destroy();
+  });
+
+  test('collects nothing while disabled, and does no work to find that out', async () => {
+    chartMetrics.disable();
+    responseHeaders = { 'X-Cache': 'MISS' };
+    serverBars = [bar(1, 100)];
+
+    const df = new UDFDatafeed('/api/tradingview');
+    await loadBars(df);
+
+    assert.equal(chartMetrics.summary().history.requests, 0);
+    // The point of the outer guard: a normal page load must not pay for timing
+    // calls or header parsing it will immediately throw away.
+    assert.equal(headerReads, 0, 'response headers must not be read when metrics are off');
+    df.destroy();
+  });
+
+  test('reads the headers it needs when enabled', async () => {
+    responseHeaders = { 'X-Cache': 'HIT', 'Server-Timing': 'upstream;dur=5' };
+    serverBars = [bar(1, 100)];
+
+    const df = new UDFDatafeed('/api/tradingview');
+    await loadBars(df);
+
+    assert.ok(headerReads >= 2, 'X-Cache and Server-Timing are both consulted');
+    df.destroy();
   });
 });
 

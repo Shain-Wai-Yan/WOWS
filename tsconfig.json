@@ -13,6 +13,11 @@
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
+    // Lets lib/ modules import each other as './x.ts'. Node's strip-only runner
+    // (used by `npm test`) is a real ESM loader and requires the extension;
+    // without this flag tsc would reject the same specifier. Safe because
+    // noEmit is on — nothing is rewritten, the bundler resolves the path.
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",

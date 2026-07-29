@@ -62,6 +62,17 @@ interface Series {
   fetchedAt: number;
 }
 
+/**
+ * Outcome of loading a series. Modelled as a value rather than as callbacks so a
+ * single in-flight request can be shared between the prefetch and the library's
+ * own request, and each caller can react to it in its own way.
+ */
+type SeriesLoad =
+  | { kind: 'series'; series: Series }
+  | { kind: 'noData'; nextTime?: number }
+  | { kind: 'error'; reason: string }
+  | { kind: 'aborted' };
+
 interface Subscription {
   symbolInfo: any;
   resolution: string;
@@ -82,6 +93,10 @@ export class UDFDatafeed {
   private symbolCache: Map<string, any> = new Map();
   private seriesCache: Map<string, Series> = new Map();
   private subscriptions: Map<string, Subscription> = new Map();
+
+  /** In-flight loads, so a prefetch and the library's own request share one. */
+  private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
+  private pendingSymbols: Map<string, Promise<any>> = new Map();
 
   private destroyed = false;
   private searchController: AbortController | null = null;
@@ -375,19 +390,26 @@ export class UDFDatafeed {
       .catch(() => { if (!controller.signal.aborted) onResultReadyCallback([]); });
   };
 
-  resolveSymbol = (symbolName: string, onSymbolResolvedCallback: (symbolInfo: any) => void, onResolveErrorCallback: (reason: string) => void) => {
-    const decodedSymbol = decodeURIComponent(symbolName);
+  /**
+   * Resolves a symbol, sharing one request between concurrent callers.
+   *
+   * The dedupe matters because of `prefetch`: it and the library's own
+   * `resolveSymbol` ask for the same symbol at almost the same moment, and
+   * without this they would each issue a request — turning an optimisation into
+   * an extra round trip.
+   */
+  private ensureSymbol(decodedSymbol: string): Promise<any> {
+    const cached = this.symbolCache.get(decodedSymbol);
+    if (cached) return Promise.resolve(cached);
 
-    if (this.symbolCache.has(decodedSymbol)) {
-      return onSymbolResolvedCallback(this.symbolCache.get(decodedSymbol));
-    }
+    const inflight = this.pendingSymbols.get(decodedSymbol);
+    if (inflight) return inflight;
 
     const signal = this.newSignal();
-    fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol)}`, { signal })
+    const request = fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol)}`, { signal })
       .then((res) => res.json())
       .then((symbolInfo) => {
         this.settle(signal);
-        if (this.destroyed) return;
 
         const exchange = symbolInfo.exchange || this.extractExchangeFromSymbol(decodedSymbol);
         const session = symbolInfo.session || '24x7';
@@ -415,12 +437,53 @@ export class UDFDatafeed {
             : {}),
         };
         this.symbolCache.set(decodedSymbol, info);
-        onSymbolResolvedCallback(info);
+        return info;
       })
-      .catch(() => {
+      .catch((e) => {
         this.settle(signal);
-        if (!this.destroyed) onResolveErrorCallback('Symbol not found');
+        throw e;
+      })
+      .finally(() => {
+        // Only clear the slot if it is still ours; a later request may own it.
+        if (this.pendingSymbols.get(decodedSymbol) === request) {
+          this.pendingSymbols.delete(decodedSymbol);
+        }
       });
+
+    this.pendingSymbols.set(decodedSymbol, request);
+    return request;
+  }
+
+  resolveSymbol = (symbolName: string, onSymbolResolvedCallback: (symbolInfo: any) => void, onResolveErrorCallback: (reason: string) => void) => {
+    const decodedSymbol = decodeURIComponent(symbolName);
+
+    const cached = this.symbolCache.get(decodedSymbol);
+    if (cached) return onSymbolResolvedCallback(cached);
+
+    this.ensureSymbol(decodedSymbol)
+      .then((info) => { if (!this.destroyed) onSymbolResolvedCallback(info); })
+      .catch(() => { if (!this.destroyed) onResolveErrorCallback('Symbol not found'); });
+  };
+
+  /**
+   * Warms the symbol and its history before the library asks for them.
+   *
+   * Called at mount, in parallel with the 2.1MB library bundle download. Both
+   * requests are then already in flight — usually already answered — by the time
+   * the library boots and calls `resolveSymbol`/`getBars`, so roughly one upstream
+   * round trip of latency disappears behind a download that had to happen anyway.
+   *
+   * Everything it starts is tracked by the normal abort bookkeeping, so a chart
+   * unmounted before the library loads (StrictMode does exactly this) cancels
+   * both requests rather than leaking them.
+   */
+  prefetch = (symbol: string, resolution: string) => {
+    if (this.destroyed || !symbol) return;
+    // Rejections are handled by whoever actually needs the data; a failed warm-up
+    // must not surface as an unhandled rejection.
+    this.ensureSymbol(symbol).catch(() => {});
+    this.ensureSeries(this.seriesKey(symbol, resolution), symbol, resolution, Infinity)
+      .catch(() => {});
   };
 
   /**
@@ -488,12 +551,17 @@ export class UDFDatafeed {
    * First load of a series: fetch the widest window the provider will serve in one
    * request, not the narrow window the library asked for. Costs the same upstream
    * and makes every later page free.
+   *
+   * Deduped by key so that `prefetch` and the library's own first `getBars` — which
+   * arrive within a few hundred milliseconds of each other — share one request
+   * rather than each issuing their own.
    */
-  private loadSeries(key: string, apiSymbol: string, resolution: string,
-                     from: number, to: number, countBack: number,
-                     onHistoryCallback: (bars: any[], meta: any) => void,
-                     onErrorCallback: (reason: string) => void) {
-    const windowTo = this.snapUp(Math.max(to, Math.floor(Date.now() / 1000)));
+  private ensureSeries(key: string, apiSymbol: string, resolution: string,
+                       from: number): Promise<SeriesLoad> {
+    const inflight = this.pendingSeries.get(key);
+    if (inflight) return inflight;
+
+    const windowTo = this.snapUp(Math.floor(Date.now() / 1000));
     // Clamped at the epoch: 60 years back from today is 1966, and a negative
     // `from` would travel through the cache key and out to the provider as a
     // negative Unix timestamp. No free provider serves pre-1970 daily bars, so
@@ -501,10 +569,11 @@ export class UDFDatafeed {
     const windowFrom = Math.max(0, Math.min(from, windowTo - this.overfetchSeconds(resolution)));
     const signal = this.newSignal();
 
-    this.fetchHistory(this.historyUrl(apiSymbol, resolution, windowFrom, windowTo), signal)
-      .then((data) => {
+    const request: Promise<SeriesLoad> = this.fetchHistory(
+      this.historyUrl(apiSymbol, resolution, windowFrom, windowTo), signal,
+    )
+      .then((data): SeriesLoad => {
         this.settle(signal);
-        if (this.destroyed) return;
 
         if (data?.s === 'ok' && Array.isArray(data.t)) {
           const series: Series = {
@@ -515,24 +584,46 @@ export class UDFDatafeed {
             fetchedAt: Date.now(),
           };
           this.storeSeries(key, series);
-          return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
+          return { kind: 'series', series };
         }
-
-        chartMetrics.markFirstBars();
-        if (data?.s === 'no_data') {
-          return onHistoryCallback([], {
-            noData: true,
-            ...(data.nextTime ? { nextTime: data.nextTime } : {}),
-          });
-        }
+        if (data?.s === 'no_data') return { kind: 'noData', nextTime: data.nextTime };
         // Not `noData` — that makes the library mark end-of-data and stop paging
         // this range permanently on what may be a transient failure.
-        onErrorCallback(data?.errmsg || 'history request failed');
+        return { kind: 'error', reason: data?.errmsg || 'history request failed' };
       })
-      .catch((e) => {
+      .catch((e): SeriesLoad => {
         this.settle(signal);
-        if (!this.destroyed && e?.name !== 'AbortError') onErrorCallback(e?.message || 'history request failed');
+        if (e?.name === 'AbortError') return { kind: 'aborted' };
+        return { kind: 'error', reason: e?.message || 'history request failed' };
+      })
+      .finally(() => {
+        // Only clear the slot if it is still ours; a later load may own it.
+        if (this.pendingSeries.get(key) === request) this.pendingSeries.delete(key);
       });
+
+    this.pendingSeries.set(key, request);
+    return request;
+  }
+
+  private loadSeries(key: string, apiSymbol: string, resolution: string,
+                     from: number, to: number, countBack: number,
+                     onHistoryCallback: (bars: any[], meta: any) => void,
+                     onErrorCallback: (reason: string) => void) {
+    this.ensureSeries(key, apiSymbol, resolution, from).then((result) => {
+      if (this.destroyed || result.kind === 'aborted') return;
+
+      if (result.kind === 'series') {
+        return this.deliverSlice(result.series, from, to, countBack, onHistoryCallback);
+      }
+      chartMetrics.markFirstBars();
+      if (result.kind === 'noData') {
+        return onHistoryCallback([], {
+          noData: true,
+          ...(result.nextTime ? { nextTime: result.nextTime } : {}),
+        });
+      }
+      onErrorCallback(result.reason);
+    });
   }
 
   /**
@@ -775,6 +866,10 @@ export class UDFDatafeed {
     this.pending.clear();
     this.teardownVisibilityListener();
     this.seriesCache.clear();
+    // The requests themselves are already aborted above; drop the promise slots
+    // so a rebuilt datafeed cannot inherit a settled load from the old one.
+    this.pendingSeries.clear();
+    this.pendingSymbols.clear();
     this.symbolCache.clear();
   };
 }

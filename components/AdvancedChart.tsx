@@ -59,14 +59,21 @@ const AdvancedChart = () => {
     // include the library bundle download — the part that actually dominates.
     chartMetrics.markChartMount();
 
+    // Built before the library rather than after it, so the symbol and its
+    // history are already on the wire while the 2.1MB bundle downloads. By the
+    // time the library boots and asks, the answers are usually in memory —
+    // roughly one upstream round trip hidden behind a download that has to
+    // happen anyway. `destroy()` in the cleanup below cancels both if the chart
+    // is torn down first, which StrictMode does on every mount.
+    const datafeed = new UDFDatafeed('/api/tradingview');
+    datafeedRef.current = datafeed;
+    datafeed.prefetch(symbol, interval);
+
     loadChartingLibrary()
       .then(() => {
         if (!isMounted || !containerRef.current) return;
         const TV = (window as unknown as { TradingView?: { widget?: new (c: object) => unknown } }).TradingView;
         if (!TV?.widget) throw new Error('TradingView unavailable');
-
-        const datafeed = new UDFDatafeed('/api/tradingview');
-        datafeedRef.current = datafeed;
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const widget: any = new TV.widget({

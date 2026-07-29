@@ -7,6 +7,7 @@ import { PaperTradingProvider } from "@/components/PaperTradingProvider";
 import { getWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
 import { MotionProvider } from "@/components/MotionWrappers";
+import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
     return (
         // Adding the warning here stops the specific error in your logs
         <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400" suppressHydrationWarning>
+            <ChartingLibraryPreload />
             <MotionProvider>
             <WatchlistProvider initialSymbols={watchlistSymbols}>
                 <PaperTradingProvider>

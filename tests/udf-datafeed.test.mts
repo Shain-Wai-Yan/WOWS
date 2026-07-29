@@ -502,6 +502,146 @@ describe('UDFDatafeed series cache', () => {
   });
 });
 
+describe('UDFDatafeed prefetch', () => {
+  afterEach(restoreStubs);
+
+  let historyCalls = 0;
+  let symbolCalls = 0;
+  let holdMs = 0;
+
+  /** A backend that distinguishes the two endpoints and can be made slow. */
+  function stubBoth() {
+    historyCalls = 0;
+    symbolCalls = 0;
+    holdMs = 0;
+    (globalThis as Record<string, unknown>).document = {
+      hidden: false, addEventListener() {}, removeEventListener() {},
+    };
+
+    const day = 86_400;
+    const end = Math.floor(Date.now() / 1000 / day) * day;
+    const times = Array.from({ length: 400 }, (_, i) => end - (399 - i) * day);
+
+    globalThis.fetch = ((url: string, init?: { signal?: AbortSignal }) => {
+      const isSymbols = url.includes('/symbols');
+      if (isSymbols) symbolCalls++; else historyCalls++;
+
+      const body = isSymbols
+        ? { name: 'AAPL', exchange: 'NASDAQ', session: '0930-1600', timezone: 'America/New_York' }
+        : {
+            s: 'ok', t: times,
+            o: times.map(() => 10), h: times.map(() => 11),
+            l: times.map(() => 9), c: times.map(() => 10.5), v: times.map(() => 1),
+          };
+      const res = {
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(JSON.stringify(body)),
+        headers: new Headers(),
+      };
+      if (!holdMs) return Promise.resolve(res);
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve(res), holdMs);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(t);
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      });
+    }) as unknown as typeof fetch;
+
+    return { times, end, day };
+  }
+
+  test('shares one history request with the library instead of racing it', async () => {
+    // The whole point: the prefetch and the library's own first getBars land
+    // within a few hundred ms of each other. Without deduping, this optimisation
+    // would double the upstream traffic instead of hiding it.
+    const { end, day } = stubBoth();
+    holdMs = 30;
+    const df = new UDFDatafeed('/api');
+
+    df.prefetch('AAPL', 'D');
+    const bars = await new Promise<number>((resolve) => {
+      df.getBars({ ticker: 'AAPL', name: 'AAPL' }, 'D',
+        { from: end - 300 * day, to: end, countBack: 300, firstDataRequest: true },
+        (b) => resolve(b.length), () => resolve(-1));
+    });
+
+    assert.ok(bars > 0, 'the library must still get its bars');
+    assert.equal(historyCalls, 1, 'prefetch + getBars must cost one request, not two');
+    df.destroy();
+  });
+
+  test('shares one symbol request with the library', async () => {
+    stubBoth();
+    holdMs = 30;
+    const df = new UDFDatafeed('/api');
+
+    df.prefetch('AAPL', 'D');
+    const info = await new Promise<{ ticker: string }>((resolve, reject) => {
+      df.resolveSymbol('AAPL', resolve, reject);
+    });
+
+    assert.equal(info.ticker, 'AAPL');
+    assert.equal(symbolCalls, 1, 'prefetch + resolveSymbol must cost one request');
+    df.destroy();
+  });
+
+  test('a later getBars is answered from memory', async () => {
+    const { end, day } = stubBoth();
+    const df = new UDFDatafeed('/api');
+
+    df.prefetch('AAPL', 'D');
+    await wait(10); // let the warm-up land, as the bundle download would
+
+    const before = historyCalls;
+    const bars = await new Promise<number>((resolve) => {
+      df.getBars({ ticker: 'AAPL', name: 'AAPL' }, 'D',
+        { from: end - 300 * day, to: end, countBack: 300, firstDataRequest: true },
+        (b) => resolve(b.length), () => resolve(-1));
+    });
+
+    assert.ok(bars > 0);
+    assert.equal(historyCalls, before, 'a settled prefetch must cost no further request');
+    df.destroy();
+  });
+
+  test('a chart torn down mid-prefetch cancels it and calls nothing back', async () => {
+    // StrictMode mounts, unmounts and remounts every chart in development.
+    stubBoth();
+    holdMs = 50;
+    const df = new UDFDatafeed('/api');
+
+    let called = false;
+    df.prefetch('AAPL', 'D');
+    df.getBars({ ticker: 'AAPL', name: 'AAPL' }, 'D',
+      { from: 1, to: 2, countBack: 10, firstDataRequest: true },
+      () => { called = true; }, () => { called = true; });
+
+    df.destroy();
+    await wait(80);
+    assert.equal(called, false, 'no callback may fire after destroy');
+  });
+
+  test('is inert after destroy', async () => {
+    stubBoth();
+    const df = new UDFDatafeed('/api');
+    df.destroy();
+    df.prefetch('AAPL', 'D');
+    await wait(10);
+    assert.equal(historyCalls, 0);
+    assert.equal(symbolCalls, 0);
+  });
+
+  test('ignores an empty symbol rather than requesting one', async () => {
+    stubBoth();
+    const df = new UDFDatafeed('/api');
+    df.prefetch('', 'D');
+    await wait(10);
+    assert.equal(historyCalls + symbolCalls, 0);
+    df.destroy();
+  });
+});
+
 describe('UDFDatafeed onReady', () => {
   test('serves the configuration without a network request', async () => {
     // The library resolves no symbol and requests no bar until onReady calls

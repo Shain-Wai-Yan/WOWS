@@ -190,6 +190,24 @@ function normalizeBars(bars: BarData[]): BarData[] {
     }, [] as BarData[]);
 }
 
+/**
+ * How far back to look for the nearest earlier bar when a requested window came
+ * back empty. Wide enough to clear the longest realistic gap for the resolution
+ * — a market closure, a delisting pause, or just a sparse intraday stretch —
+ * without asking a provider for decades of data on every weekend-shaped request.
+ */
+function probeSpanSeconds(resolution: string): number {
+  const DAY = 24 * 3600;
+  const upper = resolution.toUpperCase();
+  if (upper === 'M' || upper === '1M') return 3650 * DAY;   // 10y
+  if (upper === 'W' || upper === '1W') return 730 * DAY;    // 2y
+  if (upper === 'D' || upper === '1D') return 400 * DAY;    // >1y, clears any closure
+  const minutes = parseInt(resolution, 10);
+  if (!Number.isFinite(minutes) || minutes <= 0) return 30 * DAY;
+  // Intraday history is short-lived upstream, so a long probe would be wasted.
+  return Math.min(Math.max(minutes * 60 * 500, 7 * DAY), 60 * DAY);
+}
+
 function barsToUDF(bars: BarData[]): HistoryResponse {
   if (bars.length === 0) return { s: 'no_data' };
 
@@ -539,6 +557,39 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   // Build response
   const response = barsToUDF(bars);
+
+  // An empty window is ambiguous: it can mean "this range happens to hold no
+  // trading days" (a weekend, a holiday stretch) or "this symbol has no older
+  // history". UDF distinguishes them with `nextTime`, and the difference matters
+  // — `no_data` WITHOUT `nextTime` tells the library there is nothing older at
+  // all, so it stops paging permanently and the user can no longer scroll back.
+  //
+  // Probe further back for the most recent bar before this window. If one
+  // exists, point the library at it instead of ending history there.
+  if (response.s === 'no_data') {
+    const probeFrom = from - probeSpanSeconds(resolution);
+    const probeKey = `${symbol}:${resolution}:probe:${probeFrom}:${from}`;
+    const cachedProbe = historyCache.get(probeKey);
+
+    let nextTime: number | undefined;
+    if (cachedProbe && Date.now() - cachedProbe.timestamp < HISTORICAL_CACHE_TTL) {
+      nextTime = cachedProbe.data.nextTime;
+    } else {
+      const older = isCrypto
+        ? await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE)
+        : await fetchFromYahoo(yahooTicker, mapped, probeFrom, from);
+      nextTime = older.length > 0 ? older[older.length - 1].time : undefined;
+      historyCache.set(probeKey, {
+        data: { s: 'no_data', nextTime }, timestamp: Date.now(), hits: 0,
+      });
+      pruneCache();
+    }
+
+    if (nextTime !== undefined) {
+      response.nextTime = nextTime;
+      console.log(`[History] gap in requested range; nextTime=${nextTime}`);
+    }
+  }
 
   // Cache result
   if (response.s === 'ok' && response.t) {

@@ -193,6 +193,53 @@ describe('UDFDatafeed realtime bars', () => {
   });
 });
 
+describe('UDFDatafeed history paging', () => {
+  beforeEach(installStubs);
+  afterEach(restoreStubs);
+
+  const getBars = (df: UDFDatafeed, body: unknown) => {
+    globalThis.fetch = (() => Promise.resolve({
+      json: () => Promise.resolve(body),
+      text: () => Promise.resolve(JSON.stringify(body)),
+    })) as unknown as typeof fetch;
+    return new Promise<{ bars: number; meta: Record<string, unknown> | null; error?: string }>((resolve) => {
+      df.getBars(symbolInfo, 'D', { from: 1, to: 2, firstDataRequest: false },
+        (bars, meta) => resolve({ bars: bars.length, meta }),
+        (error) => resolve({ bars: -1, meta: null, error }));
+    });
+  };
+
+  test('forwards nextTime so the library can jump over an empty range', async () => {
+    // A window holding no trading days — a weekend, a holiday — is not the end of
+    // history. Without nextTime the library treats it as one and permanently stops
+    // paging, which makes the chart un-scrollable past that point.
+    const df = new UDFDatafeed('/api');
+    const r = await getBars(df, { s: 'no_data', nextTime: 1747353600 });
+    assert.equal(r.bars, 0);
+    assert.equal(r.meta?.noData, true);
+    assert.equal(r.meta?.nextTime, 1747353600, 'nextTime must reach the library');
+    df.destroy();
+  });
+
+  test('omits nextTime at the genuine start of history', async () => {
+    const df = new UDFDatafeed('/api');
+    const r = await getBars(df, { s: 'no_data' });
+    assert.equal(r.meta?.noData, true);
+    assert.equal(r.meta?.nextTime, undefined, 'absent nextTime is how the library learns to stop');
+    df.destroy();
+  });
+
+  test('routes a server error to onErrorCallback, not to noData', async () => {
+    // Reporting an error as noData makes the library mark end-of-data and stop
+    // paging that range for good, turning a transient failure into a permanent one.
+    const df = new UDFDatafeed('/api');
+    const r = await getBars(df, { s: 'error', errmsg: 'Invalid parameters' });
+    assert.equal(r.bars, -1, 'should have taken the error path');
+    assert.equal(r.error, 'Invalid parameters');
+    df.destroy();
+  });
+});
+
 describe('UDFDatafeed poll scheduling', () => {
   beforeEach(installStubs);
   afterEach(restoreStubs);

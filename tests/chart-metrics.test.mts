@@ -5,7 +5,40 @@
  */
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { chartMetrics, parseUpstreamMs } from '../lib/chart-metrics.ts';
+import { chartMetrics, parseUpstreamMs, readCacheOutcome } from '../lib/chart-metrics.ts';
+
+describe('readCacheOutcome', () => {
+  const headers = (h: Record<string, string>) => (n: string) => h[n] ?? h[n.toLowerCase()] ?? null;
+
+  test('the CDN header wins over the route header', () => {
+    // The regression this exists for: Vercel replays a cached response with its
+    // ORIGINAL headers, so an edge hit still carries `X-Cache: MISS` from
+    // whenever it was first fetched. Trusting that reports a ~0% hit rate in
+    // production while the CDN serves everything — a working change made to
+    // look like a failure.
+    assert.equal(readCacheOutcome(headers({ 'x-vercel-cache': 'HIT', 'X-Cache': 'MISS' })), 'HIT');
+  });
+
+  test('treats STALE and REVALIDATED as hits', () => {
+    // Both were answered from the edge without waiting on the route, which is
+    // the thing being measured.
+    assert.equal(readCacheOutcome(headers({ 'x-vercel-cache': 'STALE' })), 'HIT');
+    assert.equal(readCacheOutcome(headers({ 'x-vercel-cache': 'REVALIDATED' })), 'HIT');
+  });
+
+  test('a CDN miss is a miss even if the route cached it', () => {
+    assert.equal(readCacheOutcome(headers({ 'x-vercel-cache': 'MISS', 'X-Cache': 'HIT' })), 'MISS');
+  });
+
+  test('falls back to the route header in local dev, where there is no CDN', () => {
+    assert.equal(readCacheOutcome(headers({ 'X-Cache': 'HIT' })), 'HIT');
+    assert.equal(readCacheOutcome(headers({ 'X-Cache': 'MISS' })), 'MISS');
+  });
+
+  test('reports unknown rather than guessing when neither header is present', () => {
+    assert.equal(readCacheOutcome(headers({})), 'unknown');
+  });
+});
 
 describe('parseUpstreamMs', () => {
   test('reads dur off the upstream metric', () => {

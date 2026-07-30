@@ -15,7 +15,7 @@
  * this file was missing. See lib/datafeeds/udf/src/data-pulse-provider.ts.
  */
 
-import { chartMetrics } from './chart-metrics.ts';
+import { chartMetrics, readCacheOutcome } from './chart-metrics.ts';
 import { DATAFEED_CONFIG } from './datafeed-config.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
@@ -215,7 +215,7 @@ export class UDFDatafeed {
       if (measuring) {
         chartMetrics.recordHistory({
           ms: performance.now() - started,
-          cache: res.headers?.get('X-Cache') === 'HIT' ? 'HIT' : 'MISS',
+          cache: readCacheOutcome((name) => res.headers?.get(name) ?? null),
           serverTiming: res.headers?.get('Server-Timing') ?? null,
           bars: Array.isArray(data?.t) ? data.t.length : 0,
         });

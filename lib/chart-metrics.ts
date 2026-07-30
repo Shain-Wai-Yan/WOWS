@@ -34,7 +34,13 @@ interface HistoryStats {
   errors: number;
   /** Round-trip as seen by the browser, ms. */
   durations: number[];
-  /** Upstream provider time reported by the route's Server-Timing header, ms. */
+  /**
+   * Upstream provider time from the route's Server-Timing header, ms.
+   *
+   * On a CDN hit this is the replayed value from whenever the response was
+   * first fetched, not what this request cost — it measures what a miss costs,
+   * which is what the caching work is trying to avoid.
+   */
   upstreamMs: number[];
   bars: number;
 }
@@ -119,6 +125,28 @@ export function parseUpstreamMs(serverTiming: string | null): number | null {
   if (!m) return null;
   const value = Number(m[1]);
   return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Whether a history response was served from a cache, reading the CDN first.
+ *
+ * `X-Cache` is set by the route and reports its own in-memory cache. Vercel's
+ * edge replays a cached response *with its original headers*, so a request the
+ * CDN answered without touching the route still carries the `X-Cache: MISS`
+ * from whenever it was first fetched. Reading only that header reports a ~0%
+ * hit rate in production even when the edge is serving everything — the exact
+ * opposite of the truth, and enough to make a working change look like a
+ * failure.
+ *
+ * `x-vercel-cache` is the authority when present; `X-Cache` covers local dev,
+ * where there is no CDN.
+ */
+export function readCacheOutcome(get: (name: string) => string | null): CacheOutcome {
+  const edge = get('x-vercel-cache');
+  if (edge) return /^(HIT|STALE|REVALIDATED)$/i.test(edge) ? 'HIT' : 'MISS';
+  const origin = get('X-Cache');
+  if (origin) return origin.toUpperCase() === 'HIT' ? 'HIT' : 'MISS';
+  return 'unknown';
 }
 
 function resourceEntries(pattern: RegExp): PerformanceResourceTiming[] {

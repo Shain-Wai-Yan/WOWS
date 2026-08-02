@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import SymbolLogo from "@/components/SymbolLogo";
 
 /**
  * Symbol picker for `/compare`.
@@ -31,20 +32,23 @@ const CompareForm = ({ symbols, max }: { symbols: string[]; max: number }) => {
     setDraft("");
   };
 
+  const atLimit = symbols.length >= max;
+
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+    <div className="flex flex-col gap-3 rounded-xl border border-hairline bg-surface-1 p-3 shadow-elev-1 sm:flex-row sm:items-center sm:justify-between sm:rounded-2xl sm:p-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {symbols.map((symbol) => (
           <span
             key={symbol}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 py-1.5 pl-3 pr-1.5 text-sm font-medium text-gray-100"
+            className="inline-flex items-center gap-2 rounded-lg border border-hairline bg-surface-2 py-1 pl-1 pr-1 text-sm font-semibold tracking-tight text-gray-100"
           >
-            {symbol}
+            <SymbolLogo symbol={symbol} size="sm" />
+            <span className="pl-0.5">{symbol}</span>
             <button
               type="button"
               onClick={() => navigate(symbols.filter((s) => s !== symbol))}
               aria-label={`Remove ${symbol}`}
-              className="rounded p-0.5 text-gray-500 transition-colors hover:bg-tint-strong hover:text-red-400"
+              className="rounded-md p-1 text-gray-500 transition-colors hover:bg-tint-strong hover:text-red-400"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -52,23 +56,24 @@ const CompareForm = ({ symbols, max }: { symbols: string[]; max: number }) => {
         ))}
       </div>
 
-      <form onSubmit={add} className="flex gap-2">
+      <form onSubmit={add} className="flex shrink-0 gap-2">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={symbols.length >= max ? `Up to ${max} symbols` : "Add a symbol — MSFT"}
-          disabled={symbols.length >= max}
+          placeholder={atLimit ? `Limit is ${max}` : "Add symbol"}
+          disabled={atLimit}
           aria-label="Add a symbol to compare"
           autoComplete="off"
-          className="h-10 w-full max-w-xs rounded-lg border border-hairline bg-surface-1 px-3 text-sm text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong disabled:opacity-50"
+          spellCheck={false}
+          className="h-9 w-full min-w-0 rounded-lg border border-hairline bg-surface-2 px-3 text-sm font-medium uppercase tracking-tight text-gray-100 outline-none transition-colors placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-gray-500 focus:border-hairline-strong disabled:opacity-50 sm:w-36"
         />
         <Button
           type="submit"
-          disabled={symbols.length >= max || !draft.trim()}
-          className="h-10 shrink-0 bg-yellow-500 px-4 text-sm font-bold text-ink hover:bg-yellow-400"
+          disabled={atLimit || !draft.trim()}
+          aria-label="Add symbol"
+          className="h-9 shrink-0 bg-yellow-500 px-3 text-sm font-bold text-ink hover:bg-yellow-400 disabled:opacity-40"
         >
-          <Plus className="mr-1 h-4 w-4" />
-          Add
+          <Plus className="h-4 w-4" />
         </Button>
       </form>
     </div>

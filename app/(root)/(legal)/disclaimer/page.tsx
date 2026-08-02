@@ -12,8 +12,10 @@ const LAST_UPDATED = "2 August 2026";
 
 const DisclaimerPage = () => (
     <>
-        <h1 className="text-3xl font-bold text-gray-100 sm:text-4xl">Risk Disclaimer</h1>
-        <p className="mt-2 text-sm text-gray-500">Last updated: {LAST_UPDATED}</p>
+        <h1>Risk Disclaimer</h1>
+        <p className="mt-3 inline-flex items-center rounded-full border border-hairline bg-surface-2 px-2.5 py-1 text-xs font-medium text-gray-500">
+            Last updated {LAST_UPDATED}
+        </p>
 
         <p className="mt-8">
             Please read this page carefully before using WOWS. It describes what the platform is,

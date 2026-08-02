@@ -3,6 +3,7 @@ import Link from "next/link";
 import { verifyUnsubscribeToken } from "@/lib/unsubscribe-token";
 import { setDailyDigestOptOut } from "@/lib/user-store";
 import { Button } from "@/components/ui/button";
+import { MailCheck, MailX } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Unsubscribe",
@@ -39,10 +40,24 @@ const UnsubscribePage = async ({
 
   return (
     <div className="mx-auto w-full max-w-lg px-4 py-16 sm:px-6 sm:py-24">
-      <div className="rounded-xl border border-hairline bg-surface-1 p-6 shadow-elev-1 sm:rounded-2xl sm:p-8">
+      <div className="panel p-6 sm:p-8">
+        <span
+          className={`mb-5 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-hairline ${
+            params.done ? "bg-green-500/10 text-green-400" : "bg-surface-2 text-accent-ink"
+          }`}
+        >
+          {params.done ? (
+            <MailCheck className="h-5 w-5" aria-hidden />
+          ) : (
+            <MailX className="h-5 w-5" aria-hidden />
+          )}
+        </span>
+
         {params.done ? (
           <>
-            <h1 className="text-2xl font-bold text-gray-100">You&apos;re unsubscribed</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-100">
+              You&apos;re unsubscribed
+            </h1>
             <p className="mt-3 text-sm leading-relaxed text-gray-400">
               You won&apos;t receive the daily market digest any more. Account email — things
               like security notices — will still reach you.
@@ -57,7 +72,7 @@ const UnsubscribePage = async ({
           </>
         ) : !userId ? (
           <>
-            <h1 className="text-2xl font-bold text-gray-100">This link isn&apos;t valid</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-100">This link isn&apos;t valid</h1>
             <p className="mt-3 text-sm leading-relaxed text-gray-400">
               The unsubscribe link is missing or has been altered. You can still turn the
               digest off directly in your{" "}
@@ -69,7 +84,7 @@ const UnsubscribePage = async ({
           </>
         ) : (
           <>
-            <h1 className="text-2xl font-bold text-gray-100">Unsubscribe from the daily digest?</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-100">Unsubscribe from the daily digest?</h1>
             <p className="mt-3 text-sm leading-relaxed text-gray-400">
               You&apos;ll stop receiving the daily market summary. Account email — things like
               security notices — will keep coming.

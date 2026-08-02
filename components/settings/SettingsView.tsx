@@ -56,9 +56,9 @@ const Section = ({
   description: string;
   children: React.ReactNode;
 }) => (
-  <section className="rounded-xl border border-hairline bg-surface-1 p-5 shadow-elev-1 sm:rounded-2xl sm:p-6">
-    <h2 className="text-base font-semibold text-gray-100">{title}</h2>
-    <p className="mt-1 text-sm text-gray-400">{description}</p>
+  <section className="panel p-5 sm:p-6">
+    <h2 className="text-base font-semibold tracking-tight text-gray-100">{title}</h2>
+    <p className="mt-1 text-sm leading-relaxed text-gray-400">{description}</p>
     <div className="mt-5">{children}</div>
   </section>
 );
@@ -68,11 +68,21 @@ const SettingsView = ({ profile }: { profile: UserProfile }) => {
 
   return (
     <Tabs defaultValue="profile">
-      <TabsList className="w-full justify-start overflow-x-auto">
-        <TabsTrigger value="profile" className="shrink-0">Profile</TabsTrigger>
-        <TabsTrigger value="preferences" className="shrink-0">Preferences</TabsTrigger>
-        <TabsTrigger value="security" className="shrink-0">Security</TabsTrigger>
-        <TabsTrigger value="danger" className="shrink-0">Danger zone</TabsTrigger>
+      <TabsList className="w-full justify-start gap-1 overflow-x-auto rounded-xl border border-hairline bg-surface-2 p-1">
+        {[
+          { value: "profile", label: "Profile" },
+          { value: "preferences", label: "Preferences" },
+          { value: "security", label: "Security" },
+          { value: "danger", label: "Danger zone" },
+        ].map(({ value, label }) => (
+          <TabsTrigger
+            key={value}
+            value={value}
+            className="shrink-0 rounded-lg px-3.5 py-1.5 text-sm font-medium text-gray-400 transition-colors data-[state=active]:bg-surface-1 data-[state=active]:text-gray-100 data-[state=active]:shadow-elev-1"
+          >
+            {label}
+          </TabsTrigger>
+        ))}
       </TabsList>
 
       <TabsContent value="profile" className="mt-5">

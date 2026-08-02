@@ -1,16 +1,23 @@
 import Link from "next/link";
 import {
+  ArrowRight,
   Bell,
   BrainCircuit,
   CandlestickChart,
   LineChart,
   Newspaper,
+  ShieldCheck,
   Star,
   type LucideIcon,
 } from "lucide-react";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { Button } from "@/components/ui/button";
-import { STATIC_TICKER_CONFIG } from "@/lib/constants";
+import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
+import {
+  STATIC_TICKER_CONFIG,
+  MARKET_OVERVIEW_WIDGET_CONFIG,
+  HEATMAP_WIDGET_CONFIG,
+} from "@/lib/constants";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
 
 /**
@@ -18,8 +25,11 @@ import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
  *
  * `/` used to serve the dashboard to everyone, so nothing on the site actually
  * explained what WOWS is — and `/` is both the canonical URL and the one a
- * crawler indexes. The live ticker below the hero is deliberate: it shows the
- * product is real in the first screenful rather than describing it.
+ * crawler indexes.
+ *
+ * The live widgets are deliberate and load-bearing: the fastest way to argue a
+ * finance product is real is to show it working in the first screenful, rather
+ * than describing it above a screenshot.
  */
 
 type Feature = { icon: LucideIcon; title: string; body: string };
@@ -78,48 +88,96 @@ const STEPS = [
   },
 ];
 
+const STATS = [
+  { value: "$100k", label: "Virtual starting capital" },
+  { value: "Live", label: "Market data & quotes" },
+  { value: "0", label: "Real money at risk" },
+];
+
 const LandingHome = () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
     <div className="flex w-full flex-col pb-16">
 
-      {/* ── Hero ── */}
-      <section className="container pt-12 pb-10 sm:pt-16 lg:pt-24">
-        <div className="mx-auto max-w-3xl text-center">
-          <p className="mb-4 inline-flex items-center rounded-full border border-hairline bg-surface-2 px-3 py-1 text-xs font-medium text-gray-400">
-            Invite-only preview
-          </p>
-          <h1 className="text-balance text-4xl font-bold tracking-tight text-gray-100 sm:text-5xl lg:text-6xl">
-            Learn the market without losing money to it
-          </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-pretty text-base leading-relaxed text-gray-400 sm:text-lg">
-            WOWS is a market terminal and a trading simulator in one. Professional charts,
-            live data and an AI analyst that reads your watchlist — plus a virtual
-            account to practise on, so your first mistakes cost nothing.
-          </p>
+      {/* ── Hero ──
+          `grid-texture` is masked to fade out downward, so it reads as depth
+          behind the headline rather than a grid pasted over the whole page. */}
+      <section className="relative isolate overflow-hidden">
+        <div className="grid-texture pointer-events-none absolute inset-0 -z-10" aria-hidden />
+        {/* Warm bloom behind the headline, tied to the brand gold. */}
+        <div
+          className="pointer-events-none absolute left-1/2 top-0 -z-10 h-[26rem] w-[46rem] max-w-none -translate-x-1/2 rounded-full bg-yellow-500/10 blur-3xl"
+          aria-hidden
+        />
 
-          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Button asChild className="h-11 w-full bg-yellow-500 px-6 text-sm font-bold text-ink hover:bg-yellow-400 sm:w-auto">
-              <Link href="/sign-up">Create your account</Link>
-            </Button>
-            <Button
-              asChild
-              variant="ghost"
-              className="h-11 w-full px-6 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
-            >
-              <Link href="/markets">Explore the markets first</Link>
-            </Button>
+        <div className="container pb-12 pt-14 sm:pt-20 lg:pt-28">
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/80 px-3 py-1 text-xs font-medium text-gray-400 shadow-elev-1 backdrop-blur">
+              <ShieldCheck className="h-3.5 w-3.5 text-accent-ink" aria-hidden />
+              Invite-only preview · no real money, ever
+            </p>
+
+            <h1 className="text-balance text-4xl font-bold leading-[1.05] tracking-tight text-gray-100 sm:text-5xl lg:text-6xl">
+              Learn the market without{" "}
+              <span className="bg-gradient-to-br from-yellow-300 to-yellow-600 bg-clip-text text-transparent">
+                losing money
+              </span>{" "}
+              to it
+            </h1>
+
+            <p className="mx-auto mt-5 max-w-2xl text-pretty text-base leading-relaxed text-gray-400 sm:text-lg">
+              WOWS is a market terminal and a trading simulator in one. Professional charts,
+              live data and an AI analyst that reads your watchlist — plus a virtual
+              account to practise on, so your first mistakes cost nothing.
+            </p>
+
+            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button
+                asChild
+                className="group h-11 w-full bg-yellow-500 px-6 text-sm font-bold text-ink shadow-elev-1 transition-colors hover:bg-yellow-400 sm:w-auto"
+              >
+                <Link href="/sign-up">
+                  Create your account
+                  <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                className="h-11 w-full border border-hairline px-6 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
+              >
+                <Link href="/markets">Explore the markets first</Link>
+              </Button>
+            </div>
+
+            <p className="mt-4 text-xs text-gray-500">
+              Sign-up needs an invitation code while we&apos;re in preview. The markets,
+              charts and search pages are open to everyone.
+            </p>
+
+            {/* Stat strip */}
+            <dl className="mx-auto mt-10 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-hairline bg-hairline shadow-elev-1">
+              {STATS.map((stat) => (
+                <div key={stat.label} className="bg-surface-1 px-3 py-4">
+                  <dt className="sr-only">{stat.label}</dt>
+                  <dd>
+                    <span className="block text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
+                      {stat.value}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-tight text-gray-500">
+                      {stat.label}
+                    </span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <p className="mt-4 text-xs text-gray-500">
-            Sign-up needs an invitation code while we&apos;re in preview. The markets,
-            charts and search pages are open to everyone.
-          </p>
         </div>
       </section>
 
-      {/* Live ticker — the proof that this is a working product and not a mockup. */}
-      <section className="container pb-14 sm:pb-20">
+      {/* Live ticker — proof the product is real, not a mockup. */}
+      <section className="container pb-12 sm:pb-16">
         <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
           <TradingViewWidget
             scriptUrl={`${scriptUrl}tickers.js`}
@@ -129,12 +187,58 @@ const LandingHome = () => {
         </div>
       </section>
 
-      {/* ── Features ── */}
-      <StaggerContainer className="container flex flex-col gap-10 sm:gap-14">
+      <StaggerContainer className="container flex flex-col gap-12 sm:gap-16">
+
+        {/* ── Live product preview ── */}
+        <MotionSection className="w-full">
+          <div className="mx-auto mb-7 max-w-2xl text-center">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+              Not a screenshot
+            </p>
+            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+              This is the actual product, running
+            </h2>
+            <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
+              Both panels below are live market data on this page right now — the same
+              components signed-in users get on their dashboard.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
+            <Panel className="widget-frame md:col-span-1">
+              <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
+              <PanelBody height="lg">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}market-overview.js`}
+                  config={MARKET_OVERVIEW_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </PanelBody>
+            </Panel>
+
+            <Panel className="widget-frame md:col-span-2">
+              <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
+              <PanelBody height="lg">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}stock-heatmap.js`}
+                  config={HEATMAP_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </PanelBody>
+            </Panel>
+          </div>
+        </MotionSection>
+
+        {/* ── Features ── */}
         <MotionSection className="w-full">
           <div className="mx-auto mb-8 max-w-2xl text-center sm:mb-10">
-            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
               Everything in one place
+            </p>
+            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+              Four tools, one product
             </h2>
             <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
               Most people need a charting site, a news feed, a chatbot and a broker demo
@@ -142,16 +246,18 @@ const LandingHome = () => {
             </p>
           </div>
 
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
             {FEATURES.map(({ icon: Icon, title, body }) => (
               <li
                 key={title}
-                className="rounded-xl border border-hairline bg-surface-1 p-5 shadow-elev-1 sm:rounded-2xl sm:p-6"
+                className="group relative overflow-hidden rounded-xl border border-hairline bg-surface-1 p-5 shadow-elev-1 transition-colors hover:border-hairline-strong sm:rounded-2xl sm:p-6"
               >
-                <span className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-surface-3 text-accent-ink">
+                <span className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-accent-ink transition-colors group-hover:bg-tint-strong">
                   <Icon className="h-5 w-5" aria-hidden />
                 </span>
-                <h3 className="mb-2 text-base font-semibold text-gray-100">{title}</h3>
+                <h3 className="mb-2 text-base font-semibold tracking-tight text-gray-100">
+                  {title}
+                </h3>
                 <p className="text-sm leading-relaxed text-gray-400">{body}</p>
               </li>
             ))}
@@ -160,49 +266,71 @@ const LandingHome = () => {
 
         {/* ── How it works ── */}
         <MotionSection className="w-full">
-          <div className="rounded-xl border border-hairline bg-surface-1 p-6 shadow-elev-1 sm:rounded-2xl sm:p-10">
-            <div className="mx-auto mb-8 max-w-2xl text-center">
-              <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-                One loop, repeated
-              </h2>
-              <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-                Reading about markets and trading in them are usually separate worlds.
-                Here they are the same screen.
-              </p>
-            </div>
+          <div className="relative overflow-hidden rounded-xl border border-hairline bg-surface-1 p-6 shadow-elev-1 sm:rounded-2xl sm:p-10">
+            <div className="grid-texture pointer-events-none absolute inset-0 opacity-60" aria-hidden />
 
-            <ol className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-              {STEPS.map(({ title, body }, i) => (
-                <li key={title}>
-                  <span className="mb-3 flex h-8 w-8 items-center justify-center rounded-full bg-yellow-500 text-sm font-bold text-ink">
-                    {i + 1}
-                  </span>
-                  <h3 className="mb-1.5 text-base font-semibold text-gray-100">{title}</h3>
-                  <p className="text-sm leading-relaxed text-gray-400">{body}</p>
-                </li>
-              ))}
-            </ol>
+            <div className="relative">
+              <div className="mx-auto mb-9 max-w-2xl text-center">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+                  The loop
+                </p>
+                <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+                  Read it, question it, then try it
+                </h2>
+                <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
+                  Reading about markets and trading in them are usually separate worlds.
+                  Here they are the same screen.
+                </p>
+              </div>
+
+              <ol className="grid grid-cols-1 gap-6 sm:grid-cols-3 sm:gap-5">
+                {STEPS.map(({ title, body }, i) => (
+                  <li
+                    key={title}
+                    className="relative rounded-xl border border-hairline bg-surface-2 p-5"
+                  >
+                    <span className="mb-3 flex h-8 w-8 items-center justify-center rounded-full bg-yellow-500 text-sm font-bold text-ink">
+                      {i + 1}
+                    </span>
+                    <h3 className="mb-1.5 text-base font-semibold tracking-tight text-gray-100">
+                      {title}
+                    </h3>
+                    <p className="text-sm leading-relaxed text-gray-400">{body}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
         </MotionSection>
 
         {/* ── Closing CTA ── */}
         <MotionSection className="w-full">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+          <div className="relative isolate overflow-hidden rounded-xl border border-hairline bg-surface-1 px-6 py-12 text-center shadow-elev-1 sm:rounded-2xl sm:py-16">
+            <div
+              className="pointer-events-none absolute left-1/2 top-0 -z-10 h-64 w-[36rem] max-w-none -translate-x-1/2 rounded-full bg-yellow-500/10 blur-3xl"
+              aria-hidden
+            />
+            <h2 className="mx-auto max-w-xl text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
               Start with virtual money
             </h2>
-            <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
+            <p className="mx-auto mt-3 max-w-md text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
               Every trade on WOWS is simulated. Nothing you do here can cost you a cent —
               which is the entire point.
             </p>
-            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button asChild className="h-11 w-full bg-yellow-500 px-6 text-sm font-bold text-ink hover:bg-yellow-400 sm:w-auto">
-                <Link href="/sign-up">Create your account</Link>
+            <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button
+                asChild
+                className="group h-11 w-full bg-yellow-500 px-6 text-sm font-bold text-ink shadow-elev-1 hover:bg-yellow-400 sm:w-auto"
+              >
+                <Link href="/sign-up">
+                  Create your account
+                  <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
               </Button>
               <Button
                 asChild
                 variant="ghost"
-                className="h-11 w-full px-6 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
+                className="h-11 w-full border border-hairline px-6 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
               >
                 <Link href="/sign-in">I already have one</Link>
               </Button>

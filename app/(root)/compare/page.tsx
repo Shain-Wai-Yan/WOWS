@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
+import SymbolLogo from "@/components/SymbolLogo";
 import CompareForm from "@/components/compare/CompareForm";
 
 const MAX_SYMBOLS = 4;
@@ -31,6 +33,20 @@ function parseSymbols(raw: string | undefined): string[] {
     ),
   ).slice(0, MAX_SYMBOLS);
 }
+
+/**
+ * Column counts per symbol count.
+ *
+ * A lookup rather than an interpolated class, because Tailwind only ships
+ * classes it can see as complete strings at build time — `md:grid-cols-${n}`
+ * compiles to nothing.
+ */
+const CHART_GRID: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-1 lg:grid-cols-2",
+  3: "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
+  4: "grid-cols-1 md:grid-cols-2",
+};
 
 type ComparePageProps = { searchParams: Promise<{ symbols?: string }> };
 
@@ -72,7 +88,8 @@ const ComparePage = async ({ searchParams }: ComparePageProps) => {
           {requested.length >= 2 ? requested.join(" vs ") : "Compare stocks"}
         </h1>
         <p className="mt-1.5 text-sm text-gray-400">
-          Up to {MAX_SYMBOLS} symbols on one chart, with today&apos;s numbers side by side.
+          Up to {MAX_SYMBOLS} symbols side by side, with today&apos;s numbers and a rebased
+          performance chart.
         </p>
       </header>
 
@@ -80,79 +97,105 @@ const ComparePage = async ({ searchParams }: ComparePageProps) => {
         <CompareForm symbols={symbols} max={MAX_SYMBOLS} />
       </div>
 
-      {/* ── Numbers ── */}
-      <div className="mb-6 overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[30rem] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-hairline text-left text-xs uppercase tracking-wide text-gray-500">
-                <th scope="col" className="px-4 py-3 font-medium">Symbol</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">Price</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">Change</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">%</th>
-                <th scope="col" className="hidden px-4 py-3 text-right font-medium sm:table-cell">Currency</th>
-              </tr>
-            </thead>
-            <tbody>
-              {quotes.map(({ symbol, quote }) => {
-                if (!quote) {
-                  return (
-                    <tr key={symbol} className="border-b border-hairline last:border-b-0">
-                      <td className="px-4 py-3 font-semibold text-gray-100">{symbol}</td>
-                      <td colSpan={4} className="px-4 py-3 text-right text-sm text-gray-500">
-                        No quote available
-                      </td>
-                    </tr>
-                  );
-                }
+      {/* ── Stat cards ── */}
+      <div className={`mb-5 grid gap-3 sm:gap-4 ${CHART_GRID[symbols.length] ?? "grid-cols-1 md:grid-cols-2"}`}>
+        {quotes.map(({ symbol, quote }) => {
+          const up = (quote?.changePercent ?? 0) >= 0;
 
-                const up = (quote.changePercent ?? 0) >= 0;
+          return (
+            <Link
+              key={symbol}
+              href={`/stocks/${symbol}`}
+              className="group rounded-xl border border-hairline bg-surface-1 p-4 shadow-elev-1 transition-colors hover:border-hairline-strong hover:bg-tint-strong sm:rounded-2xl"
+            >
+              <div className="flex items-center gap-2.5">
+                <SymbolLogo symbol={symbol} size="md" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink">
+                    {symbol}
+                  </p>
+                  <p className="truncate text-[11px] text-gray-500">
+                    {quote?.currency ?? "—"}
+                  </p>
+                </div>
+              </div>
 
-                return (
-                  <tr
-                    key={symbol}
-                    className="border-b border-hairline transition-colors last:border-b-0 hover:bg-tint-strong"
+              {quote ? (
+                <>
+                  <p className="tnum mt-3 text-xl font-bold leading-none text-gray-100 sm:text-2xl">
+                    {quote.price?.toFixed(2)}
+                  </p>
+                  <p
+                    className={`tnum mt-1.5 flex items-center gap-1 text-sm font-semibold ${
+                      up ? "text-green-400" : "text-red-400"
+                    }`}
                   >
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/stocks/${symbol}`}
-                        className="font-semibold text-gray-100 hover:text-accent-ink"
-                      >
-                        {symbol}
-                      </Link>
-                    </td>
-                    <td className="tnum px-4 py-3 text-right text-gray-100">
-                      {quote.price?.toFixed(2) ?? "—"}
-                    </td>
-                    <td className={`tnum px-4 py-3 text-right ${up ? "text-green-400" : "text-red-400"}`}>
-                      {up ? "+" : ""}
-                      {quote.change?.toFixed(2) ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span
-                        className={`tnum inline-block rounded-md px-2 py-0.5 text-xs font-bold ${
-                          up ? "bg-green-500/10 text-green-400" : "bg-red-500/10 text-red-400"
-                        }`}
-                      >
-                        {up ? "+" : ""}
-                        {quote.changePercent?.toFixed(2) ?? "—"}%
-                      </span>
-                    </td>
-                    <td className="hidden px-4 py-3 text-right text-gray-400 sm:table-cell">
-                      {quote.currency ?? "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    {up ? (
+                      <ArrowUpRight className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <ArrowDownRight className="h-4 w-4" aria-hidden />
+                    )}
+                    {up ? "+" : ""}
+                    {quote.change?.toFixed(2)} ({up ? "+" : ""}
+                    {quote.changePercent?.toFixed(2)}%)
+                  </p>
+                </>
+              ) : (
+                <p className="mt-3 text-sm text-gray-500">No quote available</p>
+              )}
+            </Link>
+          );
+        })}
       </div>
 
-      {/* ── Overlaid chart ── */}
+      {/* ── One chart per symbol ──
+          Side by side from lg up, stacked on a phone where two charts across
+          would each be too narrow to read a candle in. */}
+      <div className={`mb-6 grid gap-4 sm:gap-5 ${CHART_GRID[symbols.length] ?? "grid-cols-1 md:grid-cols-2"}`}>
+        {symbols.map((symbol) => (
+          <Panel key={symbol} className="widget-frame">
+            <PanelHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <SymbolLogo symbol={symbol} size="sm" />
+                  {symbol}
+                </span>
+              }
+              subtitle="12-month price"
+            />
+            <PanelBody height={symbols.length > 2 ? "sm" : "md"}>
+              <TradingViewWidget
+                scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-overview.js"
+                config={{
+                  symbols: [[symbol, `${symbol}|12M`]],
+                  chartOnly: true,
+                  width: "100%",
+                  height: "100%",
+                  locale: "en",
+                  colorTheme: "dark",
+                  isTransparent: true,
+                  autosize: true,
+                  showVolume: false,
+                  showMA: false,
+                  fontSize: "10",
+                  lineWidth: 2,
+                  chartType: "area",
+                }}
+                className="h-full w-full"
+                hideAttribution
+              />
+            </PanelBody>
+          </Panel>
+        ))}
+      </div>
+
+      {/* ── Overlaid comparison ── */}
       <Panel className="widget-frame">
-        <PanelHeader title="Performance" subtitle="Rebased so the lines are comparable" />
-        <PanelBody height="xl">
+        <PanelHeader
+          title="Relative performance"
+          subtitle="All symbols rebased to a common start, so the lines are comparable"
+        />
+        <PanelBody height="lg">
           <TradingViewWidget
             // Keyed on the symbol set so changing it rebuilds the widget —
             // TradingView reads its config once at mount and will not pick up

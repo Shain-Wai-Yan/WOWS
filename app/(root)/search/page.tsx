@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Search as SearchIcon, TrendingUp } from "lucide-react";
+import { Search as SearchIcon } from "lucide-react";
 import { searchStocks } from "@/lib/actions/finnhub.actions";
 import { toNavigationSymbol } from "@/lib/symbol-navigation";
 import WatchlistButton from "@/components/WatchlistButton";
 import SearchForm from "@/components/search/SearchForm";
+import SymbolLogo from "@/components/SymbolLogo";
 
 /**
  * Full-page search results.
@@ -63,7 +64,7 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
       <SearchForm initialQuery={query} />
 
       {results.length === 0 ? (
-        <div className="mt-8 flex flex-col items-center justify-center rounded-xl border border-hairline bg-surface-1 py-16 text-center shadow-elev-1 sm:rounded-2xl">
+        <div className="panel mt-8 items-center px-6 py-16 text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-hairline bg-surface-2">
             <SearchIcon className="h-6 w-6 text-gray-500" />
           </div>
@@ -75,29 +76,34 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
         </div>
       ) : (
         <>
-          <p className="mb-3 mt-8 text-xs font-medium uppercase tracking-wide text-gray-500">
+          <p className="mb-3 mt-8 text-xs font-medium uppercase tracking-wider text-gray-500">
             {query ? "Search results" : "Popular stocks"}
           </p>
-          <ul className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
+          <ul className="panel">
             {results.map((stock, index) => {
               const navigationSymbol = toNavigationSymbol(stock);
 
               return (
                 <li
                   key={`${stock.exchange}:${stock.symbol}-${index}`}
-                  className="flex items-center gap-2 border-b border-hairline last:border-b-0"
+                  className="group flex items-center gap-2 border-b border-hairline transition-colors last:border-b-0 hover:bg-tint-strong"
                 >
                   <Link
                     href={`/stocks/${navigationSymbol}`}
-                    className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-tint-strong"
+                    className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"
                   >
-                    <TrendingUp className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
+                    <SymbolLogo symbol={navigationSymbol} size="md" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-gray-100">
-                        {stock.name}
+                      <span className="flex items-baseline gap-2">
+                        <span className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink">
+                          {stock.symbol}
+                        </span>
+                        <span className="shrink-0 rounded border border-hairline px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-gray-500">
+                          {stock.exchange}
+                        </span>
                       </span>
-                      <span className="block truncate text-xs text-gray-500">
-                        {stock.symbol} · {stock.exchange} · {stock.type}
+                      <span className="mt-0.5 block truncate text-xs text-gray-500">
+                        {stock.name}
                       </span>
                     </span>
                   </Link>

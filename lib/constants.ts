@@ -1,11 +1,64 @@
-export const NAV_ITEMS = [
-  { href: "/", label: "Dashboard" },
-  { href: "/crypto-dashboard", label: "Crypto Dashboard" },
-  { href: "/search", label: "Search" },
-  { href: "/trade", label: "Paper Trading" },
-  { href: "/ai-analyst", label: "AI Analyst" },
-  { href: "/blogs", label: "Blogs" },
-  // { href: '/watchlist', label: 'Watchlist' },
+/**
+ * Primary navigation.
+ *
+ * This is grouped rather than flat for a hard layout reason: six flat items
+ * already overflowed the header between 640px and 1024px, which is why the
+ * desktop bar is gated at `lg` (see `Header.tsx`). Adding the markets,
+ * calendar and compare pages to a flat list would have broken it outright, so
+ * related destinations collapse into dropdowns and the top level stays at four
+ * entries with short labels.
+ *
+ * Personal destinations (watchlist, alerts, settings) deliberately live in the
+ * account menu instead — see `ACCOUNT_NAV_ITEMS`. They are meaningless when
+ * signed out, and routing them through the account menu keeps the main bar the
+ * same width for every visitor.
+ */
+export type NavLeaf = {
+  href: string;
+  label: string;
+  /** Shown under the label in the desktop dropdown. Omit for the mobile-only sheet. */
+  description?: string;
+};
+
+export type NavEntry =
+  | { type: "link"; href: string; label: string }
+  /** The ⌘K palette, which `NavItems` swaps in for a real link. */
+  | { type: "search" }
+  | { type: "group"; label: string; items: NavLeaf[] };
+
+export const NAV_ITEMS: NavEntry[] = [
+  { type: "link", href: "/", label: "Dashboard" },
+  {
+    type: "group",
+    label: "Markets",
+    items: [
+      { href: "/markets", label: "Movers", description: "Gainers, losers and most active" },
+      { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },
+      { href: "/calendar", label: "Calendar", description: "Earnings and economic events" },
+      { href: "/compare", label: "Compare", description: "Put two or more symbols side by side" },
+    ],
+  },
+  { type: "link", href: "/trade", label: "Trade" },
+  {
+    type: "group",
+    label: "Research",
+    items: [
+      { href: "/ai-analyst", label: "AI Analyst", description: "Ask about your watchlist and the day's news" },
+      { href: "/blogs", label: "Blogs", description: "Long-form market writing" },
+    ],
+  },
+  { type: "search" },
+];
+
+/**
+ * Account-menu destinations, rendered by `UserDropdown` for signed-in users
+ * only. Kept here so the menu is data-driven and later pages just add a row.
+ */
+export const ACCOUNT_NAV_ITEMS: NavLeaf[] = [
+  { href: "/trade", label: "Paper trading" },
+  { href: "/watchlist", label: "My watchlist" },
+  { href: "/alerts", label: "Price alerts" },
+  { href: "/settings", label: "Settings" },
 ];
 
 // Sign-up form select options

@@ -164,8 +164,25 @@ export class UDFDatafeed {
     return out;
   }
 
+  /**
+   * Collapses the two spellings UDF allows for the same resolution.
+   *
+   * The library normalises `D` to `1D` before calling `getBars`, while the chart
+   * components and the realtime subscription use the short form. Keying a cache
+   * on the raw string therefore files one series under `NVDA-D` and another under
+   * `NVDA-1D`, so the prefetch never matches the request it was meant to satisfy
+   * and every chart load pays for two full-history fetches instead of one.
+   */
+  private normalizeResolution(resolution: string): string {
+    const upper = resolution.toUpperCase();
+    if (upper === 'D' || upper === '1D') return 'D';
+    if (upper === 'W' || upper === '1W') return 'W';
+    if (upper === 'M' || upper === '1M') return 'M';
+    return resolution;
+  }
+
   private seriesKey(apiSymbol: string, resolution: string): string {
-    return `${apiSymbol}-${resolution}`;
+    return `${apiSymbol}-${this.normalizeResolution(resolution)}`;
   }
 
   /** Bounded LRU. Map preserves insertion order, so the first key is the oldest. */

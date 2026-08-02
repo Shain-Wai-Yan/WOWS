@@ -655,6 +655,52 @@ describe('UDFDatafeed against the library cache contract', () => {
   });
 });
 
+describe('UDFDatafeed resolution keys', () => {
+  afterEach(restoreStubs);
+
+  test('D and 1D are one series, not two', async () => {
+    // The library normalises `D` to `1D` before calling getBars, while the chart
+    // components and the realtime subscription use the short form. Keying on the
+    // raw string filed the prefetch under NVDA-D and the library's request under
+    // NVDA-1D, so the prefetch never matched and every chart load paid for two
+    // full-history fetches. Observed in a browser: two 56-year requests, 13,844
+    // bars, for one daily chart.
+    installStubs();
+    serverBars = [bar(1, 100), bar(2, 101), bar(3, 102)];
+    const df = new UDFDatafeed('/api');
+
+    df.prefetch('NVDA', 'D');
+    await wait(10);
+    const afterPrefetch = fetchCount;
+
+    await new Promise<void>((resolve) => {
+      df.getBars({ ticker: 'NVDA', name: 'NVDA' }, '1D',
+        { from: 1, to: 4, countBack: 3, firstDataRequest: true },
+        () => resolve(), () => resolve());
+    });
+
+    assert.equal(fetchCount, afterPrefetch,
+      'the library asking for 1D must reuse the series the prefetch loaded as D');
+    df.destroy();
+  });
+
+  test('the short and long spellings share a cache entry', async () => {
+    installStubs();
+    serverBars = [bar(1, 100), bar(2, 101)];
+    const df = new UDFDatafeed('/api');
+    const key = (r: string) =>
+      (df as unknown as { seriesKey(s: string, r: string): string }).seriesKey('NVDA', r);
+
+    assert.equal(key('D'), key('1D'));
+    assert.equal(key('W'), key('1W'));
+    assert.equal(key('M'), key('1M'));
+    // Intraday resolutions have only one spelling and must stay distinct.
+    assert.notEqual(key('1'), key('D'), "'1' is one minute, not one day");
+    assert.notEqual(key('5'), key('15'));
+    df.destroy();
+  });
+});
+
 describe('UDFDatafeed prefetch', () => {
   afterEach(restoreStubs);
 

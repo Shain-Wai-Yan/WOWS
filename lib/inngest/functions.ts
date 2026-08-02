@@ -132,7 +132,14 @@ export const sendDailyNewsSummary = inngest.createFunction(
                 userNewsSummaries.map(async ({ user, newsContent }) => {
                     if (!newsContent) return false;
 
-                    return await sendNewsSummaryEmail({ email: user.email, date: getFormattedTodayDate(), newsContent });
+                    // `user.id` signs the unsubscribe link, so the footer opts
+                    // out this recipient specifically.
+                    return await sendNewsSummaryEmail({
+                        email: user.email,
+                        date: getFormattedTodayDate(),
+                        newsContent,
+                        userId: user.id,
+                    });
                 })
             );
         });

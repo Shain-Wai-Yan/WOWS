@@ -11,7 +11,21 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
 
     try {
         const auth = await getAuth();
-        const response = await auth.api.signUpEmail({ body: { email, password, name: fullName } })
+        // The profile fields are persisted on the user document via the
+        // `additionalFields` declared in `lib/better-auth/auth.ts`. They used
+        // to travel only on the Inngest event below, which meant the sign-up
+        // form collected four answers and stored none of them.
+        const response = await auth.api.signUpEmail({
+            body: {
+                email,
+                password,
+                name: fullName,
+                country,
+                investmentGoals,
+                riskTolerance,
+                preferredIndustry,
+            },
+        })
 
         if(response) {
             await inngest.send({

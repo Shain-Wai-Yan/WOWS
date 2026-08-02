@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import {WELCOME_EMAIL_TEMPLATE, NEWS_SUMMARY_EMAIL_TEMPLATE} from "@/lib/nodemailer/templates";
+import { createUnsubscribeToken } from "@/lib/unsubscribe-token";
 // WelcomeEmailData is a global ambient type (see types/global.d.ts)
 
 export const transporter = nodemailer.createTransport({
@@ -10,13 +11,54 @@ export const transporter = nodemailer.createTransport({
     }
 })
 
-export const sendWelcomeEmail = async ({ email, name, intro }: WelcomeEmailData) => {
-    const htmlTemplate = WELCOME_EMAIL_TEMPLATE
-        .replace('{{name}}', name)
-        .replace('{{intro}}', intro);
+const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://wows.shainwaiyan.com';
+
+/** Gmail rewrites `From` to the authenticated mailbox anyway, so default to it. */
+const FROM_ADDRESS = process.env.NODEMAILER_EMAIL || 'wows@shainwaiyan.com';
+
+/**
+ * Fills `{{placeholder}}` slots.
+ *
+ * Uses a global replace rather than `String.replace(string, …)`, which swaps
+ * only the first occurrence — several templates reference `{{dashboardUrl}}`
+ * more than once, and the later ones were silently left as literal text.
+ */
+function fillTemplate(template: string, values: Record<string, string>): string {
+    return Object.entries(values).reduce(
+        (html, [key, value]) => html.replaceAll(`{{${key}}}`, value),
+        template,
+    );
+}
+
+/** Every template's footer carries these. */
+function footerValues(unsubscribe: { label: string; url: string }) {
+    return {
+        unsubscribeLabel: unsubscribe.label,
+        unsubscribeUrl: unsubscribe.url,
+        dashboardUrl: SITE_URL,
+        year: String(new Date().getFullYear()),
+    };
+}
+
+/** The signed, session-free opt-out link for the daily digest. */
+export function unsubscribeUrlFor(userId: string): string {
+    return `${SITE_URL}/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken(userId))}`;
+}
+
+export const sendWelcomeEmail = async ({ email, name, intro, userId }: WelcomeEmailData & { userId?: string }) => {
+    const htmlTemplate = fillTemplate(WELCOME_EMAIL_TEMPLATE, {
+        name,
+        intro,
+        // Without an id there is nothing to sign, so point at settings — the
+        // user is signed in at this point in the flow anyway.
+        ...footerValues({
+            label: 'Email preferences',
+            url: userId ? unsubscribeUrlFor(userId) : `${SITE_URL}/settings`,
+        }),
+    });
 
     const mailOptions = {
-        from: `"WOWS" <wows@yourdomain.com>`,
+        from: `"WOWS" <${FROM_ADDRESS}>`,
         to: email,
         subject: `Welcome to WOWS - your stock market toolkit is ready!`,
         text: 'Thanks for joining WOWS',
@@ -27,14 +69,19 @@ export const sendWelcomeEmail = async ({ email, name, intro }: WelcomeEmailData)
 }
 
 export const sendNewsSummaryEmail = async (
-    { email, date, newsContent }: { email: string; date: string; newsContent: string }
+    { email, date, newsContent, userId }: { email: string; date: string; newsContent: string; userId?: string }
 ): Promise<void> => {
-    const htmlTemplate = NEWS_SUMMARY_EMAIL_TEMPLATE
-        .replace('{{date}}', date)
-        .replace('{{newsContent}}', newsContent);
+    const htmlTemplate = fillTemplate(NEWS_SUMMARY_EMAIL_TEMPLATE, {
+        date,
+        newsContent,
+        ...footerValues({
+            label: 'Unsubscribe',
+            url: userId ? unsubscribeUrlFor(userId) : `${SITE_URL}/settings`,
+        }),
+    });
 
     const mailOptions = {
-        from: `"WOWS News" <wows@yourdomain.com>`,
+        from: `"WOWS News" <${FROM_ADDRESS}>`,
         to: email,
         subject: `📈 Market News Summary Today - ${date}`,
         text: `Today's market news summary from WOWS`,

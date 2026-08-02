@@ -60,8 +60,25 @@ export default async function proxy(request: NextRequest) {
     return NextResponse.next();
 }
 
+/**
+ * Everything served straight off disk must be listed here.
+ *
+ * Files in `public/` are reachable at the root, so `public/charting_library/…`
+ * is requested as `/charting_library/…` — an ordinary path this gate happily
+ * redirects to `/sign-in`. The browser then receives an HTML sign-in page where
+ * it asked for JavaScript and fails with `Unexpected token '<'`, which is a
+ * long way from "your middleware ate a static asset".
+ *
+ * That is exactly what happened to the TradingView charting library: it broke
+ * for every signed-out visitor the moment this gate started running, and stayed
+ * hidden while the chart pages were themselves auth-gated. `assets` was already
+ * excluded; `charting_library` was not.
+ *
+ * `tests/proxy-matcher.test.mts` walks `public/` and fails if a directory in
+ * there is not excluded below, so adding one cannot quietly repeat this.
+ */
 export const config = {
     matcher: [
-        '/((?!api|_next/static|_next/image|favicon.ico|sign-in|sign-up|assets).*)',
+        '/((?!api|_next/static|_next/image|favicon.ico|sign-in|sign-up|assets|charting_library|readme).*)',
     ],
 };

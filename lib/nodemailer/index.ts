@@ -1,5 +1,10 @@
 import nodemailer from 'nodemailer';
-import {WELCOME_EMAIL_TEMPLATE, NEWS_SUMMARY_EMAIL_TEMPLATE} from "@/lib/nodemailer/templates";
+import {
+    WELCOME_EMAIL_TEMPLATE,
+    NEWS_SUMMARY_EMAIL_TEMPLATE,
+    STOCK_ALERT_UPPER_EMAIL_TEMPLATE,
+    STOCK_ALERT_LOWER_EMAIL_TEMPLATE,
+} from "@/lib/nodemailer/templates";
 import { createUnsubscribeToken } from "@/lib/unsubscribe-token";
 // WelcomeEmailData is a global ambient type (see types/global.d.ts)
 
@@ -89,4 +94,50 @@ export const sendNewsSummaryEmail = async (
     };
 
     await transporter.sendMail(mailOptions);
+};
+
+/**
+ * A price alert the user explicitly asked for, so the footer links to alert
+ * management rather than the digest opt-out — "unsubscribe" from a
+ * notification you set yourself means deleting that alert.
+ */
+export const sendPriceAlertEmail = async ({
+    email,
+    symbol,
+    company,
+    condition,
+    threshold,
+    price,
+}: {
+    email: string;
+    symbol: string;
+    company: string;
+    condition: 'above' | 'below';
+    threshold: number;
+    price: number;
+}): Promise<void> => {
+    const template =
+        condition === 'above' ? STOCK_ALERT_UPPER_EMAIL_TEMPLATE : STOCK_ALERT_LOWER_EMAIL_TEMPLATE;
+
+    const money = (value: number) =>
+        `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    const htmlTemplate = fillTemplate(template, {
+        symbol,
+        company,
+        currentPrice: money(price),
+        targetPrice: money(threshold),
+        timestamp: new Date().toUTCString(),
+        ...footerValues({ label: 'Manage alerts', url: `${SITE_URL}/alerts` }),
+    });
+
+    const direction = condition === 'above' ? 'rose above' : 'fell below';
+
+    await transporter.sendMail({
+        from: `"WOWS Alerts" <${FROM_ADDRESS}>`,
+        to: email,
+        subject: `${condition === 'above' ? '📈' : '📉'} ${symbol} ${direction} ${money(threshold)}`,
+        text: `${symbol} is trading at ${money(price)}, which ${direction} your alert level of ${money(threshold)}.`,
+        html: htmlTemplate,
+    });
 };

@@ -83,14 +83,17 @@ export const PREFERRED_INDUSTRIES = [
   { value: "Consumer Goods", label: "Consumer Goods" },
 ];
 
-export const ALERT_TYPE_OPTIONS = [
-  { value: "upper", label: "Upper" },
-  { value: "lower", label: "Lower" },
-];
-
-export const CONDITION_OPTIONS = [
-  { value: "greater", label: "Greater than (>)" },
-  { value: "less", label: "Less than (<)" },
+/**
+ * Price-alert conditions.
+ *
+ * Replaces the old `ALERT_TYPE_OPTIONS` (upper/lower) and `CONDITION_OPTIONS`
+ * (greater/less), which encoded the same idea twice and were imported by
+ * nothing — the alerts feature was advertised but never built, and the two
+ * half-designs were the only trace of it.
+ */
+export const ALERT_CONDITION_OPTIONS = [
+  { value: "above", label: "Rises above" },
+  { value: "below", label: "Falls below" },
 ];
 
 // TradingView Widgets

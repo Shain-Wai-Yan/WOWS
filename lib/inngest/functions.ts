@@ -1,7 +1,8 @@
 import { inngest } from "@/lib/inngest/client";
 import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "@/lib/inngest/prompts";
-import { sendNewsSummaryEmail, sendWelcomeEmail } from "@/lib/nodemailer";
-import { getAllUsersForNewsEmail } from "@/lib/actions/user.actions";
+import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "@/lib/nodemailer";
+import { getAllUsersForNewsEmail, getUserContactsByIds } from "@/lib/actions/user.actions";
+import { evaluateActiveAlerts, markAlertNotified } from "@/lib/alerts/alert-engine";
 import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
 import { getFormattedTodayDate } from "@/lib/utils";
@@ -24,6 +25,60 @@ export const processPaperOrders = inngest.createFunction(
             });
         }
         return { evaluated: userIds.length };
+    }
+);
+
+/**
+ * Price alerts: sweep every active alert each minute and email the ones that fire.
+ *
+ * Runs as its own function rather than inside `processPaperOrders` because the
+ * two have different populations — that one iterates users holding open orders,
+ * this one iterates symbols anyone is watching, and most users have one without
+ * the other.
+ *
+ * The sweep itself prices each distinct symbol once for all users watching it
+ * (see `lib/alerts/engine.ts`), so the upstream cost scales with the number of
+ * *symbols* under alert, not the number of alerts.
+ */
+export const processPriceAlerts = inngest.createFunction(
+    { id: 'process-price-alerts' },
+    { cron: '* * * * *' },
+    async ({ step }) => {
+        const fired = await step.run('evaluate-active-alerts', () => evaluateActiveAlerts());
+
+        if (fired.length === 0) return { triggered: 0, notified: 0 };
+
+        const contacts = await step.run('load-alert-recipients', () =>
+            getUserContactsByIds(fired.map((alert) => alert.userId))
+        );
+
+        let notified = 0;
+
+        for (const alert of fired) {
+            const contact = contacts[alert.userId];
+            // The alert already flipped to `triggered` in the sweep, so a user
+            // we cannot reach still sees it in the UI — it just never emails.
+            if (!contact?.email) continue;
+
+            await step.run(`notify-alert-${alert.id}`, async () => {
+                await sendPriceAlertEmail({
+                    email: contact.email,
+                    symbol: alert.symbol,
+                    company: alert.company,
+                    condition: alert.condition,
+                    threshold: alert.threshold,
+                    price: alert.price,
+                });
+                // Guarded on notifiedAt being unset, so an Inngest retry of
+                // this step cannot send the same alert a second time.
+                await markAlertNotified(alert.id);
+                return { alertId: alert.id };
+            });
+
+            notified += 1;
+        }
+
+        return { triggered: fired.length, notified };
     }
 );
 

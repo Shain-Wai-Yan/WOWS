@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { getAuth } from '@/lib/better-auth/auth';
 import { connectToDatabase } from '@/database/mongoose';
 import { Watchlist } from '@/database/models/watchlist.model';
+import { PriceAlertModel } from '@/database/models/alert.model';
 import {
   PaperAccountModel,
   PaperPositionModel,
@@ -184,6 +185,7 @@ export async function deleteAccount(): Promise<ActionResult> {
     // behind with no signed-in user able to reach it.
     await Promise.all([
       Watchlist.deleteMany({ userId }),
+      PriceAlertModel.deleteMany({ userId }),
       PaperAccountModel.deleteMany({ userId }),
       PaperPositionModel.deleteMany({ userId }),
       PaperOrderModel.deleteMany({ userId }),

@@ -447,6 +447,34 @@
   .page-shell {
     @apply mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10;
   }
+  /* Long-form static copy: the terms, privacy and disclaimer pages.
+     Descendant selectors rather than per-element classes, because these pages
+     are plain authored markup with no components to hang classes off — and the
+     three of them must read identically. */
+  .legal-prose {
+    @apply text-[0.95rem] leading-relaxed text-gray-400;
+  }
+  .legal-prose h2 {
+    @apply mt-10 mb-3 text-xl font-semibold text-gray-100 sm:text-2xl;
+  }
+  .legal-prose h3 {
+    @apply mt-6 mb-2 text-base font-semibold text-gray-100 sm:text-lg;
+  }
+  .legal-prose p {
+    @apply mb-4;
+  }
+  .legal-prose ul {
+    @apply mb-4 ml-5 list-disc space-y-1.5;
+  }
+  .legal-prose li {
+    @apply pl-1;
+  }
+  .legal-prose a {
+    @apply text-accent-ink underline underline-offset-2 transition-colors hover:text-gray-100;
+  }
+  .legal-prose strong {
+    @apply font-semibold text-gray-100;
+  }
   .yellow-btn {
     @apply h-12 cursor-pointer bg-gradient-to-b from-yellow-400 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-ink font-medium text-base rounded-lg shadow-lg disabled:opacity-50;
   }

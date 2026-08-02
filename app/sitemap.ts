@@ -13,6 +13,15 @@ interface BlogPost {
   updatedAt?: string;
 }
 
+/**
+ * Only routes a signed-out crawler can actually reach belong here — they must
+ * match the `publicRoutes` allowlist in `middleware/index.ts`. Anything
+ * auth-gated (`/trade`, `/watchlist`, `/alerts`, `/settings`) would be served a
+ * redirect to `/sign-in`, so listing it advertises a dead end.
+ *
+ * `/ai-analyst` is the one deliberate exception: it is auth-gated, but it is a
+ * headline feature worth a landing entry, and the redirect is a soft one.
+ */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const routes: MetadataRoute.Sitemap = [
     {
@@ -22,10 +31,28 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 1,
     },
     {
+      url: `${SITE_URL}/markets`,
+      lastModified: new Date(),
+      changeFrequency: 'hourly',
+      priority: 0.9,
+    },
+    {
       url: `${SITE_URL}/crypto-dashboard`,
       lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 0.9,
+    },
+    {
+      url: `${SITE_URL}/calendar`,
+      lastModified: new Date(),
+      changeFrequency: 'daily',
+      priority: 0.8,
+    },
+    {
+      url: `${SITE_URL}/compare`,
+      lastModified: new Date(),
+      changeFrequency: 'weekly',
+      priority: 0.7,
     },
     {
       url: `${SITE_URL}/search`,
@@ -44,6 +71,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 0.9,
+    },
+    {
+      url: `${SITE_URL}/disclaimer`,
+      lastModified: new Date(),
+      changeFrequency: 'yearly',
+      priority: 0.3,
+    },
+    {
+      url: `${SITE_URL}/terms`,
+      lastModified: new Date(),
+      changeFrequency: 'yearly',
+      priority: 0.3,
+    },
+    {
+      url: `${SITE_URL}/privacy`,
+      lastModified: new Date(),
+      changeFrequency: 'yearly',
+      priority: 0.3,
     },
   ];
 

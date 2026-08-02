@@ -5,8 +5,25 @@ export async function middleware(request: NextRequest) {
     const pathname = request.nextUrl.pathname;
     const sessionCookie = getSessionCookie(request);
 
-    // Public routes that don't require authentication
-    const publicRoutes = ['/', '/crypto-dashboard', '/search', '/stocks'];
+    // Public routes that don't require authentication.
+    // Anything a signed-out visitor or a crawler must be able to reach: the
+    // marketing home, the market-data surfaces, and the legal pages. Personal
+    // routes (/watchlist, /alerts, /settings, /trade, /ai-analyst) are absent
+    // on purpose and fall through to the redirect below.
+    const publicRoutes = [
+        '/',
+        '/crypto-dashboard',
+        '/search',
+        '/stocks',
+        '/markets',
+        '/calendar',
+        '/compare',
+        '/blogs',
+        '/terms',
+        '/privacy',
+        '/disclaimer',
+        '/unsubscribe',
+    ];
     
     // Check if the current route is public
     const isPublicRoute = publicRoutes.some(route => 

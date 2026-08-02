@@ -1230,3 +1230,41 @@ iframe[src*="tradingview"] {
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* ── Inflation map band highlight ───────────────────────────────────────────
+   Hovering a legend segment sets `data-active-band` on the map wrapper, and
+   these rules recede every country outside that band.
+
+   Done in CSS rather than React because the 176 country paths are rendered by
+   a server component and handed to the client frame as `children` — they carry
+   no per-path state and are never re-rendered. An attribute match reaches all
+   of them for free; the alternative is serialising the geometry into the RSC
+   payload just so a client component can own it.
+
+   One rule per band because CSS cannot compare two attribute values against
+   each other. Keep this list the same length as `INFLATION_BANDS` in
+   `lib/markets/inflation-scale.ts` — `tests/inflation.test.mts` fails if the
+   two drift. */
+.inflation-map[data-active-band] path[data-band] {
+  opacity: 0.15;
+}
+.inflation-map[data-active-band="0"] path[data-band="0"],
+.inflation-map[data-active-band="1"] path[data-band="1"],
+.inflation-map[data-active-band="2"] path[data-band="2"],
+.inflation-map[data-active-band="3"] path[data-band="3"],
+.inflation-map[data-active-band="4"] path[data-band="4"],
+.inflation-map[data-active-band="5"] path[data-band="5"] {
+  opacity: 1;
+}
+
+.inflation-map path[data-band] {
+  transition: opacity 140ms ease-out;
+}
+
+/* The highlight is decorative reinforcement of a colour that is already on the
+   map, so it is not worth animating for someone who asked us not to. */
+@media (prefers-reduced-motion: reduce) {
+  .inflation-map path[data-band] {
+    transition: none;
+  }
+}

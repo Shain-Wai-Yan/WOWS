@@ -51,6 +51,27 @@ export function fillFor(value: number | undefined): string {
 }
 
 /**
+ * Which band a country belongs to, as a string for the `data-band` attribute
+ * the map paths carry. `"none"` when there is no estimate.
+ *
+ * This is what lets hovering a legend segment light up every country in that
+ * band: the highlight is a CSS attribute match in `globals.css`, so it costs no
+ * JavaScript per country and works on 176 paths without re-rendering any of
+ * them.
+ */
+export function bandKeyFor(value: number | undefined): string {
+    if (value === undefined || !Number.isFinite(value)) return 'none';
+    return String(INFLATION_BANDS.indexOf(bandFor(value)));
+}
+
+/**
+ * The internal breakpoints, for the legend's tick labels — 0, 3, 7, 12, 25.
+ * Derived from the bands rather than written out again, so a change to the
+ * scale cannot leave the axis lying about it.
+ */
+export const INFLATION_BREAKPOINTS: number[] = INFLATION_BANDS.slice(1).map((band) => band.from);
+
+/**
  * A country needs a figure before a year is worth drawing. Measured against
  * roughly 190 reporting economies: below this the map is visibly patchy, which
  * means the WEO round for that year has not landed yet.

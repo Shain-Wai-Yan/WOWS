@@ -233,32 +233,6 @@ const LandingHome = () => {
           </div>
         </MotionSection>
 
-        {/* ── Macro context ──
-            Sits between the live panels and the feature list because it changes
-            what the feature list means: the tools below exist to answer "what
-            is actually happening", and this is the widest possible example of
-            the question. Streamed in its own Suspense boundary so a slow IMF
-            response can never hold up the hero. */}
-        <MotionSection className="w-full">
-          <div className="mx-auto mb-7 max-w-2xl text-center">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
-              The wider picture
-            </p>
-            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-              Every price you see sits on top of this
-            </h2>
-            <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-              A 6% return is a gain in one country and a loss in another. Hover any
-              country for its latest inflation estimate — the same context WOWS brings to
-              the symbols you follow.
-            </p>
-          </div>
-
-          <Suspense fallback={<InflationMapSkeleton />}>
-            <InflationMap />
-          </Suspense>
-        </MotionSection>
-
         {/* ── Features ── */}
         <MotionSection className="w-full">
           <div className="mx-auto mb-8 max-w-2xl text-center sm:mb-10">
@@ -290,6 +264,31 @@ const LandingHome = () => {
               </li>
             ))}
           </ul>
+        </MotionSection>
+
+        {/* ── Macro context ──
+            Sits after the feature list rather than before it: the features
+            claim the product gives you context, and this is that claim made
+            good on the same screen. Streamed in its own Suspense boundary so a
+            slow IMF response can never hold up anything above it. */}
+        <MotionSection className="w-full">
+          <div className="mx-auto mb-7 max-w-2xl text-center">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+              The wider picture
+            </p>
+            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+              Every price you see sits on top of this
+            </h2>
+            <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
+              A 6% return is a gain in one country and a loss in another. Hover any
+              country for its latest inflation estimate — the same context WOWS brings to
+              the symbols you follow.
+            </p>
+          </div>
+
+          <Suspense fallback={<InflationMapSkeleton />}>
+            <InflationMap />
+          </Suspense>
         </MotionSection>
 
         {/* ── How it works ── */}

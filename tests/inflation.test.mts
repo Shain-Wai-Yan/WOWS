@@ -9,11 +9,18 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
 import {
   bandFor,
+  bandKeyFor,
   fillFor,
   pickYear,
   ratesForYear,
+  INFLATION_BANDS,
+  INFLATION_BREAKPOINTS,
   NO_DATA_FILL,
 } from '../lib/markets/inflation-scale.ts';
 
@@ -60,6 +67,58 @@ describe('fillFor', () => {
     const fill = fillFor(3.2);
     assert.notEqual(fill, NO_DATA_FILL);
     assert.match(fill, /^#[0-9A-F]{6}$/i);
+  });
+});
+
+describe('bandKeyFor', () => {
+  test('returns the band index a country belongs to', () => {
+    assert.equal(bandKeyFor(-1), '0');
+    assert.equal(bandKeyFor(1), '1');
+    assert.equal(bandKeyFor(5), '2');
+    assert.equal(bandKeyFor(9), '3');
+    assert.equal(bandKeyFor(20), '4');
+    assert.equal(bandKeyFor(400), '5');
+  });
+
+  test('marks a country with no estimate rather than putting it in a band', () => {
+    assert.equal(bandKeyFor(undefined), 'none');
+    assert.equal(bandKeyFor(NaN), 'none');
+  });
+});
+
+describe('INFLATION_BREAKPOINTS', () => {
+  test('are the joins between bands, which is where the legend ticks go', () => {
+    assert.deepEqual(INFLATION_BREAKPOINTS, [0, 3, 7, 12, 25]);
+  });
+
+  test('is one shorter than the band list — n bands have n-1 internal joins', () => {
+    assert.equal(INFLATION_BREAKPOINTS.length, INFLATION_BANDS.length - 1);
+  });
+});
+
+describe('band highlight CSS', () => {
+  const css = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'globals.css'),
+    'utf8',
+  );
+
+  test('has a rule for every band', () => {
+    // The highlight is one CSS rule per band because CSS cannot compare two
+    // attribute values. Add a band without adding its rule and that band would
+    // silently highlight nothing — this is the only thing that would notice.
+    for (let i = 0; i < INFLATION_BANDS.length; i++) {
+      assert.ok(
+        css.includes(`.inflation-map[data-active-band="${i}"] path[data-band="${i}"]`),
+        `band ${i} (${INFLATION_BANDS[i].label}) has no highlight rule in globals.css`,
+      );
+    }
+  });
+
+  test('has no rule for a band that does not exist', () => {
+    assert.ok(
+      !css.includes(`data-active-band="${INFLATION_BANDS.length}"`),
+      'a leftover rule points at a band that has been removed',
+    );
   });
 });
 

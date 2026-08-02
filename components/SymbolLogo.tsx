@@ -2,17 +2,24 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { logoSources, monogram } from "@/lib/symbol-logo";
 
 /**
  * Company / asset logo for a ticker.
  *
- * The watchlist table already rendered these inline, but with no error
- * handling — a symbol the CDN has never heard of returned a 404 HTML body and
- * the row showed a broken-image glyph. That is fine for the blue chips on a
- * watchlist and very much not fine on the movers table, where the interesting
- * names are small caps the CDN often doesn't cover. So the fallback is the
- * point of this component: on failure it renders a monogram plate that looks
+ * Two things it handles that a bare `<img>` does not.
+ *
+ * A fallback: the watchlist table used to render these inline with no error
+ * handling, so a symbol the CDN had never heard of returned a 404 HTML body and
+ * the row showed a broken-image glyph. Fine for the blue chips on a watchlist,
+ * not fine on the movers table where the interesting names are small caps the
+ * CDN often misses. On failure this renders a monogram plate that looks
  * deliberate rather than broken.
+ *
+ * And a source chain: crypto needs a different URL shape and a different
+ * provider from equities, which is why most of the crypto tab used to be
+ * monogram plates. `logoSources` decides the order and this walks it — see
+ * `lib/symbol-logo.ts` for the measurements behind that order.
  *
  * The plate stays literally white in both themes because the upstream logos are
  * PNGs drawn for a white background; the ring gives it an edge in light mode
@@ -20,68 +27,92 @@ import { cn } from "@/lib/utils";
  */
 
 const SIZES = {
-  sm: { box: "h-7 w-7 rounded-md", text: "text-[10px]", px: 28 },
-  md: { box: "h-9 w-9 rounded-lg", text: "text-xs", px: 36 },
-  lg: { box: "h-10 w-10 rounded-lg", text: "text-sm", px: 40 },
+    xs: { box: "h-5 w-5 rounded", text: "text-[8px]", px: 20 },
+    sm: { box: "h-7 w-7 rounded-md", text: "text-[10px]", px: 28 },
+    md: { box: "h-9 w-9 rounded-lg", text: "text-xs", px: 36 },
+    lg: { box: "h-10 w-10 rounded-lg", text: "text-sm", px: 40 },
 } as const;
 
-/** Strips the pair suffix so BTC-USD shows "BT", not "BT" from "BTC-USD". */
-function monogram(symbol: string): string {
-  const base = symbol.split(/[-.]/)[0] || symbol;
-  return base.slice(0, 2).toUpperCase();
-}
-
 const SymbolLogo = ({
-  symbol,
-  size = "md",
-  className,
+    symbol,
+    size = "md",
+    className,
 }: {
-  symbol: string;
-  size?: keyof typeof SIZES;
-  className?: string;
+    symbol: string;
+    size?: keyof typeof SIZES;
+    className?: string;
 }) => {
-  const [failed, setFailed] = useState(false);
-  const { box, text, px } = SIZES[size];
+    const sources = logoSources(symbol);
+    const [attempt, setAttempt] = useState(0);
+    const { box, text, px } = SIZES[size];
 
-  if (failed) {
+    // Past the end of the chain every source has 404'd.
+    const src = sources[attempt];
+
+    if (!src) {
+        return (
+            <div
+                aria-hidden
+                className={cn(
+                    "flex shrink-0 items-center justify-center bg-surface-3 font-bold tracking-tight text-gray-400 ring-1 ring-hairline",
+                    box,
+                    text,
+                    className,
+                )}
+            >
+                {monogram(symbol)}
+            </div>
+        );
+    }
+
     return (
-      <div
-        aria-hidden
-        className={cn(
-          "flex shrink-0 items-center justify-center bg-surface-3 font-bold tracking-tight text-gray-400 ring-1 ring-hairline",
-          box,
-          text,
-          className,
-        )}
-      >
-        {monogram(symbol)}
-      </div>
+        <div
+            className={cn(
+                "flex shrink-0 items-center justify-center overflow-hidden bg-white ring-1 ring-hairline",
+                box,
+                className,
+            )}
+        >
+            {/* eslint-disable-next-line @next/next/no-img-element -- next/image would
+                need every logo CDN in remotePatterns and buys nothing here: these are
+                tiny, already-cached PNGs and we need onError to drive the fallback. */}
+            <img
+                // Keyed on the URL so React replaces the element on a failure
+                // rather than swapping `src` on one that is already in an error
+                // state, which does not reliably re-fire `onError`.
+                key={src}
+                src={src}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                width={px}
+                height={px}
+                onError={() => setAttempt((current) => current + 1)}
+                /**
+                 * The drop-shadows are a contrast guard, not decoration.
+                 *
+                 * A meaningful minority of these PNGs are a white glyph on a
+                 * transparent background — XRP, ADA, XLM and Apple's among them
+                 * — which rendered as an empty white square on a white plate.
+                 * There is no way to detect that client-side: reading the
+                 * pixels needs a canvas, and these CDNs send no CORS header, so
+                 * `getImageData` would throw.
+                 *
+                 * `drop-shadow` follows the alpha channel rather than the
+                 * bounding box, so it traces the glyph itself: a white mark
+                 * gains a dark edge and becomes legible, while a dark or
+                 * coloured mark gains an edge too faint to notice. Two stops,
+                 * tight and soft, because one tight enough to save a thin white
+                 * stroke is too hard on a solid logo.
+                 */
+                style={{
+                    filter:
+                        "drop-shadow(0 0 0.5px rgba(0,0,0,0.55)) drop-shadow(0 0 1.5px rgba(0,0,0,0.25))",
+                }}
+                className="h-full w-full object-contain p-1"
+            />
+        </div>
     );
-  }
-
-  return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden bg-white ring-1 ring-hairline",
-        box,
-        className,
-      )}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element -- next/image would
-          need every logo CDN in remotePatterns and buys nothing here: these are
-          tiny, already-cached PNGs and we need onError to drive the fallback. */}
-      <img
-        src={`https://financialmodelingprep.com/image-stock/${encodeURIComponent(symbol)}.png`}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        width={px}
-        height={px}
-        onError={() => setFailed(true)}
-        className="h-full w-full object-contain p-1"
-      />
-    </div>
-  );
 };
 
 export default SymbolLogo;

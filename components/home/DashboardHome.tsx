@@ -11,21 +11,33 @@ import {
   STATIC_TICKER_CONFIG
 } from "@/lib/constants";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
+import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
+import type { Mover } from "@/lib/markets/screener";
 
 /**
- * The signed-in home view. Lifted out of `app/(root)/page.tsx` unchanged when
- * `/` gained a marketing landing page for signed-out visitors — the route is
- * now just the branch between the two.
+ * The dashboard view, served to signed-in users at `/` and to everyone at
+ * `/dashboard`.
+ *
+ * Every widget here is public market data, so the signed-out version is the
+ * same page rather than a cut-down teaser. Only the watchlist differs — see
+ * `previewMovers`.
  */
 
 type DashboardHomeProps = {
   watchlistItems: StockWithData[];
   /** Derived from the consumer so the article shape stays defined in one place. */
   newsArticles: React.ComponentProps<typeof NewsSection>["articles"];
+  /**
+   * Present only for signed-out visitors. Swaps the watchlist for live movers,
+   * because a watchlist with no account behind it has nothing to show and its
+   * empty state ("tap the star to add your first one") is advice a logged-out
+   * visitor cannot act on.
+   */
+  previewMovers?: Mover[];
 };
 
-const DashboardHome = ({ watchlistItems, newsArticles }: DashboardHomeProps) => {
+const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: DashboardHomeProps) => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
@@ -58,7 +70,11 @@ const DashboardHome = ({ watchlistItems, newsArticles }: DashboardHomeProps) => 
 
         {/* Watchlist — renders its own empty state. */}
         <MotionSection className="w-full">
-          <WatchlistTable watchlist={watchlistItems} />
+          {previewMovers ? (
+            <WatchlistPreview movers={previewMovers} />
+          ) : (
+            <WatchlistTable watchlist={watchlistItems} />
+          )}
         </MotionSection>
 
         {/* Market overview + heatmap */}

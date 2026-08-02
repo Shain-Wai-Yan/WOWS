@@ -28,6 +28,7 @@ export default async function proxy(request: NextRequest) {
     // on purpose and fall through to the redirect below.
     const publicRoutes = [
         '/',
+        '/dashboard',
         '/crypto-dashboard',
         '/search',
         '/stocks',

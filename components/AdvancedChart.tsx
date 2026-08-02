@@ -172,7 +172,13 @@ const AdvancedChart = () => {
   return (
     <div className="advanced-chart-root w-full relative">
       {/* Ambient glow layers */}
-      <div className="pointer-events-none absolute -inset-px sm:rounded-2xl bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl" />
+      {/* `inset-0` below sm, not `-inset-px`. The chart is full-bleed on a
+          phone (the parent cancels the container gutter with `-mx-4`), so a
+          bloom that reaches one pixel past its own box reaches one pixel past
+          the viewport — enough to give the whole page a horizontal scrollbar.
+          From sm up the chart is inset from the gutter, so the pixel has room
+          and the glow can sit outside the rounded edge as intended. */}
+      <div className="pointer-events-none absolute inset-0 sm:-inset-px sm:rounded-2xl bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl" />
       <div className="pointer-events-none absolute inset-0 sm:rounded-2xl ring-1 ring-hairline" />
 
       {/* Card — square edges on mobile (full-bleed), rounded on sm+ */}

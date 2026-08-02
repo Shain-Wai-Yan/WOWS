@@ -61,9 +61,12 @@ async function fetchQuote(ticker: string) {
     const change = price - previousClose;
     const changePercent = previousClose ? (change / previousClose) * 100 : 0;
     const base = ticker.replace('-USD', '');
-    // cryptologos slugs are "<name>-<symbol>" (e.g. bitcoin-btc), not "<symbol>-<symbol>".
-    const nameSlug = (CRYPTO_NAMES[base] || base).toLowerCase().replace(/\s+/g, '-');
 
+    // No `image` field. This used to emit a cryptologos.cc URL built from a
+    // hand-maintained symbol→name slug map, which meant a data route decided
+    // how a logo looked and any coin outside the map rendered as initials.
+    // Logos are now derived from the ticker by `lib/symbol-logo.ts` at the
+    // point of display.
     return {
       symbol: ticker,
       price,
@@ -73,7 +76,6 @@ async function fetchQuote(ticker: string) {
       low: meta.regularMarketDayLow ?? Math.min(...closes, price),
       volume: meta.regularMarketVolume ?? 0,
       name: meta.shortName || CRYPTO_NAMES[base] || base,
-      image: `https://cryptologos.cc/logos/${nameSlug}-${base.toLowerCase()}-logo.png`,
     };
   } catch {
     return null;

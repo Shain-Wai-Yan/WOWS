@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import {
   ArrowRight,
   Bell,
@@ -13,6 +14,7 @@ import {
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
+import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import {
   STATIC_TICKER_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
@@ -147,13 +149,13 @@ const LandingHome = () => {
                 variant="ghost"
                 className="h-11 w-full border border-hairline px-6 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
               >
-                <Link href="/markets">Explore the markets first</Link>
+                <Link href="/dashboard">Open the dashboard</Link>
               </Button>
             </div>
 
             <p className="mt-4 text-xs text-gray-500">
-              Sign-up needs an invitation code while we&apos;re in preview. The markets,
-              charts and search pages are open to everyone.
+              Sign-up needs an invitation code while we&apos;re in preview. The dashboard,
+              markets, charts and search pages are open to everyone — no account needed.
             </p>
 
             {/* Stat strip */}
@@ -229,6 +231,32 @@ const LandingHome = () => {
               </PanelBody>
             </Panel>
           </div>
+        </MotionSection>
+
+        {/* ── Macro context ──
+            Sits between the live panels and the feature list because it changes
+            what the feature list means: the tools below exist to answer "what
+            is actually happening", and this is the widest possible example of
+            the question. Streamed in its own Suspense boundary so a slow IMF
+            response can never hold up the hero. */}
+        <MotionSection className="w-full">
+          <div className="mx-auto mb-7 max-w-2xl text-center">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+              The wider picture
+            </p>
+            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+              Every price you see sits on top of this
+            </h2>
+            <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
+              A 6% return is a gain in one country and a loss in another. Hover any
+              country for its latest inflation estimate — the same context WOWS brings to
+              the symbols you follow.
+            </p>
+          </div>
+
+          <Suspense fallback={<InflationMapSkeleton />}>
+            <InflationMap />
+          </Suspense>
         </MotionSection>
 
         {/* ── Features ── */}

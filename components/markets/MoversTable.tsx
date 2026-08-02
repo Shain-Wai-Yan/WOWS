@@ -5,6 +5,7 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { usePolledJson } from "@/hooks/usePolledJson";
 import { Skeleton } from "@/components/ui/skeleton";
 import SymbolLogo from "@/components/SymbolLogo";
+import { displaySymbol } from "@/lib/symbol-logo";
 import type { Mover, MoverCategory } from "@/lib/markets/screener";
 
 /**
@@ -137,7 +138,7 @@ const MoversTable = ({
                     <SymbolLogo symbol={mover.symbol} size="sm" />
                     <span className="min-w-0">
                       <span className="block truncate font-semibold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink">
-                        {mover.symbol}
+                        {displaySymbol(mover.symbol)}
                       </span>
                       <span className="block max-w-[9rem] truncate text-[11px] leading-tight text-gray-500 sm:max-w-[15rem]">
                         {mover.name}

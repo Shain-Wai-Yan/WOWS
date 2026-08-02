@@ -4,6 +4,8 @@ import TradingViewWidget from "@/components/TradingViewWidget";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import { Metadata } from "next";
 import { getMovers, type Mover } from "@/lib/markets/screener";
+import SymbolLogo from "@/components/SymbolLogo";
+import { parseCryptoSymbol } from "@/lib/symbol-logo";
 
 export const metadata: Metadata = {
   title: "Crypto Market Dashboard",
@@ -22,12 +24,21 @@ export const metadata: Metadata = {
  * gone rather than kept: Yahoo's screener does not carry them, and inventing
  * plausible numbers on a finance dashboard is worse than showing none.
  */
-function MoverRow({ symbol, name, change, up }: { symbol: string; name: string; change: string; up: boolean }) {
+function MoverRow({ mover, change, up }: { mover: Mover; change: string; up: boolean }) {
+  // The logo needs the full Yahoo pair (`BTC-USD`); the label wants the bare
+  // ticker. `parseCryptoSymbol` also drops the numeric collision id Yahoo
+  // appends to contested tickers, so this reads "HYPE" and not "HYPE32196".
+  const parts = parseCryptoSymbol(mover.symbol);
+  const label = parts ? parts.base : mover.symbol;
+
   return (
     <li className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-2 px-3 py-2.5">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-gray-100">{symbol}</p>
-        <p className="truncate text-xs text-gray-500">{name}</p>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <SymbolLogo symbol={mover.symbol} size="sm" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-gray-100">{label}</p>
+          <p className="truncate text-xs text-gray-500">{mover.name}</p>
+        </div>
       </div>
       <span
         className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-bold tnum ${
@@ -90,8 +101,7 @@ const CryptoDashboard = async () => {
                   {gainers.map((c) => (
                     <MoverRow
                       key={c.symbol}
-                      symbol={c.symbol.replace(/-USD$/, "")}
-                      name={c.name}
+                      mover={c}
                       change={`${c.changePercent >= 0 ? "+" : ""}${c.changePercent.toFixed(2)}%`}
                       up
                     />
@@ -111,8 +121,7 @@ const CryptoDashboard = async () => {
                   {losers.map((c) => (
                     <MoverRow
                       key={c.symbol}
-                      symbol={c.symbol.replace(/-USD$/, "")}
-                      name={c.name}
+                      mover={c}
                       change={`${c.changePercent.toFixed(2)}%`}
                       up={false}
                     />

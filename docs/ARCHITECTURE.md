@@ -41,17 +41,27 @@ The app is organized around a handful of largely independent subsystems that sha
 ```
 app/
   (auth)/                 # sign-in / sign-up routes + layout
-  (root)/                 # authenticated app shell (force-dynamic layout)
-    page.tsx              # dashboard
+  (root)/                 # app shell (force-dynamic layout; public + private routes)
+    page.tsx              # landing page when signed out, dashboard when signed in
+    markets/              # movers & screener
     crypto-dashboard/
+    calendar/             # economic + earnings calendar
+    compare/              # multi-symbol comparison
+    search/               # full-page search results
     trade/                # paper trading dashboard
     ai-analyst/
-    stocks/[symbol]/      # stock detail (chart, news, trade button)
+    alerts/               # price alerts
+    watchlist/
+    settings/             # profile, email prefs, password, delete account
+    unsubscribe/          # signed, session-free digest opt-out
+    stocks/[symbol]/      # stock detail (chart, news, trade/alert/watchlist buttons)
     blogs/
+    (legal)/              # terms, privacy, disclaimer
   api/
     auth/[...all]/        # Better Auth handler
     inngest/              # Inngest serve() endpoint
     ai-analyst/           # streaming AI chat endpoint
+    markets/movers/       # Yahoo predefined screeners, cached
     news/  blogs/
     tradingview/          # UDF datafeed: config, symbols, history, search, quote, time
   layout.tsx  sitemap.ts  robots.ts
@@ -77,7 +87,7 @@ database/
   mongoose.ts             # cached connection singleton
   models/                 # watchlist.model.ts, paperTrading.model.ts
 
-middleware/index.ts       # route-level auth gate
+proxy.ts                  # route-level auth gate (project root)
 public/charting_library/  # self-hosted TradingView Advanced Charts assets
 ```
 
@@ -99,9 +109,11 @@ public/charting_library/  # self-hosted TradingView Advanced Charts assets
 - **Library:** Better Auth with the **MongoDB adapter**, email/password enabled (`minPasswordLength: 8`, `autoSignIn: true`, email verification off), `nextCookies()` plugin for cookie handling. Handler mounted at `app/api/auth/[...all]/route.ts`.
 - **Singleton:** `lib/better-auth/auth.ts` exposes `getAuth()` which lazily constructs the Better Auth instance once, after ensuring the Mongo connection, and reuses it (module-level `authInstance`).
 - **Server-side session:** resolved via `auth.api.getSession({ headers: await headers() })` in the `(root)` layout and inside server actions.
-- **Route gate:** `middleware/index.ts` checks the Better Auth session cookie. Public routes (`/`, `/crypto-dashboard`, `/search`, `/stocks/*`) pass through; other matched routes redirect to `/sign-in` when unauthenticated. The matcher excludes `api`, Next static assets, favicon, and the auth pages.
+- **Route gate:** `proxy.ts` (Next 16's middleware convention) checks the Better Auth session cookie. Public routes (`/`, `/markets`, `/crypto-dashboard`, `/calendar`, `/compare`, `/search`, `/stocks/*`, `/blogs`, `/unsubscribe`, and the legal pages) pass through; other matched routes redirect to `/sign-in` when unauthenticated. The matcher excludes `api`, Next static assets, favicon, and the auth pages.
 - **Two-layer auth:** middleware provides coarse route protection; server actions independently re-check the session before any mutation (defense in depth — actions never trust the middleware alone).
-- **Sign-up specifics:** `signUpWithEmail` gates registration behind an invitation code (`process.env.SHAIN_STUDIO_INVITATION_CODE`) and persists profile fields (`country`, `investmentGoals`, `riskTolerance`, `preferredIndustry`) alongside the account. It emits an `app/user.created` Inngest event for the welcome-email workflow.
+- **Custom user fields:** `country`, `investmentGoals`, `riskTolerance`, `preferredIndustry` and `dailyDigestOptOut` are declared as Better Auth `additionalFields` in `lib/better-auth/auth.ts`, which is what allows `signUpEmail` to persist them and the settings page to read them back. All are optional — accounts predating the declaration carry none of them, so every read must tolerate `undefined`. The instance is constructed through a named `createAuth` factory so its type is inferred from those exact options; annotating the cached instance as `ReturnType<typeof betterAuth>` widens the type and `signUpEmail` then rejects the additional fields.
+- **Sign-up specifics:** `signUpWithEmail` gates registration behind an invitation code (`process.env.SHAIN_STUDIO_INVITATION_CODE`) and passes the profile fields through to be persisted alongside the account. It emits an `app/user.created` Inngest event for the welcome-email workflow.
+- **Account deletion:** `deleteAccount` (`lib/actions/profile.actions.ts`) cascades across every `userId`-keyed collection — watchlist, alerts, and all five paper-trading collections — before removing Better Auth's own `user`, `session` and `account` documents. Better Auth deletes only the latter; orphaned paper-trading rows would otherwise keep being processed by the per-minute cron indefinitely.
 
 ---
 
@@ -179,6 +191,25 @@ A self-contained simulated brokerage. The defining design choice is a **pure, I/
 
 ---
 
+## 9a. Price-alert subsystem
+
+Deliberately layered the same way as paper trading, for the same reason: the identical decision has to run from the every-minute cron and from any on-demand path.
+
+| Layer | File | Responsibility |
+|---|---|---|
+| Pure engine | `lib/alerts/engine.ts` | `shouldTrigger`, `parseThreshold`, `firesImmediately`, `groupBySymbol`. No I/O, no clock — unit-tested in `tests/alerts-engine.test.mts`. |
+| Persistence | `lib/alerts/alert-engine.ts` | `userId`-keyed CRUD plus `evaluateActiveAlerts()`. **No auth** — callers pass `userId`. |
+| Server actions | `lib/actions/alerts.actions.ts` | Thin `'use server'` wrappers that resolve the session, then delegate. |
+| UI | `app/(root)/alerts/`, `components/alerts/` | List, create dialog, delete/re-arm; `AlertButton` on the stock detail page. |
+| Background | `processPriceAlerts` in `lib/inngest/functions.ts` | Sweep, notify, mark delivered. |
+
+Two properties worth preserving:
+
+- **Cost scales with symbols, not alerts.** `groupBySymbol` collapses every user watching a ticker into one bucket, and prices are fetched once per bucket through the existing `getPricesForSymbols`. The naive per-alert shape turns 200 users watching AAPL into 200 identical upstream calls a minute on a free tier.
+- **Firing is a claim, not a read-then-write.** `evaluateActiveAlerts` flips an alert with a conditional update on `status: 'active'`, so overlapping cron runs cannot both send. The notify step then guards on `notifiedAt`, so an Inngest step retry cannot re-send either. A missing quote leaves the alert active for the next tick rather than being read as "condition not met".
+
+---
+
 ## 10. Background jobs (Inngest)
 
 Client: `lib/inngest/client.ts` (`new Inngest({ id: 'signalist', ai: { gemini: {...} } })`). Endpoint: `app/api/inngest/route.ts` via `serve()`. Registered functions (`lib/inngest/functions.ts`):
@@ -186,16 +217,21 @@ Client: `lib/inngest/client.ts` (`new Inngest({ id: 'signalist', ai: { gemini: {
 | Function | Trigger | Work |
 |---|---|---|
 | `processPaperOrders` | cron `* * * * *` (every minute) | For all users with open orders: evaluate resting orders, run margin checks, record an equity-curve sample. |
+| `processPriceAlerts` | cron `* * * * *` (every minute) | Sweep every active alert, price each distinct symbol once, claim and email the ones that fire. |
 | `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Nodemailer). |
-| `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users. |
+| `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users who have not opted out. |
 
-Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/nodemailer/`.
+`processPriceAlerts` is separate from `processPaperOrders` rather than folded into it because the two iterate different populations — one walks users holding open orders, the other walks symbols anyone has an alert on, and most users have one without the other.
+
+Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/nodemailer/`. Every template's footer is filled by the sender with an unsubscribe label and URL: the daily digest passes a signed opt-out link, transactional mail passes a link to the relevant management page.
 
 ---
 
 ## 11. Data models (Mongoose)
 
 **Watchlist** (`database/models/watchlist.model.ts`): per-user tracked symbols (`userId`, `symbol`, `company`, …).
+
+**Price alerts** (`database/models/alert.model.ts`): `userId`, `symbol`, `company`, `assetType`, `condition` (`above`/`below`), `threshold`, `status` (`active`/`triggered`/`cancelled`), `triggeredPrice?`, `triggeredAt?`, `notifiedAt?`. Indexed `{userId, status}` for listing and `{status, symbol}` for the cron sweep. Capped at 50 active per user, since each one costs a quote lookup per tick.
 
 **Paper trading** (`database/models/paperTrading.model.ts`), 5 collections:
 
@@ -250,6 +286,7 @@ Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `
 - Paper-trading order processing is **not wrapped in DB transactions/locks**; rapid concurrent orders from the same user could race (acceptable for single-user simulation; would need optimistic locking for high concurrency).
 - Resting-order fills are evaluated on the **~1-minute cron or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
 - The **leaderboard** re-values every account's positions per call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
-- **No committed automated test suite** yet; the pure engine is verified via ad-hoc harness (see `docs/PAPER_TRADING.md` §10–11).
-- Market data comes from **free/public provider endpoints** (no order book, no partial fills, no bid/ask beyond fixed slippage).
+- **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, and the alert engine. The **paper-trading engine has no committed tests** and is still verified via ad-hoc harness (see `docs/PAPER_TRADING.md` §10–11); it is the largest untested surface and the obvious next thing to cover.
+- Market data comes from **free/public provider endpoints** (no order book, no partial fills, no bid/ask beyond fixed slippage). Provider surfaces also shift: Yahoo's batch quote endpoint now requires a crumb, which is why movers are read from the predefined screeners instead.
+- **Price alerts fire on the ~1-minute cron**, so an alert triggers on the first sampled price that satisfies it, not on the exact tick that crossed the level. A symbol that spikes through a threshold and retraces inside a minute may never fire.
 ```

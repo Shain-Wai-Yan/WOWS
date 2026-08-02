@@ -15,7 +15,7 @@ interface BlogPost {
 
 /**
  * Only routes a signed-out crawler can actually reach belong here — they must
- * match the `publicRoutes` allowlist in `middleware/index.ts`. Anything
+ * match the `publicRoutes` allowlist in `proxy.ts`. Anything
  * auth-gated (`/trade`, `/watchlist`, `/alerts`, `/settings`) would be served a
  * redirect to `/sign-in`, so listing it advertises a dead end.
  *

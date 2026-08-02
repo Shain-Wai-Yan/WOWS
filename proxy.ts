@@ -1,7 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 
-export async function middleware(request: NextRequest) {
+/**
+ * Route gate. Must live at the project root as `proxy.ts` (Next 16's successor
+ * to `middleware.ts`) and export the handler as the default export.
+ *
+ * It previously sat at `middleware/index.ts`, which Next.js does not recognise
+ * as middleware at all: the build emitted no middleware bundle and this gate
+ * never ran, leaving every "protected" route reachable while signed out. The
+ * app was not wide open — the `(root)` layout resolves the session and server
+ * actions re-check it independently — but the coarse redirect was absent, and
+ * nothing surfaced that because an inert middleware fails silently.
+ *
+ * If you move or rename this, confirm `next build` still prints a
+ * `ƒ Proxy (Middleware)` entry in its route table. That line is the only
+ * feedback that it is wired up at all.
+ */
+
+export default async function proxy(request: NextRequest) {
     const pathname = request.nextUrl.pathname;
     const sessionCookie = getSessionCookie(request);
 

@@ -123,13 +123,35 @@ const InflationMap = async () => {
                     </svg>
                 </InflationMapFrame>
 
-                <p className="mt-6 border-t border-hairline pt-4 text-[11px] leading-relaxed text-gray-500">
-                    Source: IMF World Economic Outlook, average consumer prices, annual percent
-                    change.{" "}
-                    {isProjection
-                        ? `${year} figures are IMF estimates and projections, not observed outcomes.`
-                        : `${year} figures are IMF estimates.`}{" "}
-                    Countries without a published estimate are unshaded.
+                {/* Shorter on a phone, not just smaller.
+                    The full note is 207 characters, and in a 309px column that
+                    is four lines at 11px and still four at 9px — it only
+                    reaches two lines at 5px, which nothing should be. So the
+                    clauses a phone can do without drop out instead: the exact
+                    measure (the panel header already says "consumer prices,
+                    annual change"), the restatement that projections are not
+                    outcomes, and the unshaded key, which the legend carries as
+                    a swatch two inches above. What is left is the attribution
+                    and the projection caveat — the two things that would be
+                    dishonest to omit at any width. */}
+                <p className="mt-6 border-t border-hairline pt-4 text-[10px] leading-relaxed text-gray-500 sm:text-[11px]">
+                    Source: IMF World Economic Outlook
+                    <span className="hidden sm:inline">
+                        , average consumer prices, annual percent change
+                    </span>
+                    .{" "}
+                    {isProjection ? (
+                        <>
+                            {year} figures are IMF estimates and projections
+                            <span className="hidden sm:inline">, not observed outcomes</span>.
+                        </>
+                    ) : (
+                        <>{year} figures are IMF estimates.</>
+                    )}
+                    <span className="hidden sm:inline">
+                        {" "}
+                        Countries without a published estimate are unshaded.
+                    </span>
                 </p>
             </div>
         </div>

@@ -3,6 +3,7 @@ import TopCryptoOverview from "@/components/TopCryptoOverview";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import { Metadata } from "next";
+import { getMovers, type Mover } from "@/lib/markets/screener";
 
 export const metadata: Metadata = {
   title: "Crypto Market Dashboard",
@@ -13,28 +14,14 @@ export const metadata: Metadata = {
 };
 
 /**
- * Placeholder figures for the sidebar. These are NOT live — they are hardcoded
- * sample values, so the UI labels them as such rather than presenting them as
- * market data. Wire them to a metrics endpoint to make the section real.
+ * The sidebar used to render hardcoded sample figures ("$2.1T market cap",
+ * "SOL +8.4%") behind a "Sample" badge. It now reads the same live crypto
+ * screener that backs `/markets`.
+ *
+ * The global-metrics tiles (total market cap, BTC dominance, 24h volume) are
+ * gone rather than kept: Yahoo's screener does not carry them, and inventing
+ * plausible numbers on a finance dashboard is worse than showing none.
  */
-const GLOBAL_METRICS = [
-  { label: "Total Market Cap", value: "$2.1T", change: "+2.4%", up: true },
-  { label: "BTC Dominance", value: "44.2%", change: "-0.8%", up: false },
-  { label: "24h Volume", value: "$92.5B", change: "+5.2%", up: true },
-];
-
-const TOP_GAINERS = [
-  { symbol: "SOL", name: "Solana", change: "+8.4%" },
-  { symbol: "XRP", name: "Ripple", change: "+6.2%" },
-  { symbol: "DOGE", name: "Dogecoin", change: "+4.1%" },
-];
-
-const TOP_LOSERS = [
-  { symbol: "BCH", name: "Bitcoin Cash", change: "-3.2%" },
-  { symbol: "LTC", name: "Litecoin", change: "-2.8%" },
-  { symbol: "LINK", name: "Chainlink", change: "-2.1%" },
-];
-
 function MoverRow({ symbol, name, change, up }: { symbol: string; name: string; change: string; up: boolean }) {
   return (
     <li className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-2 px-3 py-2.5">
@@ -55,6 +42,20 @@ function MoverRow({ symbol, name, change, up }: { symbol: string; name: string; 
 
 const CryptoDashboard = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
+
+  // One screener call serves both lists. A failure here must not take the whole
+  // dashboard down — the charts and widgets below are independent of it.
+  let gainers: Mover[] = [];
+  let losers: Mover[] = [];
+
+  try {
+    const crypto = await getMovers("crypto", 50);
+    const ranked = [...crypto].sort((a, b) => b.changePercent - a.changePercent);
+    gainers = ranked.slice(0, 3);
+    losers = ranked.slice(-3).reverse();
+  } catch (error) {
+    console.error("[crypto-dashboard] movers failed", error);
+  }
 
   return (
     <div className="page-shell pb-16">
@@ -77,55 +78,49 @@ const CryptoDashboard = async () => {
         </section>
 
         <Panel>
-          <PanelHeader
-            title="Market Overview"
-            subtitle="Key insights & statistics"
-            actions={
-              <span className="rounded-md border border-hairline-strong bg-tint px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
-                Sample
-              </span>
-            }
-          />
+          <PanelHeader title="Market Movers" subtitle="Live, by 24-hour change" />
 
           <div className="space-y-5 overflow-y-auto p-4 sm:p-5">
-            {/* Global metrics — 2-up on mobile, stacked in the desktop rail */}
-            <div>
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
-                Global Metrics
-              </h3>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
-                {GLOBAL_METRICS.map((stat) => (
-                  <div key={stat.label} className="rounded-xl border border-hairline bg-surface-2 p-3">
-                    <p className="mb-1 text-xs text-gray-400">{stat.label}</p>
-                    <p className="text-base font-bold text-gray-100 tnum sm:text-lg">{stat.value}</p>
-                    <p className={`mt-1 text-xs font-medium tnum ${stat.up ? "text-green-400" : "text-red-400"}`}>
-                      {stat.change} (24h)
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <div>
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
                 Top Gainers
               </h3>
-              <ul className="space-y-2">
-                {TOP_GAINERS.map((c) => (
-                  <MoverRow key={c.symbol} {...c} up />
-                ))}
-              </ul>
+              {gainers.length > 0 ? (
+                <ul className="space-y-2">
+                  {gainers.map((c) => (
+                    <MoverRow
+                      key={c.symbol}
+                      symbol={c.symbol.replace(/-USD$/, "")}
+                      name={c.name}
+                      change={`${c.changePercent >= 0 ? "+" : ""}${c.changePercent.toFixed(2)}%`}
+                      up
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-500">Movers are unavailable right now.</p>
+              )}
             </div>
 
             <div>
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
                 Top Losers
               </h3>
-              <ul className="space-y-2">
-                {TOP_LOSERS.map((c) => (
-                  <MoverRow key={c.symbol} {...c} up={false} />
-                ))}
-              </ul>
+              {losers.length > 0 ? (
+                <ul className="space-y-2">
+                  {losers.map((c) => (
+                    <MoverRow
+                      key={c.symbol}
+                      symbol={c.symbol.replace(/-USD$/, "")}
+                      name={c.name}
+                      change={`${c.changePercent.toFixed(2)}%`}
+                      up={false}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-500">Movers are unavailable right now.</p>
+              )}
             </div>
           </div>
         </Panel>

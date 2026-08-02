@@ -205,6 +205,36 @@ export const TOP_STORIES_WIDGET_CONFIG = {
   height: "100%",
 };
 
+/**
+ * Economic calendar for `/calendar`.
+ *
+ * `height: "100%"` is load-bearing, not stylistic — see the note above
+ * `MARKET_OVERVIEW_WIDGET_CONFIG`. A pixel height inside a fixed-height
+ * `PanelBody` gets clipped, and what it clips is TradingView's attribution row.
+ */
+export const ECONOMIC_CALENDAR_WIDGET_CONFIG = {
+  colorTheme: "dark",
+  isTransparent: true,
+  locale: "en",
+  // The three markets that actually move a globally diversified watchlist.
+  countryFilter: "us,eu,gb,jp,cn,in",
+  importanceFilter: "0,1",
+  width: "100%",
+  height: "100%",
+};
+
+/**
+ * Symbol-level events (earnings, dividends, splits) for `/calendar`.
+ * Driven by the symbol shown, so this is the base config the page spreads over.
+ */
+export const SYMBOL_EVENTS_WIDGET_CONFIG = {
+  colorTheme: "dark",
+  isTransparent: true,
+  locale: "en",
+  width: "100%",
+  height: "100%",
+};
+
 export const MARKET_DATA_WIDGET_CONFIG = {
   title: "Stocks",
   width: "100%",

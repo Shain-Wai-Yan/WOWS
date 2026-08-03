@@ -2,7 +2,10 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { TrendingUp, TrendingDown, Star, ArrowUpDown, LineChart } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { TrendingUp, TrendingDown, Star, ArrowUpDown, LineChart, Pencil } from "lucide-react";
+import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
+import { groupByList, targetProgress } from "@/lib/watchlist/format";
 import WatchlistButton from "@/components/WatchlistButton";
 import SymbolLogo from "@/components/SymbolLogo";
 import { displaySymbol } from "@/lib/symbol-logo";
@@ -64,7 +67,9 @@ function EmptyState() {
 function WatchlistTable({ watchlist }: WatchlistTableProps) {
   const { isWatched } = useWatchlist();
   const { openTicket } = usePaperTrading();
+  const router = useRouter();
   const [sortKey, setSortKey] = useState<SortKey>("symbol");
+  const [editing, setEditing] = useState<StockWithData | null>(null);
 
   // Only show rows that are still in the watchlist (reactive to optimistic removals).
   const visible = useMemo(
@@ -87,6 +92,14 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
     });
     return rows;
   }, [visible, sortKey]);
+
+  // Sorting happens before grouping, so the chosen order holds inside each
+  // list rather than being reshuffled by it.
+  const groups = useMemo(() => groupByList(sorted), [sorted]);
+  // Headings only appear once there is more than one list. A watchlist nobody
+  // has organised should look exactly as it did before this feature existed.
+  const showGroupHeadings = groups.length > 1;
+  const listNames = useMemo(() => groups.map(([name]) => name), [groups]);
 
   if (sorted.length === 0) {
     return <EmptyState />;
@@ -128,10 +141,21 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
           </div>
         </div>
 
+        {groups.map(([listName, rows]) => (
+        <section key={listName} className={showGroupHeadings ? "mb-5 last:mb-0" : undefined}>
+          {showGroupHeadings && (
+            <h3 className="mb-2 flex items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              {listName}
+              <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium normal-case text-zinc-400">
+                {rows.length}
+              </span>
+            </h3>
+          )}
         <ul className="space-y-2">
-          {sorted.map((stock) => {
+          {rows.map((stock) => {
             const isPositive = stock.changePercent != null && stock.changePercent > 0;
             const isNegative = stock.changePercent != null && stock.changePercent < 0;
+            const progress = targetProgress(stock.currentPrice, stock.targetPrice);
 
             return (
               <li key={stock.symbol} className="group relative">
@@ -160,6 +184,25 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                       <div className="truncate text-[11px] text-zinc-500 sm:text-xs">
                         {stock.company}
                       </div>
+                      {/* Target distance, on the line the company name owns —
+                          it is the same kind of information (what this row is
+                          about) and earns no row height of its own. */}
+                      {progress && (
+                        <div className="mt-0.5 truncate text-[10px] text-zinc-500 sm:text-[11px]">
+                          <span className="text-zinc-600">Target</span>{" "}
+                          <span className="font-mono text-zinc-400">${stock.targetPrice?.toFixed(2)}</span>
+                          {progress.direction !== "at" && (
+                            <span
+                              className={`ml-1.5 font-mono ${
+                                progress.direction === "above" ? "text-emerald-400/80" : "text-rose-400/80"
+                              }`}
+                            >
+                              {progress.percent > 0 ? "+" : ""}
+                              {progress.percent.toFixed(1)}%
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Price + change */}
@@ -197,6 +240,18 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     >
                       <button
+                        onClick={() => setEditing(stock)}
+                        title={`Edit ${stock.symbol} target and notes`}
+                        aria-label={`Edit ${stock.symbol} target and notes`}
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                          stock.note || stock.targetPrice != null
+                            ? "border-hairline-strong bg-surface-3 text-accent-ink"
+                            : "border-hairline bg-surface-2 text-zinc-500 hover:text-zinc-300"
+                        }`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
                         onClick={() => openTicket(stock.symbol)}
                         title={`Paper trade ${stock.symbol}`}
                         aria-label={`Paper trade ${stock.symbol}`}
@@ -211,12 +266,33 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                       />
                     </div>
                   </div>
+
+                  {/* The note sits below the row's controls rather than inside
+                      them, so a long one wraps into its own space instead of
+                      squeezing the price column. */}
+                  {stock.note && (
+                    <p className="border-t border-hairline px-3 py-2 text-[11px] leading-relaxed text-zinc-500 sm:px-3.5">
+                      {stock.note}
+                    </p>
+                  )}
                 </Link>
               </li>
             );
           })}
         </ul>
+        </section>
+        ))}
       </div>
+
+      <WatchlistDetailsDialog
+        stock={editing}
+        lists={listNames}
+        open={editing !== null}
+        onOpenChange={(next) => { if (!next) setEditing(null); }}
+        // The action revalidates `/watchlist`; this refreshes the server
+        // component so the saved target and note are what re-render.
+        onSaved={() => router.refresh()}
+      />
     </div>
   );
 }

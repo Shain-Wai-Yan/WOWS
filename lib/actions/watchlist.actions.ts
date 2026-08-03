@@ -7,6 +7,7 @@ import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '@/types/watchlist.types';
 import { getStockQuote } from '@/lib/actions/finnhub.actions';
+import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '@/lib/watchlist/format';
 
 /**
  * Returns the watchlist symbols for the currently authenticated user.
@@ -165,6 +166,9 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
           priceFormatted: 'N/A',
           changeFormatted: 'N/A',
           marketCap: 'N/A',
+          targetPrice: typeof item.targetPrice === 'number' ? item.targetPrice : undefined,
+          note: item.note || undefined,
+          listName: normalizeListName(item.listName),
         };
 
         try {
@@ -207,5 +211,71 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
   } catch (err) {
     console.error('getWatchlistItems error:', err);
     return [];
+  }
+}
+
+/**
+ * Save a watchlist item's target price, note and list.
+ *
+ * One action for all three because the UI edits them in one dialog, and three
+ * round trips to save one form is three chances to end up half-applied.
+ *
+ * Every field is optional and independently clearable: passing `null` for the
+ * target removes it, an empty note removes it. A key that is simply absent from
+ * `patch` is left alone, so a caller that only wants to move an item between
+ * lists does not have to resend the note it never touched.
+ */
+export async function updateWatchlistItem(
+  symbol: string,
+  patch: { targetPrice?: string | number | null; note?: string | null; listName?: string | null },
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user) return { success: false, error: 'Not authenticated' };
+
+    const normalized = String(symbol ?? '').trim().toUpperCase();
+    if (!normalized) return { success: false, error: 'Symbol required' };
+
+    const set: Record<string, unknown> = {};
+    const unset: Record<string, ''> = {};
+
+    if ('targetPrice' in patch) {
+      const parsed = parseTargetPrice(patch.targetPrice);
+      if ('error' in parsed) return { success: false, error: parsed.error };
+      // Absence is what "no target" means everywhere that reads it, so clearing
+      // unsets the field rather than storing a sentinel zero.
+      if (parsed.value == null) unset.targetPrice = '';
+      else set.targetPrice = parsed.value;
+    }
+
+    if ('note' in patch) {
+      const note = normalizeWatchNote(patch.note);
+      if (note === undefined) unset.note = '';
+      else set.note = note;
+    }
+
+    // `listName` has no cleared state — it always resolves to the default.
+    if ('listName' in patch) set.listName = normalizeListName(patch.listName);
+
+    if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
+      return { success: true };
+    }
+
+    await connectToDatabase();
+    const update: Record<string, unknown> = {};
+    if (Object.keys(set).length > 0) update.$set = set;
+    if (Object.keys(unset).length > 0) update.$unset = unset;
+
+    // Scoped by userId as well as symbol, so a guessed symbol edits nothing
+    // belonging to anyone else.
+    const result = await Watchlist.updateOne({ userId: session.user.id, symbol: normalized }, update);
+    if (result.matchedCount === 0) return { success: false, error: 'Not in your watchlist' };
+
+    revalidatePath('/watchlist');
+    return { success: true };
+  } catch (err) {
+    console.error('updateWatchlistItem error:', err);
+    return { success: false, error: 'Could not save those details' };
   }
 }

@@ -248,6 +248,8 @@ Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/node
 | `PaperTrade` | `userId`, `symbol`, `side`, `quantity`, `price`, `commission`, `realizedPnl`, `executedAt`, `note?` | execution facts immutable; `note` is the editable journal |
 | `PaperEquityPoint` | `userId`, `equity`, `cash`, `timestamp`, `kind`, `day?` | `intraday` swept after 7d; `daily` kept indefinitely, unique `{userId, day}` |
 | `Conversation` | `userId`, `title`, `messages[]` (embedded `{role, content, thought?}`), `createdAt`, `updatedAt` | index `{userId, updatedAt: -1}`; array capped by `boundMessages` |
+| `Watchlist` | `userId`, `symbol`, `company`, `addedAt`, `targetPrice?`, `note?`, `listName` | unique `{userId, symbol}`; `listName` defaults to `Default` |
+| `PriceAlert` | `userId`, `symbol`, `condition`, `threshold`, `status`, … | `threshold` means dollars, percent or a volume multiple depending on `condition` |
 
 Better Auth manages its own user/session collections through the MongoDB adapter.
 

@@ -17,23 +17,112 @@ import * as engine from '@/lib/paper-trading/engine';
 import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '@/lib/paper-trading/pricing';
 import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '@/lib/paper-trading/types';
 
-const MAX_EQUITY_POINTS = 500;
+/** How long dense samples are kept. Long enough for 1D and 1W to be real. */
+const INTRADAY_RETENTION_MS = 7 * 24 * 3600 * 1000;
+/**
+ * Per-user ceiling on intraday rows. A safety valve, not the retention policy —
+ * with a 60s floor between samples, a week cannot reach this. If it ever fires,
+ * something is writing far more often than it should.
+ */
+const MAX_INTRADAY_POINTS = 5000;
 
-/** Append an equity sample (deduped/throttled) and cap the per-user history. */
-async function recordEquityPoint(userId: string, equity: number, cash: number): Promise<void> {
-  const last = await PaperEquityPointModel.findOne({ userId }).sort({ timestamp: -1 }).lean();
-  const now = Date.now();
-  const changed = !last || Math.abs((last as any).equity - equity) > 0.01;
-  const stale = !last || now - new Date((last as any).timestamp).getTime() > 60_000;
-  if (!changed && !stale) return;
+/** How many points the chart receives, whatever the stored history looks like. */
+const CHART_POINTS = 600;
 
-  await PaperEquityPointModel.create({ userId, equity, cash, timestamp: new Date() });
+/**
+ * Append an equity sample, and keep that day's close up to date.
+ *
+ * `force` bypasses the sampling rules and is used at a fill: equity jumps
+ * discontinuously there (commission plus slippage), and that step is the most
+ * informative point on the whole curve.
+ *
+ * The daily row is an upsert keyed on the UTC day, so the last write of a day
+ * is that day's close by construction. No separate end-of-day job, nothing to
+ * miss if a user goes quiet at noon, and re-running it is harmless.
+ */
+async function recordEquityPoint(
+  userId: string,
+  equity: number,
+  cash: number,
+  options: { force?: boolean; now?: number } = {},
+): Promise<void> {
+  const now = options.now ?? Date.now();
 
-  const count = await PaperEquityPointModel.countDocuments({ userId });
-  if (count > MAX_EQUITY_POINTS) {
-    const oldest = await PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).limit(count - MAX_EQUITY_POINTS).select('_id').lean();
+  const lastDoc = await PaperEquityPointModel.findOne({ userId, kind: 'intraday' })
+    .sort({ timestamp: -1 })
+    .select('equity timestamp')
+    .lean();
+
+  const last = lastDoc
+    ? { t: new Date((lastDoc as any).timestamp).getTime(), equity: (lastDoc as any).equity }
+    : null;
+
+  if (!engine.shouldRecordEquityPoint(last, { t: now, equity }, { force: options.force })) return;
+
+  const timestamp = new Date(now);
+  const day = engine.utcDayKey(now);
+
+  await Promise.all([
+    PaperEquityPointModel.create({ userId, equity, cash, timestamp, kind: 'intraday' }),
+    // The filter's equality fields are applied on insert, so userId/day/kind
+    // must not be repeated in $setOnInsert — repeating them is how you get a
+    // "conflict at 'kind'" from the driver.
+    PaperEquityPointModel.updateOne(
+      { userId, day, kind: 'daily' },
+      { $set: { equity, cash, timestamp } },
+      { upsert: true },
+    ),
+  ]);
+
+  const count = await PaperEquityPointModel.countDocuments({ userId, kind: 'intraday' });
+  if (count > MAX_INTRADAY_POINTS) {
+    const oldest = await PaperEquityPointModel.find({ userId, kind: 'intraday' })
+      .sort({ timestamp: 1 })
+      .limit(count - MAX_INTRADAY_POINTS)
+      .select('_id')
+      .lean();
     await PaperEquityPointModel.deleteMany({ _id: { $in: (oldest as any[]).map((o) => o._id) } });
   }
+}
+
+/**
+ * Drops intraday samples past their retention, for every user at once.
+ *
+ * One indexed range delete per cron tick, rather than the previous
+ * read-then-delete on every single write. Daily rows are never swept — they are
+ * the long history.
+ */
+export async function pruneIntradayEquityPoints(now: number = Date.now()): Promise<number> {
+  await connectToDatabase();
+
+  const result = await PaperEquityPointModel.deleteMany({
+    kind: 'intraday',
+    timestamp: { $lt: new Date(now - INTRADAY_RETENTION_MS) },
+  });
+
+  return result.deletedCount ?? 0;
+}
+
+/**
+ * The previous UTC day's close, or null for an account that has never seen one.
+ *
+ * This is what "Today's P&L" measures from. The version it replaces scanned the
+ * in-memory curve for the last point before midnight — and since the curve only
+ * reached back eight hours, there usually was no such point, so it silently fell
+ * back to the opening balance and reported lifetime return under a "Today"
+ * label.
+ */
+async function previousDailyClose(userId: string, now: number): Promise<number | null> {
+  const doc = await PaperEquityPointModel.findOne({
+    userId,
+    kind: 'daily',
+    day: { $lt: engine.utcDayKey(now) },
+  })
+    .sort({ day: -1 })
+    .select('equity')
+    .lean();
+
+  return doc ? (doc as any).equity : null;
 }
 
 type EngineResult = { ok: true } | { ok: false; error: string };
@@ -144,9 +233,12 @@ async function currentValuation(userId: string, account: PaperAccount) {
 
 // ── Margin-call liquidation ──────────────────────────────────────────────────
 export async function runMarginCall(userId: string, account: PaperAccount): Promise<void> {
+  let liquidated = false;
+
   for (let guard = 0; guard < 50; guard++) {
     const val = await currentValuation(userId, account);
     if (!val.marginCall || val.positions.length === 0) break;
+    liquidated = true;
 
     // Liquidate the largest unrealized loser first.
     const worst = [...val.positions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
@@ -171,6 +263,10 @@ export async function runMarginCall(userId: string, account: PaperAccount): Prom
       filledAt: new Date(),
     });
   }
+
+  // A forced sale is the most consequential thing that can happen to an
+  // account. It belongs on the curve even if the last sample was seconds ago.
+  if (liquidated) await recordEquitySnapshot(userId, { force: true });
 }
 
 // ── Evaluate resting limit/stop orders ───────────────────────────────────────
@@ -183,6 +279,7 @@ export async function evaluateUserOpenOrders(userId: string, account?: PaperAcco
   const prices = await getPricesForSymbols(open.map((o) => ({ symbol: o.symbol, assetType: o.assetType })));
   const startOfTodayUTC = new Date();
   startOfTodayUTC.setUTCHours(0, 0, 0, 0);
+  let filled = false;
 
   for (const order of open) {
     // Expire day orders placed before today.
@@ -215,7 +312,12 @@ export async function evaluateUserOpenOrders(userId: string, account?: PaperAcco
     order.filledQty = order.quantity;
     order.filledAt = new Date();
     await order.save();
+    filled = true;
   }
+
+  // A resting order filling is the one event a user was not watching for, so the
+  // curve should show exactly where it landed.
+  if (filled) await recordEquitySnapshot(userId, { force: true });
 
   await runMarginCall(userId, acct);
 }
@@ -247,6 +349,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
       timeInForce: tif, status: 'filled', filledPrice: fillPrice, filledQty: quantity,
       createdAt: new Date(), filledAt: new Date(),
     });
+    await recordEquitySnapshot(userId, { force: true });
     await runMarginCall(userId, account);
     return { ok: true };
   }
@@ -286,12 +389,20 @@ export async function resetAccountForUser(userId: string): Promise<EngineResult>
     PaperPositionModel.deleteMany({ userId }),
     PaperOrderModel.deleteMany({ userId }),
     PaperTradeModel.deleteMany({ userId }),
+    // Equity history goes too. It did not before, which was survivable only
+    // because history reached back about eight hours; now that daily closes are
+    // kept indefinitely, leaving them would let max drawdown and the "All" range
+    // span a reset — reporting a loss the current account never took.
+    PaperEquityPointModel.deleteMany({ userId }),
   ]);
   await PaperAccountModel.updateOne(
     { userId },
     { $set: { cash: engine.STARTING_CASH, startingCash: engine.STARTING_CASH }, $inc: { resetCount: 1 } },
     { upsert: true },
   );
+  // Seed an origin point so the curve starts flat at the opening balance rather
+  // than empty until the next sample.
+  await recordEquityPoint(userId, engine.STARTING_CASH, engine.STARTING_CASH, { force: true });
   return { ok: true };
 }
 
@@ -308,40 +419,45 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
 
   const valuation = engine.valuePortfolio(account.cash, account.startingCash, positions, prices, dayChange);
 
-  // Persist an equity sample for the performance curve.
-  await recordEquityPoint(userId, valuation.equity, account.cash);
+  // No equity sample is written here. Reading a page is not a state change, and
+  // doing it on every load was the single largest source of points — which then
+  // evicted the real history under the old per-user cap. Samples now come from
+  // the cron and from fills, both of which are actual events.
 
-  const since24h = new Date(Date.now() - 24 * 3600 * 1000);
-  const [openOrders, recentTrades, allTrades, points, recentlyFilled] = await Promise.all([
+  const now = Date.now();
+  const since24h = new Date(now - 24 * 3600 * 1000);
+  const [openOrders, recentTrades, allTrades, points, recentlyFilled, previousClose] = await Promise.all([
     PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: -1 }).lean(),
     PaperTradeModel.find({ userId }).sort({ executedAt: -1 }).limit(50).lean(),
-    PaperTradeModel.find({ userId }).select('realizedPnl').lean(),
-    PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).lean(),
+    PaperTradeModel.find({ userId }).select('realizedPnl commission').lean(),
+    PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).select('equity timestamp').lean(),
     PaperOrderModel.find({ userId, status: 'filled', type: { $in: ['limit', 'stop'] }, filledAt: { $gte: since24h } })
       .sort({ filledAt: -1 }).lean(),
+    previousDailyClose(userId, now),
   ]);
 
-  const equityCurve: EquityPoint[] = (points as any[]).map((p) => ({ t: new Date(p.timestamp).getTime(), equity: p.equity }));
-  const stats = engine.computeStats((allTrades as any[]).map((t) => ({ realizedPnl: t.realizedPnl || 0 })));
+  const series: EquityPoint[] = (points as any[]).map((p) => ({ t: new Date(p.timestamp).getTime(), equity: p.equity }));
 
-  // Today's P&L = current equity − equity as of the last point before today (UTC).
-  const startOfToday = new Date();
-  startOfToday.setUTCHours(0, 0, 0, 0);
-  const startMs = startOfToday.getTime();
-  let refEquity = account.startingCash;
-  for (const pt of equityCurve) { if (pt.t < startMs) refEquity = pt.equity; else break; }
-  const todayPnl = Math.round((valuation.equity - refEquity + Number.EPSILON) * 100) / 100;
-  const todayPnlPercent = refEquity > 0 ? Math.round((todayPnl / refEquity) * 10000) / 100 : 0;
+  const stats = engine.computeStats(
+    (allTrades as any[]).map((t) => ({ realizedPnl: t.realizedPnl || 0, commission: t.commission || 0 })),
+  );
+
+  // Drawdown is measured over the whole stored series; the chart gets a thinned
+  // copy. Doing it the other way round would let a downsample drop the very
+  // trough that defines the answer.
+  const drawdown = engine.computeDrawdown(series);
+  const today = engine.todayPnl(valuation.equity, previousClose, account.startingCash);
 
   return {
     authenticated: true,
     valuation,
     openOrders: (openOrders as any[]).map(toOrderDTO),
     recentTrades: (recentTrades as any[]).map(toTradeDTO),
-    equityCurve,
+    equityCurve: engine.downsampleEquitySeries(series, CHART_POINTS),
     stats,
-    todayPnl,
-    todayPnlPercent,
+    drawdown,
+    todayPnl: today.amount,
+    todayPnlPercent: today.percent,
     recentlyFilledOrders: (recentlyFilled as any[]).map(toOrderDTO),
   };
 }
@@ -402,14 +518,24 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   }));
 }
 
-/** Value the account and append an equity-curve point (used by the cron after fills). */
-export async function recordEquitySnapshot(userId: string): Promise<void> {
+/**
+ * Value the account and append an equity-curve point.
+ *
+ * Called by the cron on its own schedule, and after any fill with `force` —
+ * a fill moves equity by commission and slippage even when the market has not
+ * moved at all, and that step is worth a point regardless of how recently the
+ * last one was taken.
+ */
+export async function recordEquitySnapshot(
+  userId: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
   await connectToDatabase();
   const account = await getOrCreateAccount(userId);
   const positions = await loadPositionStates(userId);
   const prices = await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })));
   const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
-  await recordEquityPoint(userId, val.equity, account.cash);
+  await recordEquityPoint(userId, val.equity, account.cash, { force: options.force });
 }
 
 /** Used by the Inngest cron: every account that currently has resting orders. */

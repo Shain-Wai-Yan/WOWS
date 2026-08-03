@@ -26,6 +26,7 @@ const EMPTY: PortfolioSnapshot = {
   recentTrades: [],
   equityCurve: [],
   stats: null,
+  drawdown: null,
   todayPnl: 0,
   todayPnlPercent: 0,
   recentlyFilledOrders: [],

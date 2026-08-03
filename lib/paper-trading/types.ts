@@ -6,6 +6,7 @@ import type {
   PortfolioValuation,
   TradeStats,
   EquityPoint,
+  DrawdownResult,
 } from '@/lib/paper-trading/engine';
 
 // Defined in `engine.ts` because the pure drawdown/sampling functions operate on
@@ -62,8 +63,10 @@ export interface PortfolioSnapshot {
   valuation: PortfolioValuation | null;
   openOrders: OrderDTO[];
   recentTrades: TradeDTO[];
+  /** Thinned for transport. Drawdown below is computed over the full series. */
   equityCurve: EquityPoint[];
   stats: TradeStats | null;
+  drawdown: DrawdownResult | null;
   todayPnl: number;
   todayPnlPercent: number;
   /** Limit/stop orders filled in the last 24h — used for client fill alerts. */

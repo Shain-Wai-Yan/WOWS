@@ -14,6 +14,10 @@ import {
   firesImmediately,
   describeAlert,
   groupBySymbol,
+  averageVolume,
+  thresholdUnit,
+  VOLUME_LOOKBACK_DAYS,
+  VOLUME_MIN_SAMPLES,
 } from '../lib/alerts/engine.ts';
 
 describe('parseSymbol', () => {
@@ -151,5 +155,158 @@ describe('groupBySymbol', () => {
 
   test('returns nothing for no alerts', () => {
     assert.equal(groupBySymbol([]).size, 0);
+  });
+});
+
+// ── percentChange ────────────────────────────────────────────────────────────
+
+describe('shouldTrigger — percentChange', () => {
+  const rule = { condition: 'percentChange' as const, threshold: 5 };
+
+  test('fires on a move of the threshold size in either direction', () => {
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: 5 }), true);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: -5 }), true);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: 9.4 }), true);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: -12 }), true);
+  });
+
+  test('stays quiet inside the threshold', () => {
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: 4.99 }), false);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: -4.99 }), false);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: 0 }), false);
+  });
+
+  test('a missing or junk changePercent reads as "not yet", never as a fire', () => {
+    assert.equal(shouldTrigger(rule, { price: 100 }), false);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: NaN }), false);
+    assert.equal(shouldTrigger(rule, { price: 100, changePercent: Infinity }), false);
+    // A bare price cannot answer this question at all.
+    assert.equal(shouldTrigger(rule, 100), false);
+  });
+
+  test('does not depend on the price being sane — the move is the signal', () => {
+    assert.equal(shouldTrigger(rule, { price: 0, changePercent: 20 }), true);
+  });
+});
+
+// ── volumeSpike ──────────────────────────────────────────────────────────────
+
+describe('shouldTrigger — volumeSpike', () => {
+  const rule = { condition: 'volumeSpike' as const, threshold: 3 };
+
+  test('fires at exactly the multiple and above', () => {
+    assert.equal(shouldTrigger(rule, { price: 10, volume: 300, averageVolume: 100 }), true);
+    assert.equal(shouldTrigger(rule, { price: 10, volume: 900, averageVolume: 100 }), true);
+  });
+
+  test('stays quiet below it', () => {
+    assert.equal(shouldTrigger(rule, { price: 10, volume: 299, averageVolume: 100 }), false);
+  });
+
+  test('needs both sides — a baseline of zero must not divide the world by nothing', () => {
+    assert.equal(shouldTrigger(rule, { price: 10, volume: 300, averageVolume: 0 }), false);
+    assert.equal(shouldTrigger(rule, { price: 10, volume: 300 }), false);
+    assert.equal(shouldTrigger(rule, { price: 10, averageVolume: 100 }), false);
+    assert.equal(shouldTrigger(rule, { price: 10, volume: 0, averageVolume: 100 }), false);
+    assert.equal(shouldTrigger(rule, { price: 10, volume: NaN, averageVolume: 100 }), false);
+  });
+});
+
+describe('averageVolume', () => {
+  test('excludes the most recent bar, so today is not averaged into its own baseline', () => {
+    // Six prior days at 100, then a 10× day. Including today would lift the
+    // baseline to 228 and turn a 10× spike into a 4.4× one.
+    assert.equal(averageVolume([100, 100, 100, 100, 100, 100, 1000]), 100);
+  });
+
+  test('skips nulls rather than counting a market holiday as zero volume', () => {
+    assert.equal(averageVolume([100, null, 100, undefined, 100, 100, 100, 999]), 100);
+  });
+
+  test('returns null when too little history survives to mean anything', () => {
+    assert.equal(averageVolume([100, 100, 999]), null);
+    assert.equal(averageVolume([999]), null);
+    assert.equal(averageVolume([]), null);
+    assert.equal(averageVolume([null, null, null, null, null, null, 999]), null);
+  });
+
+  test('honours the lookback window', () => {
+    // 30 prior days: the first 10 at 1000, the last 20 at 100.
+    const series = [...Array(10).fill(1000), ...Array(20).fill(100), 5000];
+    assert.equal(averageVolume(series), 100);
+    assert.equal(averageVolume(series, { lookback: 30 }), 400);
+  });
+
+  test('exactly the minimum sample count is enough', () => {
+    const series = [...Array(VOLUME_MIN_SAMPLES).fill(200), 999];
+    assert.equal(averageVolume(series), 200);
+    assert.equal(averageVolume([...Array(VOLUME_MIN_SAMPLES - 1).fill(200), 999]), null);
+  });
+
+  test('the default window is the documented one', () => {
+    const series = [...Array(VOLUME_LOOKBACK_DAYS + 5).fill(0).map((_, i) => (i < 5 ? 1000 : 100)), 1];
+    assert.equal(averageVolume(series), 100);
+  });
+});
+
+// ── condition-aware validation and labelling ─────────────────────────────────
+
+describe('parseThreshold — per condition', () => {
+  test('price conditions keep their original bounds', () => {
+    assert.deepEqual(parseThreshold('250.5', 'above'), { value: 250.5 });
+    assert.equal('error' in parseThreshold('0', 'below'), true);
+    assert.equal('error' in parseThreshold('abc'), true);
+  });
+
+  test('percentChange rejects zero and the absurd', () => {
+    assert.deepEqual(parseThreshold('5', 'percentChange'), { value: 5 });
+    assert.deepEqual(parseThreshold('0.5', 'percentChange'), { value: 0.5 });
+    assert.equal('error' in parseThreshold('0', 'percentChange'), true);
+    assert.equal('error' in parseThreshold('-5', 'percentChange'), true);
+    assert.equal('error' in parseThreshold('5000', 'percentChange'), true);
+  });
+
+  test('volumeSpike refuses a multiple that would fire on an ordinary day', () => {
+    assert.deepEqual(parseThreshold('3', 'volumeSpike'), { value: 3 });
+    assert.deepEqual(parseThreshold('1.2', 'volumeSpike'), { value: 1.2 });
+    assert.equal('error' in parseThreshold('1', 'volumeSpike'), true);
+    assert.equal('error' in parseThreshold('0.5', 'volumeSpike'), true);
+    assert.equal('error' in parseThreshold('500', 'volumeSpike'), true);
+  });
+
+  test('the error text names the unit the user is being asked for', () => {
+    const pct = parseThreshold('abc', 'percentChange');
+    const vol = parseThreshold('abc', 'volumeSpike');
+    assert.match('error' in pct ? pct.error : '', /percentage/i);
+    assert.match('error' in vol ? vol.error : '', /multiple/i);
+  });
+});
+
+describe('thresholdUnit', () => {
+  test('matches what each condition actually measures', () => {
+    assert.equal(thresholdUnit('above'), '$');
+    assert.equal(thresholdUnit('below'), '$');
+    assert.equal(thresholdUnit('percentChange'), '%');
+    assert.equal(thresholdUnit('volumeSpike'), '×');
+  });
+});
+
+describe('describeAlert — new conditions', () => {
+  test('reads as a sentence for every condition', () => {
+    assert.equal(describeAlert('AAPL', { condition: 'above', threshold: 250 }), 'AAPL rises above $250.00');
+    assert.equal(describeAlert('AAPL', { condition: 'percentChange', threshold: 5 }), 'AAPL moves 5% in a day');
+    assert.equal(
+      describeAlert('AAPL', { condition: 'volumeSpike', threshold: 3 }),
+      'AAPL trades 3× its average volume',
+    );
+  });
+});
+
+describe('firesImmediately — sample form', () => {
+  test('accepts a full sample, not just a price', () => {
+    const rule = { condition: 'percentChange' as const, threshold: 5 };
+    assert.equal(firesImmediately(rule, { price: 100, changePercent: 7 }), true);
+    assert.equal(firesImmediately(rule, { price: 100, changePercent: 1 }), false);
+    assert.equal(firesImmediately(rule, null), false);
   });
 });

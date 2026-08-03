@@ -96,9 +96,14 @@ export const PREFERRED_INDUSTRIES = [
  * nothing — the alerts feature was advertised but never built, and the two
  * half-designs were the only trace of it.
  */
+// `label` completes the sentence "Notify me when the symbol…". `field` labels
+// the number input, whose unit changes with the condition — dollars for a
+// level, percent for a move, a bare multiple for volume.
 export const ALERT_CONDITION_OPTIONS = [
-  { value: "above", label: "Rises above" },
-  { value: "below", label: "Falls below" },
+  { value: "above", label: "Rises above a price", field: "Price level", placeholder: "0.00" },
+  { value: "below", label: "Falls below a price", field: "Price level", placeholder: "0.00" },
+  { value: "percentChange", label: "Moves by a percentage", field: "Move of at least", placeholder: "5" },
+  { value: "volumeSpike", label: "Trades on unusual volume", field: "Multiple of average volume", placeholder: "3" },
 ];
 
 // TradingView Widgets

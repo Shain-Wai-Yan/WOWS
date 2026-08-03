@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Bell, BellOff, RotateCcw, Trash2, TrendingDown, TrendingUp } from "lucide-react";
+import { BarChart3, Bell, BellOff, Percent, RotateCcw, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SymbolLogo from "@/components/SymbolLogo";
 import { deleteAlert, reactivateAlert } from "@/lib/actions/alerts.actions";
@@ -40,10 +40,28 @@ const EmptyState = () => (
   </div>
 );
 
+/**
+ * Icon, badge colour and predicate text per condition.
+ *
+ * A map rather than a chain of ternaries because the previous two-way version
+ * silently rendered every new condition as "Falls below $3.00" — the threshold
+ * is a multiple or a percentage now, and `formatMoney` on it is nonsense.
+ */
+const CONDITION_STYLE: Record<
+  AlertView["condition"],
+  { Icon: typeof TrendingUp; badge: string; label: (threshold: number) => string }
+> = {
+  above: { Icon: TrendingUp, badge: "bg-green-500", label: (t) => `Rises above ${formatMoney(t)}` },
+  below: { Icon: TrendingDown, badge: "bg-red-500", label: (t) => `Falls below ${formatMoney(t)}` },
+  percentChange: { Icon: Percent, badge: "bg-blue-500", label: (t) => `Moves ${t}% in a day` },
+  volumeSpike: { Icon: BarChart3, badge: "bg-purple-500", label: (t) => `Trades ${t}× average volume` },
+};
+
 const AlertRow = ({ alert, onChanged }: { alert: AlertView; onChanged: () => void }) => {
   const [pending, startTransition] = useTransition();
   const isActive = alert.status === "active";
-  const Icon = alert.condition === "above" ? TrendingUp : TrendingDown;
+  const style = CONDITION_STYLE[alert.condition] ?? CONDITION_STYLE.above;
+  const Icon = style.Icon;
 
   const remove = () => {
     startTransition(async () => {
@@ -76,9 +94,7 @@ const AlertRow = ({ alert, onChanged }: { alert: AlertView; onChanged: () => voi
         {/* Direction badge tucked onto the logo, so a row communicates
             "which symbol" and "which way" in one glance. */}
         <span
-          className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full ring-2 ring-surface-1 ${
-            alert.condition === "above" ? "bg-green-500" : "bg-red-500"
-          }`}
+          className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full ring-2 ring-surface-1 ${style.badge}`}
         >
           <Icon className="h-2.5 w-2.5 text-white" aria-hidden />
         </span>
@@ -95,8 +111,7 @@ const AlertRow = ({ alert, onChanged }: { alert: AlertView; onChanged: () => voi
           <span className="truncate text-xs font-normal text-gray-500">{alert.company}</span>
         </Link>
         <p className="mt-0.5 truncate text-xs text-gray-500">
-          {alert.condition === "above" ? "Rises above" : "Falls below"}{" "}
-          <span className="tnum font-medium text-gray-400">{formatMoney(alert.threshold)}</span>
+          <span className="tnum font-medium text-gray-400">{style.label(alert.threshold)}</span>
           {alert.status === "triggered" && alert.triggeredPrice != null && (
             <>
               {" · fired at "}

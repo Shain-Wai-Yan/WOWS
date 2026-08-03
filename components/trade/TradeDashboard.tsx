@@ -24,7 +24,10 @@ import EquityCurve from "@/components/trade/EquityCurve";
 import AllocationDonut from "@/components/trade/AllocationDonut";
 import PerformanceStats from "@/components/trade/PerformanceStats";
 import TradeNote from "@/components/trade/TradeNote";
-import { Plus, RotateCcw, TrendingUp, AlertTriangle, Trophy, Info, ArrowUp, ArrowDown, NotebookPen } from "lucide-react";
+import { exportTrades } from "@/lib/actions/paperTrading.actions";
+import { UTF8_BOM } from "@/lib/csv";
+import { toast } from "sonner";
+import { Plus, RotateCcw, TrendingUp, AlertTriangle, Trophy, Info, ArrowUp, ArrowDown, NotebookPen, Download, Loader2 } from "lucide-react";
 
 function MetricCard({ label, value, sub, tone, hint }: { label: string; value: string; sub?: React.ReactNode; tone?: string; hint: string }) {
   return (
@@ -47,6 +50,9 @@ function MetricCard({ label, value, sub, tone, hint }: { label: string; value: s
 }
 
 type SortKey = "symbol" | "dayChangePercent" | "unrealizedPnl" | "portfolioWeight";
+
+/** Mirrors the server-side `.limit(50)` on `recentTrades` in `buildSnapshot`. */
+const HISTORY_PAGE_SIZE = 50;
 
 export default function TradeDashboard({
   initialSnapshot,
@@ -380,6 +386,19 @@ export default function TradeDashboard({
               <Empty text="No trades yet." />
             ) : (
               <>
+                {/* The list below is the 50 most recent, capped server-side.
+                    Saying so is the honest framing for the export button next
+                    to it — otherwise a full history looks like a duplicate of
+                    what is already on screen. */}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-zinc-500">
+                    {snap.recentTrades.length >= HISTORY_PAGE_SIZE
+                      ? `Showing your ${HISTORY_PAGE_SIZE} most recent trades`
+                      : `${snap.recentTrades.length} trade${snap.recentTrades.length === 1 ? "" : "s"}`}
+                  </span>
+                  <ExportTradesButton />
+                </div>
+
                 <div className="space-y-2 md:hidden">
                   {snap.recentTrades.map((t) => (
                     <div key={t.id} className="rounded-xl border border-hairline bg-surface-1 p-3.5">
@@ -533,6 +552,52 @@ function Table({ headers, children }: { headers: React.ReactNode[]; children: Re
 
 function Td({ children, mono, className = "" }: { children: React.ReactNode; mono?: boolean; className?: string }) {
   return <td className={`px-3 py-2.5 text-right ${mono ? "font-mono" : ""} ${className} text-zinc-200 first:text-left`}>{children}</td>;
+}
+
+/**
+ * Downloads the full trade history as a CSV.
+ *
+ * The file is built on the server and handed back as a string rather than
+ * streamed from a route: it is small, it is already behind a session-resolving
+ * server action, and a download route would need its own auth gate.
+ */
+function ExportTradesButton() {
+  const [busy, setBusy] = useState(false);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const result = await exportTrades();
+      if (!result.success) {
+        toast.error(result.error || "Export failed");
+        return;
+      }
+      // The BOM is what stops Excel on Windows reading a note's curly quotes
+      // and emoji as mojibake.
+      const blob = new Blob([UTF8_BOM + result.data.csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = result.data.filename;
+      a.click();
+      // Revoked on the next frame, not immediately: Safari has not started
+      // reading the blob by the time click() returns.
+      requestAnimationFrame(() => URL.revokeObjectURL(url));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      onClick={download}
+      disabled={busy}
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline-strong px-3 text-xs font-semibold text-zinc-300 hover:text-gray-100 disabled:opacity-50"
+    >
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+      Export CSV
+    </button>
+  );
 }
 
 /**

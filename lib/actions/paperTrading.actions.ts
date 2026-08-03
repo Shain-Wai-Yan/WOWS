@@ -5,6 +5,7 @@ import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import * as orderEngine from '@/lib/paper-trading/order-engine';
 import { getExecutionPrice } from '@/lib/paper-trading/pricing';
+import { toCsv } from '@/lib/csv';
 import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '@/lib/paper-trading/types';
 import type { AssetType } from '@/lib/paper-trading/engine';
 
@@ -115,6 +116,36 @@ export async function resetAccount(): Promise<ActionResult<PortfolioSnapshot>> {
   } catch (err) {
     console.error('resetAccount error:', err);
     return { success: false, error: 'Failed to reset account' };
+  }
+}
+
+/**
+ * The user's full trade history as a CSV document.
+ *
+ * Composed here rather than in the engine: which columns, in which order, with
+ * dates in which format, is presentation. The engine returns rows and
+ * `lib/csv.ts` does the quoting.
+ *
+ * Timestamps go out as ISO 8601 UTC. A locale-formatted date is friendlier to
+ * read and ambiguous to parse — 03/08/2026 is two different days depending on
+ * who opens it — and this file is meant to be loaded into something else.
+ */
+export async function exportTrades(): Promise<ActionResult<{ csv: string; filename: string }>> {
+  const userId = await getUserId();
+  if (!userId) return { success: false, error: 'Not authenticated' };
+  try {
+    const trades = await orderEngine.exportTradesForUser(userId);
+    const csv = toCsv(
+      ['Executed At (UTC)', 'Symbol', 'Side', 'Quantity', 'Price', 'Commission', 'Realized P&L', 'Note'],
+      trades.map((t) => [t.executedAt, t.symbol, t.side, t.quantity, t.price, t.commission, t.realizedPnl, t.note]),
+    );
+    return {
+      success: true,
+      data: { csv, filename: `wows-trades-${new Date().toISOString().slice(0, 10)}.csv` },
+    };
+  } catch (err) {
+    console.error('exportTrades error:', err);
+    return { success: false, error: 'Failed to export trades' };
   }
 }
 

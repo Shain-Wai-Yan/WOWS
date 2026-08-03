@@ -141,7 +141,8 @@ snapshot or `{ success:false, error:'Not authenticated' }`.
 | `getPortfolio()` | `→ PortfolioSnapshot` | Evaluates the user's resting orders **and** runs the margin call, then returns the snapshot. Both are explicit here because `evaluateUserOpenOrders` no longer runs margin itself. |
 | `placeOrder(input)` | `→ ActionResult<PortfolioSnapshot>` | Market fills immediately; limit/stop persist as `open`. `input.thesis` is optional. |
 | `cancelOrder(orderId)` | `→ ActionResult<PortfolioSnapshot>` | Cancels an open order owned by the user. |
-| `annotateTrade(tradeId, note)` | `→ ActionResult<{ note? }>` | Writes or clears a trade's journal note. Returns the stored note, not a snapshot — re-quoting every held symbol to save a sentence of prose is waste, and the client patches the one row it edited. |
+| `annotateTrade(tradeId, note)` | `→ ActionResult<{ note? }>` | Writes or clears a trade's journal note. Returns the stored note, not a snapshot — re-quoting every held symbol to save a sentence of prose is waste, and the client patches the one row it edited. Deliberately does **not** `revalidatePath`, which would re-run the page and therefore `getPortfolio()`. |
+| `exportTrades()` | `→ ActionResult<{ csv, filename }>` | The **full** history as CSV. Built from `exportTradesForUser`, not from `recentTrades` — the latter is capped at 50 server-side, so a client-side export would silently truncate. |
 | `resetAccount()` | `→ ActionResult<PortfolioSnapshot>` | Wipes positions/orders/trades **and equity points**, restores $100k, increments `resetCount`, seeds a fresh origin point. |
 | `getLivePrice(symbol, assetType)` | `→ number \| null` | Live price preview for the ticket. |
 | `getLeaderboard()` | `→ LeaderboardEntry[]` | Ranks all accounts by total return %. |
@@ -220,6 +221,7 @@ Overlapping runs could otherwise double-liquidate. A proper claim is the real fi
 - [x] **Positions table**: live price, day change %, market value, unrealized P&L (%), **% of portfolio**, **sortable** columns, short badges.
 - [x] **Open orders** and **trade history** tables.
 - [x] **Trade journal**: an optional "Why this trade?" on the ticket, carried onto the fill(s) and editable afterwards from History.
+- [x] **CSV export** of the full history (RFC 4180 quoting, UTF-8 BOM so Excel on Windows reads it correctly), with the History tab stating that the list itself shows only the 50 most recent.
 
 ### UX / quality-of-life
 - [x] Global **order ticket** dialog with live price preview, buy/sell, market/limit/stop, **Shares↔Dollars** toggle, **% of buying-power presets (25/50/75/Max)**, and a plain-English **confirmation line**.
@@ -243,6 +245,7 @@ Overlapping runs could otherwise double-liquidate. A proper claim is the real fi
 - `components/PaperTradingProvider.tsx` — client context + fill alerts
 - `components/trade/{TradeDashboard,OrderTicket,EquityCurve,AllocationDonut,PerformanceStats,TradeNote,TradeButton,format}.tsx/ts`
 - `app/(root)/trade/{page,loading}.tsx`
+- `lib/csv.ts` + `tests/csv.test.mts` — RFC 4180 writer, import-free so it is testable
 - `tests/paper-trading-engine.test.mts` — the pure-engine suite
 - `scripts/migrate-equity-points.mjs` — one-shot, idempotent; tags existing rows `intraday`, derives daily closes, then builds the partial unique index (in that order, or the index build fails on duplicates)
 
@@ -259,6 +262,7 @@ Overlapping runs could otherwise double-liquidate. A proper claim is the real fi
 - `npx eslint` clean on all new/changed files (0 errors).
 - `npm test` — `tests/paper-trading-engine.test.mts` covers average cost & cash, realized P&L (long & short), long→short **flip**, equity & buying-power formulas, order triggers, `canAfford` (incl. closing at zero buying power), `computeStats`, `computeDrawdown`, `shouldRecordEquityPoint`, `utcDayKey`, `todayPnl` and `normalizeNote`. A real bug (commission blocking a close at zero buying power) was found this way and fixed.
 - `annotateTradeForUser` exercised against a live Mongo under synthetic userIds: ownership scoping (another user's `tradeId` matches nothing and leaves their row untouched), a malformed id reporting not-found rather than throwing a CastError, over-length input capped rather than rejected by the schema, and clearing `$unset`ting the field rather than storing `''`.
+- `exportTradesForUser` + `toCsv` exercised the same way over 60 synthetic trades: all 60 returned (not 50), oldest-first, and a note containing a comma, a double quote *and* a newline parsed back byte-for-byte through an independent RFC 4180 reader — 61 records, 8 columns each, with the embedded newline not becoming a row break.
 - The equity-point migration ran against production: 38 rows tagged `intraday`, 10 daily closes derived, 0 duplicate `(userId, day)` pairs, indexes verified.
 
 **Not verified end to end:** the ticket → resting order → cron fill → History path for a
@@ -290,5 +294,5 @@ These are intentional simplifications of a teaching simulator — flagged for tr
 - Add margin interest / short-borrow fees for realism.
 - WebSocket or shorter-interval price refresh for the open dashboard.
 - Per-symbol circuit-breaker/caching on the leaderboard valuation path.
-- CSV export of the full trade history (`recentTrades` is capped at 50 server-side, so a client-side export off the snapshot would silently truncate).
 - Integration tests for `order-engine.ts` against a throwaway Mongo.
+- Pagination or a date filter on the History tab, so the 50-row cap stops being something the export has to compensate for.

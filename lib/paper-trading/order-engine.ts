@@ -583,6 +583,25 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
   };
 }
 
+/**
+ * Every trade this user has ever made, oldest first.
+ *
+ * Separate from `buildSnapshot`'s `recentTrades`, which is capped at 50 — an
+ * export built from the snapshot would silently hand back a truncated file and
+ * look complete. Oldest-first because a journal reads forwards, unlike the
+ * History tab, which reads backwards.
+ */
+export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
+  await connectToDatabase();
+
+  const trades = await PaperTradeModel.find({ userId })
+    .sort({ executedAt: 1 })
+    .select('symbol side quantity price commission realizedPnl executedAt note')
+    .lean();
+
+  return (trades as any[]).map(toTradeDTO);
+}
+
 export async function getLeaderboard(currentUserId: string | null): Promise<LeaderboardEntry[]> {
   const mongoose = await connectToDatabase();
   const [accounts, allPositions] = await Promise.all([

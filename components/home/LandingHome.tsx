@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { Suspense } from "react";
 import {
   ArrowRight,
@@ -96,6 +97,69 @@ const STATS = [
   { value: "0", label: "Real money at risk" },
 ];
 
+/**
+ * The hero backdrop: one image per theme, plus the scrims that keep the copy
+ * readable on top of them.
+ *
+ * Both images are rendered and one is hidden with `dark:`. That is deliberate
+ * rather than lazy — the theme here is a class on `<html>` driven by
+ * `next-themes`, not a media query, because a visitor can override their system
+ * setting. A `<picture>` with `prefers-color-scheme` would therefore show the
+ * wrong image to anyone who had used the theme toggle.
+ *
+ * Rendering both costs less than it looks: verified in the browser that Chrome
+ * skips the `display:none` one entirely, so a visitor fetches only their own
+ * theme's art, resized by `next/image` rather than the 3840px original.
+ *
+ * `eager` but not `priority`, and the distinction matters here. `priority`
+ * emits a preload link, and the markup is identical for both themes — so
+ * preloading the dark art would push it down the wire to light-mode visitors
+ * too, competing with the image they actually need. Eager keeps it off the
+ * lazy path without betting on a theme the server cannot see.
+ *
+ * The scrims are directional rather than a flat overlay. A wash across the
+ * whole frame is the easy way to guarantee contrast and it reduces both images
+ * to texture; these darken only where the copy actually sits.
+ */
+const HeroArt = () => (
+  <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden>
+    <Image
+      src="/assets/images/landing-hero-light.webp"
+      alt=""
+      fill
+      // The subject sits right of centre in both files; anchoring there keeps
+      // the astronaut in frame as the viewport narrows and the crop tightens.
+      className="object-cover object-[72%_center] dark:hidden"
+      sizes="100vw"
+      loading="eager"
+    />
+    <Image
+      src="/assets/images/landing-hero-dark.webp"
+      alt=""
+      fill
+      className="hidden object-cover object-[72%_center] dark:block"
+      sizes="100vw"
+      loading="eager"
+    />
+
+    {/* One directional scrim, not a wash over the whole frame. It is opaque
+        only across the column the copy occupies and has cleared entirely by
+        about two thirds, so the astronaut and the nebula are seen rather than
+        hinted at. A flat overlay would have been easier and would have turned
+        both images into texture. */}
+    <div className="absolute inset-0 bg-gradient-to-r from-surface-0 from-20% via-surface-0/75 via-45% to-transparent to-72%" />
+
+    {/* Mobile only. Portrait crops the frame down to roughly the astronaut, so
+        the copy sits on the busiest part of the picture and needs more behind
+        it than the horizontal scrim alone provides. */}
+    <div className="absolute inset-0 bg-surface-0/45 sm:hidden" />
+
+    {/* Bottom: hands off to the page background under the ticker rather than
+        ending the art on a hard edge. */}
+    <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-surface-0 to-transparent" />
+  </div>
+);
+
 const LandingHome = () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
@@ -103,19 +167,16 @@ const LandingHome = () => {
     <div className="flex w-full flex-col pb-16">
 
       {/* ── Hero ──
-          `grid-texture` is masked to fade out downward, so it reads as depth
-          behind the headline rather than a grid pasted over the whole page. */}
-      <section className="relative isolate overflow-hidden">
-        <div className="grid-texture pointer-events-none absolute inset-0 -z-10" aria-hidden />
-        {/* Warm bloom behind the headline, tied to the brand gold. */}
-        <div
-          className="pointer-events-none absolute left-1/2 top-0 -z-10 h-[26rem] w-[46rem] max-w-none -translate-x-1/2 rounded-full bg-yellow-500/10 blur-3xl"
-          aria-hidden
-        />
+          Full-bleed art with the copy held to the left half.
+          Both hero images put their subject on the right and open space on the
+          left, so the layout follows the art instead of fighting it: a centred
+          headline would sit on the astronaut's chest. */}
+      <section className="relative isolate flex min-h-[34rem] items-center overflow-hidden sm:min-h-[38rem] lg:min-h-[44rem]">
+        <HeroArt />
 
-        <div className="container pb-12 pt-14 sm:pt-20 lg:pt-28">
-          <div className="mx-auto max-w-3xl text-center">
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/80 px-3 py-1 text-xs font-medium text-gray-400 shadow-elev-1 backdrop-blur">
+        <div className="container relative py-16 sm:py-20">
+          <div className="max-w-xl lg:max-w-2xl">
+            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/70 px-3 py-1 text-xs font-medium text-gray-400 shadow-elev-1 backdrop-blur">
               <ShieldCheck className="h-3.5 w-3.5 text-accent-ink" aria-hidden />
               Invite-only preview · no real money, ever
             </p>
@@ -128,13 +189,13 @@ const LandingHome = () => {
               to it
             </h1>
 
-            <p className="mx-auto mt-5 max-w-2xl text-pretty text-base leading-relaxed text-gray-400 sm:text-lg">
+            <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-gray-300 sm:text-lg">
               WOWS is a market terminal and a trading simulator in one. Professional charts,
               live data and an AI analyst that reads your watchlist — plus a virtual
               account to practise on, so your first mistakes cost nothing.
             </p>
 
-            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button
                 asChild
                 className="group h-11 w-full bg-yellow-500 px-6 text-sm font-bold text-ink shadow-elev-1 transition-colors hover:bg-yellow-400 sm:w-auto"
@@ -147,27 +208,27 @@ const LandingHome = () => {
               <Button
                 asChild
                 variant="ghost"
-                className="h-11 w-full border border-hairline px-6 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
+                className="h-11 w-full border border-hairline bg-surface-1/50 px-6 text-sm text-gray-300 backdrop-blur hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
               >
                 <Link href="/dashboard">Open the dashboard</Link>
               </Button>
             </div>
 
-            <p className="mt-4 text-xs text-gray-500">
+            <p className="mt-4 max-w-md text-xs text-gray-400">
               Sign-up needs an invitation code while we&apos;re in preview. The dashboard,
               markets, charts and search pages are open to everyone — no account needed.
             </p>
 
             {/* Stat strip */}
-            <dl className="mx-auto mt-10 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-hairline bg-hairline shadow-elev-1">
+            <dl className="mt-10 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-hairline bg-hairline shadow-elev-1">
               {STATS.map((stat) => (
-                <div key={stat.label} className="bg-surface-1 px-3 py-4">
+                <div key={stat.label} className="bg-surface-1/85 px-3 py-4 backdrop-blur">
                   <dt className="sr-only">{stat.label}</dt>
                   <dd>
                     <span className="block text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
                       {stat.value}
                     </span>
-                    <span className="mt-0.5 block text-[11px] leading-tight text-gray-500">
+                    <span className="mt-0.5 block text-[11px] leading-tight text-gray-400">
                       {stat.label}
                     </span>
                   </dd>

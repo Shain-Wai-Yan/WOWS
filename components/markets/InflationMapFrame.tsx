@@ -38,6 +38,21 @@ const InflationMapFrame = ({ children }: { children: ReactNode }) => {
     const [readout, setReadout] = useState<Readout | null>(null);
     const [activeBand, setActiveBand] = useState<string | null>(null);
 
+    /**
+     * Which kind of pointer opened the current interaction.
+     *
+     * The legend has to serve two input models at once and they used to fight.
+     * A tap fires `pointerenter` *and* `click`, so the enter selected a band and
+     * the click immediately toggled it back off — the first tap on a phone did
+     * nothing at all, and on a desktop clicking a segment you were already
+     * hovering switched it off, which is indistinguishable from broken.
+     *
+     * Recording the pointer type at `pointerdown` lets each model own the
+     * gesture that suits it: hover drives a mouse, tap drives touch, focus
+     * drives a keyboard, and no two of them act on the same event.
+     */
+    const pointerType = useRef<string>('mouse');
+
     const track = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
         const target = (event.target as Element).closest<SVGPathElement>("[data-country]");
         const bounds = wrapper.current?.getBoundingClientRect();
@@ -90,7 +105,15 @@ const InflationMapFrame = ({ children }: { children: ReactNode }) => {
                 are consecutive ranges of one number, so a bar with the
                 breakpoints marked on it says that; six detached swatches make
                 the reader reassemble the axis in their head. */}
-            <div className="mt-6" onPointerLeave={() => setActiveBand(null)}>
+            {/* Leaving clears the highlight for a mouse only. A touch pointer
+                fires `pointerleave` the moment the finger lifts, which would
+                undo the tap that just selected the band. */}
+            <div
+                className="mt-6"
+                onPointerLeave={(event) => {
+                    if (event.pointerType !== "touch") setActiveBand(null);
+                }}
+            >
                 {/* Ticks sit at the boundaries between segments, so each label
                     is placed at its share of the width rather than centred on a
                     segment — the number belongs to the join, not the block. */}
@@ -106,7 +129,10 @@ const InflationMapFrame = ({ children }: { children: ReactNode }) => {
                     ))}
                 </div>
 
-                <div className="mx-auto flex h-3.5 max-w-md gap-px">
+                {/* The negative margin cancels the padding the buttons add
+                    below, so the bar sits exactly where it always has while the
+                    thing you have to hit is twice as tall. */}
+                <div className="mx-auto -my-2 flex max-w-md gap-px">
                     {INFLATION_BANDS.map((band, i) => {
                         const key = String(i);
                         const active = activeBand === key;
@@ -115,24 +141,63 @@ const InflationMapFrame = ({ children }: { children: ReactNode }) => {
                             <button
                                 key={band.label}
                                 type="button"
-                                // Hover on a pointer, focus on a keyboard, and a
-                                // tap toggles — on touch there is no hover to
-                                // leave, so a second tap has to be the way out.
-                                onPointerEnter={() => setActiveBand(key)}
-                                onFocus={() => setActiveBand(key)}
+                                onPointerDown={(event) => {
+                                    pointerType.current = event.pointerType;
+                                }}
+                                // Mouse and pen only. On touch this fires as part
+                                // of the same tap that fires `click`, and the two
+                                // together cancelled each other out.
+                                onPointerEnter={(event) => {
+                                    if (event.pointerType !== "touch") setActiveBand(key);
+                                }}
+                                // Keyboard focus only. Tapping and clicking also
+                                // focus the button, and that focus fights the
+                                // click handler exactly the way `pointerenter`
+                                // did — which is what kept the first tap on a
+                                // phone from doing anything. `:focus-visible` is
+                                // the browser's own answer to "was this focus
+                                // reached by keyboard", so use it rather than
+                                // guessing from the pointer type again.
+                                onFocus={(event) => {
+                                    if (event.currentTarget.matches(":focus-visible")) {
+                                        setActiveBand(key);
+                                    }
+                                }}
                                 onBlur={() => setActiveBand(null)}
-                                onClick={() => setActiveBand((current) => (current === key ? null : key))}
+                                // Touch only, and it toggles: there is no hover to
+                                // leave on a phone, so a second tap has to be the
+                                // way out. A mouse click is ignored here because
+                                // hovering has already selected this band — acting
+                                // again would just switch it off.
+                                onClick={() => {
+                                    if (pointerType.current !== "touch") return;
+                                    setActiveBand((current) => (current === key ? null : key));
+                                }}
                                 aria-pressed={active}
                                 aria-label={`Highlight countries with inflation of ${band.label}`}
                                 title={band.label}
-                                // Focus grows the segment rather than drawing an
-                                // outline: the end caps are shaped with
-                                // `clip-path`, which clips an outline away, so
-                                // the two segments most likely to be tabbed to
-                                // first would be the two with no focus ring.
-                                className="flex-1 origin-center cursor-pointer transition-[filter,transform] hover:brightness-110 focus-visible:scale-y-150 focus-visible:brightness-125 focus-visible:outline-none aria-pressed:brightness-125"
-                                style={{ backgroundColor: band.fill, clipPath: clipFor(i, INFLATION_BANDS.length) }}
-                            />
+                                // Padding, not height: it makes the target 30px
+                                // tall for a fingertip without making the coloured
+                                // bar itself any thicker. 14px was under half the
+                                // minimum touch target on the axis that matters.
+                                className="group flex-1 cursor-pointer py-2 focus-visible:outline-none"
+                            >
+                                <span
+                                    aria-hidden
+                                    // Focus grows the segment rather than drawing
+                                    // an outline: the end caps are shaped with
+                                    // `clip-path`, which clips an outline away, so
+                                    // the two segments most likely to be tabbed to
+                                    // first would be the two with no focus ring.
+                                    className={`block h-3.5 w-full origin-center transition-[filter,transform] group-hover:brightness-110 group-focus-visible:scale-y-150 group-focus-visible:brightness-125 ${
+                                        active ? "brightness-125" : ""
+                                    }`}
+                                    style={{
+                                        backgroundColor: band.fill,
+                                        clipPath: clipFor(i, INFLATION_BANDS.length),
+                                    }}
+                                />
+                            </button>
                         );
                     })}
                 </div>

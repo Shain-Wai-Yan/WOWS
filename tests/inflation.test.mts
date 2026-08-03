@@ -23,6 +23,60 @@ import {
   INFLATION_BREAKPOINTS,
   NO_DATA_FILL,
 } from '../lib/markets/inflation-scale.ts';
+import { INFLATION_SNAPSHOT } from '../lib/markets/inflation-snapshot.ts';
+
+/**
+ * The committed snapshot is now the map's only data source — the live IMF call
+ * was removed from the render path after it left the panel missing in
+ * production. That makes a bad regeneration of
+ * `scripts/build-inflation-snapshot.mjs` a silent way to blank the map on two
+ * pages, so these check the generated file rather than the code that reads it.
+ */
+describe('INFLATION_SNAPSHOT', () => {
+  const currentYear = new Date().getUTCFullYear();
+
+  test('covers enough economies for the map to be worth drawing', () => {
+    const year = pickYear(INFLATION_SNAPSHOT, currentYear);
+    assert.notEqual(year, null, 'no year in the snapshot has usable coverage');
+
+    const rates = ratesForYear(INFLATION_SNAPSHOT, year as number);
+    assert.ok(
+      Object.keys(rates).length >= 150,
+      `only ${Object.keys(rates).length} economies have a figure for ${year}`,
+    );
+  });
+
+  test('still has a usable year left in it', () => {
+    // `pickYear` walks back at most five years, so a snapshot that stops
+    // further back than that returns null and the map disappears. This fails
+    // while there is still time to re-run the generator.
+    const newest = Math.max(
+      ...Object.values(INFLATION_SNAPSHOT).flatMap((byYear) => Object.keys(byYear).map(Number)),
+    );
+    assert.ok(
+      newest >= currentYear - 1,
+      `snapshot's newest year is ${newest} but it is ${currentYear} — re-run ` +
+        `scripts/build-inflation-snapshot.mjs`,
+    );
+  });
+
+  test('holds only finite numbers', () => {
+    for (const [code, byYear] of Object.entries(INFLATION_SNAPSHOT)) {
+      for (const [year, value] of Object.entries(byYear)) {
+        assert.equal(typeof value, 'number', `${code} ${year} is not a number`);
+        assert.ok(Number.isFinite(value), `${code} ${year} is not finite`);
+      }
+    }
+  });
+
+  test('is keyed the way the map is keyed', () => {
+    // The join to `world-map.ts` is by ISO 3166-1 alpha-3 and nothing else, so
+    // a key of any other shape simply never matches a country.
+    for (const code of Object.keys(INFLATION_SNAPSHOT)) {
+      assert.match(code, /^[A-Z]{3}$/, `${code} is not an ISO alpha-3 code`);
+    }
+  });
+});
 
 describe('bandFor', () => {
   test('puts negative inflation in the deflation band', () => {

@@ -16,6 +16,7 @@ import TradingViewWidget from "@/components/TradingViewWidget";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
+import { getGlobalInflation } from "@/lib/markets/inflation";
 import {
   STATIC_TICKER_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
@@ -169,6 +170,45 @@ const HeroArt = () => (
     <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-surface-0 to-transparent" />
   </div>
 );
+
+/**
+ * The inflation map and the copy introducing it, as one unit.
+ *
+ * They are together because the heading is a promise the map has to keep. When
+ * the two were siblings and `InflationMap` returned null, production shipped
+ * "Every price you see sits on top of this — hover any country for its latest
+ * inflation estimate" above an empty gap, which is worse than showing nothing:
+ * it tells a visitor there is something to hover over and then doesn't give
+ * them one.
+ *
+ * Asking `getGlobalInflation` here as well as inside the map costs nothing —
+ * since the figures moved to a committed snapshot it is a module read, not a
+ * fetch.
+ */
+const MacroSection = async () => {
+  const snapshot = await getGlobalInflation().catch(() => null);
+  if (!snapshot) return null;
+
+  return (
+    <>
+      <div className="mx-auto mb-7 max-w-2xl text-center">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+          The wider picture
+        </p>
+        <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+          Every price you see sits on top of this
+        </h2>
+        <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
+          A 6% return is a gain in one country and a quiet loss in another. Hover any
+          country for its latest inflation estimate — the kind of context WOWS puts
+          around every symbol you follow.
+        </p>
+      </div>
+
+      <InflationMap />
+    </>
+  );
+};
 
 const LandingHome = () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
@@ -339,25 +379,10 @@ const LandingHome = () => {
         {/* ── Macro context ──
             Sits after the feature list rather than before it: the features
             claim the product gives you context, and this is that claim made
-            good on the same screen. Streamed in its own Suspense boundary so a
-            slow IMF response can never hold up anything above it. */}
+            good on the same screen. */}
         <MotionSection className="w-full">
-          <div className="mx-auto mb-7 max-w-2xl text-center">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
-              The wider picture
-            </p>
-            <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-              Every price you see sits on top of this
-            </h2>
-            <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-              A 6% return is a gain in one country and a quiet loss in another. Hover any
-              country for its latest inflation estimate — the kind of context WOWS puts
-              around every symbol you follow.
-            </p>
-          </div>
-
           <Suspense fallback={<InflationMapSkeleton />}>
-            <InflationMap />
+            <MacroSection />
           </Suspense>
         </MotionSection>
 

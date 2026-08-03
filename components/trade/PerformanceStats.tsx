@@ -21,8 +21,20 @@ export default function PerformanceStats({ stats, unrealizedPnl }: { stats: Trad
       <Cell label="Unrealized P&L" value={fmtUSD(unrealizedPnl)} tone={pnlColor(unrealizedPnl)} hint="Paper profit/loss on positions you still hold." />
       <Cell label="Win Rate" value={s && s.wins + s.losses > 0 ? `${s.winRate.toFixed(0)}%` : "—"} hint="Share of closed trades that were profitable." />
       <Cell label="Trades" value={String(s?.tradeCount ?? 0)} hint="Total fills executed." />
-      <Cell label="Best Trade" value={s?.bestTrade ? fmtUSD(s.bestTrade) : "—"} tone="text-emerald-400" />
-      <Cell label="Worst Trade" value={s?.worstTrade ? fmtUSD(s.worstTrade) : "—"} tone="text-rose-400" />
+      {/* `!= null`, not a falsy check. These are null only when nothing has been
+          closed; a truthiness test also swallowed the case where every trade
+          lost, which used to report 0 and render as "—" — hiding the one number
+          that account most needs to see. */}
+      <Cell
+        label="Best Trade"
+        value={s?.bestTrade != null ? fmtUSD(s.bestTrade) : "—"}
+        tone={pnlColor(s?.bestTrade ?? 0)}
+      />
+      <Cell
+        label="Worst Trade"
+        value={s?.worstTrade != null ? fmtUSD(s.worstTrade) : "—"}
+        tone="text-rose-400"
+      />
     </div>
   );
 }

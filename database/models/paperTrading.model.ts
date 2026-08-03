@@ -1,4 +1,5 @@
 import { Schema, model, models, type Document, type Model } from 'mongoose';
+import { TRADE_NOTE_MAX_LENGTH } from '@/lib/paper-trading/engine';
 import type { AssetType, OrderSide, OrderType, TimeInForce } from '@/lib/paper-trading/engine';
 
 // ── Account ──────────────────────────────────────────────────────────────────
@@ -67,6 +68,15 @@ export interface PaperOrder extends Document {
   filledPrice?: number;
   filledQty?: number;
   reason?: string;
+  /**
+   * Why the user placed it, captured on the ticket.
+   *
+   * It lives on the order and not only on the resulting trade because a resting
+   * limit or stop can fill minutes or days after it was written — by then the
+   * reasoning is gone, and asking for it at fill time is impossible when the
+   * cron is what filled it. Copied onto each `PaperTrade` the order produces.
+   */
+  thesis?: string;
   createdAt: Date;
   filledAt?: Date;
 }
@@ -86,6 +96,7 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     filledPrice: { type: Number },
     filledQty: { type: Number },
     reason: { type: String },
+    thesis: { type: String, maxlength: TRADE_NOTE_MAX_LENGTH, trim: true },
     createdAt: { type: Date, default: Date.now },
     filledAt: { type: Date },
   },
@@ -96,7 +107,14 @@ PaperOrderSchema.index({ userId: 1, status: 1 });
 export const PaperOrderModel: Model<PaperOrder> =
   (models?.PaperOrder as Model<PaperOrder>) || model<PaperOrder>('PaperOrder', PaperOrderSchema);
 
-// ── Trade (immutable execution history) ──────────────────────────────────────
+// ── Trade (execution history) ────────────────────────────────────────────────
+/**
+ * The execution facts are immutable — quantity, price, commission and realized
+ * P&L are what happened and are never rewritten. `note` is the one exception:
+ * it is the trader's own commentary, seeded from the order's thesis at fill time
+ * and editable afterwards from the History tab, because the most useful thing
+ * you can say about a trade is often only obvious once it is closed.
+ */
 export interface PaperTrade extends Document {
   userId: string;
   symbol: string;
@@ -106,6 +124,7 @@ export interface PaperTrade extends Document {
   commission: number;
   realizedPnl: number;
   executedAt: Date;
+  note?: string;
 }
 
 const PaperTradeSchema = new Schema<PaperTrade>(
@@ -118,6 +137,7 @@ const PaperTradeSchema = new Schema<PaperTrade>(
     commission: { type: Number, default: 0 },
     realizedPnl: { type: Number, default: 0 },
     executedAt: { type: Date, default: Date.now },
+    note: { type: String, maxlength: TRADE_NOTE_MAX_LENGTH, trim: true },
   },
   { timestamps: false }
 );

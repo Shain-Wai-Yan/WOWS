@@ -2,10 +2,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
 import { getNews } from '@/lib/actions/finnhub.actions';
-import { getAuth } from '@/lib/better-auth/auth';
-import { headers } from 'next/headers';
+import { getSessionUserId } from '@/lib/better-auth/session';
+import { connectToDatabase } from '@/database/mongoose';
+import { PaperAccountModel, PaperPositionModel } from '@/database/models/paperTrading.model';
+import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
+import { valuePortfolio, type PositionState } from '@/lib/paper-trading/engine';
 
-export const maxDuration = 60; 
+export const maxDuration = 60;
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
@@ -20,44 +23,122 @@ interface AnalystRequest {
 
 const getKeys = (envVar: string) => (process.env[envVar] || '').split(',').map(k => k.trim()).filter(Boolean);
 
+const usd = (n: number) =>
+  n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+
+/**
+ * The user's paper portfolio, as a compact context block.
+ *
+ * Read-only on purpose: this must **not** call `getPortfolio()`. That action
+ * fills resting orders and can liquidate positions, so routing it through here
+ * would mean asking the analyst a question could place trades. Reads the
+ * account and positions directly and values them with the pure engine instead.
+ *
+ * Portfolio weight is the field that earns its place — it is what turns "you
+ * hold Tesla" into "you already have 35% of your book in Tesla", which is the
+ * only version of the answer worth reading.
+ *
+ * Kept tight because of the Gemini branch below: it maps every non-user role to
+ * `'model'`, so the system message becomes a pseudo-model turn rather than a
+ * `systemInstruction`. Everything added here grows that turn.
+ */
+async function buildPortfolioContext(userId: string): Promise<string> {
+  await connectToDatabase();
+
+  const [account, positionDocs] = await Promise.all([
+    PaperAccountModel.findOne({ userId }).lean(),
+    PaperPositionModel.find({ userId }).lean(),
+  ]);
+  if (!account) return '';
+
+  const positions: PositionState[] = (positionDocs as any[]).map((p) => ({
+    symbol: String(p.symbol),
+    assetType: p.assetType,
+    quantity: p.quantity,
+    avgCost: p.avgCost,
+  }));
+
+  const prices = await getPricesForSymbols(
+    positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })),
+  );
+  const v = valuePortfolio((account as any).cash, (account as any).startingCash, positions, prices);
+
+  let block = '\n\n### User Paper Portfolio:\n';
+  block += `Equity ${usd(v.equity)} · Cash ${usd(v.cash)} · Buying power ${usd(v.buyingPower)} · `;
+  block += `Total return ${v.totalReturnPercent >= 0 ? '+' : ''}${v.totalReturnPercent.toFixed(2)}%\n`;
+
+  if (v.positions.length === 0) {
+    block += 'No open positions — the account is entirely in cash.\n';
+    return block;
+  }
+
+  if (v.marginCall) block += '⚠️ This account is below its maintenance margin requirement.\n';
+
+  for (const p of v.positions) {
+    const direction = p.quantity < 0 ? 'SHORT ' : '';
+    block +=
+      `- ${direction}${p.symbol}: ${p.quantity} @ avg ${usd(p.avgCost)}, now ${usd(p.price)} — ` +
+      `${usd(p.marketValue)} (${p.portfolioWeight.toFixed(1)}% of book), ` +
+      `unrealized ${p.unrealizedPnl >= 0 ? '+' : ''}${usd(p.unrealizedPnl)} ` +
+      `(${p.unrealizedPnlPercent >= 0 ? '+' : ''}${p.unrealizedPnlPercent.toFixed(1)}%)\n`;
+  }
+
+  return block;
+}
+
 export async function POST(req: NextRequest) {
+  // Before the body is even read. `proxy.ts` excludes `/api` and nothing else
+  // checked, so an unauthenticated POST here used to reach the providers and
+  // spend a Gemini or Groq key. The page itself is already gated; this closes
+  // direct requests, and the stale-cookie case `getSessionUserId` documents.
+  const userId = await getSessionUserId();
+  if (!userId) {
+    return NextResponse.json({ error: 'Sign in to use the AI analyst.' }, { status: 401 });
+  }
+
   try {
     const { messages, model, includeContext }: AnalystRequest = await req.json();
-    
+
     let contextString = '';
     if (includeContext) {
-      try {
-        const auth = await getAuth();
-        const session = await auth.api.getSession({ headers: await headers() });
-        
-        if (session?.user) {
-          const [watchlist, news] = await Promise.all([
-            getWatchlistItems(),
-            getNews([]).catch(() => [])
-          ]);
-          
-          if (watchlist.length > 0) {
-            contextString += '\n\n### User Watchlist:\n';
-            watchlist.forEach(item => {
-              contextString += `- ${item.symbol} (${item.company}): ${item.priceFormatted} ${item.changeFormatted}\n`;
-            });
-          }
-          
-          if (news.length > 0) {
-            contextString += '\n\n### Recent Market News:\n';
-            news.slice(0, 5).forEach(article => {
-              contextString += `- **${article.headline}** (${article.source})\n`;
-            });
-          }
-        }
-      } catch (err) {
-        console.error('[v0] Error gathering context:', err);
+      // Each source is caught on its own: a Finnhub hiccup should cost the
+      // answer its news, not its portfolio. The whole block was previously one
+      // try/catch, so the first failure discarded everything after it.
+      const [watchlist, news, portfolio] = await Promise.all([
+        getWatchlistItems().catch(() => []),
+        getNews([]).catch(() => []),
+        buildPortfolioContext(userId).catch((err) => {
+          console.error('[ai-analyst] portfolio context failed:', err);
+          return '';
+        }),
+      ]);
+
+      contextString += portfolio;
+
+      if (watchlist.length > 0) {
+        contextString += '\n\n### User Watchlist:\n';
+        watchlist.forEach(item => {
+          contextString += `- ${item.symbol} (${item.company}): ${item.priceFormatted} ${item.changeFormatted}\n`;
+        });
+      }
+
+      if (news.length > 0) {
+        contextString += '\n\n### Recent Market News:\n';
+        news.slice(0, 5).forEach(article => {
+          contextString += `- **${article.headline}** (${article.source})\n`;
+        });
       }
     }
-    
+
     // Create system message with context at the beginning (prevents context ghosting)
     // NEW CODE - PASTE THIS
-const baseSystemPrompt = "You are a professional financial analyst for WOWS (Wolves of Wall Street). Provide concise, actionable insights.";
+// The portfolio clause is new alongside the portfolio context block. Without it
+// the model reads a holdings list and answers as if real money were at stake;
+// naming it a practice account keeps the framing honest and keeps the answers
+// about the reasoning, which is the part that transfers.
+const baseSystemPrompt =
+  "You are a professional financial analyst for WOWS (Wolves of Wall Street). Provide concise, actionable insights. " +
+  "Any portfolio shown to you is a simulated paper-trading account, not real money — discuss it as practice, and never present your analysis as personalised financial advice.";
 
 const systemContent = contextString 
   ? `${baseSystemPrompt} Here is the current market context:\n${contextString}`

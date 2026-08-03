@@ -20,6 +20,7 @@ import {
   computeFillPrice,
   computeStats,
   downsampleEquitySeries,
+  normalizeNote,
   shouldFill,
   shouldRecordEquityPoint,
   todayPnl,
@@ -28,6 +29,7 @@ import {
   COMMISSION,
   SLIPPAGE_BPS,
   STARTING_CASH,
+  TRADE_NOTE_MAX_LENGTH,
   type PositionState,
 } from '../lib/paper-trading/engine.ts';
 
@@ -449,5 +451,48 @@ describe('todayPnl', () => {
     const r = todayPnl(50, 0, 0);
     assert.equal(r.percent, 0);
     assert.equal(Number.isNaN(r.amount), false);
+  });
+});
+
+describe('normalizeNote', () => {
+  test('empty, whitespace and non-strings all mean "no note"', () => {
+    assert.equal(normalizeNote(''), undefined);
+    assert.equal(normalizeNote('   \n\t  '), undefined);
+    assert.equal(normalizeNote(undefined), undefined);
+    assert.equal(normalizeNote(null), undefined);
+    assert.equal(normalizeNote(42), undefined);
+    assert.equal(normalizeNote({ note: 'hi' }), undefined);
+  });
+
+  test('trims the edges but keeps the prose intact', () => {
+    assert.equal(normalizeNote('  Breakout above the 200-day.  '), 'Breakout above the 200-day.');
+  });
+
+  test('paragraph breaks survive; padding does not', () => {
+    assert.equal(normalizeNote('Thesis.\n\nRisk: earnings.'), 'Thesis.\n\nRisk: earnings.');
+    assert.equal(normalizeNote('Thesis.\n\n\n\n\nRisk.'), 'Thesis.\n\nRisk.');
+  });
+
+  test('normalizes CRLF, so a Windows client and a Mac one store the same bytes', () => {
+    assert.equal(normalizeNote('one\r\ntwo\rthree'), 'one\ntwo\nthree');
+  });
+
+  test('caps over-long input rather than trusting the form', () => {
+    const note = normalizeNote('x'.repeat(TRADE_NOTE_MAX_LENGTH + 250));
+    assert.equal(note?.length, TRADE_NOTE_MAX_LENGTH);
+  });
+
+  test('a note exactly at the cap is kept whole', () => {
+    const exact = 'y'.repeat(TRADE_NOTE_MAX_LENGTH);
+    assert.equal(normalizeNote(exact), exact);
+  });
+
+  // The bug this guards: slicing by UTF-16 unit would cut a surrogate pair in
+  // half and store a lone surrogate, which renders as U+FFFD forever after.
+  test('truncation never splits an emoji', () => {
+    const note = normalizeNote('🚀'.repeat(TRADE_NOTE_MAX_LENGTH));
+    assert.equal(note?.includes('�'), false);
+    assert.equal([...(note ?? '')].length <= TRADE_NOTE_MAX_LENGTH, true);
+    assert.equal([...(note ?? '')].every((c) => c === '🚀'), true);
   });
 });

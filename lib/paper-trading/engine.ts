@@ -557,3 +557,34 @@ export function shouldFill(
   }
   return false;
 }
+
+// ── Trade journal ────────────────────────────────────────────────────────────
+/** Long enough for a real thesis, short enough to stay a note and not an essay. */
+export const TRADE_NOTE_MAX_LENGTH = 500;
+
+/**
+ * Clean a journal note for storage, or `undefined` if there is nothing to store.
+ *
+ * The cap is enforced here rather than trusted from the form: `maxLength` on a
+ * textarea is a courtesy to the user, not a constraint on the request. Empty and
+ * whitespace-only collapse to `undefined` so clearing a note removes the field
+ * instead of persisting `''`, which would read as "annotated" everywhere the UI
+ * tests for presence.
+ */
+export function normalizeNote(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined;
+
+  const cleaned = input
+    .replace(/\r\n?/g, '\n') // one newline convention, whatever the client sent
+    .replace(/\n{3,}/g, '\n\n') // paragraph breaks survive; blank-line padding does not
+    .trim();
+
+  if (cleaned.length === 0) return undefined;
+
+  // Sliced by code point, not UTF-16 unit. A note that happens to end on an
+  // emoji at the boundary would otherwise be stored holding half a surrogate
+  // pair, which renders as a replacement character forever after.
+  const points = [...cleaned];
+  if (points.length <= TRADE_NOTE_MAX_LENGTH) return cleaned;
+  return points.slice(0, TRADE_NOTE_MAX_LENGTH).join('').trimEnd();
+}

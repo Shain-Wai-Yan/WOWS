@@ -174,6 +174,7 @@ const toOrderDTO = (o: any): OrderDTO => ({
   filledPrice: o.filledPrice ?? undefined,
   filledQty: o.filledQty ?? undefined,
   reason: o.reason ?? undefined,
+  thesis: o.thesis ?? undefined,
   createdAt: new Date(o.createdAt).toISOString(),
   filledAt: o.filledAt ? new Date(o.filledAt).toISOString() : undefined,
 });
@@ -187,9 +188,17 @@ const toTradeDTO = (t: any): TradeDTO => ({
   commission: t.commission,
   realizedPnl: t.realizedPnl,
   executedAt: new Date(t.executedAt).toISOString(),
+  note: t.note ?? undefined,
 });
 
-/** Persist one fill: update cash, position (upsert/delete) and append a trade. */
+/**
+ * Persist one fill: update cash, position (upsert/delete) and append a trade.
+ *
+ * `note` is the order's thesis, carried onto the execution record. Storing it on
+ * the trade rather than joining back to the order at read time keeps History a
+ * single query, and means a note edited afterwards belongs to the trade the user
+ * is actually looking at — one order can produce several fills.
+ */
 async function executeFill(
   userId: string,
   account: PaperAccount,
@@ -198,6 +207,7 @@ async function executeFill(
   assetType: engine.AssetType,
   quantity: number,
   fillPrice: number,
+  note?: string,
 ): Promise<void> {
   const signedDelta = side === 'buy' ? quantity : -quantity;
   const posDoc = await PaperPositionModel.findOne({ userId, symbol });
@@ -229,6 +239,7 @@ async function executeFill(
     commission: engine.COMMISSION,
     realizedPnl: result.realizedPnl,
     executedAt: new Date(),
+    note,
   });
 }
 
@@ -368,7 +379,10 @@ export async function evaluateUserOpenOrders(
       continue;
     }
 
-    await executeFill(userId, acct, order.side, order.symbol, order.assetType, order.quantity, fillPrice);
+    // The thesis was written when the order was placed, which for a resting
+    // order may have been days ago and on a different device. Carrying it
+    // forward is the whole reason it lives on the order document.
+    await executeFill(userId, acct, order.side, order.symbol, order.assetType, order.quantity, fillPrice, order.thesis);
     order.status = 'filled';
     order.filledPrice = fillPrice;
     order.filledQty = order.quantity;
@@ -393,6 +407,9 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
   if (!(quantity > 0)) return { ok: false, error: 'Quantity must be positive' };
 
   const tif = input.timeInForce ?? 'gtc';
+  // Normalized here, not at the action boundary: the engine is also reachable
+  // from the cron and from tests, and the length cap has to hold on every path.
+  const thesis = engine.normalizeNote(input.thesis);
   const live = await getExecutionPrice(symbol, input.assetType);
   if (live == null) return { ok: false, error: `No live price for ${symbol}` };
 
@@ -403,11 +420,11 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
     const afford = engine.canAfford(input.side, quantity, live, val.buyingPower, existing);
     if (!afford.ok) return { ok: false, error: afford.reason! };
     const fillPrice = engine.computeFillPrice(input.side, 'market', live);
-    await executeFill(userId, account, input.side, symbol, input.assetType, quantity, fillPrice);
+    await executeFill(userId, account, input.side, symbol, input.assetType, quantity, fillPrice, thesis);
     await PaperOrderModel.create({
       userId, symbol, assetType: input.assetType, side: input.side, type: 'market', quantity,
       timeInForce: tif, status: 'filled', filledPrice: fillPrice, filledQty: quantity,
-      createdAt: new Date(), filledAt: new Date(),
+      thesis, createdAt: new Date(), filledAt: new Date(),
     });
     await recordEquitySnapshot(userId, { force: true });
     await runMarginCall(userId, account);
@@ -425,7 +442,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
   await PaperOrderModel.create({
     userId, symbol, assetType: input.assetType, side: input.side, type: input.type, quantity,
     limitPrice: input.limitPrice, stopPrice: input.stopPrice, timeInForce: tif, status: 'open',
-    createdAt: new Date(),
+    thesis, createdAt: new Date(),
   });
 
   // A limit order may already be marketable — try to fill immediately.
@@ -446,6 +463,45 @@ export async function cancelOrderForUser(userId: string, orderId: string): Promi
   order.reason = 'Cancelled by user';
   await order.save();
   return { ok: true };
+}
+
+/**
+ * Write or clear a trade's journal note.
+ *
+ * Returns the note as stored, so the caller renders exactly what the server
+ * kept rather than what the user typed — they differ whenever the input was
+ * over-long or whitespace-padded.
+ *
+ * Scoped `{ _id, userId }` like `deleteAlertForUser`: a guessed trade id from
+ * another account matches nothing and is reported as not found, which is also
+ * the honest answer — that trade does not exist as far as this user is
+ * concerned.
+ */
+export async function annotateTradeForUser(
+  userId: string,
+  tradeId: string,
+  note: unknown,
+): Promise<EngineResult & { note?: string }> {
+  await connectToDatabase();
+
+  const normalized = engine.normalizeNote(note);
+
+  // A cleared note is `$unset`, not `''`. Absence is what "no note" means
+  // everywhere else, and an empty string would render as an annotated trade
+  // holding nothing.
+  const update = normalized === undefined ? { $unset: { note: '' } } : { $set: { note: normalized } };
+
+  let result;
+  try {
+    result = await PaperTradeModel.updateOne({ _id: tradeId, userId }, update);
+  } catch {
+    // A malformed id is a cast error, not a server fault. Same answer as a
+    // valid id belonging to someone else.
+    return { ok: false, error: 'Trade not found' };
+  }
+
+  if (result.matchedCount === 0) return { ok: false, error: 'Trade not found' };
+  return { ok: true, note: normalized };
 }
 
 export async function resetAccountForUser(userId: string): Promise<EngineResult> {
@@ -525,6 +581,25 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
     todayPnlPercent: today.percent,
     recentlyFilledOrders: (recentlyFilled as any[]).map(toOrderDTO),
   };
+}
+
+/**
+ * Every trade this user has ever made, oldest first.
+ *
+ * Separate from `buildSnapshot`'s `recentTrades`, which is capped at 50 — an
+ * export built from the snapshot would silently hand back a truncated file and
+ * look complete. Oldest-first because a journal reads forwards, unlike the
+ * History tab, which reads backwards.
+ */
+export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
+  await connectToDatabase();
+
+  const trades = await PaperTradeModel.find({ userId })
+    .sort({ executedAt: 1 })
+    .select('symbol side quantity price commission realizedPnl executedAt note')
+    .lean();
+
+  return (trades as any[]).map(toTradeDTO);
 }
 
 export async function getLeaderboard(currentUserId: string | null): Promise<LeaderboardEntry[]> {

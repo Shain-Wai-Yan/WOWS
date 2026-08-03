@@ -4,9 +4,11 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import { getLivePrice } from "@/lib/actions/paperTrading.actions";
+import { TRADE_NOTE_MAX_LENGTH } from "@/lib/paper-trading/engine";
 import type { AssetType, OrderSide, OrderType, TimeInForce } from "@/lib/paper-trading/engine";
 import { fmtUSD, fmtQty } from "@/components/trade/format";
 import { Loader2 } from "lucide-react";
@@ -26,6 +28,7 @@ export default function OrderTicket() {
   const [amount, setAmount] = useState("");
   const [limitPrice, setLimitPrice] = useState("");
   const [stopPrice, setStopPrice] = useState("");
+  const [thesis, setThesis] = useState("");
   const [live, setLive] = useState<number | null>(null);
   const [loadingPrice, setLoadingPrice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -36,7 +39,7 @@ export default function OrderTicket() {
       setAssetType(ticket.assetType);
       setSide("buy"); setType("market"); setMode("shares");
       setQuantity(ticket.assetType === "crypto" ? "0.1" : "1");
-      setAmount(""); setLimitPrice(""); setStopPrice("");
+      setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis("");
       if (!snapshot) refresh();
     }
   }, [ticket.open, ticket.symbol, ticket.assetType, snapshot, refresh]);
@@ -78,6 +81,7 @@ export default function OrderTicket() {
       limitPrice: type === "limit" ? parseFloat(limitPrice) || undefined : undefined,
       stopPrice: type === "stop" ? parseFloat(stopPrice) || undefined : undefined,
       timeInForce: tif,
+      thesis: thesis.trim() || undefined,
     });
     setSubmitting(false);
     if (ok) closeTicket();
@@ -182,6 +186,32 @@ export default function OrderTicket() {
                 </div>
               </div>
             )}
+
+            {/* Why this trade? Optional, and last, so it never stands between
+                the trader and the button. Captured here because the reasoning
+                is only available now — a resting order may fill days later,
+                filled by a cron with nobody watching. */}
+            <div>
+              <div className="mb-1 flex items-baseline justify-between">
+                <label htmlFor="order-thesis" className="text-xs text-zinc-500">
+                  Why this trade? <span className="text-zinc-600">(optional)</span>
+                </label>
+                {thesis.length > TRADE_NOTE_MAX_LENGTH - 100 && (
+                  <span className="text-xs tabular-nums text-zinc-500">
+                    {TRADE_NOTE_MAX_LENGTH - thesis.length} left
+                  </span>
+                )}
+              </div>
+              <Textarea
+                id="order-thesis"
+                value={thesis}
+                onChange={(e) => setThesis(e.target.value)}
+                maxLength={TRADE_NOTE_MAX_LENGTH}
+                rows={2}
+                placeholder="Breakout above the 200-day, earnings next week…"
+                className="min-h-[4.5rem] resize-none text-sm"
+              />
+            </div>
 
             {/* Plain-English confirmation */}
             <div className="space-y-1 rounded-lg border border-hairline bg-surface-2 p-3 text-sm">

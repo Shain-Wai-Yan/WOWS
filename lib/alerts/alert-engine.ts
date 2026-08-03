@@ -80,8 +80,9 @@ export async function createAlertForUser(
 ): Promise<AlertResult & { alert?: AlertView }> {
   await connectToDatabase();
 
-  const symbol = input.symbol?.trim().toUpperCase();
-  if (!symbol) return { success: false, error: 'A symbol is required.' };
+  const parsedSymbol = engine.parseSymbol(input.symbol);
+  if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
+  const symbol = parsedSymbol.value;
 
   const parsed = engine.parseThreshold(input.threshold);
   if ('error' in parsed) return { success: false, error: parsed.error };
@@ -114,7 +115,9 @@ export async function createAlertForUser(
   const doc = await PriceAlertModel.create({
     userId,
     symbol,
-    company: input.company?.trim() || symbol,
+    // Free text, unlike the symbol, so it is only bounded — the mailer escapes
+    // it before it reaches an email template.
+    company: String(input.company ?? '').trim().slice(0, 120) || symbol,
     assetType: input.assetType ?? 'stock',
     condition: input.condition,
     threshold: parsed.value,

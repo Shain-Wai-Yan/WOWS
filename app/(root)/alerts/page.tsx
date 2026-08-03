@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { getAlerts } from "@/lib/actions/alerts.actions";
+import { getSessionUserId } from "@/lib/better-auth/session";
 import AlertsList from "@/components/alerts/AlertsList";
 import { MAX_ACTIVE_ALERTS_PER_USER } from "@/lib/alerts/engine";
 
@@ -10,6 +12,11 @@ export const metadata: Metadata = {
 };
 
 const AlertsPage = async () => {
+  // The gate in `proxy.ts` only proves a session cookie exists. Without this,
+  // a cookie whose session has been revoked renders "no alerts yet" instead of
+  // sending the visitor to sign in. See `getSessionUserId`.
+  if (!(await getSessionUserId())) redirect("/sign-in");
+
   const alerts = await getAlerts();
   const activeCount = alerts.filter((a) => a.status === "active").length;
 

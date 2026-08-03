@@ -45,6 +45,15 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: Dashboar
   return (
     <div className="flex w-full flex-col gap-5 pb-16 sm:gap-7 lg:gap-8">
 
+      {/* The page's only h1, and deliberately invisible.
+          Every panel below carries an h2, so without this the document starts
+          at heading level two — a screen reader gets a list of sections with
+          nothing naming the page, and `/dashboard` is public and indexed. A
+          visible title was the other option and was rejected: this screen opens
+          on a ticker and a chart, and a heading bar above them is a row of
+          furniture that tells a returning user nothing they don't know. */}
+      <h1 className="sr-only">Market dashboard</h1>
+
       {/* Ticker tape. Scrolls away with the page — deliberately NOT sticky, so it
           doesn't sit pinned under the nav bar.
           Inset in `container` rather than full-bleed: its corners are rounded, and

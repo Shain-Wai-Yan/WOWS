@@ -74,11 +74,19 @@ export default async function proxy(request: NextRequest) {
  * hidden while the chart pages were themselves auth-gated. `assets` was already
  * excluded; `charting_library` was not.
  *
- * `tests/proxy-matcher.test.mts` walks `public/` and fails if a directory in
- * there is not excluded below, so adding one cannot quietly repeat this.
+ * `robots.txt` and `sitemap.xml` are the same trap from the other direction.
+ * They are not files in `public/` — Next generates them from `app/robots.ts`
+ * and `app/sitemap.ts` — but they still answer at the root, and the gate was
+ * redirecting both to `/sign-in`. Crawlers are always signed out, so a sitemap
+ * that 307s is a sitemap that does not exist, and every page this branch added
+ * to it was being advertised to nobody.
+ *
+ * `tests/proxy-matcher.test.mts` walks both `public/` and the root of `app/`
+ * and fails if anything served from either is left gated, so neither version of
+ * this can happen quietly again.
  */
 export const config = {
     matcher: [
-        '/((?!api|_next/static|_next/image|favicon.ico|sign-in|sign-up|assets|charting_library|readme).*)',
+        '/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|sign-in|sign-up|assets|charting_library|readme).*)',
     ],
 };

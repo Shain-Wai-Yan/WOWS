@@ -51,7 +51,11 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
             {/* RIGHT SIDE: Full Background Image */}
             <section className="relative hidden overflow-hidden border-l border-hairline lg:flex lg:w-1/2">
                 <Image
-                    src="/assets/images/dashboard.png"
+                    // Capital D — that is the filename on disk. macOS is
+                    // case-insensitive so the lowercase spelling worked in dev
+                    // and 400ed everywhere else, leaving this half of the
+                    // sign-in and sign-up screens blank in production.
+                    src="/assets/images/Dashboard.png"
                     alt="WOWS dashboard preview"
                     fill
                     priority

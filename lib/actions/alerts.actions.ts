@@ -42,7 +42,10 @@ export async function createAlert(input: {
   assetType?: 'stock' | 'crypto';
 }): Promise<alertEngine.AlertResult & { alert?: alertEngine.AlertView }> {
   const userId = await requireUserId();
-  if (!userId) return { success: false, error: 'Not authenticated' };
+  // `/stocks/[symbol]` is public and carries the "Set alert" button, so a
+  // signed-out visitor can reach this. The message is what they see in a toast,
+  // so it has to name the fix rather than the failure.
+  if (!userId) return { success: false, error: 'Sign in to use price alerts.' };
 
   try {
     const result = await alertEngine.createAlertForUser(userId, input);
@@ -56,7 +59,10 @@ export async function createAlert(input: {
 
 export async function deleteAlert(alertId: string): Promise<alertEngine.AlertResult> {
   const userId = await requireUserId();
-  if (!userId) return { success: false, error: 'Not authenticated' };
+  // `/stocks/[symbol]` is public and carries the "Set alert" button, so a
+  // signed-out visitor can reach this. The message is what they see in a toast,
+  // so it has to name the fix rather than the failure.
+  if (!userId) return { success: false, error: 'Sign in to use price alerts.' };
 
   try {
     const result = await alertEngine.deleteAlertForUser(userId, alertId);
@@ -70,7 +76,10 @@ export async function deleteAlert(alertId: string): Promise<alertEngine.AlertRes
 
 export async function reactivateAlert(alertId: string): Promise<alertEngine.AlertResult> {
   const userId = await requireUserId();
-  if (!userId) return { success: false, error: 'Not authenticated' };
+  // `/stocks/[symbol]` is public and carries the "Set alert" button, so a
+  // signed-out visitor can reach this. The message is what they see in a toast,
+  // so it has to name the fix rather than the failure.
+  if (!userId) return { success: false, error: 'Sign in to use price alerts.' };
 
   try {
     const result = await alertEngine.reactivateAlertForUser(userId, alertId);

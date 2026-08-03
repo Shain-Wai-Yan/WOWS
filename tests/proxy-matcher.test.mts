@@ -35,6 +35,24 @@ const isGated = (pattern: string, path: string) => new RegExp(`^${pattern}$`).te
 
 const publicEntries = readdirSync(join(root, 'public'), { withFileTypes: true });
 
+/**
+ * Next's root-level file conventions and the URLs they answer on.
+ *
+ * These are not files in `public/`, so the walk above cannot see them, but they
+ * are served at the root exactly like one — which is how `/sitemap.xml` and
+ * `/robots.txt` ended up redirecting crawlers to `/sign-in`.
+ */
+const APP_ROOT_ROUTES: Record<string, string> = {
+  'robots.ts': '/robots.txt',
+  'robots.js': '/robots.txt',
+  'sitemap.ts': '/sitemap.xml',
+  'sitemap.js': '/sitemap.xml',
+  'manifest.ts': '/manifest.webmanifest',
+  'manifest.json': '/manifest.webmanifest',
+};
+
+const appEntries = readdirSync(join(root, 'app'), { withFileTypes: true });
+
 describe('proxy matcher', () => {
   const pattern = readMatcher();
 
@@ -67,6 +85,27 @@ describe('proxy matcher', () => {
       false,
     );
     assert.equal(isGated(pattern, '/charting_library/bundles/library.abc123.js'), false);
+  });
+
+  test('excludes the crawler files generated out of app/', () => {
+    const generated = appEntries
+      .filter((entry) => entry.isFile() && entry.name in APP_ROOT_ROUTES)
+      .map((entry) => APP_ROOT_ROUTES[entry.name]);
+
+    assert.ok(
+      generated.includes('/sitemap.xml') && generated.includes('/robots.txt'),
+      'expected app/sitemap.ts and app/robots.ts to exist',
+    );
+
+    for (const url of generated) {
+      assert.equal(
+        isGated(pattern, url),
+        false,
+        `${url} is generated from app/ and served at the root, but the gate still runs ` +
+          `for it — a crawler is always signed out, so it receives a redirect to /sign-in ` +
+          `instead of the file`,
+      );
+    }
   });
 
   test('excludes framework and auth paths', () => {

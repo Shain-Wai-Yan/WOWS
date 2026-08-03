@@ -10,10 +10,50 @@ import assert from 'node:assert/strict';
 import {
   shouldTrigger,
   parseThreshold,
+  parseSymbol,
   firesImmediately,
   describeAlert,
   groupBySymbol,
 } from '../lib/alerts/engine.ts';
+
+describe('parseSymbol', () => {
+  test('normalises case and surrounding space', () => {
+    assert.deepEqual(parseSymbol('  aapl '), { value: 'AAPL' });
+  });
+
+  test('accepts the punctuation real tickers use', () => {
+    assert.deepEqual(parseSymbol('VOD.L'), { value: 'VOD.L' });
+    assert.deepEqual(parseSymbol('BTC-USD'), { value: 'BTC-USD' });
+    assert.deepEqual(parseSymbol('BRK.B'), { value: 'BRK.B' });
+  });
+
+  test('rejects anything that could reshape a URL or an email body', () => {
+    // The symbol reaches a provider URL and an HTML email template, so these
+    // are the two places a bad one would land.
+    for (const bad of [
+      '<img src=x onerror=alert(1)>',
+      'AAPL?token=leak',
+      'AAPL/../../etc',
+      'AAPL&extra=1',
+      'AAPL MSFT',
+      'AAPL#frag',
+    ]) {
+      const result = parseSymbol(bad);
+      assert.ok('error' in result, `expected ${bad} to be rejected`);
+    }
+  });
+
+  test('rejects empty and absent input', () => {
+    for (const bad of ['', '   ', null, undefined]) {
+      assert.ok('error' in parseSymbol(bad), `expected ${String(bad)} to be rejected`);
+    }
+  });
+
+  test('rejects a symbol longer than any real ticker', () => {
+    assert.ok('error' in parseSymbol('A'.repeat(16)));
+    assert.deepEqual(parseSymbol('A'.repeat(15)), { value: 'A'.repeat(15) });
+  });
+});
 
 describe('shouldTrigger', () => {
   test('fires when the price moves past the level', () => {

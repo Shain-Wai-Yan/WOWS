@@ -47,6 +47,27 @@ export function parseThreshold(input: unknown): { value: number } | { error: str
 }
 
 /**
+ * Validates a ticker coming from a user.
+ *
+ * Matches the filter `/compare` applies to its query string, and for the same
+ * reason: a symbol is not inert text here. It is interpolated into a provider
+ * URL by the pricing layer and into the alert email's HTML by the mailer, so
+ * anything outside this character set is either a typo or an attempt at one of
+ * those two. The dot and dash are in because real tickers use them — VOD.L,
+ * BTC-USD.
+ *
+ * Returns the normalised symbol, or an error string suitable for showing them.
+ */
+export function parseSymbol(input: unknown): { value: string } | { error: string } {
+  const value = String(input ?? '').trim().toUpperCase();
+
+  if (!value) return { error: 'A symbol is required.' };
+  if (!/^[A-Z0-9.\-]{1,15}$/.test(value)) return { error: 'That does not look like a ticker symbol.' };
+
+  return { value };
+}
+
+/**
  * Flags an alert that would fire the instant it is created.
  *
  * Not an error — "tell me if it drops below 300" when it is already at 290 is a

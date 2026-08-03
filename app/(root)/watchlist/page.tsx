@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
+import { getSessionUserId } from "@/lib/better-auth/session";
 import WatchlistTable from "@/components/WatchlistTable";
 import { MotionSection } from "@/components/MotionWrappers";
 
@@ -14,6 +16,11 @@ export const metadata: Metadata = {
  * account menu's "My watchlist" link pointed at `/` as a stand-in.
  */
 const WatchlistPage = async () => {
+  // Without this, a revoked-but-still-present session cookie gets past the gate
+  // in `proxy.ts` and lands here, where an empty list reads as "your watchlist
+  // is gone" rather than "you are signed out". See `getSessionUserId`.
+  if (!(await getSessionUserId())) redirect("/sign-in");
+
   const watchlistItems = await getWatchlistItems();
 
   return (

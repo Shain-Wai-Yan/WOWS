@@ -35,6 +35,24 @@ function fillTemplate(template: string, values: Record<string, string>): string 
     );
 }
 
+/**
+ * For values that came from a user rather than from us.
+ *
+ * Applied per value rather than inside `fillTemplate`, because two slots are
+ * deliberately HTML — `intro` and `newsContent` are model-generated markup that
+ * the templates are built to render. Escaping everything would turn those into
+ * a wall of visible tags; escaping nothing puts an alert's free-text company
+ * name into an email as live markup.
+ */
+function escapeHtml(value: string): string {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 /** Every template's footer carries these. */
 function footerValues(unsubscribe: { label: string; url: string }) {
     return {
@@ -52,7 +70,9 @@ export function unsubscribeUrlFor(userId: string): string {
 
 export const sendWelcomeEmail = async ({ email, name, intro, userId }: WelcomeEmailData & { userId?: string }) => {
     const htmlTemplate = fillTemplate(WELCOME_EMAIL_TEMPLATE, {
-        name,
+        // The display name is whatever the sign-up form was given; `intro` is
+        // model-generated markup the template is meant to render.
+        name: escapeHtml(name),
         intro,
         // Without an id there is nothing to sign, so point at settings — the
         // user is signed in at this point in the flow anyway.
@@ -123,8 +143,8 @@ export const sendPriceAlertEmail = async ({
         `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
     const htmlTemplate = fillTemplate(template, {
-        symbol,
-        company,
+        symbol: escapeHtml(symbol),
+        company: escapeHtml(company),
         currentPrice: money(price),
         targetPrice: money(threshold),
         timestamp: new Date().toUTCString(),

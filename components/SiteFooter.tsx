@@ -89,8 +89,8 @@ const FooterArt = () => (
             where the dark theme's artwork is already almost black.
             The gradient hands the image off to the surface so the lower half of
             the footer — dense links, the risk notice — sits on solid colour. */}
-        <div className="absolute inset-0 bg-surface-1/70 dark:bg-surface-1/60" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-surface-1/50 to-surface-1" />
+        <div className="absolute inset-0 bg-surface-1/48 dark:bg-surface-1/38" />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-surface-1/35 to-surface-1" />
     </div>
 );
 
@@ -100,7 +100,7 @@ const SiteFooter = () => (
 
         <div className="container relative pb-10 pt-12 sm:pb-12 sm:pt-14">
             {/* Brand, on solid surface directly under the band. */}
-            <div className="mb-10 text-center sm:mb-12">
+            <div className="mb-10 text-center [text-shadow:0_1px_12px_var(--surface-1)] sm:mb-12">
                 <Link
                     href="/"
                     className="inline-flex items-center gap-2.5"
@@ -122,7 +122,7 @@ const SiteFooter = () => (
                 </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-10 [text-shadow:0_1px_12px_var(--surface-1)] sm:grid-cols-3">
                 {COLUMNS.map((column) => (
                     <nav key={column.heading} aria-label={column.heading}>
                         <h2 className="mb-3.5 text-[11px] font-semibold uppercase tracking-wider text-gray-100">

@@ -18,11 +18,11 @@ import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import { getGlobalInflation } from "@/lib/markets/inflation";
 import {
-  STATIC_TICKER_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
   HEATMAP_WIDGET_CONFIG,
 } from "@/lib/constants";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
+import MarketTicker from "@/components/markets/MarketTicker";
 
 /**
  * The signed-out home view.
@@ -134,13 +134,19 @@ const STATS = [
  */
 const HeroArt = () => (
   <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden>
+    {/* Both anchors are off-centre in both axes, and both are load-bearing.
+        Horizontal: the subject sits right of centre in both files, so 72% keeps
+        the astronaut in frame as the viewport narrows and the crop tightens.
+        Vertical: these are 16:9 images in a box nearer 2.25:1, so about 170px
+        of height is cropped at desktop width — and `center` takes half of that
+        off the top, which is precisely where the helmet is. 28% leaves the head
+        whole with a little room above it and spends the crop on the legs, which
+        carry nothing. */}
     <Image
       src="/assets/images/landing-hero-light.webp"
       alt=""
       fill
-      // The subject sits right of centre in both files; anchoring there keeps
-      // the astronaut in frame as the viewport narrows and the crop tightens.
-      className="object-cover object-[72%_center] dark:hidden"
+      className="object-cover object-[72%_28%] dark:hidden"
       sizes="100vw"
       loading="eager"
     />
@@ -148,7 +154,7 @@ const HeroArt = () => (
       src="/assets/images/landing-hero-dark.webp"
       alt=""
       fill
-      className="hidden object-cover object-[72%_center] dark:block"
+      className="hidden object-cover object-[72%_28%] dark:block"
       sizes="100vw"
       loading="eager"
     />
@@ -221,10 +227,15 @@ const LandingHome = () => {
           Both hero images put their subject on the right and open space on the
           left, so the layout follows the art instead of fighting it: a centred
           headline would sit on the astronaut's chest. */}
-      <section className="relative isolate flex min-h-[34rem] items-center overflow-hidden sm:min-h-[38rem] lg:min-h-[44rem]">
+      {/* Height is budgeted, not chosen. The live ticker sits directly below
+          this section and is the page's proof that any of this is real, so the
+          hero has to end early enough that a laptop sees it without scrolling.
+          Measured: at 44rem plus py-20 the strip's card ended at 872px, which
+          is off-screen on the 830px viewport a 13" MacBook actually has. */}
+      <section className="relative isolate flex min-h-[30rem] items-center overflow-hidden sm:min-h-[34rem] lg:min-h-[38rem]">
         <HeroArt />
 
-        <div className="container relative py-16 sm:py-20">
+        <div className="container relative py-10 sm:py-12">
           <div className="max-w-xl lg:max-w-2xl">
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/70 px-3 py-1 text-xs font-medium text-gray-400 shadow-elev-1 backdrop-blur">
               <ShieldCheck className="h-3.5 w-3.5 text-accent-ink" aria-hidden />
@@ -269,7 +280,7 @@ const LandingHome = () => {
             </p>
 
             {/* Stat strip */}
-            <dl className="mt-10 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-hairline bg-hairline shadow-elev-1">
+            <dl className="mt-8 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-hairline bg-hairline shadow-elev-1">
               {STATS.map((stat) => (
                 <div key={stat.label} className="bg-surface-1/85 px-3 py-4 backdrop-blur">
                   <dt className="sr-only">{stat.label}</dt>
@@ -288,15 +299,12 @@ const LandingHome = () => {
         </div>
       </section>
 
-      {/* Live ticker — proof the product is real, not a mockup. */}
-      <section className="container pb-12 sm:pb-16">
-        <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
-          <TradingViewWidget
-            scriptUrl={`${scriptUrl}tickers.js`}
-            config={STATIC_TICKER_CONFIG}
-            height={76}
-          />
-        </div>
+      {/* Live ticker — proof the product is real, not a mockup, and the reason
+          the hero above is kept short enough to leave room for it. A strip of
+          moving prices does nothing for anyone who has to scroll to learn it is
+          there. */}
+      <section className="container pb-10 sm:pb-14">
+        <MarketTicker />
       </section>
 
       <StaggerContainer className="container flex flex-col gap-12 sm:gap-16">

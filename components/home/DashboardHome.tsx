@@ -4,13 +4,13 @@ import WatchlistTable from "@/components/WatchlistTable";
 import NewsSection from "@/components/NewsSection";
 import AdvancedChart from "@/components/AdvancedChart";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
+import MarketTicker from "@/components/markets/MarketTicker";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import {
   HEATMAP_WIDGET_CONFIG,
   MARKET_DATA_WIDGET_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
   TOP_STORIES_WIDGET_CONFIG,
-  STATIC_TICKER_CONFIG
 } from "@/lib/constants";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
@@ -58,15 +58,12 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: Dashboar
           doesn't sit pinned under the nav bar.
           Inset in `container` rather than full-bleed: its corners are rounded, and
           at full width they'd sit right on the viewport edge where the rounding
-          reads as a clipping artefact instead of a card. */}
+          reads as a clipping artefact instead of a card.
+          Shared with the landing page, which is the point — this used to be the
+          raw TradingView strip, which on a phone showed S&P 500 and dropped the
+          other three. `MarketTicker` breaks it into a 2×2 there. */}
       <section className="container">
-        <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
-          <TradingViewWidget
-            scriptUrl={`${scriptUrl}tickers.js`}
-            config={STATIC_TICKER_CONFIG}
-            height={76}
-          />
-        </div>
+        <MarketTicker />
       </section>
 
       {/* Advanced chart — full-bleed on mobile (negative margin cancels the

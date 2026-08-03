@@ -8,8 +8,21 @@
  */
 import { connectToDatabase } from '@/database/mongoose';
 import { PriceAlertModel, type AlertCondition } from '@/database/models/alert.model';
-import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
+import { getQuotesForSymbols, getVolumeStats, type VolumeStats } from '@/lib/paper-trading/pricing';
 import * as engine from '@/lib/alerts/engine';
+
+const CONDITIONS: readonly AlertCondition[] = ['above', 'below', 'percentChange', 'volumeSpike'];
+
+/**
+ * Narrow a stored condition to the union.
+ *
+ * Falls back to `above` for anything unrecognised. The previous version tested
+ * only for `'below'` and treated everything else as `'above'`, which was fine
+ * when those were the only two and silently mis-evaluates every new condition
+ * now that they are not.
+ */
+const normalizeCondition = (value: unknown): AlertCondition =>
+  CONDITIONS.includes(value as AlertCondition) ? (value as AlertCondition) : 'above';
 
 export interface AlertView {
   id: string;
@@ -38,6 +51,10 @@ export interface TriggeredAlert {
   condition: AlertCondition;
   threshold: number;
   price: number;
+  /** Present for every fire; the volume-spike email renders these too. */
+  changePercent?: number;
+  volume?: number;
+  averageVolume?: number;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- lean() returns loosely typed documents */
@@ -84,12 +101,14 @@ export async function createAlertForUser(
   if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
   const symbol = parsedSymbol.value;
 
-  const parsed = engine.parseThreshold(input.threshold);
-  if ('error' in parsed) return { success: false, error: parsed.error };
-
-  if (input.condition !== 'above' && input.condition !== 'below') {
-    return { success: false, error: 'Choose whether the price should rise above or fall below your level.' };
+  // Condition first, then threshold — the bounds depend on it, and validating
+  // "3" as a price before knowing it is a volume multiple gets both wrong.
+  if (!CONDITIONS.includes(input.condition)) {
+    return { success: false, error: 'Choose what should trigger this alert.' };
   }
+
+  const parsed = engine.parseThreshold(input.threshold, input.condition);
+  if ('error' in parsed) return { success: false, error: parsed.error };
 
   const activeCount = await PriceAlertModel.countDocuments({ userId, status: 'active' });
   if (activeCount >= engine.MAX_ACTIVE_ALERTS_PER_USER) {
@@ -184,35 +203,53 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
       symbol: String(a.symbol),
       company: String(a.company ?? a.symbol),
       assetType: (a.assetType === 'crypto' ? 'crypto' : 'stock') as 'stock' | 'crypto',
-      condition: (a.condition === 'below' ? 'below' : 'above') as AlertCondition,
+      condition: normalizeCondition(a.condition),
       threshold: Number(a.threshold),
     })),
   );
 
-  const priceInputs = Array.from(grouped.entries()).map(([symbol, alerts]) => ({
+  const symbolInputs = Array.from(grouped.entries()).map(([symbol, alerts]) => ({
     symbol,
     assetType: alerts[0].assetType,
   }));
 
-  const prices = await getPricesForSymbols(priceInputs);
+  // Quotes carry price *and* today's move, so one batch serves three of the
+  // four conditions. Volume history is a heavier, separate request, so only the
+  // symbols that actually have a volume-spike alert pay for it.
+  const spikeSymbols = symbolInputs.filter(({ symbol }) =>
+    grouped.get(symbol)!.some((a) => a.condition === 'volumeSpike'),
+  );
+
+  const [quotes, volumes] = await Promise.all([
+    getQuotesForSymbols(symbolInputs),
+    spikeSymbols.length > 0
+      ? getVolumeStats(spikeSymbols)
+      : Promise.resolve({} as Record<string, VolumeStats>),
+  ]);
 
   const fired: TriggeredAlert[] = [];
 
   for (const [symbol, alerts] of grouped) {
-    const price = prices[symbol];
+    const quote = quotes[symbol];
     // No quote this tick — leave the alerts active and try again next minute
     // rather than treating a provider hiccup as "condition not met".
-    if (typeof price !== 'number') continue;
+    if (!quote) continue;
+
+    const sample: engine.MarketSample = {
+      price: quote.price,
+      changePercent: quote.changePercent,
+      ...volumes[symbol],
+    };
 
     for (const alert of alerts) {
-      if (!engine.shouldTrigger(alert, price)) continue;
+      if (!engine.shouldTrigger(alert, sample)) continue;
 
       const claimed = await PriceAlertModel.findOneAndUpdate(
         { _id: alert.id, status: 'active' },
         {
           $set: {
             status: 'triggered',
-            triggeredPrice: price,
+            triggeredPrice: quote.price,
             triggeredAt: new Date(),
           },
         },
@@ -228,7 +265,10 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
         company: alert.company,
         condition: alert.condition,
         threshold: alert.threshold,
-        price,
+        price: quote.price,
+        changePercent: quote.changePercent,
+        volume: sample.volume,
+        averageVolume: sample.averageVolume,
       });
     }
   }

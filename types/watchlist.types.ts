@@ -27,4 +27,8 @@ export type StockWithData = {
   changeFormatted?: string;
   marketCap?: string;
   peRatio?: string;
+  /** User annotations — see `lib/watchlist/format.ts`. */
+  targetPrice?: number;
+  note?: string;
+  listName?: string;
 };

@@ -6,6 +6,7 @@ import { getAuth } from '@/lib/better-auth/auth';
 import { connectToDatabase } from '@/database/mongoose';
 import { Watchlist } from '@/database/models/watchlist.model';
 import { PriceAlertModel } from '@/database/models/alert.model';
+import { ConversationModel } from '@/database/models/conversation.model';
 import {
   PaperAccountModel,
   PaperPositionModel,
@@ -191,6 +192,11 @@ export async function deleteAccount(): Promise<ActionResult> {
       PaperOrderModel.deleteMany({ userId }),
       PaperTradeModel.deleteMany({ userId }),
       PaperEquityPointModel.deleteMany({ userId }),
+      // Saved AI conversations. Transcripts of what someone asked about their
+      // own finances are the most personal thing this app stores, so leaving
+      // them behind after a delete-my-account would be the worst omission on
+      // this list.
+      ConversationModel.deleteMany({ userId }),
     ]);
 
     // Then Better Auth's own collections, via the driver rather than its API:

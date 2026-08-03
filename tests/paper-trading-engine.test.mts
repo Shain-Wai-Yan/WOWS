@@ -495,4 +495,15 @@ describe('normalizeNote', () => {
     assert.equal([...(note ?? '')].length <= TRADE_NOTE_MAX_LENGTH, true);
     assert.equal([...(note ?? '')].every((c) => c === '🚀'), true);
   });
+
+  // Shipped and caught against a live write: Mongoose's `maxlength` counts
+  // UTF-16 units, so a schema capped at TRADE_NOTE_MAX_LENGTH rejected a note
+  // this function considers legal — and in the market-order path that
+  // ValidationError lands *after* cash and the position are already written.
+  // The schemas are sized at 2× for that reason; this pins why.
+  test('a capped note can still be twice TRADE_NOTE_MAX_LENGTH in UTF-16 units', () => {
+    const note = normalizeNote('🚀'.repeat(TRADE_NOTE_MAX_LENGTH));
+    assert.equal([...(note ?? '')].length, TRADE_NOTE_MAX_LENGTH);
+    assert.equal(note?.length, TRADE_NOTE_MAX_LENGTH * 2);
+  });
 });

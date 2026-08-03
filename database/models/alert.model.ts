@@ -1,6 +1,12 @@
 import { Schema, model, models, type Document, type Model } from 'mongoose';
 
-export type AlertCondition = 'above' | 'below';
+/**
+ * `above`/`below` compare a price. `percentChange` compares the absolute size
+ * of today's move, and `volumeSpike` compares today's volume against its
+ * twenty-day average — so `threshold` is a dollar level, a percentage, or a
+ * multiple depending on this field. `lib/alerts/engine.ts` is where that lives.
+ */
+export type AlertCondition = 'above' | 'below' | 'percentChange' | 'volumeSpike';
 export type AlertStatus = 'active' | 'triggered' | 'cancelled';
 
 export interface PriceAlert extends Document {
@@ -24,7 +30,7 @@ const AlertSchema = new Schema<PriceAlert>(
     symbol: { type: String, required: true, uppercase: true, trim: true },
     company: { type: String, required: true, trim: true },
     assetType: { type: String, enum: ['stock', 'crypto'], default: 'stock' },
-    condition: { type: String, enum: ['above', 'below'], required: true },
+    condition: { type: String, enum: ['above', 'below', 'percentChange', 'volumeSpike'], required: true },
     threshold: { type: Number, required: true, min: 0 },
     status: { type: String, enum: ['active', 'triggered', 'cancelled'], default: 'active' },
     triggeredPrice: { type: Number },

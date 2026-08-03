@@ -128,6 +128,9 @@ export const processPriceAlerts = inngest.createFunction(
                     condition: alert.condition,
                     threshold: alert.threshold,
                     price: alert.price,
+                    changePercent: alert.changePercent,
+                    volume: alert.volume,
+                    averageVolume: alert.averageVolume,
                 });
                 // Guarded on notifiedAt being unset, so an Inngest retry of
                 // this step cannot send the same alert a second time.

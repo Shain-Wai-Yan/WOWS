@@ -8,12 +8,20 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
 import { getNews } from '@/lib/actions/finnhub.actions';
+import {
+  listConversations,
+  loadConversation,
+  saveConversation,
+  deleteConversation,
+  type ConversationSummary,
+} from '@/lib/actions/conversations.actions';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from 'sonner';
 import {
   TrendingUp, RefreshCw, Send, Newspaper, Eye,
   PanelRightOpen, PanelRightClose, X, Copy, Check,
   ChevronDown, ChevronUp, Sparkles, ExternalLink,
+  MessageSquare, Plus, Trash2,
 } from 'lucide-react';
 
 // ─────────────────────────────────────────
@@ -24,6 +32,15 @@ const MODELS = [
   { id: 'gemini-pro',   name: 'Gemini 3 Flash',   color: 'text-blue-400'   },
   { id: 'groq',         name: 'GPT OSS 120b',      color: 'text-orange-400' },
 ];
+
+/**
+ * How close to the bottom still counts as "following along".
+ *
+ * Not zero: a streaming answer grows the transcript between the browser
+ * painting a scroll position and the next token arriving, so an exact test
+ * would flip to "user scrolled away" on its own.
+ */
+const STICK_TO_BOTTOM_PX = 80;
 
 const PROMPT_CHIPS = [
   "What's Bitcoin doing today?",
@@ -168,25 +185,72 @@ const AIAnalyst = () => {
   const [contextLoading, setContextLoading] = useState(true);
   const [useContext,     setUseContext    ] = useState(true);
   const [sidebarOpen,    setSidebarOpen   ] = useState(false); // mobile sidebar toggle
+  const [conversations,  setConversations ] = useState<ConversationSummary[]>([]);
+  const [activeId,       setActiveId      ] = useState<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollPaneRef  = useRef<HTMLDivElement>(null);
   const inputRef       = useRef<HTMLTextAreaElement>(null);
+  // Whether the reader is parked at the bottom and wants to be carried along.
+  // A ref, not state: it is read inside an effect and changes on every scroll
+  // event, and re-rendering the transcript on each one would be absurd.
+  const stickToBottomRef = useRef(true);
+  // Mirrors `activeId` for the async save path. `persistTurn` is memoised and
+  // runs after an await, so reading the state variable there would close over
+  // whatever it was when the turn started — which for the first turn of a new
+  // conversation is null, and would create a second document on every reply.
+  const activeIdRef    = useRef<string | null>(null);
 
   // ── Load context data ──
+  // Chat history hydrates after mount alongside it, rather than being server
+  // rendered: the page is a client component behind a session, and one more
+  // parallel read here costs nothing the other two were not already costing.
   useEffect(() => {
     const loadContext = async () => {
       try {
-        const [wl, nd] = await Promise.all([getWatchlistItems(), getNews([]).catch(() => [])]);
+        const [wl, nd, convos] = await Promise.all([
+          getWatchlistItems(),
+          getNews([]).catch(() => []),
+          listConversations().catch(() => [] as ConversationSummary[]),
+        ]);
         setWatchlist(wl as WatchlistItem[]);
         setNews((nd || []).slice(0, 8) as NewsArticle[]);
+        setConversations(convos);
       } catch (e) { console.error(e); }
       finally { setContextLoading(false); }
     };
     loadContext();
   }, []);
 
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+  /**
+   * Keep the transcript pinned to its own bottom while the answer streams.
+   *
+   * This used to be `messagesEndRef.current?.scrollIntoView()`, which scrolls
+   * *every* scrollable ancestor — not just the transcript. The chat pane is
+   * exactly `100dvh - header` tall with the site footer sitting below it, so the
+   * document scrolls too, and every streamed token dragged the window down and
+   * parked the reader on the footer.
+   *
+   * Setting `scrollTop` on the pane itself cannot move anything outside it.
+   */
+  useEffect(() => {
+    const pane = scrollPaneRef.current;
+    if (!pane || !stickToBottomRef.current) return;
+    // Instant, not smooth: a smooth scroll takes ~300ms and a stream emits
+    // tokens far faster than that, so the animations queue up and the view
+    // ends up chasing a position several tokens stale.
+    pane.scrollTop = pane.scrollHeight;
+  }, [messages]);
+
   useEffect(() => { inputRef.current?.focus(); }, []);
+
+  // Scrolling up to re-read something is a decision to stop following. Without
+  // this the next token would yank the reader straight back down.
+  const handleTranscriptScroll = () => {
+    const pane = scrollPaneRef.current;
+    if (!pane) return;
+    const distanceFromBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+    stickToBottomRef.current = distanceFromBottom <= STICK_TO_BOTTOM_PX;
+  };
 
   // Auto-grow textarea
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -266,7 +330,27 @@ const AIAnalyst = () => {
       if (u[u.length - 1]?.role === 'assistant') u[u.length - 1].isStreaming = false;
       return u;
     });
+
+    // Returned rather than read back out of state. The loop above mutates the
+    // last message object in place inside a setState updater, so anything that
+    // reads it afterwards depends on that quirk holding — and persistence is
+    // the one caller that must not.
+    return { content: fullContent, thought: fullThought };
   }, [selectedModel, useContext]);
+
+  // ── Persist a completed turn ──
+  // Fire-and-forget: a failed save must not cost the user the answer they are
+  // reading. The conversation id comes back on first save and is reused after.
+  const persistTurn = useCallback(async (turn: Message[]) => {
+    const result = await saveConversation({
+      conversationId: activeIdRef.current,
+      messages: turn.map(m => ({ role: m.role as 'user' | 'assistant', content: m.content, thought: m.thought })),
+    });
+    if (!result.success) return;
+    activeIdRef.current = result.id;
+    setActiveId(result.id);
+    setConversations(await listConversations());
+  }, []);
 
   // ── Send ──
   const handleSend = async (overrideInput?: string) => {
@@ -275,13 +359,17 @@ const AIAnalyst = () => {
 
     const userMsg: Message = { id: Date.now().toString(), role: 'user', content: text };
     const newMessages = [...messages, userMsg];
+    // Sending is an explicit request to see what happens next, so it re-arms
+    // following even if the reader had scrolled up to check something first.
+    stickToBottomRef.current = true;
     setMessages(newMessages);
     setInput('');
     if (inputRef.current) { inputRef.current.style.height = 'auto'; }
     setIsLoading(true);
 
     try {
-      await streamResponse(newMessages);
+      const reply = await streamResponse(newMessages);
+      void persistTurn([...newMessages, { id: 'saved', role: 'assistant', ...reply }]);
     } catch {
       setMessages(prev => prev.slice(0, -1));
     } finally {
@@ -296,22 +384,79 @@ const AIAnalyst = () => {
     const isLastAI = messages[messages.length - 1].role === 'assistant';
     const keep     = isLastAI ? messages.slice(0, -1) : messages;
     if (keep.length === 0 || keep[keep.length - 1].role !== 'user') return;
+    stickToBottomRef.current = true;
     setMessages(keep);
     setIsLoading(true);
-    try { await streamResponse(keep); }
+    try {
+      const reply = await streamResponse(keep);
+      // Overwrites the stored conversation, so a regenerated answer replaces
+      // the one it replaced on screen rather than accumulating beside it.
+      void persistTurn([...keep, { id: 'saved', role: 'assistant', ...reply }]);
+    }
     catch (e) { console.error(e); }
     finally { setIsLoading(false); }
   };
 
-  // ── Clear chat ──
-  const handleClear = () => { if (!isLoading) setMessages([]); };
+  // ── New chat ──
+  // No longer destructive. It used to wipe the conversation irrecoverably;
+  // now the transcript is already saved, so this just starts a fresh one and
+  // the old thread stays in the sidebar.
+  const handleClear = () => {
+    if (isLoading) return;
+    stickToBottomRef.current = true;
+    setMessages([]);
+    setActiveId(null);
+    activeIdRef.current = null;
+  };
+
+  // ── Load a saved conversation ──
+  const handleLoadConversation = async (id: string) => {
+    if (isLoading) return;
+    const stored = await loadConversation(id);
+    if (!stored) {
+      toast.error('That conversation is no longer available.');
+      setConversations(await listConversations());
+      return;
+    }
+    // Opening a saved thread lands on its most recent turn, which is where you
+    // left off — not at the top of a transcript you have already read.
+    stickToBottomRef.current = true;
+    setMessages(stored.map((m, i) => ({ id: `${id}-${i}`, role: m.role, content: m.content, thought: m.thought })));
+    setActiveId(id);
+    activeIdRef.current = id;
+    setSidebarOpen(false);
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    const result = await deleteConversation(id);
+    if (!result.success) {
+      toast.error(result.error || 'Could not delete that conversation.');
+      return;
+    }
+    // Deleting the open conversation leaves the transcript on screen but
+    // detached, so the next turn starts a new thread instead of resurrecting
+    // the one just deleted.
+    if (activeIdRef.current === id) {
+      setActiveId(null);
+      activeIdRef.current = null;
+    }
+    setConversations(await listConversations());
+  };
 
   const currentModel = MODELS.find(m => m.id === selectedModel);
 
   // ─────────────────────────────────────────
   // Context Sidebar content (shared between desktop + mobile drawer)
   // ─────────────────────────────────────────
-  const SidebarContent = () => (
+  // An element, not a component. It used to be `const SidebarContent = () =>`,
+  // which creates a new function identity on every render — React compares
+  // element types by reference, sees a different type, and unmounts the whole
+  // subtree. `Tabs` keeps its selection in internal state, so that reset the
+  // active tab to Watchlist on *any* parent render: every keystroke in the
+  // composer, and every token while streaming. Invisible while the tabs were
+  // two flavours of reference data; unusable the moment one of them is a chat
+  // list you select and then type next to.
+  const sidebarContent = (
     <div className="flex flex-col h-full overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b border-line shrink-0">
         <h2 className="text-sm font-semibold text-gray-200">Market Context</h2>
@@ -330,6 +475,8 @@ const AIAnalyst = () => {
         </div>
       ) : (
         <Tabs defaultValue="watchlist" className="flex-1 flex flex-col overflow-hidden">
+          {/* Three tabs in a 288px column: labels drop below `sm` so the icons
+              still have room to breathe rather than three truncated words. */}
           <TabsList className="w-full bg-gray-700/50 border-b border-line rounded-none h-10 shrink-0">
             <TabsTrigger value="watchlist" className="flex-1 text-xs">
               <Eye className="w-3 h-3 mr-1" />Watchlist
@@ -337,7 +484,60 @@ const AIAnalyst = () => {
             <TabsTrigger value="news" className="flex-1 text-xs">
               <Newspaper className="w-3 h-3 mr-1" />News
             </TabsTrigger>
+            <TabsTrigger value="chats" className="flex-1 text-xs">
+              <MessageSquare className="w-3 h-3 mr-1" />Chats
+            </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="chats" className="mt-0 flex-1 overflow-y-auto p-3 space-y-1.5">
+            <button
+              onClick={handleClear}
+              disabled={isLoading}
+              className="mb-1 flex w-full items-center gap-2 rounded-lg border border-line/60 bg-gray-700/40 px-3 py-2 text-xs font-semibold text-gray-300 transition hover:border-yellow-500/50 hover:text-accent-ink disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />New chat
+            </button>
+
+            {conversations.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 py-8 text-xs text-gray-500">
+                <MessageSquare className="h-8 w-8 opacity-30" />
+                <span>No saved conversations</span>
+                <span className="max-w-[15rem] text-center text-[10px] text-gray-600">
+                  Chats are saved automatically once the analyst replies.
+                </span>
+              </div>
+            ) : (
+              conversations.map(c => (
+                <div
+                  key={c.id}
+                  className={`group flex items-center gap-1 rounded-lg border transition ${
+                    c.id === activeId
+                      ? 'border-yellow-500/40 bg-yellow-500/10'
+                      : 'border-transparent hover:border-line/60 hover:bg-gray-700/40'
+                  }`}
+                >
+                  <button
+                    onClick={() => handleLoadConversation(c.id)}
+                    disabled={isLoading}
+                    className="min-w-0 flex-1 px-3 py-2 text-left disabled:opacity-50"
+                  >
+                    <span className="block truncate text-xs font-medium text-gray-200">{c.title}</span>
+                    <span className="mt-0.5 block text-[10px] text-gray-500">
+                      {c.messageCount} message{c.messageCount === 1 ? '' : 's'} ·{' '}
+                      {new Date(c.updatedAt).toLocaleDateString()}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => handleDeleteConversation(c.id)}
+                    aria-label={`Delete conversation "${c.title}"`}
+                    className="mr-1.5 shrink-0 rounded p-1.5 text-gray-600 opacity-0 transition hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </TabsContent>
 
           <TabsContent value="watchlist" className="flex-1 overflow-y-auto p-3 space-y-2 mt-0">
             {watchlist.length === 0 ? (
@@ -457,15 +657,18 @@ const AIAnalyst = () => {
               </SelectContent>
             </Select>
 
-            {/* Clear chat */}
+            {/* New chat. Was "Clear", in red, and destroyed the conversation.
+                Now the transcript is already saved, so this starts a fresh one
+                and the old thread stays in the sidebar — which is why it is no
+                longer styled as a destructive action. */}
             {messages.length > 0 && (
               <button
                 onClick={handleClear}
                 disabled={isLoading}
-                className="hidden sm:flex items-center gap-1 text-xs text-gray-500 hover:text-red-400 transition px-2 py-1.5 rounded hover:bg-gray-700/50"
-                title="Clear conversation"
+                className="hidden sm:flex items-center gap-1 text-xs text-gray-500 hover:text-accent-ink transition px-2 py-1.5 rounded hover:bg-gray-700/50"
+                title="New chat"
               >
-                <X className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" />
               </button>
             )}
 
@@ -488,7 +691,11 @@ const AIAnalyst = () => {
         <div className="flex-1 flex flex-col overflow-hidden min-w-0">
 
           {/* Messages area */}
-          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+          <div
+            ref={scrollPaneRef}
+            onScroll={handleTranscriptScroll}
+            className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4"
+          >
             <div className="max-w-3xl mx-auto w-full space-y-4">
 
               {/* Empty state */}
@@ -573,7 +780,6 @@ const AIAnalyst = () => {
                 </div>
               )}
 
-              <div ref={messagesEndRef} />
             </div>
           </div>
 
@@ -596,9 +802,9 @@ const AIAnalyst = () => {
                   </Button>
                   <button
                     onClick={handleClear}
-                    className="flex items-center gap-1 text-xs text-gray-500 hover:text-red-400 transition px-2 py-1 rounded hover:bg-gray-700/50 sm:hidden"
+                    className="flex items-center gap-1 text-xs text-gray-500 hover:text-accent-ink transition px-2 py-1 rounded hover:bg-gray-700/50 sm:hidden"
                   >
-                    <X className="w-3 h-3" />Clear
+                    <Plus className="w-3 h-3" />New chat
                   </button>
                   {/* Mobile context toggle */}
                   <button
@@ -655,7 +861,7 @@ const AIAnalyst = () => {
 
         {/* ── Desktop sidebar ── */}
         <aside className="hidden lg:flex w-72 xl:w-80 border-l border-line bg-gray-800/50 flex-col overflow-hidden shrink-0">
-          <SidebarContent />
+          {sidebarContent}
         </aside>
 
         {/* ── Mobile sidebar drawer (overlay) ──
@@ -673,7 +879,7 @@ const AIAnalyst = () => {
               className="absolute inset-y-0 right-0 z-50 flex w-full max-w-[380px] flex-col overflow-hidden border-l border-line bg-gray-800 shadow-2xl lg:hidden"
               aria-label="Market context"
             >
-              <SidebarContent />
+              {sidebarContent}
             </aside>
           </>
         )}

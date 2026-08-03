@@ -4,8 +4,10 @@ import {
     NEWS_SUMMARY_EMAIL_TEMPLATE,
     STOCK_ALERT_UPPER_EMAIL_TEMPLATE,
     STOCK_ALERT_LOWER_EMAIL_TEMPLATE,
+    VOLUME_ALERT_EMAIL_TEMPLATE,
 } from "@/lib/nodemailer/templates";
 import { createUnsubscribeToken } from "@/lib/unsubscribe-token";
+import type { AlertCondition } from "@/database/models/alert.model";
 // WelcomeEmailData is a global ambient type (see types/global.d.ts)
 
 export const transporter = nodemailer.createTransport({
@@ -121,6 +123,12 @@ export const sendNewsSummaryEmail = async (
  * management rather than the digest opt-out — "unsubscribe" from a
  * notification you set yourself means deleting that alert.
  */
+const money = (value: number) =>
+    `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const compactNumber = (value: number) =>
+    value.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
 export const sendPriceAlertEmail = async ({
     email,
     symbol,
@@ -128,29 +136,79 @@ export const sendPriceAlertEmail = async ({
     condition,
     threshold,
     price,
+    changePercent,
+    volume,
+    averageVolume,
 }: {
     email: string;
     symbol: string;
     company: string;
-    condition: 'above' | 'below';
+    condition: AlertCondition;
     threshold: number;
     price: number;
+    changePercent?: number;
+    volume?: number;
+    averageVolume?: number;
 }): Promise<void> => {
-    const template =
-        condition === 'above' ? STOCK_ALERT_UPPER_EMAIL_TEMPLATE : STOCK_ALERT_LOWER_EMAIL_TEMPLATE;
-
-    const money = (value: number) =>
-        `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    const htmlTemplate = fillTemplate(template, {
+    const move = changePercent ?? 0;
+    const signedPercent = `${move >= 0 ? '+' : ''}${move.toFixed(2)}%`;
+    const common = {
         symbol: escapeHtml(symbol),
         company: escapeHtml(company),
         currentPrice: money(price),
-        targetPrice: money(threshold),
         timestamp: new Date().toUTCString(),
         ...footerValues({ label: 'Manage alerts', url: `${SITE_URL}/alerts` }),
-    });
+    };
 
+    // ── Volume spike — the template for this has existed unused since the
+    //    alerts feature shipped; this is the condition it was written for.
+    if (condition === 'volumeSpike') {
+        const multiple = averageVolume && averageVolume > 0 && volume ? volume / averageVolume : threshold;
+        const alertMessage =
+            `${symbol} is trading on unusually heavy volume — ${multiple.toFixed(1)}× its ` +
+            `20-day average, past the ${threshold}× level you set.`;
+
+        await transporter.sendMail({
+            from: `"WOWS Alerts" <${FROM_ADDRESS}>`,
+            to: email,
+            subject: `📊 ${symbol} volume spike — ${multiple.toFixed(1)}× average`,
+            text: alertMessage,
+            html: fillTemplate(VOLUME_ALERT_EMAIL_TEMPLATE, {
+                ...common,
+                alertMessage: escapeHtml(alertMessage),
+                currentVolume: volume != null ? compactNumber(volume) : '—',
+                averageVolume: averageVolume != null ? compactNumber(averageVolume) : '—',
+                volumeSpike: `${multiple.toFixed(1)}×`,
+                changePercent: signedPercent,
+                changeDirection: move >= 0 ? '▲' : '▼',
+                priceColor: move >= 0 ? '#22c55e' : '#ef4444',
+            }),
+        });
+        return;
+    }
+
+    // ── Percent move. Reuses the directional price templates, since "it moved
+    //    5% today" is still fundamentally a price story — the target slot
+    //    carries the move rather than a dollar level.
+    if (condition === 'percentChange') {
+        const template = move >= 0 ? STOCK_ALERT_UPPER_EMAIL_TEMPLATE : STOCK_ALERT_LOWER_EMAIL_TEMPLATE;
+        const text =
+            `${symbol} has moved ${signedPercent} today, past the ${threshold}% swing you asked to hear about. ` +
+            `It is trading at ${money(price)}.`;
+
+        await transporter.sendMail({
+            from: `"WOWS Alerts" <${FROM_ADDRESS}>`,
+            to: email,
+            subject: `${move >= 0 ? '📈' : '📉'} ${symbol} moved ${signedPercent} today`,
+            text,
+            html: fillTemplate(template, { ...common, targetPrice: `${signedPercent} move` }),
+        });
+        return;
+    }
+
+    // ── Price level.
+    const template =
+        condition === 'above' ? STOCK_ALERT_UPPER_EMAIL_TEMPLATE : STOCK_ALERT_LOWER_EMAIL_TEMPLATE;
     const direction = condition === 'above' ? 'rose above' : 'fell below';
 
     await transporter.sendMail({
@@ -158,6 +216,6 @@ export const sendPriceAlertEmail = async ({
         to: email,
         subject: `${condition === 'above' ? '📈' : '📉'} ${symbol} ${direction} ${money(threshold)}`,
         text: `${symbol} is trading at ${money(price)}, which ${direction} your alert level of ${money(threshold)}.`,
-        html: htmlTemplate,
+        html: fillTemplate(template, { ...common, targetPrice: money(threshold) }),
     });
 };

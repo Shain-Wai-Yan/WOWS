@@ -2,6 +2,21 @@ import { Schema, model, models, type Document, type Model } from 'mongoose';
 import { TRADE_NOTE_MAX_LENGTH } from '@/lib/paper-trading/engine';
 import type { AssetType, OrderSide, OrderType, TimeInForce } from '@/lib/paper-trading/engine';
 
+/**
+ * The note cap expressed in UTF-16 units, which is the unit Mongoose's
+ * `maxlength` actually counts.
+ *
+ * `normalizeNote` caps at 500 **code points**. A note of 500 emoji is therefore
+ * valid and 1000 units long, and a `maxlength: 500` rejected it — turning a
+ * legal note into a `ValidationError` inside `PaperTradeModel.create`, which in
+ * the market-order path runs *after* cash and the position have already been
+ * written. Doubling is a hard upper bound: an astral code point is exactly two
+ * UTF-16 units and everything else is one, so this can never reject input the
+ * pure cap already allowed. The real enforcement is `normalizeNote`; this is
+ * only a backstop against a path that forgets to call it.
+ */
+const NOTE_MAXLENGTH_UTF16 = TRADE_NOTE_MAX_LENGTH * 2;
+
 // ── Account ──────────────────────────────────────────────────────────────────
 export interface PaperAccount extends Document {
   userId: string;
@@ -96,7 +111,7 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     filledPrice: { type: Number },
     filledQty: { type: Number },
     reason: { type: String },
-    thesis: { type: String, maxlength: TRADE_NOTE_MAX_LENGTH, trim: true },
+    thesis: { type: String, maxlength: NOTE_MAXLENGTH_UTF16, trim: true },
     createdAt: { type: Date, default: Date.now },
     filledAt: { type: Date },
   },
@@ -137,7 +152,7 @@ const PaperTradeSchema = new Schema<PaperTrade>(
     commission: { type: Number, default: 0 },
     realizedPnl: { type: Number, default: 0 },
     executedAt: { type: Date, default: Date.now },
-    note: { type: String, maxlength: TRADE_NOTE_MAX_LENGTH, trim: true },
+    note: { type: String, maxlength: NOTE_MAXLENGTH_UTF16, trim: true },
   },
   { timestamps: false }
 );

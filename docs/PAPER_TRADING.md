@@ -109,9 +109,22 @@ Configuration constants (`lib/paper-trading/engine.ts`):
 |---|---|---|
 | `PaperAccount` | `userId`, `cash`, `startingCash`, `resetCount`, `createdAt` | `userId` unique |
 | `PaperPosition` | `userId`, `symbol`, `assetType`, `quantity` (signed/fractional), `avgCost`, `updatedAt` | unique `{userId, symbol}` |
-| `PaperOrder` | `userId`, `symbol`, `assetType`, `side`, `type`, `quantity`, `limitPrice?`, `stopPrice?`, `timeInForce`, `status`, `filledPrice?`, `filledQty?`, `reason?`, `createdAt`, `filledAt?` | index `{userId,status}` |
-| `PaperTrade` | `userId`, `symbol`, `side`, `quantity`, `price`, `commission`, `realizedPnl`, `executedAt` | immutable history |
-| `PaperEquityPoint` | `userId`, `equity`, `cash`, `timestamp` | capped 500/user (oldest pruned) |
+| `PaperOrder` | `userId`, `symbol`, `assetType`, `side`, `type`, `quantity`, `limitPrice?`, `stopPrice?`, `timeInForce`, `status`, `filledPrice?`, `filledQty?`, `reason?`, `thesis?`, `createdAt`, `filledAt?` | index `{userId,status}` |
+| `PaperTrade` | `userId`, `symbol`, `side`, `quantity`, `price`, `commission`, `realizedPnl`, `executedAt`, `note?` | execution facts immutable; `note` editable |
+| `PaperEquityPoint` | `userId`, `equity`, `cash`, `timestamp`, `kind`, `day?` | unique `{userId,day}` where `kind:'daily'` |
+
+**`PaperEquityPoint` is two series in one collection.** `intraday` rows are dense and
+swept after 7 days; `daily` rows are one per user per UTC day, upserted in place and kept
+indefinitely. The split is what makes max drawdown and the 1M/All chart ranges answerable —
+the previous single series was capped at 500 rows per user, which at a one-minute sample is
+about eight hours of history.
+
+**`thesis` / `note` are the trade journal.** `thesis` is captured on the order ticket and
+copied onto every `PaperTrade` the order produces, including fills that happen days later
+on a resting order — by then the reasoning is gone, and when the cron is what filled it
+there is nobody to ask. `note` is then editable from the History tab, because the most
+useful thing you can say about a trade is often only obvious once it is closed. Both are
+normalized and capped by the pure `normalizeNote` (500 code points) before they are stored.
 
 Enums: `assetType ∈ {stock, crypto}`, `side ∈ {buy, sell}`, `type ∈ {market, limit, stop}`,
 `timeInForce ∈ {day, gtc}`, `status ∈ {open, filled, cancelled, rejected}`.
@@ -125,14 +138,19 @@ snapshot or `{ success:false, error:'Not authenticated' }`.
 
 | Action | Signature | Notes |
 |---|---|---|
-| `getPortfolio()` | `→ PortfolioSnapshot` | Opportunistically evaluates the user's resting orders, then returns the full snapshot. |
-| `placeOrder(input)` | `→ ActionResult<PortfolioSnapshot>` | Market fills immediately; limit/stop persist as `open`. |
+| `getPortfolio()` | `→ PortfolioSnapshot` | Evaluates the user's resting orders **and** runs the margin call, then returns the snapshot. Both are explicit here because `evaluateUserOpenOrders` no longer runs margin itself. |
+| `placeOrder(input)` | `→ ActionResult<PortfolioSnapshot>` | Market fills immediately; limit/stop persist as `open`. `input.thesis` is optional. |
 | `cancelOrder(orderId)` | `→ ActionResult<PortfolioSnapshot>` | Cancels an open order owned by the user. |
-| `resetAccount()` | `→ ActionResult<PortfolioSnapshot>` | Wipes positions/orders/trades, restores $100k, increments `resetCount`. |
+| `annotateTrade(tradeId, note)` | `→ ActionResult<{ note? }>` | Writes or clears a trade's journal note. Returns the stored note, not a snapshot — re-quoting every held symbol to save a sentence of prose is waste, and the client patches the one row it edited. |
+| `resetAccount()` | `→ ActionResult<PortfolioSnapshot>` | Wipes positions/orders/trades **and equity points**, restores $100k, increments `resetCount`, seeds a fresh origin point. |
 | `getLivePrice(symbol, assetType)` | `→ number \| null` | Live price preview for the ticket. |
 | `getLeaderboard()` | `→ LeaderboardEntry[]` | Ranks all accounts by total return %. |
 
-`PortfolioSnapshot` = `{ authenticated, valuation, openOrders[], recentTrades[], equityCurve[], stats, todayPnl, todayPnlPercent, recentlyFilledOrders[] }`.
+`PortfolioSnapshot` = `{ authenticated, valuation, openOrders[], recentTrades[], equityCurve[], stats, drawdown, todayPnl, todayPnlPercent, recentlyFilledOrders[] }`.
+
+`equityCurve` is downsampled to 600 points for transport; `drawdown` is computed over the
+**full** stored series, because thinning first could drop the very trough that defines the
+answer.
 
 ---
 
@@ -141,18 +159,38 @@ snapshot or `{ success:false, error:'Not authenticated' }`.
 1. **Place** (`placeOrderForUser`): validate symbol/quantity → fetch live price → value account for buying power → `canAfford` check.
    - **Market** → `computeFillPrice` → `executeFill` (updates cash, upserts/deletes position, appends a `PaperTrade`) → margin-call check → order saved as `filled`.
    - **Limit/Stop** → saved `open`; immediately re-evaluated in case already marketable.
-2. **Rest & trigger** (`evaluateUserOpenOrders`): runs on portfolio load (active user) and every minute via the Inngest cron. For each open order: expire `day` orders from prior days; if `shouldFill`, re-value for buying power, fill or `reject`. Then margin-call check.
-3. **Liquidation** (`runMarginCall`): auto-closes losers if maintenance is breached; records the liquidation as a filled order with `reason: 'Margin call liquidation'`.
-4. **History**: every fill appends an immutable `PaperTrade` (with commission & realized P&L).
+2. **Rest & trigger** (`evaluateUserOpenOrders`): runs on portfolio load (active user) and every minute via the Inngest cron. For each open order: expire `day` orders from prior days; if `shouldFill`, re-value for buying power, fill or `reject`. The order's `thesis` is carried onto the resulting `PaperTrade`. **Does not run the margin call** — it used to, as its last line, behind an early return for "no open orders", which meant a leveraged buy-and-hold account was never checked at all.
+3. **Liquidation** (`runMarginCall`): auto-closes losers if maintenance is breached; records the liquidation as a filled order with `reason: 'Margin call liquidation'`. Every caller invokes it explicitly and unconditionally.
+4. **History**: every fill appends a `PaperTrade` (commission, realized P&L, and the thesis if one was written).
 
 ---
 
 ## 7. Background Job (Inngest)
 
-`processPaperOrders` — cron `* * * * *` (every minute). Loads all users with open orders,
-evaluates their resting orders + margin, and records an equity-curve sample.
+`processPaperOrders` — cron `* * * * *` (every minute), `concurrency: { limit: 1 }`.
 Registered in `app/api/inngest/route.ts`. (Requires the Inngest dev server locally;
 resting orders also fill on portfolio load without it.)
+
+One `step.run` loads the tick state and prices, then accounts are swept in **chunks of 25**,
+then intraday equity points past retention are pruned in a single global delete. Step count
+is `ceil(N/25)+2` rather than `N+1`, and because Inngest memoizes steps, a retry reuses the
+same prices and the same `now`.
+
+**Population** is every user with a position *or* a resting order — the set whose equity can
+move, whose orders can fill, or who can be margin-called. It was previously users with
+resting orders only, which is what made margin calls unreachable for buy-and-hold accounts.
+Not every account either: `/trade` creates one for every visitor, and an account holding
+nothing cannot change between ticks.
+
+**Liquidation is gated behind `PAPER_MARGIN_LIQUIDATION=enabled`.** Unset, the sweep runs in
+dry-run: it decides what it would sell and logs `[margin-call:dry-run]`, writing nothing.
+Accounts have been invisibly protected by the bug above, possibly for weeks, so enforcing
+and liquidating in the same release would fire a burst of forced sales with no warning.
+Review one cycle of logs before flipping it.
+
+`concurrency: { limit: 1 }` because margin liquidation is read-then-write with no claim on
+the position document — unlike the alerts cron, which uses a conditional `findOneAndUpdate`.
+Overlapping runs could otherwise double-liquidate. A proper claim is the real fix.
 
 ---
 
@@ -176,11 +214,12 @@ resting orders also fill on portfolio load without it.)
 ### Visualization & analytics
 - [x] **Equity curve** chart of account value over time (1D/1W/1M/All) with starting-cash baseline.
 - [x] **Allocation donut** (holdings + cash) with % legend.
-- [x] **Performance stats**: realized P&L, unrealized P&L, win rate, # trades, best/worst trade.
+- [x] **Performance stats** (12 cells): realized P&L (**net of commission**), unrealized P&L, win rate, # trades, best/worst trade, **max drawdown**, **profit factor**, **avg win**, **avg loss**, **expectancy**, **commission paid**.
 - [x] **Today's P&L** ($ and %) and **total return** ($ and %).
 - [x] **Buying-power gauge** (used vs capacity).
 - [x] **Positions table**: live price, day change %, market value, unrealized P&L (%), **% of portfolio**, **sortable** columns, short badges.
 - [x] **Open orders** and **trade history** tables.
+- [x] **Trade journal**: an optional "Why this trade?" on the ticket, carried onto the fill(s) and editable afterwards from History.
 
 ### UX / quality-of-life
 - [x] Global **order ticket** dialog with live price preview, buy/sell, market/limit/stop, **Shares↔Dollars** toggle, **% of buying-power presets (25/50/75/Max)**, and a plain-English **confirmation line**.
@@ -202,8 +241,10 @@ resting orders also fill on portfolio load without it.)
 - `database/models/paperTrading.model.ts` — Mongoose models
 - `lib/actions/paperTrading.actions.ts` — session-gated server actions
 - `components/PaperTradingProvider.tsx` — client context + fill alerts
-- `components/trade/{TradeDashboard,OrderTicket,EquityCurve,AllocationDonut,PerformanceStats,TradeButton,format}.tsx/ts`
+- `components/trade/{TradeDashboard,OrderTicket,EquityCurve,AllocationDonut,PerformanceStats,TradeNote,TradeButton,format}.tsx/ts`
 - `app/(root)/trade/{page,loading}.tsx`
+- `tests/paper-trading-engine.test.mts` — the pure-engine suite
+- `scripts/migrate-equity-points.mjs` — one-shot, idempotent; tags existing rows `intraday`, derives daily closes, then builds the partial unique index (in that order, or the index build fails on duplicates)
 
 **Modified**
 - `lib/constants.ts` (nav entry), `app/(root)/layout.tsx` (provider mount),
@@ -216,7 +257,13 @@ resting orders also fill on portfolio load without it.)
 
 - `npm run build` passes with **TypeScript type-checking enabled** (`ignoreBuildErrors: false`); all routes incl. `/trade` compile.
 - `npx eslint` clean on all new/changed files (0 errors).
-- Pure-engine spot-checks (ad-hoc `tsx` harness) verified: buy/sell average cost & cash, realized P&L (long & short), long→short **flip**, equity & buying-power formulas, `portfolioWeight`, `dayChange`, order triggers, `canAfford` (incl. closing at zero buying power), and `computeStats` (win rate, best/worst, totals). All assertions passed; a real bug (commission blocking a close at zero buying power) was found and fixed during this process.
+- `npm test` — `tests/paper-trading-engine.test.mts` covers average cost & cash, realized P&L (long & short), long→short **flip**, equity & buying-power formulas, order triggers, `canAfford` (incl. closing at zero buying power), `computeStats`, `computeDrawdown`, `shouldRecordEquityPoint`, `utcDayKey`, `todayPnl` and `normalizeNote`. A real bug (commission blocking a close at zero buying power) was found this way and fixed.
+- `annotateTradeForUser` exercised against a live Mongo under synthetic userIds: ownership scoping (another user's `tradeId` matches nothing and leaves their row untouched), a malformed id reporting not-found rather than throwing a CastError, over-length input capped rather than rejected by the schema, and clearing `$unset`ting the field rather than storing `''`.
+- The equity-point migration ran against production: 38 rows tagged `intraday`, 10 daily closes derived, 0 duplicate `(userId, day)` pairs, indexes verified.
+
+**Not verified end to end:** the ticket → resting order → cron fill → History path for a
+journal note, and live margin liquidation. Both need a signed-in account with a leveraged
+position, and sign-up is invite-gated. The margin path is why liquidation ships in dry-run.
 
 ---
 
@@ -227,19 +274,21 @@ These are intentional simplifications of a teaching simulator — flagged for tr
 1. **Prices** come from free Yahoo endpoints (last trade/quote), not a live order book. No bid/ask spread modelling beyond fixed slippage, **no partial fills**, no real liquidity/market-impact.
 2. **Resting-order fills** are evaluated on the ~1-minute cron or on page load — **not tick-by-tick**. A price that gaps through a limit/stop fills at the trigger ± slippage, not at the gap price.
 3. **Costs**: flat $1 commission and fixed 5 bps slippage. **No** margin interest, short-borrow fees, dividends, splits, or other corporate actions.
-4. **Margin/liquidation** is simplified: single-pass "largest-loser-first" liquidation, evaluated between cron runs (not continuously). Short P&L uses average cost.
-5. **Today's P&L** is derived from stored equity points at the UTC day boundary; precision depends on snapshot cadence (sampled on trades, on load, and by the cron; capped at 500 points/user).
+4. **Margin/liquidation** is simplified: single-pass "largest-loser-first" liquidation, evaluated between cron runs (not continuously). Short P&L uses average cost. **Currently shipping in dry-run** — see §7.
+5. **Today's P&L** measures from the previous UTC day's stored `daily` close, falling back to the opening balance only for an account that has never had one. A brand-new account therefore reports its lifetime change on day one, which is also the correct answer for it.
 6. **Crypto** universe is limited to symbols Yahoo resolves as `<BASE>-USD`.
 7. **Concurrency**: order processing is not wrapped in DB transactions/locks. Rapid concurrent orders from the *same* user could theoretically race. Acceptable for single-user paper use; would need optimistic locking/transactions for high concurrency.
 8. **Leaderboard** values every account's positions on each call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
-9. **No committed automated test suite** yet — math verified via ad-hoc harness. **Recommendation:** add Vitest/Jest unit tests around `engine.ts` (pure, trivially testable) and integration tests for `order-engine.ts`.
+9. **`engine.ts` is covered by `tests/paper-trading-engine.test.mts`** (`npm test`). `order-engine.ts` is not — it talks to Mongo, and there is no integration harness. Note that the test runner is `node --experimental-strip-types`, which **cannot resolve the `@/` alias**: any new pure function must live in an import-free module such as `engine.ts` or it cannot be tested at all.
+10. **No equity curve accrues between trades in local dev** unless the Inngest dev server is running. `buildSnapshot` deliberately no longer writes a point — reading a page is not a state change, and doing it on every load was the single largest source of point spam.
 
 ---
 
 ## 12. Suggested Follow-ups (optional)
 
-- Commit a unit-test suite for `engine.ts` and `computeStats`.
+- Claim the position document before liquidating, so `concurrency: { limit: 1 }` stops being the only thing preventing a double-liquidation.
 - Add margin interest / short-borrow fees for realism.
 - WebSocket or shorter-interval price refresh for the open dashboard.
 - Per-symbol circuit-breaker/caching on the leaderboard valuation path.
-- Optional "reset confirmation with stats summary" and CSV export of trade history.
+- CSV export of the full trade history (`recentTrades` is capped at 50 server-side, so a client-side export off the snapshot would silently truncate).
+- Integration tests for `order-engine.ts` against a throwaway Mongo.

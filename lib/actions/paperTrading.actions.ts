@@ -79,6 +79,32 @@ export async function cancelOrder(orderId: string): Promise<ActionResult<Portfol
   }
 }
 
+/**
+ * Save or clear a trade's journal note.
+ *
+ * Returns the stored note rather than a fresh `PortfolioSnapshot`, unlike the
+ * order actions above, and deliberately does **not** `revalidatePath('/trade')`.
+ * Revalidating re-runs the page, which calls `getPortfolio()` — so saving a
+ * sentence of your own prose would re-quote every held symbol, fill resting
+ * orders and run a margin call. Editing a note changes nothing a server
+ * component renders, and the client patches the one row it edited.
+ */
+export async function annotateTrade(
+  tradeId: string,
+  note: string,
+): Promise<ActionResult<{ note?: string }>> {
+  const userId = await getUserId();
+  if (!userId) return { success: false, error: 'Not authenticated' };
+  try {
+    const res = await orderEngine.annotateTradeForUser(userId, tradeId, note);
+    if (!res.ok) return { success: false, error: res.error };
+    return { success: true, data: { note: res.note } };
+  } catch (err) {
+    console.error('annotateTrade error:', err);
+    return { success: false, error: 'Failed to save note' };
+  }
+}
+
 export async function resetAccount(): Promise<ActionResult<PortfolioSnapshot>> {
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };

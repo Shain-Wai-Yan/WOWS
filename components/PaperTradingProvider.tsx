@@ -7,6 +7,7 @@ import {
   placeOrder,
   cancelOrder,
   resetAccount,
+  annotateTrade,
 } from "@/lib/actions/paperTrading.actions";
 import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/types";
 import type { AssetType } from "@/lib/paper-trading/engine";
@@ -24,6 +25,8 @@ type PaperTradingContextValue = {
   submitOrder: (input: PlaceOrderInput) => Promise<boolean>;
   cancel: (orderId: string) => Promise<boolean>;
   reset: () => Promise<boolean>;
+  /** Save or clear a trade's journal note. Patches that row in place. */
+  annotate: (tradeId: string, note: string) => Promise<boolean>;
   ticket: TicketState;
   openTicket: (symbol?: string, assetType?: AssetType) => void;
   closeTicket: () => void;
@@ -99,6 +102,24 @@ export function PaperTradingProvider({ children }: { children: React.ReactNode }
     return false;
   }, [applySnapshot]);
 
+  const annotate = useCallback(async (tradeId: string, note: string): Promise<boolean> => {
+    const result = await annotateTrade(tradeId, note);
+    if (!result.success) {
+      toast.error(result.error || "Failed to save note");
+      return false;
+    }
+    // Patch the one row instead of re-seeding the snapshot. `applySnapshot`
+    // would replay fill alerts for a change that filled nothing, and a note is
+    // the only field on a trade that can move.
+    setSnapshot((s) =>
+      s
+        ? { ...s, recentTrades: s.recentTrades.map((t) => (t.id === tradeId ? { ...t, note: result.data.note } : t)) }
+        : s,
+    );
+    toast.success(result.data.note ? "Note saved" : "Note cleared");
+    return true;
+  }, []);
+
   const reset = useCallback(async (): Promise<boolean> => {
     const result = await resetAccount();
     if (result.success) {
@@ -117,8 +138,8 @@ export function PaperTradingProvider({ children }: { children: React.ReactNode }
   const closeTicket = useCallback(() => setTicket((t) => ({ ...t, open: false })), []);
 
   const value = useMemo<PaperTradingContextValue>(
-    () => ({ snapshot, isPending, seed, refresh, submitOrder, cancel, reset, ticket, openTicket, closeTicket }),
-    [snapshot, isPending, seed, refresh, submitOrder, cancel, reset, ticket, openTicket, closeTicket],
+    () => ({ snapshot, isPending, seed, refresh, submitOrder, cancel, reset, annotate, ticket, openTicket, closeTicket }),
+    [snapshot, isPending, seed, refresh, submitOrder, cancel, reset, annotate, ticket, openTicket, closeTicket],
   );
 
   return (

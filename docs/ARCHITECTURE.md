@@ -216,12 +216,14 @@ Client: `lib/inngest/client.ts` (`new Inngest({ id: 'signalist', ai: { gemini: {
 
 | Function | Trigger | Work |
 |---|---|---|
-| `processPaperOrders` | cron `* * * * *` (every minute) | For all users with open orders: evaluate resting orders, run margin checks, record an equity-curve sample. |
+| `processPaperOrders` | cron `* * * * *` (every minute), `concurrency: 1` | Load tick state + prices once, sweep every user **holding a position or a resting order** in chunks of 25 (evaluate resting orders, run the margin check, sample equity), then prune expired intraday equity points. |
 | `processPriceAlerts` | cron `* * * * *` (every minute) | Sweep every active alert, price each distinct symbol once, claim and email the ones that fire. |
 | `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Nodemailer). |
 | `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users who have not opted out. |
 
-`processPriceAlerts` is separate from `processPaperOrders` rather than folded into it because the two iterate different populations — one walks users holding open orders, the other walks symbols anyone has an alert on, and most users have one without the other.
+`processPriceAlerts` is separate from `processPaperOrders` rather than folded into it because the two iterate different populations — one walks users holding a position or a resting order, the other walks symbols anyone has an alert on, and most users have one without the other.
+
+`processPaperOrders` sets `concurrency: { limit: 1 }` where `processPriceAlerts` does not: alerts claim each row with a conditional `findOneAndUpdate`, so an overlapping run re-sends nothing, whereas margin liquidation is read-then-write with no claim and overlapping runs could double-liquidate. Liquidation is additionally gated behind `PAPER_MARGIN_LIQUIDATION=enabled`; unset, it logs what it would sell and writes nothing.
 
 Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/nodemailer/`. Every template's footer is filled by the sender with an unsubscribe label and URL: the daily digest passes a signed opt-out link, transactional mail passes a link to the relevant management page.
 
@@ -239,9 +241,9 @@ Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/node
 |---|---|---|
 | `PaperAccount` | `userId`, `cash`, `startingCash`, `resetCount` | `userId` unique |
 | `PaperPosition` | `userId`, `symbol`, `assetType`, `quantity` (signed/fractional), `avgCost` | unique `{userId, symbol}` |
-| `PaperOrder` | `userId`, `symbol`, `side`, `type`, `quantity`, `limitPrice?`, `stopPrice?`, `timeInForce`, `status`, `filledPrice?`, `reason?` | index `{userId, status}` |
-| `PaperTrade` | `userId`, `symbol`, `side`, `quantity`, `price`, `commission`, `realizedPnl`, `executedAt` | immutable history |
-| `PaperEquityPoint` | `userId`, `equity`, `cash`, `timestamp` | capped 500/user (oldest pruned) |
+| `PaperOrder` | `userId`, `symbol`, `side`, `type`, `quantity`, `limitPrice?`, `stopPrice?`, `timeInForce`, `status`, `filledPrice?`, `reason?`, `thesis?` | index `{userId, status}` |
+| `PaperTrade` | `userId`, `symbol`, `side`, `quantity`, `price`, `commission`, `realizedPnl`, `executedAt`, `note?` | execution facts immutable; `note` is the editable journal |
+| `PaperEquityPoint` | `userId`, `equity`, `cash`, `timestamp`, `kind`, `day?` | `intraday` swept after 7d; `daily` kept indefinitely, unique `{userId, day}` |
 
 Better Auth manages its own user/session collections through the MongoDB adapter.
 
@@ -286,7 +288,7 @@ Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `
 - Paper-trading order processing is **not wrapped in DB transactions/locks**; rapid concurrent orders from the same user could race (acceptable for single-user simulation; would need optimistic locking for high concurrency).
 - Resting-order fills are evaluated on the **~1-minute cron or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
 - The **leaderboard** re-values every account's positions per call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
-- **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, and the alert engine. The **paper-trading engine has no committed tests** and is still verified via ad-hoc harness (see `docs/PAPER_TRADING.md` §10–11); it is the largest untested surface and the obvious next thing to cover.
+- **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, the alert engine and the paper-trading engine. That runner **cannot resolve the `@/` alias**, which is the constraint that decides where new code goes: a pure function belongs in an import-free module (`lib/paper-trading/engine.ts`, `lib/alerts/engine.ts`) or it cannot be tested at all. The DB-operating layers (`order-engine.ts`, `alert-engine.ts`) remain uncovered — there is no integration harness.
 - Market data comes from **free/public provider endpoints** (no order book, no partial fills, no bid/ask beyond fixed slippage). Provider surfaces also shift: Yahoo's batch quote endpoint now requires a crumb, which is why movers are read from the predefined screeners instead.
 - **Price alerts fire on the ~1-minute cron**, so an alert triggers on the first sampled price that satisfies it, not on the exact tick that crossed the level. A symbol that spikes through a threshold and retraces inside a minute may never fire.
 ```

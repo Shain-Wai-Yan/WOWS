@@ -27,6 +27,8 @@ export interface PlaceOrderInput {
   limitPrice?: number;
   stopPrice?: number;
   timeInForce?: TimeInForce;
+  /** Optional "why this trade?" from the ticket, copied onto the fill(s). */
+  thesis?: string;
 }
 
 export interface OrderDTO {
@@ -43,6 +45,7 @@ export interface OrderDTO {
   filledPrice?: number;
   filledQty?: number;
   reason?: string;
+  thesis?: string;
   createdAt: string;
   filledAt?: string;
 }
@@ -56,6 +59,7 @@ export interface TradeDTO {
   commission: number;
   realizedPnl: number;
   executedAt: string;
+  note?: string;
 }
 
 export interface PortfolioSnapshot {

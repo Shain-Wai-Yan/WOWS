@@ -167,6 +167,7 @@ Endpoint: `app/api/ai-analyst/route.ts` (streaming Route Handler).
 - **Context injection:** when context is requested, the handler fetches the user's **paper portfolio**, **watchlist** (`getWatchlistItems`) and **recent news** in parallel and prepends a **system message** containing that data. The system message is placed first to keep context anchored, and each source is caught independently so a news outage costs the answer its headlines rather than its portfolio.
 - **The portfolio block is read-only by construction.** It reads `PaperAccountModel` + `PaperPositionModel` and values them with the pure `valuePortfolio`, and deliberately does *not* call `getPortfolio()` — that action fills resting orders and can liquidate positions, so routing it through here would mean asking a question could place a trade. Per-position **portfolio weight** is the field that matters: it is what turns "you hold Tesla" into "you already have 35% of your book in Tesla".
 - **Message shaping:** provider-specific transforms (Gemini `role: 'user' | 'model'` with `parts`; Groq OpenAI-style `role/content`). Note that the Gemini branch maps every non-user role to `'model'`, so the system message becomes a pseudo-model turn rather than a `systemInstruction` — anything added to the context block grows that turn, which is why it is kept compact.
+- **Persistence:** conversations are saved per completed turn to `Conversation` (`lib/actions/conversations.actions.ts`), listed in the sidebar's third tab, and reloadable. Messages are **embedded** in the conversation document — they are only ever read as a whole thread, never queried across threads — which is safe only because `boundMessages` caps the array first. Titles are derived once from the first user message and never rewritten; a title that shifted as the thread grew would make the sidebar unrecognisable. `streamResponse` **returns** the completed turn rather than having the caller read it back out of state, because the streaming loop mutates the last message object in place inside a `setState` updater and persistence must not depend on that quirk holding.
 
 ---
 
@@ -246,8 +247,11 @@ Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/node
 | `PaperOrder` | `userId`, `symbol`, `side`, `type`, `quantity`, `limitPrice?`, `stopPrice?`, `timeInForce`, `status`, `filledPrice?`, `reason?`, `thesis?` | index `{userId, status}` |
 | `PaperTrade` | `userId`, `symbol`, `side`, `quantity`, `price`, `commission`, `realizedPnl`, `executedAt`, `note?` | execution facts immutable; `note` is the editable journal |
 | `PaperEquityPoint` | `userId`, `equity`, `cash`, `timestamp`, `kind`, `day?` | `intraday` swept after 7d; `daily` kept indefinitely, unique `{userId, day}` |
+| `Conversation` | `userId`, `title`, `messages[]` (embedded `{role, content, thought?}`), `createdAt`, `updatedAt` | index `{userId, updatedAt: -1}`; array capped by `boundMessages` |
 
 Better Auth manages its own user/session collections through the MongoDB adapter.
+
+**Two conventions worth knowing before adding a field here.** Mongoose's `maxlength` counts **UTF-16 units**, while every cap in this codebase (`normalizeNote`, `deriveTitle`, `boundMessages`) is expressed in **code points** — so a schema cap must be sized at 2× the pure one, or a legitimately-bounded value full of emoji is rejected as too long. And `deleteAccount` ([lib/actions/profile.actions.ts](lib/actions/profile.actions.ts)) cascades across every collection in this table; a new user-owned collection must be added there or it outlives the account.
 
 ---
 

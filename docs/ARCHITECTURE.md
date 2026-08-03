@@ -163,8 +163,10 @@ Endpoint: `app/api/ai-analyst/route.ts` (streaming Route Handler).
 - **Providers & failover:** the request names a model; the handler builds an **ordered provider list** and tries them in turn. If the model id starts with `gemini`, order is Gemini → Groq; otherwise Groq → Gemini. Each provider supports **multiple API keys** (read from env, e.g. `GOOGLE_API_KEYS`, `GROQ_API_KEYS`) for key rotation. This gives resilience to a single provider/key outage or rate limit.
 - **Model routing:** Gemini calls `generativelanguage.googleapis.com/.../:streamGenerateContent`, choosing a model id from the requested tier (`...pro` → a `gemini-3` preview with a thinking config, else `gemini-2.5-flash-lite`). Groq calls the OpenAI-compatible `api.groq.com/openai/v1/chat/completions` with an open-weights model.
 - **Streaming:** responses are streamed back to the client; the handler tracks the active provider so a mid-stream fallback is handled coherently.
-- **Context injection:** when context is requested, the handler fetches the user's **watchlist** (`getWatchlistItems`) and **recent news** in parallel and prepends a **system message** containing that data (watchlist symbols/prices, headlines). This makes answers specific to the user's holdings rather than generic. The system message is placed first to keep context anchored.
-- **Message shaping:** provider-specific transforms (Gemini `role: 'user' | 'model'` with `parts`; Groq OpenAI-style `role/content`).
+- **Auth:** a `getSessionUserId()` gate returning **401**, before the body is even parsed. `proxy.ts` excludes `/api` and nothing else checked, so an unauthenticated POST previously reached the providers and spent a key. The page is separately gated; this closes direct requests and the stale-cookie case.
+- **Context injection:** when context is requested, the handler fetches the user's **paper portfolio**, **watchlist** (`getWatchlistItems`) and **recent news** in parallel and prepends a **system message** containing that data. The system message is placed first to keep context anchored, and each source is caught independently so a news outage costs the answer its headlines rather than its portfolio.
+- **The portfolio block is read-only by construction.** It reads `PaperAccountModel` + `PaperPositionModel` and values them with the pure `valuePortfolio`, and deliberately does *not* call `getPortfolio()` — that action fills resting orders and can liquidate positions, so routing it through here would mean asking a question could place a trade. Per-position **portfolio weight** is the field that matters: it is what turns "you hold Tesla" into "you already have 35% of your book in Tesla".
+- **Message shaping:** provider-specific transforms (Gemini `role: 'user' | 'model'` with `parts`; Groq OpenAI-style `role/content`). Note that the Gemini branch maps every non-user role to `'model'`, so the system message becomes a pseudo-model turn rather than a `systemInstruction` — anything added to the context block grows that turn, which is why it is kept compact.
 
 ---
 
@@ -258,7 +260,7 @@ Better Auth manages its own user/session collections through the MongoDB adapter
 Order ticket (client, in `PaperTradingProvider`) → `placeOrder` server action → resolves session → `order-engine.placeOrderForUser(userId, …)` → `pricing.getExecutionPrice` → pure `engine` computes fill/affordability/margin → Mongo writes (position/cash/trade) → returns a fresh `PortfolioSnapshot` → provider updates context optimistically + toasts.
 
 **Ask the AI Analyst about a holding**
-Chat UI → `POST /api/ai-analyst` → (optional) fetch watchlist + news in parallel → prepend system context → stream from Gemini, falling back to Groq on failure → tokens streamed to the client.
+Chat UI → `POST /api/ai-analyst` → **401 unless signed in** → (optional) fetch portfolio + watchlist + news in parallel → prepend system context → stream from Gemini, falling back to Groq on failure → tokens streamed to the client.
 
 **Resting limit order fills overnight**
 Inngest cron (every minute) → `processPaperOrders` → for each user with open orders, `evaluateUserOpenOrders` (same pure engine) → fills triggered orders, runs margin, samples equity → next portfolio load reflects it; a dedupe'd fill alert surfaces client-side.

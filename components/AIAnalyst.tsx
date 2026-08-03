@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
 import { getNews } from '@/lib/actions/finnhub.actions';
 import { Spinner } from '@/components/ui/spinner';
+import { toast } from 'sonner';
 import {
   TrendingUp, RefreshCw, Send, Newspaper, Eye,
   PanelRightOpen, PanelRightClose, X, Copy, Check,
@@ -205,7 +206,17 @@ const AIAnalyst = () => {
         includeContext: useContext,
       }),
     });
-    if (!response.ok) throw new Error('API error');
+    if (!response.ok) {
+      // The route is gated now, and a session can expire mid-conversation —
+      // changing your password elsewhere revokes this one. Without naming it,
+      // the catch below just deletes the message you typed and says nothing.
+      if (response.status === 401) {
+        toast.error('Your session has expired. Sign in again to keep chatting.');
+      } else {
+        toast.error('The analyst is unavailable right now. Please try again.');
+      }
+      throw new Error(`API error ${response.status}`);
+    }
 
     const assistantMsg: Message = {
       id: Date.now().toString(),

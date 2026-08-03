@@ -143,6 +143,13 @@ async function getOrCreateAccount(userId: string): Promise<PaperAccount> {
   return account;
 }
 
+/** The account document, created on first touch. Exposed for callers that need
+ *  to hand the same instance to several engine calls in one request. */
+export async function getAccountForUser(userId: string): Promise<PaperAccount> {
+  await connectToDatabase();
+  return getOrCreateAccount(userId);
+}
+
 async function loadPositionStates(userId: string): Promise<engine.PositionState[]> {
   const docs = await PaperPositionModel.find({ userId }).lean();
   return docs.map((d: any) => ({
@@ -225,20 +232,59 @@ async function executeFill(
   });
 }
 
-async function currentValuation(userId: string, account: PaperAccount) {
+/**
+ * Value an account, optionally against a price map supplied by the caller.
+ *
+ * The cron builds one map for the whole tick and threads it down. That is not
+ * only cheaper — it makes every account in a tick valued against the same
+ * prices, where re-fetching per account (and, inside the liquidation loop
+ * below, per iteration) meant an account could be valued against a market that
+ * moved underneath it mid-decision.
+ */
+async function currentValuation(userId: string, account: PaperAccount, prices?: Record<string, number>) {
   const positions = await loadPositionStates(userId);
-  const prices = await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })));
-  return engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
+  const resolved =
+    prices ?? (await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType }))));
+  return engine.valuePortfolio(account.cash, account.startingCash, positions, resolved);
+}
+
+export interface MarginCallOptions {
+  /** Prices for the whole tick. Omitted → fetched per call, as before. */
+  prices?: Record<string, number>;
+  /**
+   * Decide and log, but write nothing.
+   *
+   * The cron uses this for its first deploy. Until now `runMarginCall` was
+   * unreachable for anyone without a resting order, so accounts have been
+   * sitting over maintenance — possibly for weeks — with nothing enforcing it.
+   * Turning enforcement on and liquidating them in the same breath would fire a
+   * burst of forced sales with no warning, so the first release counts them
+   * instead.
+   */
+  dryRun?: boolean;
 }
 
 // ── Margin-call liquidation ──────────────────────────────────────────────────
-export async function runMarginCall(userId: string, account: PaperAccount): Promise<void> {
-  let liquidated = false;
+export async function runMarginCall(
+  userId: string,
+  account: PaperAccount,
+  options: MarginCallOptions = {},
+): Promise<{ liquidated: number }> {
+  let liquidated = 0;
 
   for (let guard = 0; guard < 50; guard++) {
-    const val = await currentValuation(userId, account);
+    const val = await currentValuation(userId, account, options.prices);
     if (!val.marginCall || val.positions.length === 0) break;
-    liquidated = true;
+
+    if (options.dryRun) {
+      console.warn(
+        `[margin-call:dry-run] ${userId} equity ${val.equity} < maintenance ${val.maintenanceRequirement} ` +
+          `on ${val.positions.length} position(s) — would liquidate`,
+      );
+      return { liquidated: 0 };
+    }
+
+    liquidated += 1;
 
     // Liquidate the largest unrealized loser first.
     const worst = [...val.positions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
@@ -266,17 +312,33 @@ export async function runMarginCall(userId: string, account: PaperAccount): Prom
 
   // A forced sale is the most consequential thing that can happen to an
   // account. It belongs on the curve even if the last sample was seconds ago.
-  if (liquidated) await recordEquitySnapshot(userId, { force: true });
+  if (liquidated > 0) await recordEquitySnapshot(userId, { force: true, prices: options.prices });
+
+  return { liquidated };
 }
 
 // ── Evaluate resting limit/stop orders ───────────────────────────────────────
-export async function evaluateUserOpenOrders(userId: string, account?: PaperAccount): Promise<void> {
+/**
+ * Fill or expire this user's resting orders.
+ *
+ * No longer runs the margin call. It used to, as its last line, behind an early
+ * return for "no open orders" — so an account with positions and no resting
+ * order was never checked at all, and could sit under maintenance indefinitely
+ * while the UI showed a margin-call banner and nothing happened. Margin is now
+ * the caller's responsibility, unconditionally.
+ */
+export async function evaluateUserOpenOrders(
+  userId: string,
+  account?: PaperAccount,
+  tickPrices?: Record<string, number>,
+): Promise<void> {
   await connectToDatabase();
   const acct = account ?? (await getOrCreateAccount(userId));
   const open = await PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: 1 });
   if (open.length === 0) return;
 
-  const prices = await getPricesForSymbols(open.map((o) => ({ symbol: o.symbol, assetType: o.assetType })));
+  const prices =
+    tickPrices ?? (await getPricesForSymbols(open.map((o) => ({ symbol: o.symbol, assetType: o.assetType }))));
   const startOfTodayUTC = new Date();
   startOfTodayUTC.setUTCHours(0, 0, 0, 0);
   let filled = false;
@@ -294,7 +356,7 @@ export async function evaluateUserOpenOrders(userId: string, account?: PaperAcco
     if (price == null) continue;
     if (!engine.shouldFill(order.type, order.side, price, order.limitPrice, order.stopPrice)) continue;
 
-    const val = await currentValuation(userId, acct);
+    const val = await currentValuation(userId, acct, tickPrices);
     const existing = val.positions.find((p) => p.symbol === order.symbol)?.quantity ?? 0;
     const fillPrice = engine.computeFillPrice(order.side, order.type, price, order.limitPrice, order.stopPrice);
     const afford = engine.canAfford(order.side, order.quantity, fillPrice, val.buyingPower, existing);
@@ -317,9 +379,7 @@ export async function evaluateUserOpenOrders(userId: string, account?: PaperAcco
 
   // A resting order filling is the one event a user was not watching for, so the
   // curve should show exactly where it landed.
-  if (filled) await recordEquitySnapshot(userId, { force: true });
-
-  await runMarginCall(userId, acct);
+  if (filled) await recordEquitySnapshot(userId, { force: true, prices: tickPrices });
 }
 
 // ── Public operations (called by server actions / inngest) ───────────────────
@@ -370,6 +430,11 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
 
   // A limit order may already be marketable — try to fill immediately.
   await evaluateUserOpenOrders(userId, account);
+  // Explicit, because `evaluateUserOpenOrders` no longer does it. If that call
+  // filled something, the resulting exposure has to be checked here or a
+  // marketable limit order becomes a way to open a position past maintenance
+  // and have nobody notice.
+  await runMarginCall(userId, account);
   return { ok: true };
 }
 
@@ -528,19 +593,84 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
  */
 export async function recordEquitySnapshot(
   userId: string,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; prices?: Record<string, number> } = {},
 ): Promise<void> {
   await connectToDatabase();
   const account = await getOrCreateAccount(userId);
   const positions = await loadPositionStates(userId);
-  const prices = await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })));
+  const prices =
+    options.prices ??
+    (await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType }))));
   const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
   await recordEquityPoint(userId, val.equity, account.cash, { force: options.force });
 }
 
-/** Used by the Inngest cron: every account that currently has resting orders. */
-export async function userIdsWithOpenOrders(): Promise<string[]> {
+/**
+ * Everything the per-minute tick needs to know before it starts.
+ *
+ * The population is every user with a position *or* a resting order — the set
+ * whose equity can move, whose orders can fill, or who can be margin-called.
+ * Not every account: `/trade` creates one for every visitor, and an account
+ * holding nothing has equity equal to its cash and cannot change between ticks,
+ * so sampling it every minute is pure waste.
+ *
+ * This replaces `userIdsWithOpenOrders`, which enumerated resting orders only.
+ * That was the root of the margin bug: a leveraged buy-and-hold account has no
+ * resting orders, so the cron never saw it, never checked its maintenance
+ * margin and never sampled its equity.
+ */
+export async function loadActiveTickState(): Promise<{
+  userIds: string[];
+  symbols: { symbol: string; assetType: engine.AssetType }[];
+}> {
   await connectToDatabase();
-  const ids = await PaperOrderModel.distinct('userId', { status: 'open' });
-  return ids.map((x) => String(x));
+
+  const [positions, openOrders] = await Promise.all([
+    PaperPositionModel.find().select('userId symbol assetType').lean(),
+    PaperOrderModel.find({ status: 'open' }).select('userId symbol assetType').lean(),
+  ]);
+
+  const userIds = new Set<string>();
+  const symbols = new Map<string, { symbol: string; assetType: engine.AssetType }>();
+
+  for (const row of [...(positions as any[]), ...(openOrders as any[])]) {
+    userIds.add(String(row.userId));
+    const symbol = String(row.symbol);
+    if (!symbols.has(symbol)) symbols.set(symbol, { symbol, assetType: row.assetType });
+  }
+
+  return { userIds: [...userIds], symbols: [...symbols.values()] };
+}
+
+/**
+ * Process one chunk of accounts against a tick's price map.
+ *
+ * Each account is isolated: one that throws — a corrupt position, an upstream
+ * hiccup — must not take the rest of the chunk with it, because the next thing
+ * in the chunk might be a margin call that matters.
+ */
+export async function sweepAccounts(
+  userIds: string[],
+  prices: Record<string, number>,
+  options: { dryRun?: boolean } = {},
+): Promise<{ swept: number; liquidated: number; errors: number }> {
+  await connectToDatabase();
+
+  let liquidated = 0;
+  let errors = 0;
+
+  for (const userId of userIds) {
+    try {
+      const account = await getOrCreateAccount(userId);
+      await evaluateUserOpenOrders(userId, account, prices);
+      const margin = await runMarginCall(userId, account, { prices, dryRun: options.dryRun });
+      liquidated += margin.liquidated;
+      await recordEquitySnapshot(userId, { prices });
+    } catch (error) {
+      errors += 1;
+      console.error(`[paper-trading] sweep failed for ${userId}`, error);
+    }
+  }
+
+  return { swept: userIds.length, liquidated, errors };
 }

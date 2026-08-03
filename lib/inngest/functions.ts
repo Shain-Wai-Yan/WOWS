@@ -6,25 +6,85 @@ import { evaluateActiveAlerts, markAlertNotified } from "@/lib/alerts/alert-engi
 import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
 import { getFormattedTodayDate } from "@/lib/utils";
-import { evaluateUserOpenOrders, userIdsWithOpenOrders, recordEquitySnapshot } from "@/lib/paper-trading/order-engine";
+import { loadActiveTickState, sweepAccounts, pruneIntradayEquityPoints } from "@/lib/paper-trading/order-engine";
+import { getPricesForSymbols } from "@/lib/paper-trading/pricing";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
-// Background fill engine: every minute, evaluate resting limit/stop orders and
-// run margin-call liquidation for every account that has open orders.
+/** Accounts per Inngest step. Bounds one step's runtime on a serverless host. */
+const SWEEP_CHUNK_SIZE = 25;
+
+/**
+ * Margin liquidation writes only when this is explicitly enabled.
+ *
+ * `runMarginCall` has been unreachable from the cron for its whole life — it sat
+ * behind an early return for "no resting orders" — so accounts have been sitting
+ * over maintenance with nothing enforcing it. Enabling enforcement and
+ * liquidating them in the same release would fire a burst of forced sales on
+ * accounts that have been in breach for weeks, with no warning.
+ *
+ * So the first deploy runs with this unset: the sweep decides, logs what it
+ * would sell, and writes nothing. Read the count, then set
+ * `PAPER_MARGIN_LIQUIDATION=enabled`.
+ *
+ * This gates the cron only. Liquidation on the order-placement path is
+ * unchanged — that user is present and acting, and it has always worked.
+ */
+const liquidationEnabled = () => process.env.PAPER_MARGIN_LIQUIDATION === 'enabled';
+
+/**
+ * Every minute: fill resting orders, enforce maintenance margin, sample equity.
+ *
+ * The population is every account with a position or a resting order, not just
+ * those with resting orders — see `loadActiveTickState` for why that
+ * distinction was a bug rather than an optimisation.
+ *
+ * Prices are fetched once for the whole tick and threaded into every account.
+ * That is what makes widening the population affordable: cost now scales with
+ * the number of distinct symbols anyone holds, not with the number of accounts.
+ * It also means every account in a tick is valued against the same prices, and
+ * that a retried step reuses the memoized map rather than re-pricing against a
+ * market that has moved.
+ */
 export const processPaperOrders = inngest.createFunction(
-    { id: 'process-paper-orders' },
+    {
+        id: 'process-paper-orders',
+        // Liquidation is read-then-write with no claim on the position, unlike
+        // the alert sweep's conditional update. Two overlapping runs could sell
+        // the same position twice. This is the cheap mitigation; a conditional
+        // update on the position document is the real fix.
+        // TODO: claim positions with a conditional update, then lift this.
+        concurrency: { limit: 1 },
+    },
     { cron: '* * * * *' },
     async ({ step }) => {
-        const userIds = await step.run('load-users-with-open-orders', () => userIdsWithOpenOrders());
-        for (const userId of userIds) {
-            await step.run(`evaluate-orders-${userId}`, async () => {
-                await evaluateUserOpenOrders(userId);
-                await recordEquitySnapshot(userId);
-                return { userId };
-            });
+        const tick = await step.run('load-tick-state', async () => {
+            const { userIds, symbols } = await loadActiveTickState();
+            return {
+                userIds,
+                symbolCount: symbols.length,
+                prices: symbols.length > 0 ? await getPricesForSymbols(symbols) : {},
+            };
+        });
+
+        if (tick.userIds.length === 0) return { swept: 0, symbols: 0 };
+
+        const dryRun = !liquidationEnabled();
+        let liquidated = 0;
+        let errors = 0;
+
+        for (let i = 0; i < tick.userIds.length; i += SWEEP_CHUNK_SIZE) {
+            const chunk = tick.userIds.slice(i, i + SWEEP_CHUNK_SIZE);
+            const result = await step.run(`sweep-${i / SWEEP_CHUNK_SIZE}`, () =>
+                sweepAccounts(chunk, tick.prices, { dryRun }),
+            );
+            liquidated += result.liquidated;
+            errors += result.errors;
         }
-        return { evaluated: userIds.length };
+
+        const pruned = await step.run('prune-intraday-equity', () => pruneIntradayEquityPoints());
+
+        return { swept: tick.userIds.length, symbols: tick.symbolCount, liquidated, errors, pruned, dryRun };
     }
 );
 

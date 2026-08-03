@@ -418,8 +418,15 @@ export function computeDrawdown(points: EquityPoint[]): DrawdownResult {
   };
 }
 
-/** Minimum gap between two stored samples. */
-export const EQUITY_MIN_INTERVAL_MS = 60_000;
+/**
+ * Minimum gap between two stored samples.
+ *
+ * Deliberately under a minute rather than exactly one. The cron samples on a
+ * 60s cron, and a 60s floor would make every tick a coin flip on whether it
+ * landed a millisecond early — halving the sample rate at random. The floor is
+ * here to stop bursts from page loads and fills, not to fight the sampler.
+ */
+export const EQUITY_MIN_INTERVAL_MS = 50_000;
 /** How long a flat account may go unsampled before one is stored anyway. */
 export const EQUITY_HEARTBEAT_MS = 15 * 60_000;
 /** Equity moves smaller than this are not worth a row. */

@@ -167,6 +167,11 @@ GEMINI_API_KEY=
 #NODEMAILER
 NODEMAILER_EMAIL=
 NODEMAILER_PASSWORD=
+
+# LIVE TICKS (optional)
+# URL of the stream worker in services/stream-worker. Leave unset and the charts
+# run on their 60-second poll exactly as before — the live feed is purely additive.
+NEXT_PUBLIC_STREAM_URL=
 ```
 
 Replace the placeholder values with your real credentials. You can get these by signing up at: [**MongoDB**](https://www.mongodb.com/products/platform/atlas-database), [**Gemini**](https://aistudio.google.com/prompts/new_chat?utm_source=chatgpt.com), [**Inngest**](https://jsm.dev/stocks-inggest), [**Finnhub**](https://finnhub.io).

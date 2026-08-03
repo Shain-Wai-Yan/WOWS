@@ -1,0 +1,99 @@
+# WOWS Stream Worker
+
+Fans live trade ticks out to the charts over SSE. Optional: with
+`NEXT_PUBLIC_STREAM_URL` unset the app never contacts it and every chart runs on
+the 60-second poll it always used.
+
+## Why this exists as a separate service
+
+Finnhub's free tier allows **one WebSocket connection per API key**. This is not
+documented; it was measured. Opening a second connection on the same key
+silently closes the first:
+
+```
+AAPL   0 ticks   open@1118ms | close(1006)@4077ms   ← killed when NVDA connected
+NVDA   0 ticks   open@1073ms | close(1006)@4105ms   ← killed when MSFT connected
+MSFT  58 ticks   open@1144ms                        ← last one wins
+```
+
+So browsers cannot connect to Finnhub directly — the second visitor would
+disconnect the first. One process holds the sockets and re-broadcasts. It cannot
+live on Vercel, whose serverless functions cannot hold a connection open.
+
+## What the data is, and is not
+
+The free feed is a **single venue**. Measured against the consolidated tape over
+the same 120-second window:
+
+| symbol | streamed volume | consolidated | share |
+|---|---|---|---|
+| AAPL | 11,474 | 183,122 | 6.27% |
+| NVDA | 10,297 | 442,369 | 2.33% |
+| TSLA | 8,641 | 203,203 | 4.25% |
+
+Prices agree with consolidated data to within **0.03%**, so the price is worth
+streaming. Volume is wrong by 15-40x and is **never** used — `lib/live-bar.ts`
+carries the polled volume through untouched, and Yahoo remains the source of
+truth for all OHLCV. Coverage is also uneven: over 60s, AAPL 112 ticks, QQQ 39,
+KO 11, SPY 2, IWM and VOO none at all.
+
+## Capacity
+
+- **50 symbols per key.** Three keys is 150 equity slots.
+- Symbols are hashed to a shard so a ticker always lands on the same connection
+  and two viewers share one subscription.
+- Crypto goes to Binance's public WebSocket instead — no key, no connection
+  limit, and it costs zero Finnhub slots.
+- Beyond capacity the worker cleanly reports the symbol as rejected and that
+  chart stays on its poll.
+
+## Run it
+
+```bash
+FINNHUB_STREAM_KEYS=key1,key2,key3 npm start
+```
+
+| Variable | Meaning |
+|---|---|
+| `FINNHUB_STREAM_KEYS` | Comma-separated. The key count *is* the shard count. Works with one. |
+| `ALLOWED_ORIGINS` | Comma-separated CORS allowlist. Empty means any — fine for an unauthenticated public-market-data feed. |
+| `PORT` | Default 8787. |
+
+Then point the app at it: `NEXT_PUBLIC_STREAM_URL=https://<host>`.
+
+## Endpoints
+
+```
+GET /stream?symbols=AAPL,BTCUSDT     text/event-stream
+GET /health                          JSON: connections, symbol counts, free slots
+```
+
+`/stream` opens with a `ready` event naming which symbols were `accepted`,
+`rejected` (no capacity) and `unsupported` (no free feed exists), so the client
+can label the chart honestly instead of waiting for ticks that are not coming.
+
+Ticks are coalesced to one frame per symbol per 250ms. BTCUSDT alone arrives at
+~13 trades/second and a chart cannot render that; the coalescing cuts it to ~4/s
+with no visible difference.
+
+## Deploy
+
+**Northflank free sandbox** is the recommended target: its free tier is
+*always-on*, so there is no cold start.
+
+**Render free tier** also works but spins down after 15 minutes idle with a
+30-60s cold start. SSE traffic resets the idle timer, so it stays warm while
+anyone is on the site; the first visitor after a quiet spell gets poll-only
+charts for that first minute.
+
+```bash
+# Build context is the REPO ROOT — the worker shares lib/stream/ with the browser
+docker build -f services/stream-worker/Dockerfile -t wows-stream-worker .
+```
+
+## Note on multiple keys
+
+Running several free keys to raise the symbol ceiling may conflict with
+Finnhub's terms; their policy on multiple free accounts could not be verified.
+The key count is environment-driven, so dropping to a single key — or one paid
+key — is a config change, not a code change.

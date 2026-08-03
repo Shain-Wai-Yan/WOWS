@@ -5,6 +5,7 @@ import { UDFDatafeed } from "@/lib/udf-datafeed";
 import { loadChartingLibrary } from "@/lib/charting-library-loader";
 import { ChartError } from "@/components/ChartSkeleton";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
+import useLiveStreamStatus from "@/hooks/useLiveStreamStatus";
 import { chartingLibraryOverrides } from "@/lib/widget-theme";
 import { chartMetrics } from "@/lib/chart-metrics";
 
@@ -44,6 +45,7 @@ const AdvancedChart = () => {
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const theme = useResolvedTheme();
+  const streaming = useLiveStreamStatus();
 
   // Create the widget once; subsequent control changes update it in place.
   useEffect(() => {
@@ -189,9 +191,27 @@ const AdvancedChart = () => {
 
           {/* Left — Title + Live Badge */}
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            <div className="flex items-center gap-2">
-              <span className="live-indicator" aria-label="Live" />
-              <span className="text-[10px] font-semibold uppercase tracking-widest text-emerald-400">Live</span>
+            {/* Reflects the actual feed rather than asserting "Live" unconditionally.
+                The distinction is real: streaming ticks move the price within a
+                second, while the 60s poll is what supplies volume in both states —
+                so the tooltip says so rather than implying the whole bar is live. */}
+            <div
+              className="flex items-center gap-2"
+              title={streaming
+                ? 'Real-time price from a single venue. Volume and OHLC reconcile to consolidated data every 60s.'
+                : 'Prices refresh every 60 seconds.'}
+            >
+              <span
+                className={streaming ? 'live-indicator' : 'live-indicator live-indicator-idle'}
+                aria-hidden="true"
+              />
+              <span
+                className={`text-[10px] font-semibold uppercase tracking-widest ${
+                  streaming ? 'text-emerald-400' : 'text-gray-500'
+                }`}
+              >
+                {streaming ? 'Live' : 'Delayed'}
+              </span>
             </div>
             <div className="h-4 w-px bg-tint-strong" />
             <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">

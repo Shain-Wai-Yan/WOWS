@@ -1,0 +1,148 @@
+/**
+ * Folds a live trade tick into the bar the chart is currently drawing.
+ *
+ * Pure, and kept out of the datafeed for the same reason lib/poll-schedule.ts
+ * is kept out of its hook: this is the part that has to be right, and it is far
+ * easier to prove against a table of cases than through a running chart.
+ *
+ * Two rules here are not stylistic — they are the difference between a live
+ * chart and a wrong one:
+ *
+ *  1. **Volume is never written.** The free feed carries a single venue: measured
+ *     against the consolidated tape it is 2-6% of real volume (AAPL 6.27%,
+ *     NVDA 2.33%, TSLA 4.25%). Prices agree to within 0.03%, so the price is
+ *     worth streaming and the volume is worth nothing. Volume stays whatever the
+ *     60s poll last reported.
+ *  2. **New bars are only opened on resolutions that align to the UTC grid.**
+ *     See `opensNewBars`.
+ */
+
+export interface LiveBar {
+  /** Bar open time, epoch ms — the identity the charting library keys on. */
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface Tick {
+  price: number;
+  /** Trade time, epoch ms. */
+  timeMs: number;
+}
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 3600_000;
+
+/**
+ * Whether this resolution's bar boundaries fall on UTC multiples, and so can be
+ * computed without knowing the exchange session or its timezone.
+ *
+ * The US session opens at 9:30 ET, so a boundary only lands on the open when the
+ * bar length divides 30 minutes. 1/5/15/30m qualify; 60m does not — hourly bars
+ * run 9:30, 10:30, ... which is not a UTC hour boundary, and flooring to one
+ * would invent bars half an hour out of step with every bar the poll delivers.
+ *
+ * For everything else — 60m and up, and D/W/M, where the boundary additionally
+ * depends on the exchange calendar — ticks still update the bar the poll has
+ * already opened. They just never open one. That keeps the live price correct on
+ * a daily chart, which is what a viewer actually wants, without this module
+ * needing a session calendar it has no way to be sure of.
+ */
+export function opensNewBars(resolution: string): boolean {
+  // Digits only, deliberately. `parseInt` reads '1D' as 1, which would file a
+  // daily chart under the one-minute grid and open a fresh "daily" candle every
+  // sixty seconds. UDF spells intraday resolutions as bare minute counts, so
+  // anything carrying a suffix is by definition not one.
+  if (!/^\d+$/.test(resolution)) return false;
+  const minutes = parseInt(resolution, 10);
+  return minutes > 0 && minutes <= 30 && 30 % minutes === 0;
+}
+
+/**
+ * Start of the bar containing `timeMs`, or null when this resolution's
+ * boundaries cannot be derived from the clock alone (see `opensNewBars`).
+ */
+export function barStartMs(resolution: string, timeMs: number): number | null {
+  if (!opensNewBars(resolution)) return null;
+  const periodMs = parseInt(resolution, 10) * MINUTE_MS;
+  return Math.floor(timeMs / periodMs) * periodMs;
+}
+
+/**
+ * How far past a bar's open a tick may still belong to it.
+ *
+ * Only used on the resolutions that cannot compute their own boundaries: it
+ * stops a tick from a later session being folded into a stale bar — the case
+ * being guarded is a daily chart left open across a session boundary, where the
+ * poll has not yet opened tomorrow's bar and every incoming tick would otherwise
+ * keep extending yesterday's.
+ */
+function maxTickAgeMs(resolution: string): number {
+  const upper = resolution.toUpperCase();
+  if (upper === 'M' || upper === '1M') return 31 * DAY_MS;
+  if (upper === 'W' || upper === '1W') return 7 * DAY_MS;
+  if (upper === 'D' || upper === '1D') return DAY_MS;
+
+  const minutes = parseInt(resolution, 10);
+  if (Number.isFinite(minutes) && minutes > 0) return minutes * MINUTE_MS;
+  return DAY_MS;
+}
+
+/** Applies a price to a bar without touching its volume. */
+function withPrice(bar: LiveBar, price: number): LiveBar {
+  return {
+    time: bar.time,
+    open: bar.open,
+    high: Math.max(bar.high, price),
+    low: Math.min(bar.low, price),
+    close: price,
+    // Never from the stream — see the module comment.
+    volume: bar.volume,
+  };
+}
+
+/**
+ * The bar to emit for `tick`, or null when the tick should be dropped.
+ *
+ * Null is returned — rather than the unchanged bar — whenever there is nothing
+ * to draw, so the caller can skip the emit entirely instead of pushing a
+ * duplicate through the charting library on every trade.
+ *
+ * @param lastBar The most recent bar handed to the chart, or null if the poll
+ *   has not seeded one yet. Ticks before the first poll are dropped: without a
+ *   bar to fold into there is no `open` and no volume, and inventing them would
+ *   put a fabricated candle on the chart.
+ */
+export function foldTick(lastBar: LiveBar | null, tick: Tick, resolution: string): LiveBar | null {
+  if (!lastBar) return null;
+  if (!Number.isFinite(tick.price) || tick.price <= 0) return null;
+  if (!Number.isFinite(tick.timeMs)) return null;
+
+  const start = barStartMs(resolution, tick.timeMs);
+
+  if (start === null) {
+    // Update-only resolution: fold into the open bar, never past its plausible span.
+    if (tick.timeMs < lastBar.time) return null;
+    if (tick.timeMs - lastBar.time > maxTickAgeMs(resolution)) return null;
+    return withPrice(lastBar, tick.price);
+  }
+
+  if (start === lastBar.time) return withPrice(lastBar, tick.price);
+
+  // Stale — a late or out-of-order trade for a bar the chart has moved past.
+  if (start < lastBar.time) return null;
+
+  // A new bar opened. Volume starts at zero and the next poll supplies the real
+  // figure; a zero is honest here, whereas the stream's own volume would not be.
+  return {
+    time: start,
+    open: tick.price,
+    high: tick.price,
+    low: tick.price,
+    close: tick.price,
+    volume: 0,
+  };
+}

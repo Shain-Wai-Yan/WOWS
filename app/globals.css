@@ -1048,6 +1048,15 @@ iframe[src*="tradingview"] {
   animation: pulse 2s infinite cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Polled, not streaming. A grey dot with no pulse: the animation reads as
+   "data is arriving", so it should only run when data actually is. */
+.live-indicator-idle {
+  background-color: var(--muted-fill, #6b7280);
+}
+.live-indicator-idle::after {
+  display: none;
+}
+
 @keyframes pulse {
   0% { transform: scale(0.5); opacity: 1; }
   100% { transform: scale(1.5); opacity: 0; }

@@ -17,6 +17,8 @@
 
 import { chartMetrics, readCacheOutcome } from './chart-metrics.ts';
 import { DATAFEED_CONFIG } from './datafeed-config.ts';
+import { foldTick, type LiveBar } from './live-bar.ts';
+import { liveTicks, type LiveTick } from './live-ticks.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
@@ -80,12 +82,22 @@ interface Subscription {
   lookback: number;
   /** Time (ms) of the most recent bar handed to the listener. */
   lastBarTime: number | null;
+  /**
+   * The most recent bar itself, which a live tick folds into.
+   *
+   * Kept beside `lastBarTime` rather than derived from the series cache: realtime
+   * bars never enter that cache, so it is the only place the forming bar's open,
+   * high, low and — crucially — its polled volume survive between ticks.
+   */
+  lastBar: LiveBar | null;
   lastPollAt: number;
   lastResetAt: number;
   listener: (bar: any) => void;
   onResetCacheNeeded?: () => void;
   controller: AbortController | null;
   interval: ReturnType<typeof setInterval>;
+  /** Detaches this subscription from the shared live-tick source. */
+  releaseLive: () => void;
 }
 
 export class UDFDatafeed {
@@ -754,7 +766,41 @@ export class UDFDatafeed {
     const key = this.seriesKey(sub.apiSymbol, sub.resolution);
     const tip = this.realtimeTip.get(key) ?? -Infinity;
     if (bar.time > tip) this.realtimeTip.set(key, bar.time);
+    // Retained so the next live tick has something to fold into. Every path that
+    // reaches the chart goes through here, so this cannot fall behind what the
+    // chart holds — which is the same reason `realtimeTip` lives here.
+    sub.lastBar = bar as LiveBar;
     sub.listener(bar);
+  }
+
+  /**
+   * Folds one live trade into the forming bar.
+   *
+   * The poll remains the authority: it supplies the open, the volume and every
+   * closed bar, and overwrites whatever the ticks did on its next cycle. Ticks
+   * only move the right-hand edge between polls, which is the part a viewer
+   * reads as "live". `foldTick` never writes volume — the free feed carries a
+   * single venue worth a few percent of real volume, so its own figure would be
+   * wrong by more than an order of magnitude.
+   */
+  private handleTick(uid: string, tick: LiveTick) {
+    const sub = this.subscriptions.get(uid);
+    if (!sub || this.destroyed) return;
+
+    // Same policy as the poll: do no work for a chart nobody is looking at. The
+    // next poll on refocus reconciles the bar, so nothing is lost by skipping.
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    const folded = foldTick(sub.lastBar, { price: tick.price, timeMs: tick.timeMs }, sub.resolution);
+    if (!folded) return;
+
+    // Keep the poll's bookkeeping in step: if a tick opened a new bar, the next
+    // pulse must see that as the last reported bar rather than re-flushing from
+    // the previous one.
+    if (sub.lastBarTime === null || folded.time >= sub.lastBarTime) {
+      sub.lastBarTime = folded.time;
+    }
+    this.emit(sub, folded);
   }
 
   private handlePulse(uid: string, bars: any[]) {
@@ -790,6 +836,9 @@ export class UDFDatafeed {
         sub.lastResetAt = now;
         this.evictHistoryFor(sub.apiSymbol, sub.resolution);
         sub.lastBarTime = null;   // re-seed from the refetched history
+        // Dropped for the same reason: folding a live tick into a bar the chart
+        // has just been told to forget would re-introduce it.
+        sub.lastBar = null;
         // The library drops its own bars on a reset, so the high-water mark it
         // was guarding against no longer exists.
         this.realtimeTip.delete(this.seriesKey(sub.apiSymbol, sub.resolution));
@@ -880,20 +929,34 @@ export class UDFDatafeed {
     if (this.destroyed || this.subscriptions.has(subscriberUID)) return;
 
     const interval = setInterval(() => this.pollSubscription(subscriberUID), POLL_INTERVAL_MS);
+    const apiSymbol = symbolInfo.ticker || symbolInfo.name;
 
     this.subscriptions.set(subscriberUID, {
       symbolInfo,
       resolution,
-      apiSymbol: symbolInfo.ticker || symbolInfo.name,
+      apiSymbol,
       lookback: this.lookbackSeconds(resolution),
       lastBarTime: null,
+      lastBar: null,
       lastPollAt: 0,
       lastResetAt: 0,
       listener: onRealtimeCallback,
       onResetCacheNeeded: onResetCacheNeededCallback,
       controller: null,
       interval,
+      // Assigned below: `subscribe` can call back synchronously, and the handler
+      // looks the subscription up by uid, so the entry must exist first.
+      releaseLive: () => {},
     });
+
+    // Shared across every chart on the page — see lib/live-ticks.ts. Returns a
+    // no-op when the stream is not configured or the symbol has no live feed,
+    // in which case this subscription is served by the poll alone, exactly as
+    // it was before the stream existed.
+    const release = liveTicks.subscribe(apiSymbol, (tick) => this.handleTick(subscriberUID, tick));
+    const sub = this.subscriptions.get(subscriberUID);
+    if (sub) sub.releaseLive = release;
+    else release(); // torn down mid-call; don't leak the subscription
 
     this.ensureVisibilityListener();
   };
@@ -905,6 +968,9 @@ export class UDFDatafeed {
     // Delete before aborting so a late `.then` sees the identity check fail.
     this.subscriptions.delete(subscriberUID);
     sub.controller?.abort();
+    // Refcounted: the shared source only drops the symbol upstream once every
+    // chart watching it has gone.
+    sub.releaseLive();
     if (this.subscriptions.size === 0) this.teardownVisibilityListener();
   };
 

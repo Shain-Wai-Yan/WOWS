@@ -1,0 +1,13 @@
+{
+  "name": "wows-stream-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fans live Finnhub/Binance trade ticks out to WOWS charts over SSE.",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts"
+  }
+}

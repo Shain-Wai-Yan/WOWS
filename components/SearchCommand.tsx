@@ -10,24 +10,8 @@ import { useDebounce } from "@/hooks/useDebounce";
 import { useRecentSearches, type RecentSearch } from "@/hooks/useRecentSearches";
 import { Skeleton } from "@/components/ui/skeleton";
 import WatchlistButton from "@/components/WatchlistButton";
-
-// TradingView exchange -> Yahoo suffix, used to build the navigation symbol.
-const TV_TO_YAHOO_SUFFIX: Record<string, string> = {
-  EURONEXT: '.PA', XETRA: '.DE', FWB: '.F', LSE: '.L', VIE: '.VI', HKEX: '.HK',
-  TSE: '.T', TSX: '.TO', TSXV: '.V', BOVESPA: '.SA', BMV: '.MX', SGX: '.SI',
-  SSE: '.SS', SZSE: '.SZ', IDX: '.JK', KRX: '.KS', TWSE: '.TW', TASE: '.TA',
-  STO: '.ST', NSE: '.NS', BSE: '.BO', ATHEN: '.EL', BURSA: '.KL', SET: '.BK',
-  SIX: '.SW', MALTA: '.MT', BYMA: '.BA', BVCR: '.CR', ISE: '.IS', CPH: '.CO',
-  HEL: '.HE', ICE: '.IC', BVCV: '.PR', MVB: '.UR', ASX: '.AX',
-};
-
-const US_EXCHANGES = ['NASDAQ', 'NYSE', 'ARCA', 'AMEX', 'BATS', 'OTC'];
-
-function toNavigationSymbol(stock: StockWithWatchlistStatus): string {
-  if (US_EXCHANGES.includes(stock.exchange)) return stock.symbol;
-  const suffix = TV_TO_YAHOO_SUFFIX[stock.exchange] || '';
-  return `${stock.symbol}${suffix}`;
-}
+import { toNavigationSymbol } from "@/lib/symbol-navigation";
+import { useRouter } from "next/navigation";
 
 function SkeletonRows() {
   return (
@@ -52,6 +36,7 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
   const [loading, setLoading] = useState(false)
   const [stocks, setStocks] = useState<StockWithWatchlistStatus[]>(initialStocks || []);
   const { recent, add: addRecent, clear: clearRecent } = useRecentSearches();
+  const router = useRouter();
 
   const isSearchMode = !!searchTerm.trim();
   const displayStocks = isSearchMode ? stocks : stocks.slice(0, 10);
@@ -94,6 +79,19 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
     setSearchTerm("");
     setStocks(initialStocks);
   }
+
+  /**
+   * Hands the current query to the full results page. Without this the palette
+   * is the only way in and `/search` exists purely for crawlers — which is how
+   * it ended up in the sitemap without ever being built.
+   */
+  const goToResultsPage = () => {
+    const query = searchTerm.trim();
+    setOpen(false);
+    setSearchTerm("");
+    setStocks(initialStocks);
+    router.push(query ? `/search?q=${encodeURIComponent(query)}` : "/search");
+  };
 
   return (
     <>
@@ -213,6 +211,23 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                   })}
                 </ul>
               )}
+
+              <div className="border-t border-hairline p-1.5">
+                <button
+                  type="button"
+                  onClick={goToResultsPage}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100"
+                >
+                  <SearchIcon className="h-4 w-4 shrink-0" />
+                  {isSearchMode ? (
+                    <span className="truncate">
+                      See all results for <span className="text-gray-100">{searchTerm.trim()}</span>
+                    </span>
+                  ) : (
+                    <span>Browse all stocks</span>
+                  )}
+                </button>
+              </div>
             </>
           )}
         </CommandList>

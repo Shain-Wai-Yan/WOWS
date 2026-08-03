@@ -4,6 +4,8 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { TrendingUp, TrendingDown, Star, ArrowUpDown, LineChart } from "lucide-react";
 import WatchlistButton from "@/components/WatchlistButton";
+import SymbolLogo from "@/components/SymbolLogo";
+import { displaySymbol } from "@/lib/symbol-logo";
 import type { StockWithData } from "@/types/watchlist.types";
 import { useWatchlist } from "@/components/WatchlistProvider";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
@@ -142,26 +144,16 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                       visible) they no longer cover the price and market cap. */}
                   <div className="flex items-center gap-3 p-3 sm:gap-4 sm:p-3.5">
 
-                    {/* Logo */}
-                    {/* Stays literal white in both themes — the logos are PNGs
-                        drawn for a white background. The ring gives the plate an
-                        edge in light mode, where white-on-white would vanish. */}
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-hairline sm:h-10 sm:w-10">
-                      <img
-                        src={`https://financialmodelingprep.com/image-stock/${stock.symbol}.png`}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        width={40}
-                        height={40}
-                        className="h-full w-full object-contain p-1"
-                      />
-                    </div>
+                    {/* Logo. Was a bare <img> against one CDN with no error
+                        handling, so a symbol it didn't carry showed a broken
+                        image — and any crypto pair showed one, since that CDN
+                        spells them without the dash. `SymbolLogo` handles both. */}
+                    <SymbolLogo symbol={stock.symbol} size="md" className="sm:h-10 sm:w-10" />
 
                     {/* Symbol + company */}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink sm:text-base">
-                        {stock.symbol}
+                        {displaySymbol(stock.symbol)}
                       </div>
                       {/* Was `hidden xs:block` with no `xs` breakpoint defined,
                           so the company name never rendered at any width. */}

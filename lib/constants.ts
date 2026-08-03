@@ -1,11 +1,69 @@
-export const NAV_ITEMS = [
-  { href: "/", label: "Dashboard" },
-  { href: "/crypto-dashboard", label: "Crypto Dashboard" },
-  { href: "/search", label: "Search" },
-  { href: "/trade", label: "Paper Trading" },
-  { href: "/ai-analyst", label: "AI Analyst" },
-  { href: "/blogs", label: "Blogs" },
-  // { href: '/watchlist', label: 'Watchlist' },
+/**
+ * Primary navigation.
+ *
+ * This is grouped rather than flat for a hard layout reason: six flat items
+ * already overflowed the header between 640px and 1024px, which is why the
+ * desktop bar is gated at `lg` (see `Header.tsx`). Adding the markets,
+ * calendar and compare pages to a flat list would have broken it outright, so
+ * related destinations collapse into dropdowns and the top level stays at four
+ * entries with short labels.
+ *
+ * Personal destinations (watchlist, alerts, settings) deliberately live in the
+ * account menu instead — see `ACCOUNT_NAV_ITEMS`. They are meaningless when
+ * signed out, and routing them through the account menu keeps the main bar the
+ * same width for every visitor.
+ */
+export type NavLeaf = {
+  href: string;
+  label: string;
+  /** Shown under the label in the desktop dropdown. Omit for the mobile-only sheet. */
+  description?: string;
+};
+
+export type NavEntry =
+  | { type: "link"; href: string; label: string }
+  /** The ⌘K palette, which `NavItems` swaps in for a real link. */
+  | { type: "search" }
+  | { type: "group"; label: string; items: NavLeaf[] };
+
+export const NAV_ITEMS: NavEntry[] = [
+  // `/dashboard`, not `/`. `/` serves the marketing page to signed-out
+  // visitors, so pointing the Dashboard item there meant the one control that
+  // says "show me the product" was the one that refused to — and it rendered
+  // as the active item while doing it. `/dashboard` is public and shows the
+  // real thing to everyone.
+  { type: "link", href: "/dashboard", label: "Dashboard" },
+  {
+    type: "group",
+    label: "Markets",
+    items: [
+      { href: "/markets", label: "Movers", description: "Gainers, losers and most active" },
+      { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },
+      { href: "/calendar", label: "Calendar", description: "Earnings and economic events" },
+      { href: "/compare", label: "Compare", description: "Put two or more symbols side by side" },
+    ],
+  },
+  { type: "link", href: "/trade", label: "Trade" },
+  {
+    type: "group",
+    label: "Research",
+    items: [
+      { href: "/ai-analyst", label: "AI Analyst", description: "Ask about your watchlist and the day's news" },
+      { href: "/blogs", label: "Blogs", description: "Long-form market writing" },
+    ],
+  },
+  { type: "search" },
+];
+
+/**
+ * Account-menu destinations, rendered by `UserDropdown` for signed-in users
+ * only. Kept here so the menu is data-driven and later pages just add a row.
+ */
+export const ACCOUNT_NAV_ITEMS: NavLeaf[] = [
+  { href: "/trade", label: "Paper trading" },
+  { href: "/watchlist", label: "My watchlist" },
+  { href: "/alerts", label: "Price alerts" },
+  { href: "/settings", label: "Settings" },
 ];
 
 // Sign-up form select options
@@ -30,14 +88,17 @@ export const PREFERRED_INDUSTRIES = [
   { value: "Consumer Goods", label: "Consumer Goods" },
 ];
 
-export const ALERT_TYPE_OPTIONS = [
-  { value: "upper", label: "Upper" },
-  { value: "lower", label: "Lower" },
-];
-
-export const CONDITION_OPTIONS = [
-  { value: "greater", label: "Greater than (>)" },
-  { value: "less", label: "Less than (<)" },
+/**
+ * Price-alert conditions.
+ *
+ * Replaces the old `ALERT_TYPE_OPTIONS` (upper/lower) and `CONDITION_OPTIONS`
+ * (greater/less), which encoded the same idea twice and were imported by
+ * nothing — the alerts feature was advertised but never built, and the two
+ * half-designs were the only trace of it.
+ */
+export const ALERT_CONDITION_OPTIONS = [
+  { value: "above", label: "Rises above" },
+  { value: "below", label: "Falls below" },
 ];
 
 // TradingView Widgets
@@ -145,6 +206,36 @@ export const TOP_STORIES_WIDGET_CONFIG = {
   isTransparent: true,
   locale: "en",
   market: "stock",
+  width: "100%",
+  height: "100%",
+};
+
+/**
+ * Economic calendar for `/calendar`.
+ *
+ * `height: "100%"` is load-bearing, not stylistic — see the note above
+ * `MARKET_OVERVIEW_WIDGET_CONFIG`. A pixel height inside a fixed-height
+ * `PanelBody` gets clipped, and what it clips is TradingView's attribution row.
+ */
+export const ECONOMIC_CALENDAR_WIDGET_CONFIG = {
+  colorTheme: "dark",
+  isTransparent: true,
+  locale: "en",
+  // The three markets that actually move a globally diversified watchlist.
+  countryFilter: "us,eu,gb,jp,cn,in",
+  importanceFilter: "0,1",
+  width: "100%",
+  height: "100%",
+};
+
+/**
+ * Symbol-level events (earnings, dividends, splits) for `/calendar`.
+ * Driven by the symbol shown, so this is the base config the page spreads over.
+ */
+export const SYMBOL_EVENTS_WIDGET_CONFIG = {
+  colorTheme: "dark",
+  isTransparent: true,
+  locale: "en",
   width: "100%",
   height: "100%",
 };

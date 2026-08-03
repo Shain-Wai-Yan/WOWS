@@ -2,43 +2,35 @@
 
 import { useState, useMemo } from 'react';
 import { usePolledJson } from '@/hooks/usePolledJson';
-import { motion, AnimatePresence, Variants } from 'framer-motion';
+import { motion, Variants } from 'framer-motion';
+import SymbolLogo from '@/components/SymbolLogo';
+
+/**
+ * Logos come from the shared `SymbolLogo` rather than a URL built here.
+ *
+ * This component used to render `cryptologos.cc/logos/<name>-<sym>-logo.png`,
+ * built from a hand-maintained symbol→name map in the quote route. Any coin
+ * missing from that map, or whose slug didn't match, fell through to initials —
+ * which is what most of this panel was showing. `SymbolLogo` derives its URLs
+ * from the ticker itself and chains two providers before giving up.
+ */
 
 interface CryptoData {
   id: string;
   symbol: string;
   name: string;
-  image: string;
   current_price: number;
   price_change_percentage_24h: number;
-  market_cap: number;
   total_volume: number;
-  circulating_supply: number;
 }
 
 // Shape returned by /api/tradingview/quote
 interface QuoteResult {
   symbol: string;
   name: string;
-  image: string;
   price: number;
   changePercent: number;
-  marketCap?: number;
   volume?: number;
-}
-
-/** Coin logo with a graceful initials fallback when the image 404s. */
-function CoinLogo({ src, symbol, className = "" }: { src?: string; symbol: string; className?: string }) {
-  const [ok, setOk] = useState(true);
-  if (!ok || !src) {
-    return (
-      <span className={`inline-flex items-center justify-center rounded-full bg-zinc-700 text-[9px] font-bold text-zinc-200 shrink-0 ${className}`}>
-        {symbol.replace("-USD", "").slice(0, 3).toUpperCase()}
-      </span>
-    );
-  }
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={symbol} onError={() => setOk(false)} className={`rounded-full shrink-0 object-contain ${className}`} />;
 }
 
 const TOP_CRYPTO_SYMBOLS = 'BTC,ETH,SOL,BNB,XRP,ADA,DOGE,TRX,LINK,AVAX';
@@ -59,12 +51,9 @@ const TopCryptoOverview = () => {
       id: item.symbol,
       symbol: item.symbol.replace('-USD', '').toLowerCase(),
       name: item.name,
-      image: item.image,
       current_price: item.price,
       price_change_percentage_24h: item.changePercent,
-      market_cap: item.marketCap || 0, // Yahoo might not have all these in the compact quote
       total_volume: item.volume || 0,
-      circulating_supply: 0,
     }));
   }, [quotes]);
 
@@ -137,7 +126,7 @@ const TopCryptoOverview = () => {
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-xs font-bold text-gray-500 w-4 shrink-0">{index + 1}</span>
-                        <CoinLogo src={crypto.image} symbol={crypto.symbol} className="w-7 h-7" />
+                        <SymbolLogo symbol={crypto.id} size="sm" />
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-gray-100 group-hover:text-blue-400 transition-colors leading-tight">
                             {crypto.symbol.toUpperCase()}
@@ -154,7 +143,13 @@ const TopCryptoOverview = () => {
                         {crypto.price_change_percentage_24h.toFixed(2)}%
                       </div>
                     </div>
-                    {/* Bottom row: price + market cap */}
+                    {/* Bottom row: price + 24h volume.
+                        This showed market cap, which read "$0.00" on every row
+                        for as long as it has existed: the quote route is a
+                        per-symbol chart lookup and Yahoo's chart metadata does
+                        not carry a market cap, so the field was always
+                        undefined and `|| 0` turned that into a number. Volume
+                        is on the same response and is real. */}
                     <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-hairline">
                       <div>
                         <p className="text-gray-500 mb-0.5">Price</p>
@@ -163,8 +158,8 @@ const TopCryptoOverview = () => {
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="text-gray-500 mb-0.5">Mkt Cap</p>
-                        <p className="text-gray-100 font-medium">{formatNumber(crypto.market_cap)}</p>
+                        <p className="text-gray-500 mb-0.5">24h Volume</p>
+                        <p className="text-gray-100 font-medium">{formatNumber(crypto.total_volume)}</p>
                       </div>
                     </div>
                   </motion.div>
@@ -179,28 +174,20 @@ const TopCryptoOverview = () => {
               animate={{ opacity: 1, y: 0 }}
               className="space-y-3"
             >
+              {/* Two tiles used to sit above this one: "Total Top 10 Market
+                  Cap" and "Avg Circulating Supply". Neither had a data source —
+                  market cap is absent from the quote response and circulating
+                  supply was hardcoded to 0 — so both rendered a permanent zero.
+                  A zero on a finance dashboard is not a placeholder, it is a
+                  wrong number, so they are gone rather than faked. */}
               <div className="bg-surface-1 rounded-lg p-4 border border-hairline glass-panel">
-                <p className="text-xs text-gray-400 mb-1 font-medium">Total Top 10 Market Cap</p>
+                <p className="text-xs text-gray-400 mb-1 font-medium">Total 24h Volume</p>
                 <p className="text-2xl font-bold text-gray-100 glow-text">
-                  {formatNumber(cryptos.reduce((sum, c) => sum + (c.market_cap || 0), 0))}
+                  {formatNumber(cryptos.reduce((sum, c) => sum + (c.total_volume || 0), 0))}
                 </p>
                 <p className="text-xs text-green-400 mt-2 flex items-center gap-1">
                   <span className="live-indicator inline-block mr-1"></span>
                   Avg Change: {(cryptos.reduce((sum, c) => sum + c.price_change_percentage_24h, 0) / cryptos.length).toFixed(2)}%
-                </p>
-              </div>
-
-              <div className="bg-surface-1 rounded-lg p-4 border border-hairline glass-panel">
-                <p className="text-xs text-gray-400 mb-1 font-medium">Total 24h Volume</p>
-                <p className="text-lg font-bold text-gray-100">
-                  {formatNumber(cryptos.reduce((sum, c) => sum + (c.total_volume || 0), 0))}
-                </p>
-              </div>
-
-              <div className="bg-surface-1 rounded-lg p-4 border border-hairline glass-panel">
-                <p className="text-xs text-gray-400 mb-1 font-medium">Avg Circulating Supply</p>
-                <p className="text-lg font-bold text-gray-100">
-                  {(cryptos.reduce((sum, c) => sum + (c.circulating_supply || 0), 0) / cryptos.length).toFixed(0)}
                 </p>
               </div>
 
@@ -213,7 +200,7 @@ const TopCryptoOverview = () => {
                     .map((crypto) => (
                       <div key={crypto.id} className="flex justify-between items-center text-xs">
                         <div className="flex items-center gap-2">
-                           <CoinLogo src={crypto.image} symbol={crypto.symbol} className="w-4 h-4" />
+                           <SymbolLogo symbol={crypto.id} size="xs" />
                            <span className="text-gray-100 font-bold">{crypto.symbol.toUpperCase()}</span>
                         </div>
                         <span className="text-green-400 font-bold bg-green-500/10 px-2 py-0.5 rounded">+{crypto.price_change_percentage_24h.toFixed(2)}%</span>
@@ -231,7 +218,7 @@ const TopCryptoOverview = () => {
                     .map((crypto) => (
                       <div key={crypto.id} className="flex justify-between items-center text-xs">
                         <div className="flex items-center gap-2">
-                           <CoinLogo src={crypto.image} symbol={crypto.symbol} className="w-4 h-4" />
+                           <SymbolLogo symbol={crypto.id} size="xs" />
                            <span className="text-gray-100 font-bold">{crypto.symbol.toUpperCase()}</span>
                         </div>
                         <span className="text-red-400 font-bold bg-red-500/10 px-2 py-0.5 rounded">{crypto.price_change_percentage_24h.toFixed(2)}%</span>

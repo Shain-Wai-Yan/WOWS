@@ -1,0 +1,211 @@
+'use server';
+
+import { headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
+import { getAuth } from '@/lib/better-auth/auth';
+import { connectToDatabase } from '@/database/mongoose';
+import { Watchlist } from '@/database/models/watchlist.model';
+import { PriceAlertModel } from '@/database/models/alert.model';
+import {
+  PaperAccountModel,
+  PaperPositionModel,
+  PaperOrderModel,
+  PaperTradeModel,
+  PaperEquityPointModel,
+} from '@/database/models/paperTrading.model';
+import { setDailyDigestOptOut, userIdFilter } from '@/lib/user-store';
+
+/**
+ * Account-level reads and writes for the settings page.
+ *
+ * Same shape as the other action modules here: resolve the session first, then
+ * act. Nothing in this file trusts the middleware to have done it.
+ */
+
+export type UserProfile = {
+  id: string;
+  name: string;
+  email: string;
+  /**
+   * All optional. Accounts created before these fields were persisted have
+   * none of them, so every consumer has to handle a missing value rather than
+   * assume the sign-up form filled it in.
+   */
+  country?: string;
+  investmentGoals?: string;
+  riskTolerance?: string;
+  preferredIndustry?: string;
+  dailyDigestOptOut: boolean;
+};
+
+type ActionResult = { success: boolean; error?: string };
+
+export async function getProfile(): Promise<UserProfile | null> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+
+    if (!session?.user) return null;
+
+    const user = session.user as typeof session.user & Partial<UserProfile>;
+
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      country: user.country || undefined,
+      investmentGoals: user.investmentGoals || undefined,
+      riskTolerance: user.riskTolerance || undefined,
+      preferredIndustry: user.preferredIndustry || undefined,
+      dailyDigestOptOut: user.dailyDigestOptOut === true,
+    };
+  } catch (err) {
+    console.error('getProfile error:', err);
+    return null;
+  }
+}
+
+export async function updateProfile(input: {
+  name: string;
+  country: string;
+  investmentGoals: string;
+  riskTolerance: string;
+  preferredIndustry: string;
+}): Promise<ActionResult> {
+  try {
+    const auth = await getAuth();
+    const requestHeaders = await headers();
+    const session = await auth.api.getSession({ headers: requestHeaders });
+
+    if (!session?.user) return { success: false, error: 'Not authenticated' };
+
+    const name = input.name?.trim();
+    if (!name) return { success: false, error: 'Name cannot be empty' };
+
+    await auth.api.updateUser({
+      headers: requestHeaders,
+      body: {
+        name,
+        country: input.country,
+        investmentGoals: input.investmentGoals,
+        riskTolerance: input.riskTolerance,
+        preferredIndustry: input.preferredIndustry,
+      },
+    });
+
+    revalidatePath('/settings');
+    return { success: true };
+  } catch (err) {
+    console.error('updateProfile error:', err);
+    return { success: false, error: 'Could not save your profile. Please try again.' };
+  }
+}
+
+export async function updateEmailPreferences(dailyDigestOptOut: boolean): Promise<ActionResult> {
+  try {
+    const auth = await getAuth();
+    const requestHeaders = await headers();
+    const session = await auth.api.getSession({ headers: requestHeaders });
+
+    if (!session?.user) return { success: false, error: 'Not authenticated' };
+
+    // Written straight to the collection rather than through `updateUser`: the
+    // field is declared `input: false` (it is not a sign-up answer), and the
+    // unsubscribe link has to set the same flag with no session, so both paths
+    // share `setDailyDigestOptOut` instead of diverging.
+    await setDailyDigestOptOut(session.user.id, dailyDigestOptOut);
+
+    revalidatePath('/settings');
+    return { success: true };
+  } catch (err) {
+    console.error('updateEmailPreferences error:', err);
+    return { success: false, error: 'Could not save your email preferences.' };
+  }
+}
+
+export async function changePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<ActionResult> {
+  try {
+    const auth = await getAuth();
+    const requestHeaders = await headers();
+    const session = await auth.api.getSession({ headers: requestHeaders });
+
+    if (!session?.user) return { success: false, error: 'Not authenticated' };
+
+    if (!input.newPassword || input.newPassword.length < 8) {
+      return { success: false, error: 'New password must be at least 8 characters.' };
+    }
+
+    await auth.api.changePassword({
+      headers: requestHeaders,
+      body: {
+        currentPassword: input.currentPassword,
+        newPassword: input.newPassword,
+        // Changing a password is the standard moment to invalidate anything
+        // else holding a session — if the reason for the change is that
+        // someone else got in, leaving their session alive defeats the point.
+        revokeOtherSessions: true,
+      },
+    });
+
+    return { success: true };
+  } catch (err) {
+    console.error('changePassword error:', err);
+    // Better Auth throws on a wrong current password; don't leak which part failed.
+    return { success: false, error: 'Could not change your password. Check your current password and try again.' };
+  }
+}
+
+/**
+ * Deletes the account and everything belonging to it.
+ *
+ * The cascade is the point. Better Auth only knows about its own user, session
+ * and account documents — every collection this app added is keyed by `userId`
+ * and would otherwise be orphaned. Orphaned paper-trading rows are not merely
+ * untidy: `processPaperOrders` runs every minute over users with open orders
+ * and would keep processing a deleted account forever.
+ */
+export async function deleteAccount(): Promise<ActionResult> {
+  try {
+    const auth = await getAuth();
+    const requestHeaders = await headers();
+    const session = await auth.api.getSession({ headers: requestHeaders });
+
+    if (!session?.user) return { success: false, error: 'Not authenticated' };
+
+    const userId = session.user.id;
+    const mongoose = await connectToDatabase();
+    const db = mongoose.connection.db;
+    if (!db) throw new Error('MongoDB connection not found');
+
+    // App-owned collections first. If the run dies partway, the account still
+    // exists and the user can retry — the reverse order would leave data
+    // behind with no signed-in user able to reach it.
+    await Promise.all([
+      Watchlist.deleteMany({ userId }),
+      PriceAlertModel.deleteMany({ userId }),
+      PaperAccountModel.deleteMany({ userId }),
+      PaperPositionModel.deleteMany({ userId }),
+      PaperOrderModel.deleteMany({ userId }),
+      PaperTradeModel.deleteMany({ userId }),
+      PaperEquityPointModel.deleteMany({ userId }),
+    ]);
+
+    // Then Better Auth's own collections, via the driver rather than its API:
+    // its delete-user endpoint is gated behind config and an email
+    // verification callback this app does not run.
+    await Promise.all([
+      db.collection('session').deleteMany({ userId }),
+      db.collection('account').deleteMany({ userId }),
+    ]);
+
+    await db.collection('user').deleteOne(await userIdFilter(userId));
+
+    return { success: true };
+  } catch (err) {
+    console.error('deleteAccount error:', err);
+    return { success: false, error: 'Could not delete your account. Please try again.' };
+  }
+}

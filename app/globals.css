@@ -447,6 +447,52 @@
   .page-shell {
     @apply mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10;
   }
+  /* Long-form static copy: the terms, privacy and disclaimer pages.
+     Descendant selectors rather than per-element classes, because these pages
+     are plain authored markup with no components to hang classes off — and the
+     three of them must read identically.
+
+     Measure is capped at ~68 characters. Legal text is the copy people are
+     least willing to read, and an over-wide line is the fastest way to make
+     them stop. */
+  .legal-prose {
+    @apply text-[0.9375rem] leading-[1.75] text-gray-400;
+  }
+  .legal-prose > * {
+    @apply max-w-[68ch];
+  }
+  .legal-prose h1 {
+    @apply text-3xl font-bold tracking-tight text-gray-100 sm:text-4xl;
+  }
+  /* Numbered section headings get a rule above them, so the eye can find the
+     boundaries when scanning rather than reading. */
+  .legal-prose h2 {
+    @apply mt-12 mb-4 border-t border-hairline pt-8 text-xl font-semibold tracking-tight text-gray-100 sm:text-[1.375rem];
+  }
+  .legal-prose h3 {
+    @apply mt-7 mb-2 text-[0.9375rem] font-semibold text-gray-100 sm:text-base;
+  }
+  .legal-prose p {
+    @apply mb-5;
+  }
+  .legal-prose ul {
+    @apply mb-5 ml-1 list-none space-y-2.5;
+  }
+  /* Custom marker rather than `list-disc`: a bullet in the brand gold reads as
+     designed, and it aligns with the text rather than hanging in the gutter. */
+  .legal-prose li {
+    @apply relative pl-5;
+  }
+  .legal-prose li::before {
+    content: "";
+    @apply absolute left-0 top-[0.6875em] h-1 w-1 rounded-full bg-accent-ink;
+  }
+  .legal-prose a {
+    @apply text-accent-ink underline decoration-accent-ink/40 underline-offset-2 transition-colors hover:decoration-accent-ink;
+  }
+  .legal-prose strong {
+    @apply font-semibold text-gray-100;
+  }
   .yellow-btn {
     @apply h-12 cursor-pointer bg-gradient-to-b from-yellow-400 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-ink font-medium text-base rounded-lg shadow-lg disabled:opacity-50;
   }
@@ -1183,4 +1229,46 @@ iframe[src*="tradingview"] {
 }
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* ── Inflation map band highlight ───────────────────────────────────────────
+   Hovering a legend segment sets `data-active-band` on the map wrapper, and
+   these rules recede every country outside that band.
+
+   Done in CSS rather than React because the 176 country paths are rendered by
+   a server component and handed to the client frame as `children` — they carry
+   no per-path state and are never re-rendered. An attribute match reaches all
+   of them for free; the alternative is serialising the geometry into the RSC
+   payload just so a client component can own it.
+
+   One rule per band because CSS cannot compare two attribute values against
+   each other. Keep this list the same length as `INFLATION_BANDS` in
+   `lib/markets/inflation-scale.ts` — `tests/inflation.test.mts` fails if the
+   two drift. */
+/* Pale, not erased. The unselected countries still have to read as a map —
+   dimming them far enough to be "off" turns the highlight into a silhouette
+   floating in space and you lose the geography that makes the highlight mean
+   anything. */
+.inflation-map[data-active-band] path[data-band] {
+  opacity: 0.45;
+}
+.inflation-map[data-active-band="0"] path[data-band="0"],
+.inflation-map[data-active-band="1"] path[data-band="1"],
+.inflation-map[data-active-band="2"] path[data-band="2"],
+.inflation-map[data-active-band="3"] path[data-band="3"],
+.inflation-map[data-active-band="4"] path[data-band="4"],
+.inflation-map[data-active-band="5"] path[data-band="5"] {
+  opacity: 1;
+}
+
+.inflation-map path[data-band] {
+  transition: opacity 140ms ease-out;
+}
+
+/* The highlight is decorative reinforcement of a colour that is already on the
+   map, so it is not worth animating for someone who asked us not to. */
+@media (prefers-reduced-motion: reduce) {
+  .inflation-map path[data-band] {
+    transition: none;
+  }
 }

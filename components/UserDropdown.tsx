@@ -12,9 +12,22 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { LineChart, LogOut, Star } from "lucide-react";
+import { Bell, LineChart, LogOut, Settings, Star, type LucideIcon } from "lucide-react";
 import { signOut } from "@/lib/actions/auth.actions";
+import { ACCOUNT_NAV_ITEMS } from "@/lib/constants";
 // User is a global ambient type (see types/global.d.ts)
+
+/**
+ * Icons live here rather than on `ACCOUNT_NAV_ITEMS` so `lib/constants.ts`
+ * stays free of React components — it is imported by server actions and route
+ * handlers that have no business pulling in an icon library.
+ */
+const ACCOUNT_ICONS: Record<string, LucideIcon> = {
+    "/trade": LineChart,
+    "/watchlist": Star,
+    "/alerts": Bell,
+    "/settings": Settings,
+};
 
 /**
  * Account menu. It no longer embeds a duplicate copy of the site navigation
@@ -71,18 +84,17 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
 
-                <DropdownMenuItem asChild className="cursor-pointer">
-                    <Link href="/trade" className="flex items-center gap-2">
-                        <LineChart className="h-4 w-4" />
-                        Paper trading
-                    </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild className="cursor-pointer">
-                    <Link href="/" className="flex items-center gap-2">
-                        <Star className="h-4 w-4" />
-                        My watchlist
-                    </Link>
-                </DropdownMenuItem>
+                {ACCOUNT_NAV_ITEMS.map(({ href, label }) => {
+                    const Icon = ACCOUNT_ICONS[href] ?? LineChart;
+                    return (
+                        <DropdownMenuItem key={href} asChild className="cursor-pointer">
+                            <Link href={href} className="flex items-center gap-2">
+                                <Icon className="h-4 w-4" />
+                                {label}
+                            </Link>
+                        </DropdownMenuItem>
+                    );
+                })}
 
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

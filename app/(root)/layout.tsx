@@ -8,6 +8,7 @@ import { getWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
 import { MotionProvider } from "@/components/MotionWrappers";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
+import SiteFooter from "@/components/SiteFooter";
 
 export const dynamic = 'force-dynamic';
 
@@ -41,6 +42,7 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
                     <main className="flex-1">
                         {children}
                     </main>
+                    <SiteFooter />
                     <KeyboardShortcuts />
                 </PaperTradingProvider>
             </WatchlistProvider>

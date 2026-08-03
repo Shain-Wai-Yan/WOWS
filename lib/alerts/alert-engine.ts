@@ -1,0 +1,252 @@
+/**
+ * Persistence and evaluation for price alerts.
+ *
+ * Keyed by `userId` with no session handling anywhere in this file — the thin
+ * wrappers in `lib/actions/alerts.actions.ts` resolve the session and pass the
+ * id in, exactly like `lib/paper-trading/order-engine.ts`. That is what lets
+ * the Inngest cron call the same code with no request to authenticate.
+ */
+import { connectToDatabase } from '@/database/mongoose';
+import { PriceAlertModel, type AlertCondition } from '@/database/models/alert.model';
+import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
+import * as engine from '@/lib/alerts/engine';
+
+export interface AlertView {
+  id: string;
+  symbol: string;
+  company: string;
+  assetType: 'stock' | 'crypto';
+  condition: AlertCondition;
+  threshold: number;
+  status: 'active' | 'triggered' | 'cancelled';
+  triggeredPrice?: number;
+  triggeredAt?: string;
+  createdAt: string;
+}
+
+export interface AlertResult {
+  success: boolean;
+  error?: string;
+}
+
+/** Shape handed to the notifier for each alert that fired. */
+export interface TriggeredAlert {
+  id: string;
+  userId: string;
+  symbol: string;
+  company: string;
+  condition: AlertCondition;
+  threshold: number;
+  price: number;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- lean() returns loosely typed documents */
+function toView(doc: any): AlertView {
+  return {
+    id: String(doc._id),
+    symbol: String(doc.symbol),
+    company: String(doc.company ?? doc.symbol),
+    assetType: doc.assetType === 'crypto' ? 'crypto' : 'stock',
+    condition: doc.condition === 'below' ? 'below' : 'above',
+    threshold: Number(doc.threshold),
+    status: doc.status ?? 'active',
+    triggeredPrice: doc.triggeredPrice != null ? Number(doc.triggeredPrice) : undefined,
+    triggeredAt: doc.triggeredAt ? new Date(doc.triggeredAt).toISOString() : undefined,
+    createdAt: new Date(doc.createdAt ?? Date.now()).toISOString(),
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export async function listAlertsForUser(userId: string): Promise<AlertView[]> {
+  await connectToDatabase();
+
+  const docs = await PriceAlertModel.find({ userId })
+    .sort({ status: 1, createdAt: -1 })
+    .limit(200)
+    .lean();
+
+  return docs.map(toView);
+}
+
+export async function createAlertForUser(
+  userId: string,
+  input: {
+    symbol: string;
+    company: string;
+    condition: AlertCondition;
+    threshold: unknown;
+    assetType?: 'stock' | 'crypto';
+  },
+): Promise<AlertResult & { alert?: AlertView }> {
+  await connectToDatabase();
+
+  const parsedSymbol = engine.parseSymbol(input.symbol);
+  if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
+  const symbol = parsedSymbol.value;
+
+  const parsed = engine.parseThreshold(input.threshold);
+  if ('error' in parsed) return { success: false, error: parsed.error };
+
+  if (input.condition !== 'above' && input.condition !== 'below') {
+    return { success: false, error: 'Choose whether the price should rise above or fall below your level.' };
+  }
+
+  const activeCount = await PriceAlertModel.countDocuments({ userId, status: 'active' });
+  if (activeCount >= engine.MAX_ACTIVE_ALERTS_PER_USER) {
+    return {
+      success: false,
+      error: `You can have ${engine.MAX_ACTIVE_ALERTS_PER_USER} active alerts at a time. Delete one to add another.`,
+    };
+  }
+
+  // A duplicate is almost always a double submit rather than an intention.
+  const duplicate = await PriceAlertModel.findOne({
+    userId,
+    symbol,
+    condition: input.condition,
+    threshold: parsed.value,
+    status: 'active',
+  }).lean();
+
+  if (duplicate) {
+    return { success: false, error: 'You already have that exact alert.' };
+  }
+
+  const doc = await PriceAlertModel.create({
+    userId,
+    symbol,
+    // Free text, unlike the symbol, so it is only bounded — the mailer escapes
+    // it before it reaches an email template.
+    company: String(input.company ?? '').trim().slice(0, 120) || symbol,
+    assetType: input.assetType ?? 'stock',
+    condition: input.condition,
+    threshold: parsed.value,
+    status: 'active',
+    createdAt: new Date(),
+  });
+
+  return { success: true, alert: toView(doc.toObject()) };
+}
+
+export async function deleteAlertForUser(userId: string, alertId: string): Promise<AlertResult> {
+  await connectToDatabase();
+
+  // Scoped by userId as well as id, so a guessed id from another account
+  // deletes nothing.
+  const result = await PriceAlertModel.deleteOne({ _id: alertId, userId });
+
+  if (result.deletedCount === 0) return { success: false, error: 'Alert not found.' };
+  return { success: true };
+}
+
+/** Re-arms a triggered alert without making the user retype it. */
+export async function reactivateAlertForUser(userId: string, alertId: string): Promise<AlertResult> {
+  await connectToDatabase();
+
+  const activeCount = await PriceAlertModel.countDocuments({ userId, status: 'active' });
+  if (activeCount >= engine.MAX_ACTIVE_ALERTS_PER_USER) {
+    return { success: false, error: 'You are at the active alert limit.' };
+  }
+
+  const result = await PriceAlertModel.updateOne(
+    { _id: alertId, userId },
+    { $set: { status: 'active' }, $unset: { triggeredAt: '', triggeredPrice: '', notifiedAt: '' } },
+  );
+
+  if (result.matchedCount === 0) return { success: false, error: 'Alert not found.' };
+  return { success: true };
+}
+
+/**
+ * Sweeps every active alert across all users and returns the ones that fired.
+ *
+ * Prices are fetched once per distinct symbol, not once per alert — see
+ * `engine.groupBySymbol`.
+ *
+ * Claiming a triggered alert is a conditional update on `status: 'active'`, so
+ * if two runs of the cron ever overlap only one of them wins the write and the
+ * user gets one email rather than two. Reading, deciding and then writing would
+ * leave exactly that gap.
+ */
+export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
+  await connectToDatabase();
+
+  const active = await PriceAlertModel.find({ status: 'active' })
+    .select({ userId: 1, symbol: 1, company: 1, assetType: 1, condition: 1, threshold: 1 })
+    .lean();
+
+  if (active.length === 0) return [];
+
+  const grouped = engine.groupBySymbol(
+    active.map((a) => ({
+      id: String(a._id),
+      userId: String(a.userId),
+      symbol: String(a.symbol),
+      company: String(a.company ?? a.symbol),
+      assetType: (a.assetType === 'crypto' ? 'crypto' : 'stock') as 'stock' | 'crypto',
+      condition: (a.condition === 'below' ? 'below' : 'above') as AlertCondition,
+      threshold: Number(a.threshold),
+    })),
+  );
+
+  const priceInputs = Array.from(grouped.entries()).map(([symbol, alerts]) => ({
+    symbol,
+    assetType: alerts[0].assetType,
+  }));
+
+  const prices = await getPricesForSymbols(priceInputs);
+
+  const fired: TriggeredAlert[] = [];
+
+  for (const [symbol, alerts] of grouped) {
+    const price = prices[symbol];
+    // No quote this tick — leave the alerts active and try again next minute
+    // rather than treating a provider hiccup as "condition not met".
+    if (typeof price !== 'number') continue;
+
+    for (const alert of alerts) {
+      if (!engine.shouldTrigger(alert, price)) continue;
+
+      const claimed = await PriceAlertModel.findOneAndUpdate(
+        { _id: alert.id, status: 'active' },
+        {
+          $set: {
+            status: 'triggered',
+            triggeredPrice: price,
+            triggeredAt: new Date(),
+          },
+        },
+        { new: true },
+      );
+
+      if (!claimed) continue; // another run got there first
+
+      fired.push({
+        id: alert.id,
+        userId: alert.userId,
+        symbol: alert.symbol,
+        company: alert.company,
+        condition: alert.condition,
+        threshold: alert.threshold,
+        price,
+      });
+    }
+  }
+
+  return fired;
+}
+
+/**
+ * Records that a fired alert's email went out.
+ *
+ * Guarded on `notifiedAt` being absent so a retried notify step — Inngest will
+ * retry a failed step — cannot send the same alert twice.
+ */
+export async function markAlertNotified(alertId: string): Promise<void> {
+  await connectToDatabase();
+
+  await PriceAlertModel.updateOne(
+    { _id: alertId, notifiedAt: { $exists: false } },
+    { $set: { notifiedAt: new Date() } },
+  );
+}

@@ -1,0 +1,46 @@
+<svg width="500" height="500" viewBox="0 0 500 500" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Solid Premium Dark Background -->
+  <rect width="500" height="500" rx="40" fill="#090B0E" />
+
+  <!-- Definitions for Gradients and Filters -->
+  <defs>
+    <!-- Metallic Gold Gradient -->
+    <linearGradient id="luxury-gold" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9A7A35" />
+      <stop offset="25%" stop-color="#EAC775" />
+      <stop offset="50%" stop-color="#BE9648" />
+      <stop offset="75%" stop-color="#FDF1A9" />
+      <stop offset="100%" stop-color="#A1813C" />
+    </linearGradient>
+  </defs>
+
+  <!-- The Trend Line connecting the Candlesticks -->
+  <path d="M 110 220 L 180 320 L 250 180 L 320 280 L 390 120" 
+        stroke="#2E3440" 
+        stroke-width="3" 
+        stroke-dasharray="8 8" 
+        stroke-linecap="round" />
+
+  <!-- Candlestick 1: High (x=110, y=220) -->
+  <line x1="110" y1="170" x2="110" y2="270" stroke="url(#luxury-gold)" stroke-width="4" />
+  <rect x="98" y="195" width="24" height="50" rx="3" fill="url(#luxury-gold)" />
+
+  <!-- Candlestick 2: Low (x=180, y=320) -->
+  <line x1="180" y1="260" x2="180" y2="380" stroke="url(#luxury-gold)" stroke-width="4" />
+  <rect x="168" y="295" width="24" height="50" rx="3" fill="#090B0E" stroke="url(#luxury-gold)" stroke-width="5" />
+
+  <!-- Candlestick 3: Middle High (x=250, y=180) -->
+  <line x1="250" y1="130" x2="250" y2="230" stroke="url(#luxury-gold)" stroke-width="4" />
+  <rect x="238" y="155" width="24" height="50" rx="3" fill="url(#luxury-gold)" />
+
+  <!-- Candlestick 4: Low (x=320, y=280) -->
+  <line x1="320" y1="220" x2="320" y2="340" stroke="url(#luxury-gold)" stroke-width="4" />
+  <rect x="308" y="255" width="24" height="50" rx="3" fill="#090B0E" stroke="url(#luxury-gold)" stroke-width="5" />
+
+  <!-- Candlestick 5: Breakout High (x=390, y=120) -->
+  <line x1="390" y1="60" x2="390" y2="180" stroke="url(#luxury-gold)" stroke-width="4" />
+  <rect x="378" y="95" width="24" height="50" rx="3" fill="url(#luxury-gold)" />
+  
+  <!-- Upward Trend Indicator Arrow on the final wick -->
+  <path d="M 380 60 L 390 50 L 400 60" stroke="url(#luxury-gold)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

@@ -9,9 +9,9 @@ import DashboardScreen from "@/components/home/DashboardScreen";
  * the landing branch is what actually gets indexed for the canonical URL.
  */
 export const metadata: Metadata = {
-  title: "WOWS — Learn the market without losing money to it",
+  title: "WOWS — A trading desk that fits in a browser tab",
   description:
-    "A market terminal and trading simulator in one: professional charts, live data, an AI analyst that reads your watchlist, and a $100,000 virtual account to practise on.",
+    "Licensed TradingView charts, live prices across global stocks and crypto, price alerts and an AI analyst that reads your watchlist — plus a $100,000 paper account to trade on.",
   alternates: { canonical: "/" },
 };
 

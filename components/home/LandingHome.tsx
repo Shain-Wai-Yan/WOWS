@@ -33,68 +33,78 @@ import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
  * The live widgets are deliberate and load-bearing: the fastest way to argue a
  * finance product is real is to show it working in the first screenful, rather
  * than describing it above a screenshot.
+ *
+ * On the copy: this page sells a market terminal, and says the trading is on
+ * paper exactly where that is useful information — once in the hero, once on
+ * the order-ticket card, once at the close. It used to lead with the simulator
+ * in the headline, the stat strip, a step name and the closing CTA, which read
+ * as a disclaimer wearing a product's clothes and undersold the charts, the
+ * data and the analyst that are the actual reason to be here. The legal
+ * position is unchanged and unhedged — `SiteFooter` states it in full on every
+ * page, and `/disclaimer` spells it out — so the marketing does not have to
+ * carry it four times over.
  */
 
 type Feature = { icon: LucideIcon; title: string; body: string };
 
 const FEATURES: Feature[] = [
   {
-    icon: LineChart,
-    title: "Paper trading that behaves like a broker",
+    icon: CandlestickChart,
+    title: "The charts professionals actually use",
     body:
-      "A $100,000 virtual account priced off live market data. Market, limit and stop orders, long and short, margin, fractional shares — with commission and slippage simulated so the P&L means something.",
+      "The licensed TradingView Advanced Charts engine, running on our own datafeed. Every indicator, every drawing tool, saved layouts — not the free embed widget everyone else ships.",
   },
   {
     icon: BrainCircuit,
-    title: "An AI analyst that knows your positions",
+    title: "An analyst that has read your watchlist",
     body:
-      "Ask about a symbol and the answer arrives with your own watchlist and the day's headlines already in context — not a generic chatbot bolted onto a stock app.",
+      "Ask about any symbol and the answer comes back with your own positions and the day's headlines already in context. Not a generic chatbot bolted onto a stock app.",
   },
   {
-    icon: CandlestickChart,
-    title: "Professional charting, self-hosted",
+    icon: LineChart,
+    title: "A broker's order ticket, minus the broker",
     body:
-      "The licensed TradingView Advanced Charts engine running on our own datafeed. The full indicator and drawing toolset, not the free embed widget.",
-  },
-  {
-    icon: Star,
-    title: "Watchlists that stay with you",
-    body:
-      "Track stocks and crypto across global exchanges, with live prices, daily change and market cap in one table.",
+      "$100,000 to work with, priced off live market data. Market, limit and stop orders, long and short, margin and fractional shares — with commission and slippage modelled, so a good P&L is one you earned.",
   },
   {
     icon: Bell,
-    title: "Price alerts",
+    title: "Levels that watch themselves",
     body:
-      "Set a level above or below the market and get an email when it trades through. Checked every minute in the background, whether or not you have the tab open.",
+      "Set a price above or below the market and the email arrives when it trades through. Checked every minute in the background — tab open or not, laptop shut or not.",
+  },
+  {
+    icon: Star,
+    title: "One list for everything you follow",
+    body:
+      "Stocks and crypto, across global exchanges, in a single table — live price, the day's move and the numbers that matter, without switching apps.",
   },
   {
     icon: Newspaper,
-    title: "News that follows your symbols",
+    title: "News, narrowed to your names",
     body:
-      "Per-symbol market news on the dashboard, plus an optional daily digest summarising what moved the names you actually hold.",
+      "Per-symbol headlines on the dashboard, plus an optional morning digest covering the tickers you actually follow and nothing else.",
   },
 ];
 
 const STEPS = [
   {
     title: "Look",
-    body: "Search any listed symbol, read the chart on a professional engine, and see the news around it.",
+    body: "Search any listed symbol, read it on a professional chart, and see the news that is moving it.",
   },
   {
     title: "Ask",
-    body: "Put the question to the AI Analyst in plain language and get the reasoning, not just a number.",
+    body: "Put the question to the AI Analyst in plain English and get the reasoning, not just a number.",
   },
   {
-    title: "Practise",
-    body: "Place the trade with virtual money, manage the position, and watch what your decision actually did.",
+    title: "Act",
+    body: "Place the trade, manage the position, and find out what your call was actually worth.",
   },
 ];
 
 const STATS = [
-  { value: "$100k", label: "Virtual starting capital" },
-  { value: "Live", label: "Market data & quotes" },
-  { value: "0", label: "Real money at risk" },
+  { value: "$100k", label: "Paper buying power" },
+  { value: "Live", label: "Global stocks & crypto" },
+  { value: "24/7", label: "Alerts, news & AI" },
 ];
 
 /**
@@ -178,21 +188,20 @@ const LandingHome = () => {
           <div className="max-w-xl lg:max-w-2xl">
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/70 px-3 py-1 text-xs font-medium text-gray-400 shadow-elev-1 backdrop-blur">
               <ShieldCheck className="h-3.5 w-3.5 text-accent-ink" aria-hidden />
-              Invite-only preview · no real money, ever
+              Invite-only preview · charts open to all
             </p>
 
             <h1 className="text-balance text-4xl font-bold leading-[1.05] tracking-tight text-gray-100 sm:text-5xl lg:text-6xl">
-              Learn the market without{" "}
+              A trading desk that fits in a{" "}
               <span className="bg-gradient-to-br from-yellow-300 to-yellow-600 bg-clip-text text-transparent">
-                losing money
-              </span>{" "}
-              to it
+                browser tab
+              </span>
             </h1>
 
             <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-gray-300 sm:text-lg">
-              WOWS is a market terminal and a trading simulator in one. Professional charts,
-              live data and an AI analyst that reads your watchlist — plus a virtual
-              account to practise on, so your first mistakes cost nothing.
+              Licensed TradingView charts, live global prices, alerts that hold the level
+              while you sleep, and an AI analyst that has already read your watchlist.
+              Then place the trade — on a $100,000 account that cannot cost you a thing.
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -210,13 +219,13 @@ const LandingHome = () => {
                 variant="ghost"
                 className="h-11 w-full border border-hairline bg-surface-1/50 px-6 text-sm text-gray-300 backdrop-blur hover:bg-tint-strong hover:text-gray-100 sm:w-auto"
               >
-                <Link href="/dashboard">Open the dashboard</Link>
+                <Link href="/dashboard">Look around first</Link>
               </Button>
             </div>
 
             <p className="mt-4 max-w-md text-xs text-gray-400">
-              Sign-up needs an invitation code while we&apos;re in preview. The dashboard,
-              markets, charts and search pages are open to everyone — no account needed.
+              Sign-up takes an invitation code while we&apos;re in preview. The dashboard,
+              markets, charts and search are open to everyone — no account needed.
             </p>
 
             {/* Stat strip */}
@@ -259,11 +268,11 @@ const LandingHome = () => {
               Not a screenshot
             </p>
             <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-              This is the actual product, running
+              Keep reading and the prices move
             </h2>
             <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-              Both panels below are live market data on this page right now — the same
-              components signed-in users get on their dashboard.
+              The two panels below are pulling real quotes while you sit on this page.
+              They are the same components the dashboard runs. Nothing here is a mockup.
             </p>
           </div>
 
@@ -298,14 +307,14 @@ const LandingHome = () => {
         <MotionSection className="w-full">
           <div className="mx-auto mb-8 max-w-2xl text-center sm:mb-10">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
-              Everything in one place
+              One tab, not five
             </p>
             <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-              Four tools, one product
+              Everything you had four tabs open for
             </h2>
             <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-              Most people need a charting site, a news feed, a chatbot and a broker demo
-              account. This is all four, and they know about each other.
+              A charting site, a news feed, a chatbot and a broker account. WOWS is all
+              four — and unlike four tabs, they know about each other.
             </p>
           </div>
 
@@ -341,9 +350,9 @@ const LandingHome = () => {
               Every price you see sits on top of this
             </h2>
             <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-              A 6% return is a gain in one country and a loss in another. Hover any
-              country for its latest inflation estimate — the same context WOWS brings to
-              the symbols you follow.
+              A 6% return is a gain in one country and a quiet loss in another. Hover any
+              country for its latest inflation estimate — the kind of context WOWS puts
+              around every symbol you follow.
             </p>
           </div>
 
@@ -363,11 +372,11 @@ const LandingHome = () => {
                   The loop
                 </p>
                 <h2 className="text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-                  Read it, question it, then try it
+                  Read it, question it, then act on it
                 </h2>
                 <p className="mt-3 text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-                  Reading about markets and trading in them are usually separate worlds.
-                  Here they are the same screen.
+                  Reading about markets and trading in them are usually separate worlds,
+                  and the second one is where the lesson lands. Here they are one screen.
                 </p>
               </div>
 
@@ -399,11 +408,12 @@ const LandingHome = () => {
               aria-hidden
             />
             <h2 className="mx-auto max-w-xl text-balance text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-              Start with virtual money
+              The market is already moving
             </h2>
             <p className="mx-auto mt-3 max-w-md text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
-              Every trade on WOWS is simulated. Nothing you do here can cost you a cent —
-              which is the entire point.
+              Charts, markets and search are open to everyone — walk in and look. An
+              account adds the watchlist, the alerts, the AI analyst and the $100,000 to
+              put your ideas through.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button

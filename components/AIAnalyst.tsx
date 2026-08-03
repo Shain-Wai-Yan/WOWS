@@ -33,6 +33,15 @@ const MODELS = [
   { id: 'groq',         name: 'GPT OSS 120b',      color: 'text-orange-400' },
 ];
 
+/**
+ * How close to the bottom still counts as "following along".
+ *
+ * Not zero: a streaming answer grows the transcript between the browser
+ * painting a scroll position and the next token arriving, so an exact test
+ * would flip to "user scrolled away" on its own.
+ */
+const STICK_TO_BOTTOM_PX = 80;
+
 const PROMPT_CHIPS = [
   "What's Bitcoin doing today?",
   "Analyze my watchlist",
@@ -179,8 +188,12 @@ const AIAnalyst = () => {
   const [conversations,  setConversations ] = useState<ConversationSummary[]>([]);
   const [activeId,       setActiveId      ] = useState<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollPaneRef  = useRef<HTMLDivElement>(null);
   const inputRef       = useRef<HTMLTextAreaElement>(null);
+  // Whether the reader is parked at the bottom and wants to be carried along.
+  // A ref, not state: it is read inside an effect and changes on every scroll
+  // event, and re-rendering the transcript on each one would be absurd.
+  const stickToBottomRef = useRef(true);
   // Mirrors `activeId` for the async save path. `persistTurn` is memoised and
   // runs after an await, so reading the state variable there would close over
   // whatever it was when the turn started — which for the first turn of a new
@@ -208,8 +221,36 @@ const AIAnalyst = () => {
     loadContext();
   }, []);
 
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+  /**
+   * Keep the transcript pinned to its own bottom while the answer streams.
+   *
+   * This used to be `messagesEndRef.current?.scrollIntoView()`, which scrolls
+   * *every* scrollable ancestor — not just the transcript. The chat pane is
+   * exactly `100dvh - header` tall with the site footer sitting below it, so the
+   * document scrolls too, and every streamed token dragged the window down and
+   * parked the reader on the footer.
+   *
+   * Setting `scrollTop` on the pane itself cannot move anything outside it.
+   */
+  useEffect(() => {
+    const pane = scrollPaneRef.current;
+    if (!pane || !stickToBottomRef.current) return;
+    // Instant, not smooth: a smooth scroll takes ~300ms and a stream emits
+    // tokens far faster than that, so the animations queue up and the view
+    // ends up chasing a position several tokens stale.
+    pane.scrollTop = pane.scrollHeight;
+  }, [messages]);
+
   useEffect(() => { inputRef.current?.focus(); }, []);
+
+  // Scrolling up to re-read something is a decision to stop following. Without
+  // this the next token would yank the reader straight back down.
+  const handleTranscriptScroll = () => {
+    const pane = scrollPaneRef.current;
+    if (!pane) return;
+    const distanceFromBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+    stickToBottomRef.current = distanceFromBottom <= STICK_TO_BOTTOM_PX;
+  };
 
   // Auto-grow textarea
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -318,6 +359,9 @@ const AIAnalyst = () => {
 
     const userMsg: Message = { id: Date.now().toString(), role: 'user', content: text };
     const newMessages = [...messages, userMsg];
+    // Sending is an explicit request to see what happens next, so it re-arms
+    // following even if the reader had scrolled up to check something first.
+    stickToBottomRef.current = true;
     setMessages(newMessages);
     setInput('');
     if (inputRef.current) { inputRef.current.style.height = 'auto'; }
@@ -340,6 +384,7 @@ const AIAnalyst = () => {
     const isLastAI = messages[messages.length - 1].role === 'assistant';
     const keep     = isLastAI ? messages.slice(0, -1) : messages;
     if (keep.length === 0 || keep[keep.length - 1].role !== 'user') return;
+    stickToBottomRef.current = true;
     setMessages(keep);
     setIsLoading(true);
     try {
@@ -358,6 +403,7 @@ const AIAnalyst = () => {
   // the old thread stays in the sidebar.
   const handleClear = () => {
     if (isLoading) return;
+    stickToBottomRef.current = true;
     setMessages([]);
     setActiveId(null);
     activeIdRef.current = null;
@@ -372,6 +418,9 @@ const AIAnalyst = () => {
       setConversations(await listConversations());
       return;
     }
+    // Opening a saved thread lands on its most recent turn, which is where you
+    // left off — not at the top of a transcript you have already read.
+    stickToBottomRef.current = true;
     setMessages(stored.map((m, i) => ({ id: `${id}-${i}`, role: m.role, content: m.content, thought: m.thought })));
     setActiveId(id);
     activeIdRef.current = id;
@@ -642,7 +691,11 @@ const AIAnalyst = () => {
         <div className="flex-1 flex flex-col overflow-hidden min-w-0">
 
           {/* Messages area */}
-          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+          <div
+            ref={scrollPaneRef}
+            onScroll={handleTranscriptScroll}
+            className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4"
+          >
             <div className="max-w-3xl mx-auto w-full space-y-4">
 
               {/* Empty state */}
@@ -727,7 +780,6 @@ const AIAnalyst = () => {
                 </div>
               )}
 
-              <div ref={messagesEndRef} />
             </div>
           </div>
 

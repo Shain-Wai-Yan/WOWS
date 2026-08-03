@@ -181,7 +181,11 @@ export default function TradeDashboard({
           <div className="min-w-0 lg:col-span-1"><AllocationDonut positions={v?.positions ?? []} cash={v?.cash ?? 0} /></div>
         </div>
 
-        <PerformanceStats stats={snap.stats} unrealizedPnl={v?.totalUnrealizedPnl ?? 0} />
+        <PerformanceStats
+          stats={snap.stats}
+          unrealizedPnl={v?.totalUnrealizedPnl ?? 0}
+          drawdown={snap.drawdown}
+        />
 
         {/* Tabs. The strip scrolls horizontally on narrow screens instead of
             compressing four labels into an unreadable row. */}

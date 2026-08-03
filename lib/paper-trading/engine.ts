@@ -239,41 +239,303 @@ export function canAfford(
 
 // ── Trade statistics ─────────────────────────────────────────────────────────
 export interface TradeStats {
+  /** Sum of realized P&L, before commission. */
   realizedTotal: number;
+  /** `realizedTotal` less every commission paid. The honest number. */
+  netRealizedTotal: number;
+  totalCommission: number;
   winRate: number; // % of closing trades that were profitable
   wins: number;
   losses: number;
   tradeCount: number;
-  bestTrade: number;
-  worstTrade: number;
+  /**
+   * `null` rather than 0 when there are no closing trades.
+   *
+   * These were seeded at 0, which is not a neutral starting value: an account
+   * whose every trade lost money reported `bestTrade: 0`, and the UI's falsy
+   * check rendered that as "—". A trader who has only ever lost has a
+   * least-bad trade, and it is worth seeing.
+   */
+  bestTrade: number | null;
+  worstTrade: number | null;
+  /** Sum of winning trades. */
+  grossProfit: number;
+  /** Sum of losing trades, as a positive magnitude. */
+  grossLoss: number;
+  /**
+   * `grossProfit / grossLoss`. `null` when nothing has lost yet — deliberately
+   * not `Infinity`, which does not survive JSON and would arrive at the client
+   * as an untyped `null` anyway. The UI renders this case as ∞.
+   */
+  profitFactor: number | null;
+  avgWin: number;
+  /** Average losing trade, as a positive magnitude. */
+  avgLoss: number;
+  /** Mean realized P&L per closing trade — what one trade is worth on average. */
+  expectancy: number;
 }
 
-/** Summarise realized performance from a trade history. Closing trades are those with non-zero realized P&L. */
-export function computeStats(trades: { realizedPnl: number }[]): TradeStats {
+/**
+ * Summarise realized performance from a trade history.
+ *
+ * A closing trade is one with non-zero realized P&L; an opening fill realizes
+ * nothing and is counted in `tradeCount` but in neither the win nor the loss
+ * column. That distinction is why commission is reported separately rather than
+ * netted into each trade's `realizedPnl` — every opening fill pays commission
+ * and realizes zero, so netting would make every position you have ever opened
+ * count as a losing trade and destroy the win rate.
+ */
+export function computeStats(trades: { realizedPnl: number; commission?: number }[]): TradeStats {
   let realizedTotal = 0;
+  let totalCommission = 0;
+  let grossProfit = 0;
+  let grossLoss = 0;
   let wins = 0;
   let losses = 0;
-  let bestTrade = 0;
-  let worstTrade = 0;
+  let bestTrade: number | null = null;
+  let worstTrade: number | null = null;
 
   for (const t of trades) {
     const pnl = t.realizedPnl || 0;
     realizedTotal += pnl;
-    if (pnl > 0) wins++;
-    else if (pnl < 0) losses++;
-    if (pnl > bestTrade) bestTrade = pnl;
-    if (pnl < worstTrade) worstTrade = pnl;
+    totalCommission += t.commission ?? 0;
+
+    if (pnl > 0) {
+      wins++;
+      grossProfit += pnl;
+    } else if (pnl < 0) {
+      losses++;
+      grossLoss += -pnl;
+    } else {
+      continue; // opening fill — not a win, not a loss, not a best or worst
+    }
+
+    if (bestTrade === null || pnl > bestTrade) bestTrade = pnl;
+    if (worstTrade === null || pnl < worstTrade) worstTrade = pnl;
   }
 
   const closes = wins + losses;
+
   return {
     realizedTotal: round2(realizedTotal),
+    netRealizedTotal: round2(realizedTotal - totalCommission),
+    totalCommission: round2(totalCommission),
     winRate: closes > 0 ? round2((wins / closes) * 100) : 0,
     wins,
     losses,
     tradeCount: trades.length,
-    bestTrade: round2(bestTrade),
-    worstTrade: round2(worstTrade),
+    bestTrade: bestTrade === null ? null : round2(bestTrade),
+    worstTrade: worstTrade === null ? null : round2(worstTrade),
+    grossProfit: round2(grossProfit),
+    grossLoss: round2(grossLoss),
+    profitFactor: grossLoss > 0 ? round2(grossProfit / grossLoss) : null,
+    avgWin: wins > 0 ? round2(grossProfit / wins) : 0,
+    avgLoss: losses > 0 ? round2(grossLoss / losses) : 0,
+    // Taken as a direct mean rather than winRate × avgWin − lossRate × avgLoss:
+    // the identity holds, but the long form compounds four rounded inputs.
+    expectancy: closes > 0 ? round2(realizedTotal / closes) : 0,
+  };
+}
+
+// ── Equity series ────────────────────────────────────────────────────────────
+/**
+ * One sample of account equity. Defined here rather than in `types.ts` because
+ * the functions below operate on it and this module must stay import-free —
+ * that is what lets the test runner load it. `types.ts` re-exports it.
+ */
+export interface EquityPoint {
+  t: number; // epoch ms
+  equity: number;
+}
+
+export interface DrawdownResult {
+  /** Largest peak-to-trough fall, as a percentage of the peak. */
+  maxDrawdownPercent: number;
+  maxDrawdownAmount: number;
+  /** The peak the worst drawdown fell from, and the trough it fell to. */
+  peakEquity: number;
+  troughEquity: number;
+  /** How far below the all-time peak the account sits right now. */
+  currentDrawdownPercent: number;
+}
+
+/**
+ * Maximum drawdown over an equity series.
+ *
+ * The number every other performance metric here is missing: win rate and total
+ * return both say how it ended, and this says what it cost to get there. An
+ * account up 20% that was down 60% on the way is not the same account as one
+ * that went up in a line, and only this distinguishes them.
+ *
+ * Must be computed over the *whole* stored series, not the downsampled one the
+ * chart receives — a downsample can drop exactly the trough that defines the
+ * answer.
+ */
+export function computeDrawdown(points: EquityPoint[]): DrawdownResult {
+  if (points.length === 0) {
+    return {
+      maxDrawdownPercent: 0,
+      maxDrawdownAmount: 0,
+      peakEquity: 0,
+      troughEquity: 0,
+      currentDrawdownPercent: 0,
+    };
+  }
+
+  let peak = points[0].equity;
+  let maxPercent = 0;
+  let maxAmount = 0;
+  let peakAtWorst = points[0].equity;
+  let troughAtWorst = points[0].equity;
+
+  for (const point of points) {
+    if (point.equity > peak) peak = point.equity;
+    // A wiped-out or negative account has no meaningful percentage to divide by.
+    if (peak <= 0) continue;
+
+    const amount = peak - point.equity;
+    const percent = (amount / peak) * 100;
+
+    // Strictly greater, so the *first* time the worst drawdown occurs is the one
+    // reported. A later, shallower dip from a higher peak must not overwrite it.
+    if (percent > maxPercent) {
+      maxPercent = percent;
+      maxAmount = amount;
+      peakAtWorst = peak;
+      troughAtWorst = point.equity;
+    }
+  }
+
+  const latest = points[points.length - 1].equity;
+  const currentPercent = peak > 0 && latest < peak ? ((peak - latest) / peak) * 100 : 0;
+
+  return {
+    maxDrawdownPercent: round2(maxPercent),
+    maxDrawdownAmount: round2(maxAmount),
+    peakEquity: round2(peakAtWorst),
+    troughEquity: round2(troughAtWorst),
+    currentDrawdownPercent: round2(currentPercent),
+  };
+}
+
+/**
+ * Minimum gap between two stored samples.
+ *
+ * Deliberately under a minute rather than exactly one. The cron samples on a
+ * 60s cron, and a 60s floor would make every tick a coin flip on whether it
+ * landed a millisecond early — halving the sample rate at random. The floor is
+ * here to stop bursts from page loads and fills, not to fight the sampler.
+ */
+export const EQUITY_MIN_INTERVAL_MS = 50_000;
+/** How long a flat account may go unsampled before one is stored anyway. */
+export const EQUITY_HEARTBEAT_MS = 15 * 60_000;
+/** Equity moves smaller than this are not worth a row. */
+export const EQUITY_EPSILON = 0.01;
+
+export interface EquitySampleOptions {
+  minIntervalMs?: number;
+  heartbeatMs?: number;
+  epsilon?: number;
+  /** Bypasses every rule. Used at a fill, where the jump is the point. */
+  force?: boolean;
+}
+
+/**
+ * Should this equity sample be stored?
+ *
+ * The rule this replaces had the interval backwards: it treated "the last point
+ * is more than 60s old" as a reason to *write*, so a completely idle account
+ * accumulated a duplicate flat point every single minute, and the per-user cap
+ * then evicted the real history to make room for them. Here the interval is a
+ * floor — nothing is stored inside it — and the heartbeat is the far longer
+ * backstop that keeps a flat line drawn.
+ */
+export function shouldRecordEquityPoint(
+  last: EquityPoint | null,
+  next: EquityPoint,
+  options: EquitySampleOptions = {},
+): boolean {
+  const {
+    minIntervalMs = EQUITY_MIN_INTERVAL_MS,
+    heartbeatMs = EQUITY_HEARTBEAT_MS,
+    epsilon = EQUITY_EPSILON,
+    force = false,
+  } = options;
+
+  if (force) return true;
+  if (!last) return true;
+
+  const elapsed = next.t - last.t;
+  if (elapsed < minIntervalMs) return false;
+  if (Math.abs(next.equity - last.equity) > epsilon) return true;
+
+  return elapsed >= heartbeatMs;
+}
+
+/**
+ * Thins a series for transport, preserving its shape.
+ *
+ * Retention and payload size are separate problems: drawdown wants every point
+ * ever stored, a chart 600px wide cannot draw more than about one point per
+ * pixel. This is what lets the first stay accurate without the second growing
+ * without bound.
+ *
+ * The first and last points are always kept — the last is "now", and a chart
+ * that stops short of it looks stale.
+ */
+export function downsampleEquitySeries(points: EquityPoint[], maxPoints: number): EquityPoint[] {
+  if (maxPoints < 2 || points.length <= maxPoints) return points;
+
+  const out: EquityPoint[] = [points[0]];
+  const step = (points.length - 1) / (maxPoints - 1);
+
+  for (let i = 1; i < maxPoints - 1; i++) {
+    out.push(points[Math.round(i * step)]);
+  }
+
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+/**
+ * `YYYY-MM-DD` in UTC — the key a daily close is stored under.
+ *
+ * UTC and not local time, deliberately: the key has to mean the same thing to
+ * the cron, the server and every user, and "which day is it" must not depend on
+ * where the reader is standing.
+ */
+export function utcDayKey(ms: number): string {
+  const date = new Date(ms);
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${month}-${day}`;
+}
+
+export interface TodayPnlResult {
+  amount: number;
+  percent: number;
+}
+
+/**
+ * Change since the previous session's close.
+ *
+ * `previousClose` is null only for an account that has never seen one, in which
+ * case the day's change is measured from the opening balance. The version this
+ * replaces fell back to `startingCash` whenever it could not find a point older
+ * than midnight — which, with the retention then in force, was essentially
+ * always, so the card silently reported lifetime return under a "Today" label.
+ */
+export function todayPnl(
+  currentEquity: number,
+  previousClose: number | null,
+  startingCash: number,
+): TodayPnlResult {
+  const reference = previousClose ?? startingCash;
+  const amount = round2(currentEquity - reference);
+
+  return {
+    amount,
+    percent: reference > 0 ? round2((amount / reference) * 100) : 0,
   };
 }
 

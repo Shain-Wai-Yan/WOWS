@@ -26,6 +26,7 @@ const EMPTY: PortfolioSnapshot = {
   recentTrades: [],
   equityCurve: [],
   stats: null,
+  drawdown: null,
   todayPnl: 0,
   todayPnlPercent: 0,
   recentlyFilledOrders: [],
@@ -35,8 +36,14 @@ export async function getPortfolio(): Promise<PortfolioSnapshot> {
   const userId = await getUserId();
   if (!userId) return EMPTY;
   try {
-    // Opportunistically fill any resting orders so it feels live while active.
-    await orderEngine.evaluateUserOpenOrders(userId);
+    // Opportunistically fill any resting orders so it feels live while active,
+    // then enforce maintenance margin. The margin call is explicit because
+    // `evaluateUserOpenOrders` no longer runs it, and because loading this page
+    // used to be the one moment a breached account was *shown* the margin-call
+    // banner while nothing acted on it.
+    const account = await orderEngine.getAccountForUser(userId);
+    await orderEngine.evaluateUserOpenOrders(userId, account);
+    await orderEngine.runMarginCall(userId, account);
     return await orderEngine.buildSnapshot(userId);
   } catch (err) {
     console.error('getPortfolio error:', err);

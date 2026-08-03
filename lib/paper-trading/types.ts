@@ -5,12 +5,14 @@ import type {
   TimeInForce,
   PortfolioValuation,
   TradeStats,
+  EquityPoint,
+  DrawdownResult,
 } from '@/lib/paper-trading/engine';
 
-export interface EquityPoint {
-  t: number; // epoch ms
-  equity: number;
-}
+// Defined in `engine.ts` because the pure drawdown/sampling functions operate on
+// it and that module cannot import from here. Re-exported so every existing
+// consumer of `@/lib/paper-trading/types` is unaffected.
+export type { EquityPoint, DrawdownResult } from '@/lib/paper-trading/engine';
 
 export type ActionResult<T = void> =
   | { success: true; data: T }
@@ -61,8 +63,10 @@ export interface PortfolioSnapshot {
   valuation: PortfolioValuation | null;
   openOrders: OrderDTO[];
   recentTrades: TradeDTO[];
+  /** Thinned for transport. Drawdown below is computed over the full series. */
   equityCurve: EquityPoint[];
   stats: TradeStats | null;
+  drawdown: DrawdownResult | null;
   todayPnl: number;
   todayPnlPercent: number;
   /** Limit/stop orders filled in the last 24h — used for client fill alerts. */

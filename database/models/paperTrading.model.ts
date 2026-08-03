@@ -126,11 +126,34 @@ export const PaperTradeModel: Model<PaperTrade> =
   (models?.PaperTrade as Model<PaperTrade>) || model<PaperTrade>('PaperTrade', PaperTradeSchema);
 
 // ── Equity history (for the performance curve) ───────────────────────────────
+/**
+ * Two series in one collection, distinguished by `kind`.
+ *
+ * `intraday` samples are dense and short-lived — they draw the recent shape of
+ * the curve and are swept after a week. `daily` is one row per UTC day, kept
+ * indefinitely, and is what makes max drawdown and the 1M/All ranges possible:
+ * a year of them is 365 rows, which is nothing.
+ *
+ * The split exists because the previous single series was capped at 500 rows
+ * per user, which at a one-minute sample is about eight hours. Every question
+ * worth asking of an equity curve — worst drawdown, return this month, what
+ * yesterday closed at — was unanswerable, and "Today's P&L" quietly answered a
+ * different question instead.
+ *
+ * One collection rather than two: the read path wants a single sorted series,
+ * and the account-deletion cascade in `profile.actions.ts` already knows about
+ * this model and would need editing for another.
+ */
+export type EquityPointKind = 'intraday' | 'daily';
+
 export interface PaperEquityPoint extends Document {
   userId: string;
   equity: number;
   cash: number;
   timestamp: Date;
+  kind: EquityPointKind;
+  /** `YYYY-MM-DD` (UTC). Set on `daily` rows only — it is their identity. */
+  day?: string;
 }
 
 const PaperEquityPointSchema = new Schema<PaperEquityPoint>(
@@ -139,10 +162,20 @@ const PaperEquityPointSchema = new Schema<PaperEquityPoint>(
     equity: { type: Number, required: true },
     cash: { type: Number, required: true },
     timestamp: { type: Date, default: Date.now },
+    kind: { type: String, enum: ['intraday', 'daily'], default: 'intraday', required: true },
+    day: { type: String },
   },
   { timestamps: false }
 );
 PaperEquityPointSchema.index({ userId: 1, timestamp: 1 });
+// Partial and unique: one daily close per user per day, upserted in place, with
+// intraday rows (which have no `day`) excluded rather than colliding on null.
+PaperEquityPointSchema.index(
+  { userId: 1, day: 1 },
+  { unique: true, partialFilterExpression: { kind: 'daily' } },
+);
+// Serves the global intraday sweep, which deletes by age across all users.
+PaperEquityPointSchema.index({ kind: 1, timestamp: 1 });
 
 export const PaperEquityPointModel: Model<PaperEquityPoint> =
   (models?.PaperEquityPoint as Model<PaperEquityPoint>) ||

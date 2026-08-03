@@ -83,12 +83,13 @@ if (closes.length > 0) {
 }
 
 // ── 3. Build the index, now that duplicates cannot exist ─────────────────────
-await points.createIndex(
-    { userId: 1, day: 1 },
-    { unique: true, partialFilterExpression: { kind: 'daily' }, name: 'userId_1_day_1_daily' },
-);
-await points.createIndex({ kind: 1, timestamp: 1 }, { name: 'kind_1_timestamp_1' });
-console.log('  indexes built');
+// No explicit name. Mongoose builds these itself on first connect from the
+// schema, under the names Mongo derives from the key pattern — and asking for
+// the same keys under a different name is an error, not a no-op. Letting Mongo
+// derive the name makes this idempotent whichever got there first.
+await points.createIndex({ userId: 1, day: 1 }, { unique: true, partialFilterExpression: { kind: 'daily' } });
+await points.createIndex({ kind: 1, timestamp: 1 });
+console.log('  indexes verified');
 
 const intraday = await points.countDocuments({ kind: 'intraday' });
 const daily = await points.countDocuments({ kind: 'daily' });

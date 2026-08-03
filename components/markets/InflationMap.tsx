@@ -45,7 +45,14 @@ export const InflationMapSkeleton = () => (
     </div>
 );
 
-const InflationMap = async () => {
+/**
+ * `as` matches `PanelHeader`'s prop of the same name, for the same reason: the
+ * landing page puts this panel under a section `<h2>`, so the title is an `h3`
+ * there, while on the dashboard it is a sibling of the other panels and their
+ * titles are `h2`. Hardcoding either one gives the other page an outline that
+ * says this panel belongs to whatever came before it.
+ */
+const InflationMap = async ({ as: Heading = "h3" }: { as?: "h2" | "h3" }) => {
     let snapshot: Awaited<ReturnType<typeof getGlobalInflation>> = null;
 
     try {
@@ -77,7 +84,7 @@ const InflationMap = async () => {
         <div className="panel overflow-hidden">
             <div className="panel-head">
                 <div className="min-w-0">
-                    <h3 className="panel-title">Global inflation map</h3>
+                    <Heading className="panel-title">Global inflation map</Heading>
                     <p className="panel-subtitle">
                         Consumer prices, annual change · {year}
                         {isProjection ? " (IMF projection)" : ""}

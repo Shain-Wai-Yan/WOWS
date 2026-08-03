@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import WatchlistTable from "@/components/WatchlistTable";
 import NewsSection from "@/components/NewsSection";
 import AdvancedChart from "@/components/AdvancedChart";
+import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import {
   HEATMAP_WIDGET_CONFIG,
@@ -129,6 +131,24 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: Dashboar
               />
             </PanelBody>
           </Panel>
+        </MotionSection>
+
+        {/* Global inflation — full width, under the quotes.
+            Placed here on purpose: the two panels above are prices, and this is
+            the number those prices are measured against. It is also the only
+            panel on the dashboard that is not a TradingView embed, so it gets
+            its own row rather than sharing one.
+
+            Its own Suspense boundary because it is the one section fed by a
+            free third-party API (the IMF) rather than by our own datafeed. The
+            boundary means a slow or dead upstream delays this panel alone —
+            everything above it has already streamed — and `InflationMap`
+            returns null rather than throwing if the fetch fails, so the
+            dashboard degrades to its previous layout instead of erroring. */}
+        <MotionSection className="w-full">
+          <Suspense fallback={<InflationMapSkeleton />}>
+            <InflationMap as="h2" />
+          </Suspense>
         </MotionSection>
 
         {/* Finnhub news — full width, last */}

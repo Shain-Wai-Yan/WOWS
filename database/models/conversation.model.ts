@@ -63,5 +63,37 @@ const ConversationSchema = new Schema<Conversation>(
 // updatedAt, which is exactly what this index serves without a in-memory sort.
 ConversationSchema.index({ userId: 1, updatedAt: -1 });
 
+/**
+ * How long an untouched conversation is kept. Measured from `updatedAt`, so
+ * anything still being used is continually renewed and never expires — only
+ * genuinely abandoned threads age out.
+ */
+export const CONVERSATION_RETENTION_DAYS = 365;
+
+/**
+ * Retention, enforced by Mongo itself rather than by a job.
+ *
+ * `boundMessages` caps how large one conversation gets, but nothing capped how
+ * many conversations accumulate: every thread ever started was kept forever,
+ * against a 512MB free-tier cluster. That is fine for months and not fine
+ * indefinitely, and the failure mode is a database that fills up silently.
+ *
+ * A TTL index rather than a scheduled sweep, deliberately. Mongo expires these
+ * server-side on its own background timer, which costs no Inngest executions —
+ * and Inngest's quota is the scarcest resource this deployment has (two
+ * per-minute crons already dominate it). A pruning job would have made the
+ * tighter constraint worse to relieve the looser one.
+ *
+ * Note this deletes user data, quietly, a year after they last touched it. That
+ * is a product decision as much as a technical one; raise the constant if a
+ * year is too aggressive, and it applies from the next write onward — Mongo
+ * builds the index on existing documents too, so long-abandoned threads are
+ * collected on the first sweep after deploy.
+ */
+ConversationSchema.index(
+  { updatedAt: 1 },
+  { expireAfterSeconds: CONVERSATION_RETENTION_DAYS * 24 * 60 * 60 },
+);
+
 export const ConversationModel: Model<Conversation> =
   (models?.Conversation as Model<Conversation>) || model<Conversation>('Conversation', ConversationSchema);

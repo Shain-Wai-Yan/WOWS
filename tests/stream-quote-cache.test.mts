@@ -69,3 +69,49 @@ describe('QuoteCache', () => {
     assert.equal(cache.size, 2);
   });
 });
+
+/**
+ * The map is written on *every* tick, including for symbols whose last watcher
+ * has already gone, so its contents are a high-water mark over the process's
+ * whole uptime rather than a snapshot of what is subscribed now. Crypto in
+ * particular is not bounded by the Finnhub slot count — it goes to Binance and
+ * spends no Finnhub slot — so "capped by pool capacity" was never a real bound.
+ */
+describe('QuoteCache eviction', () => {
+  const MAX = 2_000;
+
+  test('stops growing once the entry ceiling is reached', () => {
+    const cache = new QuoteCache();
+    for (let i = 0; i < MAX + 500; i++) cache.record(tick(`SYM${i}`, 1 + i, i));
+    assert.equal(cache.size, MAX, 'the map must not grow without limit');
+  });
+
+  test('evicts the least recently ticked symbol, keeping the newest', () => {
+    const cache = new QuoteCache();
+    for (let i = 0; i < MAX; i++) cache.record(tick(`SYM${i}`, 1 + i, i));
+
+    cache.record(tick('NEWEST', 999, MAX));
+
+    assert.equal(cache.get('SYM0', MAX, Infinity), null, 'the oldest entry is the one dropped');
+    assert.equal(cache.get('NEWEST', MAX, Infinity)?.price, 999);
+    assert.equal(cache.get(`SYM${MAX - 1}`, MAX, Infinity)?.price, MAX,
+      'recent entries must survive');
+  });
+
+  test('a symbol that keeps ticking is not evicted for being old', () => {
+    // Re-recording must refresh position, or a continuously-traded symbol would
+    // be dropped purely because it was seen first — exactly the symbol the
+    // /quote fast path is most likely to be asked about.
+    const cache = new QuoteCache();
+    cache.record(tick('BTCUSDT', 60_000, 0));
+    for (let i = 0; i < MAX - 1; i++) cache.record(tick(`SYM${i}`, 1 + i, i));
+
+    cache.record(tick('BTCUSDT', 61_000, MAX)); // ticks again, moving to the back
+    cache.record(tick('OVERFLOW', 1, MAX + 1)); // forces one eviction
+
+    assert.equal(cache.get('BTCUSDT', MAX + 1, Infinity)?.price, 61_000,
+      'an actively trading symbol must survive');
+    assert.equal(cache.get('SYM0', MAX + 1, Infinity), null,
+      'the genuinely stalest entry goes instead');
+  });
+});

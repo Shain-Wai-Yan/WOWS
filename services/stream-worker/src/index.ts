@@ -111,6 +111,10 @@ function flush(): void {
   for (const [clientId, ticks] of byClient) {
     const client = clients.get(clientId);
     if (!client) continue; // torn down between the loop above and here
+    // A socket can die between event-loop turns, before its 'close' has been
+    // delivered and teardown has run. Writing to it then would raise on the
+    // response stream rather than return an error, so check before writing.
+    if (client.res.destroyed || client.res.writableEnded) continue;
     // `write` returning false only means the kernel buffer is full; SSE frames
     // are tiny and the socket drains on its own, so there is nothing to handle.
     client.res.write(`event: ticks\ndata: ${JSON.stringify(ticks)}\n\n`);
@@ -200,6 +204,11 @@ function handleStream(req: IncomingMessage, res: ServerResponse, url: URL): void
 
   req.on('close', teardown);
   req.on('error', teardown);
+  // Without a listener here an error on the response stream — a client
+  // vanishing mid-write, a proxy resetting the connection — is an unhandled
+  // 'error' event, which takes the whole worker down and with it every other
+  // client's feed. One dead socket must only ever cost its own subscription.
+  res.on('error', teardown);
 }
 
 // ── /quote ───────────────────────────────────────────────────────────────────

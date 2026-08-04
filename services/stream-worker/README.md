@@ -42,10 +42,33 @@ KO 11, SPY 2, IWM and VOO none at all.
 - **50 symbols per key.** Three keys is 150 equity slots.
 - Symbols are hashed to a shard so a ticker always lands on the same connection
   and two viewers share one subscription.
-- Crypto goes to Binance's public WebSocket instead — no key, no connection
-  limit, and it costs zero Finnhub slots.
+- Crypto goes to Binance's public WebSocket instead — no key needed and it costs
+  zero Finnhub slots, but it is *not* unlimited: Binance caps a connection at
+  **1024 streams**, which the pool enforces the same way it enforces Finnhub's 50.
 - Beyond capacity the worker cleanly reports the symbol as rejected and that
   chart stays on its poll.
+
+### Control-message batching
+
+Binance allows **5 incoming messages per second** on a connection, disconnects
+one that exceeds it, and warns that repeatedly disconnected IPs may be banned.
+A single client subscribing its symbol list — index.ts does that in one
+synchronous loop — would put one frame per symbol on the wire at once and blow
+straight through that, and every reconnect replayed the same burst.
+
+Subscribe/unsubscribe changes are therefore buffered and flushed once per tick,
+and Binance takes many streams in one frame's `params` array, so a whole client's
+worth of symbols costs **one** message. Finnhub's protocol carries one symbol per
+frame and publishes no per-second limit, so it is unbatched by necessity.
+
+A symbol subscribed and dropped within the same tick sends nothing at all, and
+re-subscribing one whose unsubscribe has not flushed yet cancels that instead of
+duplicating a stream the far end still holds.
+
+Backoff is only reset once a connection has *stayed* up for 30s. Resetting it on
+`open` meant a socket that connects and is immediately dropped — a rejected key,
+or exactly the rate-limit disconnect above — would retry at the floor forever
+instead of backing off.
 
 ## Run it
 

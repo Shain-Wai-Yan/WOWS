@@ -28,6 +28,31 @@ export type TickHandler = (tick: Tick) => void;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 
+/**
+ * How long a connection must stay up before its backoff is considered settled.
+ *
+ * Resetting the attempt counter the instant a socket opens looks right and is
+ * not: a connection that is accepted and then immediately dropped — a rejected
+ * key, or Binance closing us for exceeding its 5-messages-per-second control
+ * limit — would reset the counter on every attempt and reconnect at the floor
+ * forever. Binance explicitly warns that repeatedly disconnected IPs may be
+ * banned, so the escalation has to survive a socket that opens before it fails.
+ */
+const STABLE_AFTER_MS = 30_000;
+
+/**
+ * Symbols per Binance SUBSCRIBE frame.
+ *
+ * Binance caps a connection at 5 incoming messages per second and 1024 streams,
+ * and accepts many streams in one frame's `params` array — so the whole symbol
+ * set fits in far fewer frames than the limit allows. Chunked rather than sent
+ * as one unbounded frame purely to keep a single message a sane size.
+ */
+const BINANCE_SYMBOLS_PER_FRAME = 200;
+
+/** Binance's documented maximum streams on a single connection. */
+const BINANCE_MAX_STREAMS = 1024;
+
 /** Exponential backoff with jitter, so N shards dropped by one outage don't stampede. */
 function backoffMs(attempt: number): number {
   const capped = Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
@@ -47,6 +72,20 @@ abstract class ReconnectingFeed {
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  /** Cleared if the socket drops first, so only a connection that lasts resets the backoff. */
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Symbol changes awaiting the next coalesced flush.
+   *
+   * A single browser connection asks for up to `MAX_SYMBOLS_PER_CLIENT` symbols,
+   * and index.ts subscribes them in one synchronous loop. Sending a frame per
+   * symbol there put 25 control messages on the wire at once — five times
+   * Binance's documented limit, which disconnects the connection. Buffering the
+   * loop's worth of changes and flushing them once collapses that to one frame.
+   */
+  private readonly pendingSub = new Set<string>();
+  private readonly pendingUnsub = new Set<string>();
+  private flushQueued = false;
 
   protected readonly onTick: TickHandler;
   protected readonly label: string;
@@ -62,8 +101,16 @@ abstract class ReconnectingFeed {
   }
 
   protected abstract url(): string;
-  protected abstract subscribeFrame(symbol: string): string;
-  protected abstract unsubscribeFrame(symbol: string): string;
+  /**
+   * The frames needed to (un)subscribe this whole set at once.
+   *
+   * Plural because the two upstreams differ in exactly this respect: Binance
+   * takes many streams in one frame's `params` array, Finnhub takes one symbol
+   * per frame. Returning a list lets each feed say how few messages it can do
+   * the job in, rather than the caller assuming one message per symbol.
+   */
+  protected abstract subscribeFrames(symbols: string[]): string[];
+  protected abstract unsubscribeFrames(symbols: string[]): string[];
   /** Returns the ticks in a raw message, or an empty array if it carries none. */
   protected abstract parse(raw: string): Tick[];
 
@@ -75,10 +122,25 @@ abstract class ReconnectingFeed {
 
     ws.addEventListener('open', () => {
       this.connected = true;
-      this.attempt = 0;
       console.log(`[${this.label}] connected (${this.symbols.size} symbols)`);
-      // Re-subscribe everything: the far end remembers nothing across a reconnect.
-      for (const s of this.symbols) ws.send(this.subscribeFrame(s));
+
+      // Only a connection that *lasts* clears the backoff. Doing it here would
+      // mean a socket that opens and is dropped a moment later — the shape of
+      // both a rejected key and a rate-limit disconnect — reconnects at the
+      // floor indefinitely instead of backing off. See STABLE_AFTER_MS.
+      this.stableTimer = setTimeout(() => {
+        this.stableTimer = null;
+        this.attempt = 0;
+      }, STABLE_AFTER_MS);
+      this.stableTimer.unref?.();
+
+      // The far end remembers nothing across a reconnect, so the full set is
+      // replayed — batched, because replaying it one frame per symbol is the
+      // very burst that gets a connection dropped in the first place.
+      this.pendingSub.clear();
+      this.pendingUnsub.clear();
+      this.flushQueued = false;
+      for (const frame of this.subscribeFrames(Array.from(this.symbols))) ws.send(frame);
     });
 
     ws.addEventListener('message', (event) => {
@@ -96,6 +158,9 @@ abstract class ReconnectingFeed {
     ws.addEventListener('close', () => {
       this.connected = false;
       this.socket = null;
+      // Dropped before it ever proved itself, so this attempt does not count as
+      // a success and the backoff keeps climbing.
+      if (this.stableTimer) { clearTimeout(this.stableTimer); this.stableTimer = null; }
       if (this.closed) return;
       const wait = backoffMs(this.attempt++);
       console.warn(`[${this.label}] disconnected; retrying in ${Math.round(wait)}ms`);
@@ -111,21 +176,63 @@ abstract class ReconnectingFeed {
     // truth and the next 'open' replays all of it.
   }
 
+  /**
+   * Sends everything buffered since the last flush, as few frames as the feed
+   * allows.
+   *
+   * Deferred by a microtask rather than sent inline, so a caller subscribing a
+   * whole client's symbol list in one synchronous loop produces one batch
+   * instead of one frame per symbol. A symbol subscribed and unsubscribed
+   * before the flush cancels out and costs no frame at all.
+   */
+  private flushPending(): void {
+    this.flushQueued = false;
+    const subs = Array.from(this.pendingSub);
+    const unsubs = Array.from(this.pendingUnsub);
+    this.pendingSub.clear();
+    this.pendingUnsub.clear();
+
+    if (!this.connected || !this.socket) return; // the next 'open' replays from `symbols`
+    for (const frame of this.subscribeFrames(subs)) this.send(frame);
+    for (const frame of this.unsubscribeFrames(unsubs)) this.send(frame);
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushQueued) return;
+    this.flushQueued = true;
+    queueMicrotask(() => this.flushPending());
+  }
+
   subscribe(symbol: string): void {
     if (this.symbols.has(symbol)) return;
     this.symbols.add(symbol);
-    this.send(this.subscribeFrame(symbol));
+    // An unsubscribe still sitting in the buffer never reached the far end, so
+    // it still holds this symbol: cancelling that is the whole job, and sending
+    // a subscribe as well would duplicate a stream it already has.
+    if (this.pendingUnsub.delete(symbol)) return;
+    this.pendingSub.add(symbol);
+    this.scheduleFlush();
   }
 
   unsubscribe(symbol: string): void {
     if (!this.symbols.delete(symbol)) return;
-    this.send(this.unsubscribeFrame(symbol));
+    // Mirror image: a subscribe that has not gone out yet is simply dropped.
+    // Letting it through and then chasing it with an unsubscribe would spend
+    // two of Binance's five messages per second to accomplish nothing.
+    if (this.pendingSub.delete(symbol)) return;
+    this.pendingUnsub.add(symbol);
+    this.scheduleFlush();
   }
 
   close(): void {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = null;
+    this.pendingSub.clear();
+    this.pendingUnsub.clear();
+    this.flushQueued = false;
     try { this.socket?.close(); } catch { /* already gone */ }
     this.socket = null;
     this.connected = false;
@@ -133,6 +240,7 @@ abstract class ReconnectingFeed {
 
   get isConnected(): boolean { return this.connected; }
   get symbolCount(): number { return this.symbols.size; }
+  holds(symbol: string): boolean { return this.symbols.has(symbol); }
 }
 
 /** One Finnhub socket, owning one API key and up to 50 symbols. */
@@ -148,12 +256,15 @@ class FinnhubShard extends ReconnectingFeed {
     return `wss://ws.finnhub.io?token=${encodeURIComponent(this.apiKey)}`;
   }
 
-  protected subscribeFrame(symbol: string): string {
-    return JSON.stringify({ type: 'subscribe', symbol });
+  // Finnhub's protocol carries exactly one symbol per frame, so batching is not
+  // available here. It publishes no per-second control-message limit — only the
+  // 50-symbol cap this shard already enforces — so the full set goes at once.
+  protected subscribeFrames(symbols: string[]): string[] {
+    return symbols.map((symbol) => JSON.stringify({ type: 'subscribe', symbol }));
   }
 
-  protected unsubscribeFrame(symbol: string): string {
-    return JSON.stringify({ type: 'unsubscribe', symbol });
+  protected unsubscribeFrames(symbols: string[]): string[] {
+    return symbols.map((symbol) => JSON.stringify({ type: 'unsubscribe', symbol }));
   }
 
   protected parse(raw: string): Tick[] {
@@ -183,21 +294,36 @@ class BinanceFeed extends ReconnectingFeed {
 
   protected url(): string { return 'wss://stream.binance.com:9443/ws'; }
 
-  protected subscribeFrame(symbol: string): string {
-    return JSON.stringify({
-      method: 'SUBSCRIBE',
-      params: [`${symbol.toLowerCase()}@trade`],
-      id: this.frameId++,
-    });
+  /**
+   * One frame per chunk of symbols, not one per symbol.
+   *
+   * Binance allows 5 incoming messages per second and disconnects a connection
+   * that exceeds it — and warns that repeatedly disconnected IPs may be banned.
+   * A single client watching a handful of crypto symbols used to blow straight
+   * through that on connect, and every reconnect replayed the same burst.
+   */
+  private frames(method: 'SUBSCRIBE' | 'UNSUBSCRIBE', symbols: string[]): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < symbols.length; i += BINANCE_SYMBOLS_PER_FRAME) {
+      out.push(JSON.stringify({
+        method,
+        params: symbols.slice(i, i + BINANCE_SYMBOLS_PER_FRAME)
+          .map((s) => `${s.toLowerCase()}@trade`),
+        id: this.frameId++,
+      }));
+    }
+    return out;
   }
 
-  protected unsubscribeFrame(symbol: string): string {
-    return JSON.stringify({
-      method: 'UNSUBSCRIBE',
-      params: [`${symbol.toLowerCase()}@trade`],
-      id: this.frameId++,
-    });
+  protected subscribeFrames(symbols: string[]): string[] {
+    return this.frames('SUBSCRIBE', symbols);
   }
+
+  protected unsubscribeFrames(symbols: string[]): string[] {
+    return this.frames('UNSUBSCRIBE', symbols);
+  }
+
+  get hasCapacity(): boolean { return this.symbols.size < BINANCE_MAX_STREAMS; }
 
   protected parse(raw: string): Tick[] {
     const msg = JSON.parse(raw);
@@ -212,7 +338,7 @@ class BinanceFeed extends ReconnectingFeed {
 
 export interface PoolHealth {
   finnhub: { shard: number; connected: boolean; symbols: number; freeSlots: number }[];
-  binance: { connected: boolean; symbols: number };
+  binance: { connected: boolean; symbols: number; freeSlots: number };
   capacity: { equitySlotsTotal: number; equitySlotsUsed: number };
 }
 
@@ -245,6 +371,9 @@ export class UpstreamPool {
   /** @returns false when there is no capacity for this symbol. */
   subscribe(symbol: string, feed: 'finnhub' | 'binance'): boolean {
     if (feed === 'binance') {
+      // Already held: idempotent, and must not be refused at the cap or an
+      // existing subscription would start reporting itself as rejected.
+      if (!this.binance.holds(symbol) && !this.binance.hasCapacity) return false;
       this.binance.subscribe(symbol);
       return true;
     }
@@ -274,7 +403,11 @@ export class UpstreamPool {
         symbols: s.symbolCount,
         freeSlots: s.freeSlots,
       })),
-      binance: { connected: this.binance.isConnected, symbols: this.binance.symbolCount },
+      binance: {
+        connected: this.binance.isConnected,
+        symbols: this.binance.symbolCount,
+        freeSlots: Math.max(0, BINANCE_MAX_STREAMS - this.binance.symbolCount),
+      },
       capacity: {
         equitySlotsTotal: this.shards.length * SYMBOLS_PER_SHARD,
         equitySlotsUsed: used,

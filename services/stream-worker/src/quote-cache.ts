@@ -7,20 +7,43 @@
  * saw for AAPL" at any moment, without racing — or being cleared by — the
  * browser-facing flush cycle.
  *
- * No eviction: a symbol only ever enters this map because some client
- * subscribed to it through the pool, which caps total concurrent symbols at
- * `keys * SYMBOLS_PER_SHARD` (lib/stream/sharding.ts) — already small and
- * bounded by the worker's own capacity, so there is nothing to bound further.
- * Staleness is handled by the caller-supplied `maxAgeMs` in `get`/`getMany`,
- * not by removing entries.
+ * Bounded by entry count rather than left to grow. The bound matters for two
+ * reasons the original "capped by pool capacity" reasoning missed: crypto is
+ * not capped by `keys * SYMBOLS_PER_SHARD` at all (it goes to Binance, which
+ * spends no Finnhub slot), and entries are recorded unconditionally — including
+ * for a symbol whose last watcher has already left — so the live set is a
+ * high-water mark over the process's whole uptime, not a snapshot of what is
+ * currently subscribed.
+ *
+ * Eviction is least-recently-ticked: `record` reinserts, which moves a symbol
+ * to the end of the Map's insertion order, so the oldest entry is always the
+ * one at the front. Staleness on read is still the caller's `maxAgeMs` in
+ * `get` — this only stops the map itself from growing without limit.
  */
 import type { Tick } from './upstream.ts';
+
+/**
+ * Comfortably above any realistic live symbol set — three Finnhub keys is 150
+ * equity slots, and crypto adds a handful — so eviction is a backstop against
+ * unbounded growth over a long uptime, not something hit in normal operation.
+ */
+const MAX_ENTRIES = 2_000;
 
 export class QuoteCache {
   private readonly ticks = new Map<string, Tick>();
 
   record(tick: Tick): void {
+    // Delete first so the re-insert lands at the end: a plain `set` on an
+    // existing key keeps its original position, which would make eviction
+    // order first-seen rather than least-recently-ticked.
+    this.ticks.delete(tick.symbol);
     this.ticks.set(tick.symbol, tick);
+
+    while (this.ticks.size > MAX_ENTRIES) {
+      const oldest = this.ticks.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      this.ticks.delete(oldest);
+    }
   }
 
   /**

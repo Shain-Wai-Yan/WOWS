@@ -44,19 +44,33 @@ class FakeWS {
 }
 
 const realWS = (globalThis as Record<string, unknown>).WebSocket;
+/**
+ * Every pool built by `startedPool`, stopped in teardown.
+ *
+ * Shards after the first connect on a real `setTimeout` (see the staggered
+ * startup below). A pool left running past its own test fires those timers
+ * during whichever test happens to be executing next, adding sockets that test
+ * never asked for — which is a confusing failure to read, since the assertion
+ * that breaks is nowhere near the test that leaked.
+ */
+let pools: UpstreamPool[] = [];
 
 beforeEach(() => {
   FakeWS.instances = [];
+  pools = [];
   (globalThis as Record<string, unknown>).WebSocket = FakeWS;
 });
 
 afterEach(() => {
+  for (const pool of pools) pool.stop();
+  pools = [];
   if (realWS === undefined) delete (globalThis as Record<string, unknown>).WebSocket;
   else (globalThis as Record<string, unknown>).WebSocket = realWS;
 });
 
 /** Lets the queued microtask flush run. */
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * `UpstreamPool` builds one shard per key and then the Binance feed, and
@@ -65,6 +79,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
  */
 function startedPool(keys = ['k1']) {
   const pool = new UpstreamPool(keys, () => {});
+  pools.push(pool); // stopped in afterEach, so staggered timers cannot outlive the test
   pool.start();
   const finnhub = FakeWS.instances[0];
   const binance = FakeWS.instances[FakeWS.instances.length - 1];
@@ -199,6 +214,60 @@ describe('UpstreamPool — Binance stream cap', () => {
     const h = pool.health();
     assert.equal(h.binance.symbols, 1);
     assert.equal(h.binance.freeSlots, 1023);
+  });
+});
+
+/**
+ * Three WebSocket handshakes to Finnhub launched in the same synchronous tick
+ * — what `start()` used to do — is exactly the shape of a connection burst a
+ * gateway might quietly reject one of. Observed running this for real: on
+ * repeated restarts with 3 keys, exactly one shard failed to connect each
+ * time, but *which* one moved between restarts — a wrong key fails at a fixed
+ * index every time, a lost race does not. Staggering removes the burst
+ * regardless of whether that diagnosis is exactly right.
+ */
+describe('UpstreamPool — staggered shard startup', () => {
+  // Every test here must stop its pool before returning: a staggered connect
+  // is a real pending setTimeout, and one left running past its test leaks
+  // into whichever test happens to be executing when it fires — inflating
+  // *that* test's FakeWS.instances count for a reason that has nothing to do
+  // with what it is testing.
+
+  test('the first shard and Binance connect in the same tick; later shards do not', async () => {
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+    // Only shard0's handshake and Binance's should exist synchronously.
+    assert.equal(FakeWS.instances.length, 2,
+      'shard1 and shard2 must not attempt their handshake in the same instant as shard0');
+    pool.stop();
+  });
+
+  test('later shards connect a beat apart, not all at once', async () => {
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+    assert.equal(FakeWS.instances.length, 2, 'sanity: still just shard0 + binance');
+
+    await wait(350); // past one stagger interval (300ms)
+    assert.equal(FakeWS.instances.length, 3, 'shard1 should have connected by now');
+
+    await wait(350); // past a second interval
+    assert.equal(FakeWS.instances.length, 4, 'and shard2 shortly after that — never all three at once');
+    pool.stop();
+  });
+
+  test('stop() before a staggered shard fires cancels it — it must never connect after shutdown', async () => {
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+    assert.equal(FakeWS.instances.length, 2);
+
+    pool.stop();
+    await wait(700); // well past both stagger intervals
+
+    assert.equal(FakeWS.instances.length, 2,
+      'shard1 and shard2 must not connect after the pool has been stopped');
+  });
+
+  test('a single key needs no staggering — it behaves exactly as before', async () => {
+    const { finnhub } = startedPool(['only-key']);
+    assert.equal(FakeWS.instances.length, 2, 'one shard + binance, both immediate');
+    assert.ok(finnhub, 'the one shard must still be the one connected synchronously');
   });
 });
 

@@ -47,6 +47,9 @@ const STABLE_AFTER_MS = 30_000;
  */
 const CHURN_WARN_AFTER = 4;
 
+/** Gap between one Finnhub shard's first connection attempt and the next. */
+const SHARD_CONNECT_STAGGER_MS = 300;
+
 /**
  * Symbols per Binance SUBSCRIBE frame.
  *
@@ -385,18 +388,40 @@ export class UpstreamPool {
    * is.
    */
   private readonly placement = new Map<string, FinnhubShard>();
+  /** Pending staggered first-connects, so `stop()` can cancel ones not yet fired. */
+  private readonly startupTimers: ReturnType<typeof setTimeout>[] = [];
 
   constructor(apiKeys: string[], onTick: TickHandler) {
     this.shards = apiKeys.map((key, i) => new FinnhubShard(key, i, onTick));
     this.binance = new BinanceFeed(onTick);
   }
 
+  /**
+   * Finnhub shards connect staggered, not in the same synchronous loop.
+   *
+   * Observed running this with 3 keys: on repeated restarts, exactly one shard
+   * would fail to establish while the other two connected cleanly — but *which*
+   * shard varied between restarts. A key that is wrong fails at the same index
+   * every time; a key that only sometimes loses a race does not. Three
+   * WebSocket handshakes launched to the same upstream in the same instant,
+   * from the same container IP, is exactly the kind of burst a gateway might
+   * quietly drop one of — so launching them a beat apart removes the burst
+   * regardless of whether that guess is the actual cause. Each shard's own
+   * reconnect/backoff still applies afterward either way.
+   */
   start(): void {
-    for (const s of this.shards) s.connect();
+    this.shards.forEach((shard, i) => {
+      if (i === 0) { shard.connect(); return; }
+      const timer = setTimeout(() => shard.connect(), i * SHARD_CONNECT_STAGGER_MS);
+      timer.unref?.();
+      this.startupTimers.push(timer);
+    });
     this.binance.connect();
   }
 
   stop(): void {
+    for (const timer of this.startupTimers) clearTimeout(timer);
+    this.startupTimers.length = 0;
     for (const s of this.shards) s.close();
     this.binance.close();
   }

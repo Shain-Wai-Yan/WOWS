@@ -8,7 +8,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { foldTick, barStartMs, opensNewBars, rolledPastBar, type LiveBar } from '../lib/live-bar.ts';
+import {
+  foldTick, barStartMs, opensNewBars, rolledPastBar, alignTrailingBar, type LiveBar,
+} from '../lib/live-bar.ts';
 
 const MIN = 60_000;
 
@@ -166,6 +168,72 @@ describe('foldTick — update-only resolutions', () => {
  * apart: a tick that cannot fold *because the bar rolled over* is a reason to
  * poll now, where a merely stale or malformed one is not.
  */
+/**
+ * The production bug these exist for, reproduced from real responses:
+ *
+ *   local (Binance, via an AU IP) : 09:00, 10:00, 11:00      — aligned
+ *   Vercel (Yahoo, US datacenter) : 10:00, 11:00, 11:07      — not aligned
+ *
+ * Binance geo-blocks US datacenters, so production silently fell through to
+ * Yahoo, which stamps the forming bar with the wall clock instead of the
+ * period open — and that stamp advances every poll. The datafeed identifies
+ * bars by time, so each poll looked like a new bar with the previous one
+ * missing, tripping the cache reset that nulls the bar live ticks fold into.
+ * The chart froze ~60s after load, on Vercel only, until a hard reload.
+ */
+describe('alignTrailingBar', () => {
+  const HOUR = 3600_000;
+  const at = (t: number, c = 100, v = 10): LiveBar =>
+    ({ time: t, open: c, high: c, low: c, close: c, volume: v });
+
+  test('folds a wall-clock forming bar into the period it belongs to', () => {
+    const bars = [at(9 * HOUR), at(10 * HOUR), at(11 * HOUR, 100, 50), at(11 * HOUR + 7 * 60_000, 105, 0)];
+    const out = alignTrailingBar(bars);
+
+    assert.equal(out.length, 3, 'the stray bar is the 11:00 bar, not a fourth one');
+    assert.equal(out[2].time, 11 * HOUR, 'and must carry the period open as its time');
+    assert.equal(out[2].close, 105, 'with the newest price');
+    assert.equal(out[2].volume, 50, 'never the partial bar\'s empty volume');
+  });
+
+  test('leaves an already-aligned grid completely untouched', () => {
+    // What Binance returns, and what every equity feed returns. Passing this
+    // through unchanged is the whole safety argument for inferring the grid.
+    const bars = [at(9 * HOUR), at(10 * HOUR), at(11 * HOUR)];
+    assert.deepEqual(alignTrailingBar(bars), bars);
+  });
+
+  test('respects a session grid rather than the UTC clock', () => {
+    // US intraday hourly bars run 09:30, 10:30, … Flooring by resolution would
+    // wreck these; inferring the step from the bars keeps them intact.
+    const base = Date.UTC(2026, 0, 5, 14, 30);
+    const bars = [at(base), at(base + HOUR), at(base + 2 * HOUR)];
+    assert.deepEqual(alignTrailingBar(bars), bars);
+  });
+
+  test('snaps a trailing bar that is a whole period plus a bit', () => {
+    const bars = [at(9 * HOUR), at(10 * HOUR), at(11 * HOUR), at(12 * HOUR + 5 * 60_000, 110)];
+    const out = alignTrailingBar(bars);
+
+    assert.equal(out.length, 4, 'a genuinely new period stays its own bar');
+    assert.equal(out[3].time, 12 * HOUR);
+    assert.equal(out[3].close, 110);
+  });
+
+  test('tolerates irregular gaps, taking the most common as the grid', () => {
+    // Daily bars across a weekend: one 3-day gap must not be read as the step.
+    const DAY = 24 * HOUR;
+    const bars = [at(0), at(DAY), at(4 * DAY), at(5 * DAY), at(6 * DAY)];
+    assert.deepEqual(alignTrailingBar(bars), bars, 'all of these sit on the daily grid');
+  });
+
+  test('does nothing without enough bars to establish a grid', () => {
+    const bars = [at(10 * HOUR), at(11 * HOUR + 7 * 60_000)];
+    assert.deepEqual(alignTrailingBar(bars), bars, 'one gap cannot distinguish grid from anomaly');
+    assert.deepEqual(alignTrailingBar([]), []);
+  });
+});
+
 describe('rolledPastBar', () => {
   const dayStart = Date.UTC(2026, 0, 5);
 

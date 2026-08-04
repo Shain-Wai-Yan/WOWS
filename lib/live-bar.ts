@@ -91,6 +91,80 @@ function maxTickAgeMs(resolution: string): number {
   return DAY_MS;
 }
 
+/** The most common gap between consecutive bars — the grid they sit on. */
+function modalStep(bars: LiveBar[]): number | null {
+  const counts = new Map<number, number>();
+  for (let i = 1; i < bars.length; i++) {
+    const gap = bars[i].time - bars[i - 1].time;
+    if (gap > 0) counts.set(gap, (counts.get(gap) ?? 0) + 1);
+  }
+  let best: number | null = null;
+  let bestCount = 0;
+  for (const [gap, count] of counts) {
+    if (count > bestCount) { best = gap; bestCount = count; }
+  }
+  return best;
+}
+
+/**
+ * Puts a provider's trailing bar back on the grid the rest of the bars sit on.
+ *
+ * A bar's `time` must be the **open** of its period. The realtime
+ * reconciliation in the datafeed identifies bars by that time and reads a hole
+ * in the grid as missing history, so a bar stamped anywhere else is not a
+ * cosmetic problem — it is indistinguishable from a gap.
+ *
+ * Yahoo breaks this for the bar still forming: it stamps it with the current
+ * wall clock (11:07) rather than the period open (11:00), and that stamp moves
+ * on every poll. Each poll then looked like a brand-new bar with the previous
+ * one missing, which tripped the chart's cache reset, dropped the bar live
+ * ticks fold into, and froze the chart until a reload. It only showed up where
+ * Yahoo was actually reached — from a US datacenter, where Binance (which
+ * returns a correctly aligned grid) is geo-blocked.
+ *
+ * The grid is inferred from the bars themselves rather than from the resolution
+ * string, deliberately: intraday equity bars sit on the session grid (09:30,
+ * 10:30, …), not the UTC clock, so flooring by resolution would corrupt exactly
+ * the bars that are already right. A provider that aligns its bars correctly
+ * passes through untouched.
+ */
+export function alignTrailingBar(bars: LiveBar[]): LiveBar[] {
+  // Two bars give one gap, which is not enough to tell a grid from an anomaly.
+  if (bars.length < 3) return bars;
+
+  // Inferred from the settled bars only — the suspect one must not vote on
+  // where the grid is.
+  const step = modalStep(bars.slice(0, -1));
+  if (step === null) return bars;
+
+  const last = bars[bars.length - 1];
+  const prev = bars[bars.length - 2];
+  const delta = last.time - prev.time;
+  if (delta <= 0 || delta % step === 0) return bars; // already on the grid
+
+  const snapped = prev.time + Math.floor(delta / step) * step;
+
+  if (snapped <= prev.time) {
+    // It falls inside the previous bar's own period: it *is* that bar, still
+    // forming, sent alongside it. Fold the two rather than emitting a duplicate
+    // timestamp the charting library would reject.
+    const merged: LiveBar = {
+      time: prev.time,
+      open: prev.open,
+      high: Math.max(prev.high, last.high),
+      low: Math.min(prev.low, last.low),
+      close: last.close,
+      // Never take the smaller figure: a partial "current price" bar often
+      // carries no volume at all, and overwriting a real total with zero would
+      // be worse than keeping the settled one.
+      volume: Math.max(prev.volume, last.volume),
+    };
+    return [...bars.slice(0, -2), merged];
+  }
+
+  return [...bars.slice(0, -1), { ...last, time: snapped }];
+}
+
 /**
  * Whether this tick belongs past `lastBar`, on a resolution that cannot work
  * out its own bar boundaries.

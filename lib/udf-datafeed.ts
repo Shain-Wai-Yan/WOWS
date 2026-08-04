@@ -17,7 +17,7 @@
 
 import { chartMetrics, readCacheOutcome } from './chart-metrics.ts';
 import { DATAFEED_CONFIG } from './datafeed-config.ts';
-import { foldTick, rolledPastBar, type LiveBar } from './live-bar.ts';
+import { foldTick, rolledPastBar, alignTrailingBar, type LiveBar } from './live-bar.ts';
 import { liveTicks, type LiveTick } from './live-ticks.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
@@ -199,7 +199,7 @@ export class UDFDatafeed {
         volume: Number(data.v?.[i] ?? 0),
       });
     }
-    return out;
+    return alignTrailingBar(out);
   }
 
   /**

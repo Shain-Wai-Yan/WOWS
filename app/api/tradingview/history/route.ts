@@ -239,6 +239,90 @@ function barsToUDF(bars: BarData[]): HistoryResponse {
 
 // ── PROVIDER IMPLEMENTATIONS ────────────────────────────────────────────
 
+/**
+ * Binance hosts to try, in order.
+ *
+ * `api.binance.com` refuses requests from some jurisdictions — including US
+ * datacenters, which is exactly where this runs on Vercel — with 451 or 403.
+ * `data-api.binance.vision` is Binance's public market-data mirror: same paths,
+ * same response shape, no key required, and not subject to that restriction.
+ *
+ * This is worth a fallback rather than a shrug because of what failure costs
+ * downstream. When Binance was refused, the waterfall fell through to Yahoo,
+ * whose crypto bars are a *different instrument* (BTC-USD, not BTCUSDT — ~$91
+ * apart when measured) and whose forming bar is stamped with the wall clock
+ * rather than the period open. The chart then drew Yahoo history against
+ * Binance live ticks, jumping on every tick and snapping back on every poll.
+ *
+ * It also went unnoticed for a long time because a developer machine on a
+ * non-US connection reaches the primary host perfectly well: the bug only ever
+ * appeared in production.
+ */
+const BINANCE_HOSTS = ['https://api.binance.com', 'https://data-api.binance.vision'];
+
+/**
+ * The host that last worked, remembered across requests on a warm instance so a
+ * blocked primary is not re-attempted (and re-timed-out) on every single call.
+ * Only ever a cache — a cold start simply re-discovers it.
+ */
+let preferredBinanceHost: string | null = null;
+
+/** Statuses worth trying another host for, as opposed to our own bad request. */
+function isHostRefusal(status: number): boolean {
+  // 451 unavailable for legal reasons and 403 are the geo-block; 429 and 5xx
+  // are that host being unhappy rather than the request being wrong. A 400 is
+  // ours and would fail identically everywhere, so it is not retried.
+  return status === 451 || status === 403 || status === 429 || status >= 500;
+}
+
+/**
+ * Fetches one klines page, failing over between hosts.
+ *
+ * The chosen host is pinned for the rest of the paging loop (and for later
+ * requests on this instance) so a multi-page fetch cannot end up interleaving
+ * two sources.
+ */
+async function fetchBinanceKlines(path: string, headers: Record<string, string>): Promise<Response> {
+  const hosts = preferredBinanceHost
+    ? [preferredBinanceHost, ...BINANCE_HOSTS.filter((h) => h !== preferredBinanceHost)]
+    : BINANCE_HOSTS;
+
+  let lastError: unknown = new Error('no Binance host attempted');
+
+  for (const host of hosts) {
+    try {
+      const res = await Promise.race([
+        fetch(`${host}${path}`, { headers }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Binance timeout')), 10000)
+        ),
+      ]) as Response;
+
+      if (!res.ok) {
+        if (isHostRefusal(res.status)) {
+          console.log(`[History] ↩️ Binance host ${host} refused (${res.status}), trying next`);
+          lastError = new Error(`HTTP ${res.status}`);
+          if (preferredBinanceHost === host) preferredBinanceHost = null;
+          continue;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      if (preferredBinanceHost !== host) {
+        console.log(`[History] 📍 Binance host: ${host}`);
+        preferredBinanceHost = host;
+      }
+      return res;
+    } catch (e) {
+      // A timeout or a transport error is also worth the next host.
+      lastError = e;
+      if (preferredBinanceHost === host) preferredBinanceHost = null;
+    }
+  }
+
+  throw lastError;
+}
+
 async function fetchFromBinance(
   ticker: string,
   mapped: ResolutionMaps,
@@ -262,16 +346,9 @@ async function fetchFromBinance(
     const raw: any[] = [];
 
     while (fetchStart <= endMs && raw.length < 20000) {
-      const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(ticker)}&interval=${mapped.binance}&startTime=${fetchStart}&endTime=${endMs}&limit=1000`;
+      const path = `/api/v3/klines?symbol=${encodeURIComponent(ticker)}&interval=${mapped.binance}&startTime=${fetchStart}&endTime=${endMs}&limit=1000`;
 
-      const res = await Promise.race([
-        fetch(url, { headers }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Binance timeout')), 10000)
-        ),
-      ]) as Response;
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetchBinanceKlines(path, headers);
 
       const data = await res.json();
       if (!Array.isArray(data) || data.length === 0) break;

@@ -364,7 +364,16 @@ class BinanceFeed extends ReconnectingFeed {
 export interface PoolHealth {
   finnhub: { shard: number; connected: boolean; symbols: number; freeSlots: number }[];
   binance: { connected: boolean; symbols: number; freeSlots: number };
-  capacity: { equitySlotsTotal: number; equitySlotsUsed: number };
+  capacity: {
+    equitySlotsTotal: number;
+    equitySlotsUsed: number;
+    /**
+     * Slots on shards that are actually connected — the figure that reflects
+     * what can really be streamed. `equitySlotsTotal` only counts configured
+     * keys, which overstates capacity whenever a shard is down.
+     */
+    equitySlotsLive: number;
+  };
 }
 
 /**
@@ -446,6 +455,29 @@ export class UpstreamPool {
     const preferred = this.shardFor(symbol);
     if (!preferred) return false; // no keys configured at all
 
+    // A shard that is not connected cannot deliver a tick, however many free
+    // slots it reports. Measured in production: Finnhub accepts only a couple
+    // of simultaneous connections from one host regardless of how many keys are
+    // configured, so with 5 keys three shards sit permanently down — and
+    // placing a symbol on one of those is a chart that silently never updates,
+    // which is worse than an honest rejection the client can fall back from.
+    // Connected shards are therefore tried first, in preference order.
+    if (preferred.isConnected && preferred.hasCapacity) {
+      preferred.subscribe(symbol);
+      this.placement.set(symbol, preferred);
+      return true;
+    }
+    const live = this.shards.find((s) => s.isConnected && s.hasCapacity);
+    if (live) {
+      live.subscribe(symbol);
+      this.placement.set(symbol, live);
+      return true;
+    }
+    // Nothing live has room. Fall through to the capacity-only placement below,
+    // which keeps a symbol assigned to a shard that is merely reconnecting — it
+    // replays its subscriptions on the next open, so this is a delay, not a
+    // silent drop.
+
     // Hashing spreads symbols evenly *on average*, not exactly, so with several
     // keys one shard fills while others still have room, and refusing there —
     // what re-deriving the hash and stopping did — strands slots that were paid
@@ -496,6 +528,7 @@ export class UpstreamPool {
       capacity: {
         equitySlotsTotal: this.shards.length * SYMBOLS_PER_SHARD,
         equitySlotsUsed: used,
+        equitySlotsLive: this.shards.filter((s) => s.isConnected).length * SYMBOLS_PER_SHARD,
       },
     };
   }

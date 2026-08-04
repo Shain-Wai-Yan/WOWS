@@ -343,6 +343,38 @@ describe('UpstreamPool — shard overflow across keys', () => {
     assert.equal(pool.subscribe('LATECOMER', 'finnhub'), true);
   });
 
+  /**
+   * Measured in production: Finnhub accepts only a couple of simultaneous
+   * connections from one host no matter how many keys are configured, so extra
+   * shards sit permanently down. Placing a symbol on one of those is a chart
+   * that silently never ticks — strictly worse than refusing it, since the
+   * client falls back to its poll on a refusal but waits forever on a silent
+   * placement.
+   */
+  test('symbols go to connected shards, not merely uncrowded ones', () => {
+    const { pool, finnhub } = startedPool(['k1', 'k2', 'k3']);
+    // Only shard0 is up: it opens its socket synchronously, while shards 1 and
+    // 2 are staggered and have not fired yet — the real "some shards down"
+    // situation. A shard counts as connected only once its socket opens.
+    finnhub.fire('open');
+    for (let i = 0; i < 50; i++) pool.subscribe(`TICKER${i}`, 'finnhub');
+
+    const health = pool.health();
+    const live = health.finnhub.filter((s) => s.connected);
+    assert.equal(live.length, 1, 'sanity: exactly one shard is connected here');
+    assert.equal(live[0].symbols, 50,
+      'every symbol must land on the connected shard while it has room');
+  });
+
+  test('health reports live capacity separately from configured capacity', () => {
+    const { pool, finnhub } = startedPool(['k1', 'k2', 'k3']);
+    finnhub.fire('open'); // shard0 up; shards 1 and 2 still staggered
+    const c = pool.health().capacity;
+
+    assert.equal(c.equitySlotsTotal, 150, 'what the keys promise');
+    assert.equal(c.equitySlotsLive, 50, 'what is actually connected and usable right now');
+  });
+
   test('re-subscribing a held symbol keeps its existing shard and costs nothing', () => {
     const { pool } = startedPool(['k1', 'k2', 'k3']);
     pool.subscribe('AAPL', 'finnhub');

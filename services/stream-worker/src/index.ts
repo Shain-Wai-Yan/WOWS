@@ -22,6 +22,7 @@ import { SymbolRegistry } from './registry.ts';
 import { UpstreamPool, type Tick } from './upstream.ts';
 import { QuoteCache } from './quote-cache.ts';
 import { groupTicksByClient } from './batch.ts';
+import { ConnectionLimiter, clientKey } from './limits.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEYS = (process.env.FINNHUB_STREAM_KEYS ?? '')
@@ -35,6 +36,27 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
 
 /** Cap per connection, so one client cannot claim every symbol slot in the pool. */
 const MAX_SYMBOLS_PER_CLIENT = 25;
+/**
+ * Ceiling on concurrent SSE connections, and on connections from one caller.
+ *
+ * The per-connection symbol cap above bounds what a single stream can hold; it
+ * does nothing about opening a hundred streams. These bound the process's own
+ * sockets and memory, and stop one caller quietly occupying every symbol slot
+ * the pool has. Both are far above what this app's real traffic looks like.
+ */
+const MAX_CLIENTS = 200;
+const MAX_CLIENTS_PER_CALLER = 10;
+/**
+ * How much unsent SSE data may pile up on one socket before it is dropped.
+ *
+ * A client that stops reading — a suspended laptop, a dead mobile connection
+ * the OS has not torn down yet — keeps accepting writes into the kernel and
+ * userland buffers, and at 4 frames a second that grows without limit. Ticks
+ * are worthless by the time such a client returns anyway (the poll reconciles
+ * on reconnect), so dropping it is both cheaper and more correct than holding
+ * megabytes of stale prices for a socket nobody is reading.
+ */
+const MAX_BUFFERED_BYTES = 1_000_000;
 /** Cap per /quote request — generous, since one call is meant to cover a whole cron sweep. */
 const MAX_SYMBOLS_PER_QUOTE_REQUEST = 100;
 /**
@@ -80,10 +102,13 @@ interface Client {
   /** Upstream symbols this client subscribed to, for teardown. */
   symbols: { symbol: string; feed: 'finnhub' | 'binance' }[];
   heartbeat: ReturnType<typeof setInterval>;
+  /** Which caller this connection is counted against, for release. */
+  limiterKey: string | null;
 }
 
 const registry = new SymbolRegistry();
 const clients = new Map<string, Client>();
+const limiter = new ConnectionLimiter(MAX_CLIENTS, MAX_CLIENTS_PER_CALLER);
 
 /** Newest tick per symbol awaiting the next flush, to browsers over SSE. */
 const pending = new Map<string, Tick>();
@@ -115,6 +140,19 @@ function flush(): void {
     // delivered and teardown has run. Writing to it then would raise on the
     // response stream rather than return an error, so check before writing.
     if (client.res.destroyed || client.res.writableEnded) continue;
+
+    // A socket that has stopped draining is not coming back in any useful
+    // sense — a suspended laptop, a dead mobile link the OS has not reaped.
+    // Destroying it fires 'close', which runs the normal teardown and frees
+    // both its symbol slots and its limiter budget. The client's own
+    // EventSource reconnects when it is genuinely back, and its first poll
+    // reconciles whatever it missed, so nothing is lost by cutting it here.
+    if (client.res.writableLength > MAX_BUFFERED_BYTES) {
+      console.warn(`[worker] dropping client ${client.id}: ${client.res.writableLength} bytes unsent`);
+      client.res.destroy();
+      continue;
+    }
+
     // `write` returning false only means the kernel buffer is full; SSE frames
     // are tiny and the socket drains on its own, so there is nothing to handle.
     client.res.write(`event: ticks\ndata: ${JSON.stringify(ticks)}\n\n`);
@@ -142,6 +180,17 @@ function corsHeaders(origin: string | undefined): Record<string, string> {
 // ── /stream ──────────────────────────────────────────────────────────────────
 
 function handleStream(req: IncomingMessage, res: ServerResponse, url: URL): void {
+  // Refused before any symbol is acquired, so a rejected caller never briefly
+  // holds pool slots. 503 rather than 429: this is the worker being at
+  // capacity, not the caller being individually rate-limited, and the client
+  // treats any non-2xx the same way — stay on the 60s poll and retry later.
+  const limiterKey = clientKey(req.headers['x-forwarded-for']);
+  if (!limiter.tryAcquire(limiterKey)) {
+    res.writeHead(503, { 'Retry-After': '30', ...corsHeaders(req.headers.origin) });
+    res.end();
+    return;
+  }
+
   const requested = (url.searchParams.get('symbols') ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -190,11 +239,12 @@ function handleStream(req: IncomingMessage, res: ServerResponse, url: URL): void
   res.write(`event: ready\ndata: ${JSON.stringify({ accepted, rejected, unsupported })}\n\n`);
 
   const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
-  const client: Client = { id, res, symbols: subscribed, heartbeat };
+  const client: Client = { id, res, symbols: subscribed, heartbeat, limiterKey };
   clients.set(id, client);
 
   const teardown = () => {
     if (!clients.delete(id)) return; // already torn down
+    limiter.release(limiterKey);
     clearInterval(heartbeat);
     const orphaned = new Set(registry.releaseClient(id));
     for (const { symbol, feed } of subscribed) {

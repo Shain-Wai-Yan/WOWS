@@ -215,6 +215,53 @@ describe('datafeed live ticks — folding', () => {
     df.destroy();
   });
 
+  /**
+   * On 60m and up, and D/W/M, a tick past the current bar cannot fold — the
+   * boundary depends on the exchange session, which lib/live-bar.ts refuses to
+   * guess. Only a poll can open the next bar, and the scheduled one is up to 60
+   * seconds away, so the chart sat visibly still through every rollover. It now
+   * brings that poll forward instead.
+   */
+  test('a rolled-over hourly bar polls immediately instead of waiting out the cycle', async () => {
+    const hour = Date.UTC(2026, 0, 5, 10, 0, 0);
+    const { df, emitted } = await seeded('60', [{ t: hour / 1000, o: 100, h: 105, l: 99, c: 102, v: 5000 }]);
+    const before = emitted.length;
+
+    // The next hour's bar exists upstream; only a poll can bring it over.
+    const nextHour = hour + 3600_000;
+    serverBars = [
+      { t: hour / 1000, o: 100, h: 105, l: 99, c: 102, v: 5000 },
+      { t: nextHour / 1000, o: 102, h: 104, l: 101, c: 103, v: 1200 },
+    ];
+
+    live().emit('ticks', [{ symbol: 'AAPL', price: 106, timeMs: nextHour + 60_000 }]);
+    await flush();
+
+    assert.ok(emitted.length > before, 'the rollover must trigger a catch-up poll');
+    assert.equal(emitted[emitted.length - 1].time, nextHour, 'and open the new bar');
+    df.destroy();
+  });
+
+  test('a tick inside the open hourly bar folds without spending a poll', async () => {
+    const hour = Date.UTC(2026, 0, 5, 10, 0, 0);
+    const { df, emitted } = await seeded('60', [{ t: hour / 1000, o: 100, h: 105, l: 99, c: 102, v: 5000 }]);
+
+    let fetches = 0;
+    const previous = globalThis.fetch;
+    globalThis.fetch = ((...args: unknown[]) => {
+      fetches++;
+      return (previous as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as unknown as typeof fetch;
+
+    live().emit('ticks', [{ symbol: 'AAPL', price: 106, timeMs: hour + 40 * 60_000 }]);
+    await flush();
+
+    assert.equal(fetches, 0, 'a tick that folds normally must not cost a request');
+    assert.equal(emitted[emitted.length - 1].close, 106);
+    globalThis.fetch = previous;
+    df.destroy();
+  });
+
   test('a daily chart takes the live close without opening a bar', async () => {
     const day = Math.floor(Date.UTC(2026, 0, 5) / 1000);
     const { df, emitted } = await seeded('D', [{ t: day, o: 100, h: 105, l: 99, c: 102, v: 5000 }]);

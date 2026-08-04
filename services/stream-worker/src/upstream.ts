@@ -41,6 +41,13 @@ const RECONNECT_MAX_MS = 30_000;
 const STABLE_AFTER_MS = 30_000;
 
 /**
+ * Consecutive failed attempts before the log names the likeliest cause. Set
+ * above the couple of retries an ordinary upstream blip produces, so it flags a
+ * pattern rather than crying wolf on the first hiccup.
+ */
+const CHURN_WARN_AFTER = 4;
+
+/**
  * Symbols per Binance SUBSCRIBE frame.
  *
  * Binance caps a connection at 5 incoming messages per second and 1024 streams,
@@ -164,6 +171,21 @@ abstract class ReconnectingFeed {
       if (this.closed) return;
       const wait = backoffMs(this.attempt++);
       console.warn(`[${this.label}] disconnected; retrying in ${Math.round(wait)}ms`);
+
+      // Repeated drops with no connection ever reaching STABLE_AFTER_MS is the
+      // exact signature of the same credential being used twice — a second
+      // worker instance, a local process run against the production key, or a
+      // replica count above one. Finnhub allows a single connection per key and
+      // silently closes the older one, so the two fight indefinitely and each
+      // looks, from its own side, like an ordinary upstream outage. Naming the
+      // likely cause here turns an afternoon of confusion into one log line.
+      if (this.attempt === CHURN_WARN_AFTER) {
+        console.warn(
+          `[${this.label}] ${CHURN_WARN_AFTER} disconnects with no stable connection — ` +
+          'is another process using this API key? Finnhub allows one connection per key, ' +
+          'so a second worker (or more than one replica) will close this one repeatedly.',
+        );
+      }
       this.timer = setTimeout(() => { this.timer = null; this.connect(); }, wait);
     });
   }

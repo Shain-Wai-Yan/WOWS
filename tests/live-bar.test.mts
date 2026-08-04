@@ -8,7 +8,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { foldTick, barStartMs, opensNewBars, type LiveBar } from '../lib/live-bar.ts';
+import { foldTick, barStartMs, opensNewBars, rolledPastBar, type LiveBar } from '../lib/live-bar.ts';
 
 const MIN = 60_000;
 
@@ -154,5 +154,55 @@ describe('foldTick — update-only resolutions', () => {
     const last = bar(dayStart, 100, 105, 99, 102);
     const out = foldTick(last, { price: 108, timeMs: dayStart + 2 * 24 * 3600_000 }, 'D');
     assert.equal(out, null);
+  });
+});
+
+/**
+ * Dropping a rolled-over tick is correct — this module has no exchange calendar
+ * and must not invent a bar boundary — but the chart then shows nothing until
+ * the next scheduled poll, up to a full minute later. On a 1h chart that is a
+ * visible freeze every hour, and it is exactly what "the chart stopped moving"
+ * looks like from the outside. This predicate lets the datafeed tell the two
+ * apart: a tick that cannot fold *because the bar rolled over* is a reason to
+ * poll now, where a merely stale or malformed one is not.
+ */
+describe('rolledPastBar', () => {
+  const dayStart = Date.UTC(2026, 0, 5);
+
+  test('true for a tick past the span of an update-only bar', () => {
+    const last = bar(dayStart, 100, 105, 99, 102);
+    assert.equal(rolledPastBar(last, { price: 108, timeMs: dayStart + 2 * 24 * 3600_000 }, 'D'), true);
+  });
+
+  test('true once an hourly bar has rolled over', () => {
+    const hour = Date.UTC(2026, 0, 5, 10, 0, 0);
+    const last = bar(hour, 100, 105, 99, 102);
+    assert.equal(rolledPastBar(last, { price: 106, timeMs: hour + 61 * MIN }, '60'), true);
+  });
+
+  test('false while the tick still belongs to the open bar', () => {
+    const hour = Date.UTC(2026, 0, 5, 10, 0, 0);
+    const last = bar(hour, 100, 105, 99, 102);
+    assert.equal(rolledPastBar(last, { price: 106, timeMs: hour + 40 * MIN }, '60'), false,
+      'this one folds normally and needs no poll');
+  });
+
+  test('false on resolutions that open their own bars', () => {
+    // A 1m chart rolls its own bar from the tick, so there is nothing to rescue
+    // and no reason to spend a request.
+    const last = bar(0, 100, 105, 99, 102);
+    assert.equal(rolledPastBar(last, { price: 106, timeMs: 10 * MIN }, '1'), false);
+  });
+
+  test('false with no bar to have rolled past, or a malformed tick', () => {
+    const last = bar(dayStart, 100, 105, 99, 102);
+    assert.equal(rolledPastBar(null, { price: 106, timeMs: dayStart }, 'D'), false);
+    assert.equal(rolledPastBar(last, { price: 106, timeMs: NaN }, 'D'), false);
+  });
+
+  test('false for an older tick — that is staleness, not a rollover', () => {
+    const last = bar(dayStart, 100, 105, 99, 102);
+    assert.equal(rolledPastBar(last, { price: 106, timeMs: dayStart - 3600_000 }, 'D'), false,
+      'a late trade must not trigger a poll');
   });
 });

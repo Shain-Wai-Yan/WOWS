@@ -17,7 +17,7 @@
 
 import { chartMetrics, readCacheOutcome } from './chart-metrics.ts';
 import { DATAFEED_CONFIG } from './datafeed-config.ts';
-import { foldTick, type LiveBar } from './live-bar.ts';
+import { foldTick, rolledPastBar, type LiveBar } from './live-bar.ts';
 import { liveTicks, type LiveTick } from './live-ticks.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
@@ -26,6 +26,14 @@ const MAX_HISTORY_CACHE_ENTRIES = 60;
 const POLL_INTERVAL_MS = 60_000;
 /** Floor between polls, so tab-flipping can't spam the upstream provider. */
 const MIN_REFRESH_GAP_MS = 30_000;
+/**
+ * Floor between catch-up polls triggered by a bar rolling over.
+ *
+ * Short, because the whole point is not waiting out the 60s cycle, and the
+ * cost is bounded anyway: a poll already in flight suppresses the next call,
+ * and once the poll opens the new bar the ticks fold normally and stop asking.
+ */
+const ROLLOVER_POLL_GAP_MS = 5_000;
 /** A cache reset refetches all history — rate-limit it hard. */
 const RESET_COOLDOWN_MS = 5 * 60_000;
 
@@ -92,6 +100,15 @@ interface Subscription {
   lastBar: LiveBar | null;
   lastPollAt: number;
   lastResetAt: number;
+  /**
+   * Own clock for rollover catch-up polls, kept apart from `lastPollAt`.
+   *
+   * The refocus throttle (`MIN_REFRESH_GAP_MS`, 30s) is far too coarse here: a
+   * bar rolling over within 30s of an ordinary poll — half the time, on a 60s
+   * cycle — would be throttled away and the chart would sit still anyway,
+   * which is the whole thing being fixed.
+   */
+  lastRolloverPollAt: number;
   listener: (bar: any) => void;
   onResetCacheNeeded?: () => void;
   controller: AbortController | null;
@@ -851,7 +868,27 @@ export class UDFDatafeed {
     if (!sub.lastBar) sub.lastBar = this.newestCachedBar(sub.apiSymbol, sub.resolution);
 
     const folded = foldTick(sub.lastBar, { price: tick.price, timeMs: tick.timeMs }, sub.resolution);
-    if (!folded) return;
+    if (!folded) {
+      // The bar rolled over on a resolution that cannot open the next one from
+      // a tick alone (60m and up, D/W/M — see `opensNewBars`). Nothing will
+      // fold until a poll opens it, so bring one forward rather than leaving
+      // the chart still for the rest of the cycle.
+      //
+      // Gated on its own short clock, not the 30s refocus throttle, which would
+      // swallow the majority of rollovers on a 60s poll cycle. A busy symbol
+      // ticking through a rollover therefore asks at most once every few
+      // seconds — and `pollSubscription` ignores the call outright while a
+      // request is already in flight, so the ceiling is one extra request per
+      // gap, not one per trade.
+      if (rolledPastBar(sub.lastBar, { price: tick.price, timeMs: tick.timeMs }, sub.resolution)) {
+        const now = Date.now();
+        if (now - sub.lastRolloverPollAt >= ROLLOVER_POLL_GAP_MS) {
+          sub.lastRolloverPollAt = now;
+          this.pollSubscription(uid);
+        }
+      }
+      return;
+    }
 
     // Keep the poll's bookkeeping in step: if a tick opened a new bar, the next
     // pulse must see that as the last reported bar rather than re-flushing from
@@ -999,6 +1036,7 @@ export class UDFDatafeed {
       lastBar: null,
       lastPollAt: 0,
       lastResetAt: 0,
+      lastRolloverPollAt: 0,
       listener: onRealtimeCallback,
       onResetCacheNeeded: onResetCacheNeededCallback,
       controller: null,

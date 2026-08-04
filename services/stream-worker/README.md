@@ -70,6 +70,34 @@ Backoff is only reset once a connection has *stayed* up for 30s. Resetting it on
 or exactly the rate-limit disconnect above — would retry at the floor forever
 instead of backing off.
 
+After four consecutive failures with no connection ever reaching that 30s mark,
+the log names the likeliest cause: **another process using the same API key**.
+Finnhub allows one connection per key and silently closes the older one, so two
+workers fight indefinitely and each looks, from its own side, like an ordinary
+upstream outage.
+
+> ⚠️ **Run exactly one instance.** More than one replica sharing
+> `FINNHUB_STREAM_KEYS` will not scale the feed — the replicas will disconnect
+> each other continuously. Crypto is unaffected (Binance has no such rule), so
+> the symptom is "equities stopped, crypto fine".
+
+## Connection limits
+
+`/stream` is public and unauthenticated, which is right for a read-only feed of
+public market data, but the symbol cap alone bounds one *connection*, not how
+many a caller opens. So: **200 concurrent connections**, and **10 per caller**.
+
+The per-caller bucket keys on `X-Forwarded-For` only, and its absence means *no*
+per-caller limit rather than falling back to the socket address. Behind a proxy
+that failed to set the header every connection carries the proxy's address, and
+keying on that would read the whole internet as one caller and lock everyone
+out — an outage traded for a cap this service does not critically need. The
+total cap still applies to unidentifiable callers.
+
+A client whose socket stops draining (a suspended laptop, a dead mobile link) is
+dropped once ~1MB is queued unsent, rather than buffering without limit. Its
+`EventSource` reconnects when genuinely back, and the poll reconciles the gap.
+
 ## Run it
 
 ```bash

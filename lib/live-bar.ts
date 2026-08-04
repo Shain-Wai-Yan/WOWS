@@ -91,6 +91,26 @@ function maxTickAgeMs(resolution: string): number {
   return DAY_MS;
 }
 
+/**
+ * Whether this tick belongs past `lastBar`, on a resolution that cannot work
+ * out its own bar boundaries.
+ *
+ * `foldTick` drops these, and rightly so: opening the next bar here would need
+ * the exchange calendar this module deliberately refuses to guess at. But
+ * "dropped" is not the same as "unimportant" — it means the bar has rolled over
+ * and only a poll can open the next one, so the caller should ask for one now
+ * rather than leaving the chart still until its next scheduled cycle. On a 1h
+ * chart that is up to a minute of visible stillness, every hour.
+ */
+export function rolledPastBar(lastBar: LiveBar | null, tick: Tick, resolution: string): boolean {
+  if (!lastBar) return false;
+  if (!Number.isFinite(tick.timeMs)) return false;
+  // Resolutions that can compute their own boundaries open the new bar from the
+  // tick itself and never need rescuing.
+  if (barStartMs(resolution, tick.timeMs) !== null) return false;
+  return tick.timeMs - lastBar.time > maxTickAgeMs(resolution);
+}
+
 /** Applies a price to a bar without touching its volume. */
 function withPrice(bar: LiveBar, price: number): LiveBar {
   return {

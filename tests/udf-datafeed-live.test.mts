@@ -170,7 +170,10 @@ describe('datafeed live ticks — folding', () => {
     df.destroy();
   });
 
-  test('drops every tick until a poll has seeded a bar', async () => {
+  test('drops every tick while no bar has been loaded at all', async () => {
+    // Nothing has been fetched for this series and no poll has run, so there is
+    // genuinely nothing to fold into — the tick must be dropped rather than
+    // become a candle with an invented open and volume.
     const df = new UDFDatafeed('/api/tradingview');
     const emitted: Bar[] = [];
     df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
@@ -178,6 +181,37 @@ describe('datafeed live ticks — folding', () => {
 
     live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
     assert.equal(emitted.length, 0, 'no bar may be fabricated from a tick alone');
+    df.destroy();
+  });
+
+  /**
+   * The ordering production actually uses, which every other test here skips by
+   * calling `poll()` by hand: the library loads history, subscribes, and then
+   * ticks arrive — with the first poll still a full 60s away.
+   *
+   * `subscribeBars` schedules its poll with a bare `setInterval`, so nothing
+   * seeded `lastBar` until that first poll fired, and `foldTick` discarded
+   * every tick until then. Charts froze for a minute after every load, crypto
+   * included. See `newestCachedBar` in lib/udf-datafeed.ts.
+   */
+  test('a tick reaches the chart before the first poll, folding into loaded history', async () => {
+    const df = new UDFDatafeed('/api/tradingview');
+    serverBars = [{ t: 0, o: 100, h: 105, l: 99, c: 102, v: 5000 }];
+
+    await new Promise<void>((resolve) => {
+      df.getBars(symbolInfo, '1', { from: 0, to: 3600, countBack: 10, firstDataRequest: true },
+        () => resolve(), () => resolve());
+    });
+
+    const emitted: Bar[] = [];
+    df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
+    await settle();
+
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
+
+    assert.equal(emitted.length, 1, 'the tick must not wait out the 60s poll interval');
+    assert.equal(emitted[0].close, 107, 'the price must follow the stream');
+    assert.equal(emitted[0].volume, 5000, "and carry history's volume, never the stream's");
     df.destroy();
   });
 

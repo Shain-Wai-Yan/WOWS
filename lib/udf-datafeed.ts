@@ -801,6 +801,19 @@ export class UDFDatafeed {
   }
 
   /**
+   * The newest bar already loaded for a series, or null when none is held.
+   *
+   * The library calls `getBars` before `subscribeBars`, so by the time ticks
+   * start arriving the bar the chart is displaying is already in memory. Reusing
+   * it costs no request.
+   */
+  private newestCachedBar(apiSymbol: string, resolution: string): LiveBar | null {
+    const series = this.seriesCache.get(this.seriesKey(apiSymbol, resolution));
+    if (!series || series.bars.length === 0) return null;
+    return series.bars[series.bars.length - 1] as LiveBar;
+  }
+
+  /**
    * Folds one live trade into the forming bar.
    *
    * The poll remains the authority: it supplies the open, the volume and every
@@ -817,6 +830,25 @@ export class UDFDatafeed {
     // Same policy as the poll: do no work for a chart nobody is looking at. The
     // next poll on refocus reconciles the bar, so nothing is lost by skipping.
     if (typeof document !== 'undefined' && document.hidden) return;
+
+    // Nothing has reached the listener yet, so there is no forming bar to fold
+    // into — adopt the newest one already loaded for the series rather than
+    // dropping the tick.
+    //
+    // Without this a subscription's `lastBar` stays null until the first *poll*
+    // sets it, and `subscribeBars` schedules that poll with a bare
+    // `setInterval` — no leading call — so it lands a full POLL_INTERVAL_MS
+    // (60s) after the chart appears. Every tick in that window was discarded by
+    // `foldTick`, freezing every chart for a minute after every load however
+    // fast the stream connected. Crypto made it obvious: it ticks constantly,
+    // and still showed nothing for the first minute.
+    //
+    // Lazily here rather than eagerly in `subscribeBars` so the reset path in
+    // `handlePulse` keeps its semantics for free: that path nulls `lastBar` and
+    // evicts the series together, so this finds nothing and goes on dropping
+    // ticks — which is what a chart just told to forget its bars wants — until
+    // the library's refetch repopulates the cache and the next tick re-seeds.
+    if (!sub.lastBar) sub.lastBar = this.newestCachedBar(sub.apiSymbol, sub.resolution);
 
     const folded = foldTick(sub.lastBar, { price: tick.price, timeMs: tick.timeMs }, sub.resolution);
     if (!folded) return;

@@ -230,3 +230,57 @@ describe('UpstreamPool — Finnhub', () => {
     assert.ok(refused > 0, 'the 50-symbol cap must still be enforced');
   });
 });
+
+/**
+ * Hashing distributes evenly on average but never exactly, so with several keys
+ * one shard fills while others still have room, and stopping at the hashed
+ * shard strands slots that were paid for. Measured for the symbols below:
+ * TICKER0..149 land [52, 49, 49] across 3 shards, so the hash alone places 148
+ * and refuses the last 2. Small, but it is capacity the keys were bought for,
+ * and the shortfall's size is luck of the draw with the particular symbol set.
+ */
+describe('UpstreamPool — shard overflow across keys', () => {
+  test('three keys really do hold 150 equity symbols', () => {
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+
+    let accepted = 0;
+    for (let i = 0; i < 150; i++) {
+      if (pool.subscribe(`TICKER${i}`, 'finnhub')) accepted++;
+    }
+
+    assert.equal(accepted, 150, 'every slot the keys pay for must be usable');
+    assert.equal(pool.health().capacity.equitySlotsUsed, 150);
+  });
+
+  test('the 151st symbol is refused — overflow adds capacity, it does not invent it', () => {
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+    for (let i = 0; i < 150; i++) pool.subscribe(`TICKER${i}`, 'finnhub');
+
+    assert.equal(pool.subscribe('ONEMORE', 'finnhub'), false);
+  });
+
+  test('unsubscribing frees the shard the symbol actually landed on', () => {
+    // The regression this guards: unsubscribe used to re-derive the shard from
+    // the hash. For an overflowed symbol that is the wrong connection, so the
+    // real slot was never released and the pool leaked capacity permanently.
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+    for (let i = 0; i < 150; i++) pool.subscribe(`TICKER${i}`, 'finnhub');
+    assert.equal(pool.subscribe('LATECOMER', 'finnhub'), false, 'sanity: full');
+
+    for (let i = 0; i < 150; i++) pool.unsubscribe(`TICKER${i}`, 'finnhub');
+
+    assert.equal(pool.health().capacity.equitySlotsUsed, 0,
+      'every slot must come back, whichever shard ended up holding it');
+    assert.equal(pool.subscribe('LATECOMER', 'finnhub'), true);
+  });
+
+  test('re-subscribing a held symbol keeps its existing shard and costs nothing', () => {
+    const { pool } = startedPool(['k1', 'k2', 'k3']);
+    pool.subscribe('AAPL', 'finnhub');
+    const used = pool.health().capacity.equitySlotsUsed;
+
+    assert.equal(pool.subscribe('AAPL', 'finnhub'), true);
+    assert.equal(pool.health().capacity.equitySlotsUsed, used,
+      'a repeat subscribe must not consume a second slot');
+  });
+});

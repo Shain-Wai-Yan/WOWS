@@ -184,9 +184,45 @@ describe('LiveTickSource delivery', () => {
     source.subscribe('NVDA', (t) => nvidia.push(t.price));
     await settle();
 
-    current().emit('tick', { symbol: 'AAPL', price: 101, timeMs: 1 });
+    current().emit('ticks', [{ symbol: 'AAPL', price: 101, timeMs: 1 }]);
     assert.deepEqual(apple, [101]);
     assert.deepEqual(nvidia, []);
+  });
+
+  test('a single batched frame fans multiple symbols out to their own listeners', async () => {
+    // This is the whole point of the worker sending one frame per flush rather
+    // than one per symbol: a watchlist watching several symbols must still see
+    // every one of them update from one physical SSE frame.
+    const apple: number[] = [];
+    const nvidia: number[] = [];
+    const tesla: number[] = [];
+    source.subscribe('AAPL', (t) => apple.push(t.price));
+    source.subscribe('NVDA', (t) => nvidia.push(t.price));
+    source.subscribe('TSLA', (t) => tesla.push(t.price));
+    await settle();
+
+    current().emit('ticks', [
+      { symbol: 'AAPL', price: 101, timeMs: 1 },
+      { symbol: 'NVDA', price: 900, timeMs: 1 },
+      { symbol: 'TSLA', price: 250, timeMs: 1 },
+    ]);
+
+    assert.deepEqual(apple, [101]);
+    assert.deepEqual(nvidia, [900]);
+    assert.deepEqual(tesla, [250]);
+  });
+
+  test('a symbol absent from a batch is simply untouched, not cleared', async () => {
+    const apple: number[] = [];
+    const nvidia: number[] = [];
+    source.subscribe('AAPL', (t) => apple.push(t.price));
+    source.subscribe('NVDA', (t) => nvidia.push(t.price));
+    await settle();
+
+    current().emit('ticks', [{ symbol: 'AAPL', price: 101, timeMs: 1 }]);
+    current().emit('ticks', [{ symbol: 'NVDA', price: 900, timeMs: 2 }]); // AAPL absent this flush
+    assert.deepEqual(apple, [101], 'AAPL must not receive a spurious update');
+    assert.deepEqual(nvidia, [900]);
   });
 
   test('delivers to every listener on a shared symbol', async () => {
@@ -195,7 +231,7 @@ describe('LiveTickSource delivery', () => {
     source.subscribe('AAPL', () => seen.push('chart2'));
     await settle();
 
-    current().emit('tick', { symbol: 'AAPL', price: 101, timeMs: 1 });
+    current().emit('ticks', [{ symbol: 'AAPL', price: 101, timeMs: 1 }]);
     assert.deepEqual(seen.sort(), ['chart1', 'chart2']);
   });
 
@@ -205,7 +241,7 @@ describe('LiveTickSource delivery', () => {
     source.subscribe('AAPL', () => seen.push('ok'));
     await settle();
 
-    current().emit('tick', { symbol: 'AAPL', price: 101, timeMs: 1 });
+    current().emit('ticks', [{ symbol: 'AAPL', price: 101, timeMs: 1 }]);
     assert.deepEqual(seen, ['ok']);
   });
 
@@ -214,7 +250,7 @@ describe('LiveTickSource delivery', () => {
     source.subscribe('AAPL', (t) => seen.push(t.price));
     await settle();
 
-    current().emit('tick', { symbol: 'TSLA', price: 5, timeMs: 1 });
+    current().emit('ticks', [{ symbol: 'TSLA', price: 5, timeMs: 1 }]);
     assert.deepEqual(seen, []);
   });
 
@@ -223,13 +259,25 @@ describe('LiveTickSource delivery', () => {
     source.subscribe('AAPL', (t) => seen.push(t.price));
     await settle();
 
-    for (const h of ['tick']) {
-      // Emit raw invalid JSON through the same path a real frame takes.
-      const es = current() as unknown as { emit(t: string, d: unknown): void };
-      assert.doesNotThrow(() => es.emit(h, undefined));
-    }
-    current().emit('tick', { symbol: 'AAPL', price: 7, timeMs: 1 });
+    // Raw invalid JSON, through the same path a real frame takes.
+    const es = current() as unknown as { emit(t: string, d: unknown): void };
+    assert.doesNotThrow(() => es.emit('ticks', undefined));
+    current().emit('ticks', [{ symbol: 'AAPL', price: 7, timeMs: 1 }]);
     assert.deepEqual(seen, [7], 'a bad frame must not break the stream');
+  });
+
+  test('survives a frame that is valid JSON but not an array', async () => {
+    const seen: number[] = [];
+    source.subscribe('AAPL', (t) => seen.push(t.price));
+    await settle();
+
+    // A single object, not a batch — the shape `event: tick` used to send.
+    // The new listener only understands arrays; this must be ignored, not thrown.
+    current().emit('ticks', { symbol: 'AAPL', price: 999, timeMs: 1 });
+    assert.deepEqual(seen, [], 'a non-array payload must be dropped, not partially parsed');
+
+    current().emit('ticks', [{ symbol: 'AAPL', price: 7, timeMs: 1 }]);
+    assert.deepEqual(seen, [7], 'a subsequent well-formed batch must still work');
   });
 });
 
@@ -248,7 +296,7 @@ describe('LiveTickSource symbol routing', () => {
     source.subscribe('BTCUSD', (t) => seen.push(t.price));
     await settle();
 
-    current().emit('tick', { symbol: 'BTCUSDT', price: 64000, timeMs: 1 });
+    current().emit('ticks', [{ symbol: 'BTCUSDT', price: 64000, timeMs: 1 }]);
     assert.deepEqual(seen, [64000]);
   });
 

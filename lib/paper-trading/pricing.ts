@@ -3,6 +3,7 @@
  * Yahoo v8 quote helper; crypto maps the ticker to Yahoo's `-USD` pair.
  */
 import { getStockQuote } from '@/lib/actions/finnhub.actions';
+import { getLiveQuotes, resolvePrice } from '@/lib/live-price-cache';
 import { averageVolume } from '@/lib/alerts/engine';
 import type { AssetType } from '@/lib/paper-trading/engine';
 
@@ -14,16 +15,29 @@ function toYahooCrypto(symbol: string): string {
   return t;
 }
 
-/** Current live price for a single symbol, or null if unavailable. */
+/**
+ * Current live price for a single symbol, or null if unavailable.
+ *
+ * Tries the stream worker's live-tick cache first — a same-process lookup
+ * against whatever the worker already has fresh, in practice hit whenever this
+ * symbol is open in someone's chart or watchlist right now — before falling
+ * through to the Yahoo request this always used. `getLiveQuotes` already
+ * degrades an unconfigured/unreachable/timed-out worker to `{}`, so the
+ * fallback below is unconditional, not a branch on whether the worker is up.
+ */
 export async function getExecutionPrice(symbol: string, assetType: AssetType): Promise<number | null> {
   const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
-  try {
-    const quote = await getStockQuote(ticker);
-    const price = quote?.price;
-    return typeof price === 'number' && price > 0 ? price : null;
-  } catch {
-    return null;
-  }
+  const live = await getLiveQuotes([ticker]);
+
+  return resolvePrice(ticker, live, async () => {
+    try {
+      const quote = await getStockQuote(ticker);
+      const price = quote?.price;
+      return typeof price === 'number' && price > 0 ? price : null;
+    } catch {
+      return null;
+    }
+  });
 }
 
 export interface SymbolQuote {
@@ -31,7 +45,18 @@ export interface SymbolQuote {
   changePercent: number;
 }
 
-/** Batch live price + today's % change for many positions; map keyed by stored symbol. */
+/**
+ * Batch live price + today's % change for many positions; map keyed by stored
+ * symbol.
+ *
+ * Deliberately does not take the live-tick fast path `getExecutionPrice` and
+ * `getPricesForSymbols` do. Those only need a price; this also needs
+ * `changePercent`, which the worker cannot supply — it only ever sees a trade
+ * price, never a session's previous close, so there is nothing to compute a
+ * percentage against. Serving `price` from the cache while still hitting
+ * Yahoo for `changePercent` on every call would spend the request anyway,
+ * so this stays Yahoo-only rather than half-optimized.
+ */
 export async function getQuotesForSymbols(
   items: { symbol: string; assetType: AssetType }[],
 ): Promise<Record<string, SymbolQuote>> {
@@ -62,6 +87,12 @@ export async function getQuotesForSymbols(
 /**
  * Batch live prices for many positions/orders. Dedupes by symbol and returns a
  * map keyed by the *original* stored symbol so it lines up with positions.
+ *
+ * This is the order-engine cron's own call (`processPaperOrders`, every
+ * minute) — the whole reason `getLiveQuotes` batches by design rather than
+ * being called once per symbol here: the live-cache check for every distinct
+ * symbol in the sweep costs exactly one request to the worker, not one per
+ * symbol, however many positions are open across however many accounts.
  */
 export async function getPricesForSymbols(
   items: { symbol: string; assetType: AssetType }[],
@@ -69,9 +100,23 @@ export async function getPricesForSymbols(
   const unique = new Map<string, AssetType>();
   for (const it of items) if (!unique.has(it.symbol)) unique.set(it.symbol, it.assetType);
 
+  const tickers = Array.from(unique.entries()).map(
+    ([symbol, assetType]) => (assetType === 'crypto' ? toYahooCrypto(symbol) : symbol),
+  );
+  const live = await getLiveQuotes(tickers);
+
   const entries = await Promise.all(
     Array.from(unique.entries()).map(async ([symbol, assetType]) => {
-      const price = await getExecutionPrice(symbol, assetType);
+      const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
+      const price = await resolvePrice(ticker, live, async () => {
+        try {
+          const quote = await getStockQuote(ticker);
+          const p = quote?.price;
+          return typeof p === 'number' && p > 0 ? p : null;
+        } catch {
+          return null;
+        }
+      });
       return [symbol, price] as const;
     }),
   );

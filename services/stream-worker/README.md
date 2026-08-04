@@ -65,6 +65,7 @@ Then point the app at it: `NEXT_PUBLIC_STREAM_URL=https://<host>`.
 
 ```
 GET /stream?symbols=AAPL,BTCUSDT     text/event-stream
+GET /quote?symbols=AAPL,BTCUSDT      JSON: last known price per symbol
 GET /health                          JSON: connections, symbol counts, free slots
 ```
 
@@ -72,9 +73,20 @@ GET /health                          JSON: connections, symbol counts, free slot
 `rejected` (no capacity) and `unsupported` (no free feed exists), so the client
 can label the chart honestly instead of waiting for ticks that are not coming.
 
-Ticks are coalesced to one frame per symbol per 250ms. BTCUSDT alone arrives at
-~13 trades/second and a chart cannot render that; the coalescing cuts it to ~4/s
-with no visible difference.
+Ticks are coalesced into one `event: ticks` frame **per client** per 250ms
+flush, carrying every symbol that client watches as a JSON array — not one
+frame per symbol. BTCUSDT alone arrives at ~13 trades/second and a chart
+cannot render that regardless; the per-symbol coalescing cuts it to ~4/s with
+no visible difference, and batching across symbols keeps that cost flat as a
+client's watchlist grows rather than multiplying it by symbol count.
+
+`/quote` is the server-side counterpart to `/stream`: a plain JSON snapshot of
+whatever this worker last saw for each requested symbol, filtered to ticks no
+older than 30s. Built for `lib/live-price-cache.ts` (see the main app), which
+uses it as a fast-path ahead of Yahoo for order fills — never a replacement,
+always fail-open. A symbol this worker isn't currently streaming, or hasn't
+ticked recently enough, is simply absent from the response; the caller reads
+that exactly like a cache miss.
 
 ## Deploy
 

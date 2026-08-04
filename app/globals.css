@@ -1062,6 +1062,27 @@ iframe[src*="tradingview"] {
   100% { transform: scale(1.5); opacity: 0; }
 }
 
+/* Watchlist rows — a brief directional pulse when a live tick moves the row's
+   price, thinkorswim's "Quote Trend" pattern rather than a persistent
+   recolor. Two ticks in the same direction inside one 600ms window do not
+   restart the animation (the class name does not change), which reads as one
+   continuous glow rather than a bug — deliberately not worth a reflow-forcing
+   retrigger for what is a cosmetic touch. */
+@keyframes watchlistFlashUp {
+  0% { background-color: color-mix(in oklab, var(--positive-fill) 24%, transparent); }
+  100% { background-color: transparent; }
+}
+@keyframes watchlistFlashDown {
+  0% { background-color: color-mix(in oklab, var(--negative-fill) 24%, transparent); }
+  100% { background-color: transparent; }
+}
+.watchlist-flash-up {
+  animation: watchlistFlashUp 600ms ease-out;
+}
+.watchlist-flash-down {
+  animation: watchlistFlashDown 600ms ease-out;
+}
+
 /* ===  Advanced Chart Card === */
 .advanced-chart-root {
   /* Animate the edge glow subtly */

@@ -169,9 +169,14 @@ NODEMAILER_EMAIL=
 NODEMAILER_PASSWORD=
 
 # LIVE TICKS (optional)
-# URL of the stream worker in services/stream-worker. Leave unset and the charts
-# run on their 60-second poll exactly as before — the live feed is purely additive.
+# URL of the stream worker in services/stream-worker, as the BROWSER reaches it.
+# Leave unset and the charts and watchlist run on their poll/page-load behavior
+# exactly as before — the live feed is purely additive.
 NEXT_PUBLIC_STREAM_URL=
+# The same worker, reached from the SERVER (order-engine, alerts) instead of the
+# browser — deliberately not NEXT_PUBLIC_*, since it's never sent to the client.
+# Leave unset and order fills/alerts price purely from Yahoo, exactly as before.
+STREAM_WORKER_URL=
 ```
 
 Replace the placeholder values with your real credentials. You can get these by signing up at: [**MongoDB**](https://www.mongodb.com/products/platform/atlas-database), [**Gemini**](https://aistudio.google.com/prompts/new_chat?utm_source=chatgpt.com), [**Inngest**](https://jsm.dev/stocks-inggest), [**Finnhub**](https://finnhub.io).

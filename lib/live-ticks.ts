@@ -167,18 +167,26 @@ export class LiveTickSource {
       } catch { /* keep the connection; ticks are what matter */ }
     });
 
-    source.addEventListener('tick', (event) => {
-      let tick: LiveTick;
+    source.addEventListener('ticks', (event) => {
+      // The worker sends one frame per flush cycle per connection, carrying
+      // every symbol that changed — not one frame per symbol. It cost nothing
+      // when this connection only ever held one chart's symbol, and it stops
+      // a busy watchlist from turning into a frame (and a dispatch) per symbol
+      // per flush. See services/stream-worker/src/index.ts's `flush`.
+      let ticks: LiveTick[];
       try {
-        tick = JSON.parse((event as MessageEvent).data);
+        ticks = JSON.parse((event as MessageEvent).data);
+        if (!Array.isArray(ticks)) return;
       } catch {
         return;
       }
-      const set = this.listeners.get(tick.symbol);
-      if (!set) return;
-      for (const listener of set) {
-        // One misbehaving chart must not stop the others being updated.
-        try { listener(tick); } catch { /* ignore */ }
+      for (const tick of ticks) {
+        const set = this.listeners.get(tick.symbol);
+        if (!set) continue;
+        for (const listener of set) {
+          // One misbehaving chart must not stop the others being updated.
+          try { listener(tick); } catch { /* ignore */ }
+        }
       }
     });
 

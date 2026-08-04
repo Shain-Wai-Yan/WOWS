@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { TrendingUp, TrendingDown, Star, ArrowUpDown, LineChart, Pencil } from "lucide-react";
 import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
 import { groupByList, targetProgress } from "@/lib/watchlist/format";
+import { formatPrice, formatChange } from "@/lib/watchlist/live-price";
 import WatchlistButton from "@/components/WatchlistButton";
 import SymbolLogo from "@/components/SymbolLogo";
 import { displaySymbol } from "@/lib/symbol-logo";
 import type { StockWithData } from "@/types/watchlist.types";
 import { useWatchlist } from "@/components/WatchlistProvider";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
+import useLiveWatchlistPrices from "@/hooks/useLiveWatchlistPrices";
 
 type WatchlistTableProps = {
   watchlist: StockWithData[];
@@ -93,6 +95,12 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
     return rows;
   }, [visible, sortKey]);
 
+  // Prices update when the page loads, per row (2026 — see
+  // app/(root)/watchlist/page.tsx), plus live from here on: every visible
+  // symbol subscribes to the same tick stream the charts use, and a row with
+  // no live feed for its symbol just keeps showing what it loaded with.
+  const live = useLiveWatchlistPrices(sorted);
+
   // Sorting happens before grouping, so the chosen order holds inside each
   // list rather than being reshuffled by it.
   const groups = useMemo(() => groupByList(sorted), [sorted]);
@@ -153,15 +161,29 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
           )}
         <ul className="space-y-2">
           {rows.map((stock) => {
-            const isPositive = stock.changePercent != null && stock.changePercent > 0;
-            const isNegative = stock.changePercent != null && stock.changePercent < 0;
-            const progress = targetProgress(stock.currentPrice, stock.targetPrice);
+            // A live tick overrides the row's server-rendered snapshot once one
+            // arrives; until then (or for a symbol with no live feed at all)
+            // the row shows exactly what it loaded with, unchanged.
+            const liveState = live[stock.symbol];
+            const currentPrice = liveState?.currentPrice ?? stock.currentPrice;
+            const changePercent = liveState?.changePercent ?? stock.changePercent;
+            const priceFormatted = liveState ? formatPrice(liveState.currentPrice) : stock.priceFormatted;
+            const changeFormatted = liveState ? formatChange(liveState.changePercent) : stock.changeFormatted;
+
+            const isPositive = changePercent != null && changePercent > 0;
+            const isNegative = changePercent != null && changePercent < 0;
+            const progress = targetProgress(currentPrice, stock.targetPrice);
+            const flashClass = liveState?.flash === 'up'
+              ? 'watchlist-flash-up'
+              : liveState?.flash === 'down'
+              ? 'watchlist-flash-down'
+              : '';
 
             return (
               <li key={stock.symbol} className="group relative">
                 <Link
                   href={`/stocks/${stock.symbol}`}
-                  className="block rounded-xl border border-hairline bg-surface-2 transition-colors hover:border-hairline-strong hover:bg-tint-strong"
+                  className={`block rounded-xl border border-hairline bg-surface-2 transition-colors hover:border-hairline-strong hover:bg-tint-strong ${flashClass}`}
                 >
                   {/* Actions sit in the row's own flow rather than in a
                       floating overlay, so on touch (where they're always
@@ -208,7 +230,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                     {/* Price + change */}
                     <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
                       <div className="font-mono text-sm font-bold leading-none text-gray-100 sm:text-base">
-                        {stock.priceFormatted}
+                        {priceFormatted}
                       </div>
                       <div
                         className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none sm:px-2 sm:py-1 sm:text-xs ${
@@ -221,7 +243,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                       >
                         {isPositive && <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
                         {isNegative && <TrendingDown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
-                        <span className="font-mono">{stock.changeFormatted}</span>
+                        <span className="font-mono">{changeFormatted}</span>
                       </div>
                     </div>
 

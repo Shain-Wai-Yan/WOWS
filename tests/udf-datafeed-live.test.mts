@@ -122,7 +122,7 @@ describe('datafeed live ticks — the volume invariant', () => {
     const polled = emitted[emitted.length - 1];
     assert.equal(polled.volume, 5000, 'sanity: the poll seeded real volume');
 
-    live().emit('tick', { symbol: 'AAPL', price: 107, timeMs: 30_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
 
     const bar = emitted[emitted.length - 1];
     assert.equal(bar.close, 107, 'price must follow the stream');
@@ -132,7 +132,7 @@ describe('datafeed live ticks — the volume invariant', () => {
 
   test('a tick that opens a new bar starts it at zero volume, not stream volume', async () => {
     const { df, emitted } = await seeded();
-    live().emit('tick', { symbol: 'AAPL', price: 110, timeMs: MIN_MS + 5_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 110, timeMs: MIN_MS + 5_000 }]);
 
     const bar = emitted[emitted.length - 1];
     assert.equal(bar.time, MIN_MS);
@@ -142,7 +142,7 @@ describe('datafeed live ticks — the volume invariant', () => {
 
   test('the next poll overwrites what the ticks did', async () => {
     const { df, emitted } = await seeded();
-    live().emit('tick', { symbol: 'AAPL', price: 107, timeMs: 30_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
     assert.equal(emitted[emitted.length - 1].close, 107);
 
     // Yahoo disagrees; Yahoo wins.
@@ -160,7 +160,7 @@ describe('datafeed live ticks — the volume invariant', () => {
 describe('datafeed live ticks — folding', () => {
   test('extends the high without disturbing the open', async () => {
     const { df, emitted } = await seeded();
-    live().emit('tick', { symbol: 'AAPL', price: 120, timeMs: 10_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 120, timeMs: 10_000 }]);
 
     const bar = emitted[emitted.length - 1];
     assert.deepEqual(
@@ -176,7 +176,7 @@ describe('datafeed live ticks — folding', () => {
     df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
     await settle();
 
-    live().emit('tick', { symbol: 'AAPL', price: 107, timeMs: 30_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
     assert.equal(emitted.length, 0, 'no bar may be fabricated from a tick alone');
     df.destroy();
   });
@@ -185,7 +185,7 @@ describe('datafeed live ticks — folding', () => {
     const day = Math.floor(Date.UTC(2026, 0, 5) / 1000);
     const { df, emitted } = await seeded('D', [{ t: day, o: 100, h: 105, l: 99, c: 102, v: 5000 }]);
 
-    live().emit('tick', { symbol: 'AAPL', price: 108, timeMs: day * 1000 + 15 * 3600_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 108, timeMs: day * 1000 + 15 * 3600_000 }]);
 
     const bar = emitted[emitted.length - 1];
     assert.equal(bar.time, day * 1000, 'must stay on the same daily bar');
@@ -197,7 +197,7 @@ describe('datafeed live ticks — folding', () => {
   test('ignores a tick for a different symbol', async () => {
     const { df, emitted } = await seeded();
     const before = emitted.length;
-    live().emit('tick', { symbol: 'NVDA', price: 999, timeMs: 30_000 });
+    live().emit('ticks', [{ symbol: 'NVDA', price: 999, timeMs: 30_000 }]);
     assert.equal(emitted.length, before);
     df.destroy();
   });
@@ -209,7 +209,7 @@ describe('datafeed live ticks — folding', () => {
     (globalThis as Record<string, unknown>).document = {
       hidden: true, addEventListener() {}, removeEventListener() {},
     };
-    live().emit('tick', { symbol: 'AAPL', price: 107, timeMs: 30_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
     assert.equal(emitted.length, before, 'a chart nobody is watching costs nothing');
     df.destroy();
   });
@@ -257,7 +257,7 @@ describe('datafeed live ticks — lifecycle', () => {
 
     // The frame can still arrive in the window before the worker unsubscribes.
     const src = sources[sources.length - 1];
-    if (src && !src.closed) src.emit('tick', { symbol: 'AAPL', price: 999, timeMs: 40_000 });
+    if (src && !src.closed) src.emit('ticks', [{ symbol: 'AAPL', price: 999, timeMs: 40_000 }]);
     assert.equal(emitted.length, before);
     df.destroy();
   });
@@ -312,7 +312,7 @@ describe('datafeed live ticks — prefetch warms the connection early', () => {
     await settle();
 
     live().emit('ready', { accepted: ['AAPL'], rejected: [], unsupported: [] });
-    live().emit('tick', { symbol: 'AAPL', price: 111, timeMs: 1 }); // seen only by prefetch's no-op listener
+    live().emit('ticks', [{ symbol: 'AAPL', price: 111, timeMs: 1 }]); // seen only by prefetch's no-op listener
 
     const emitted: Bar[] = [];
     df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
@@ -320,7 +320,7 @@ describe('datafeed live ticks — prefetch warms the connection early', () => {
     poll(df, 'uid-1');
     await flush();
 
-    live().emit('tick', { symbol: 'AAPL', price: 107, timeMs: 30_000 });
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
     assert.equal(emitted[emitted.length - 1]?.close, 107, 'ticks after subscribeBars must still reach the chart');
     df.destroy();
   });

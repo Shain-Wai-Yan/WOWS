@@ -7,6 +7,7 @@
  * `EventSource` reconnects by itself.
  *
  *   GET /stream?symbols=AAPL,BTCUSDT   → text/event-stream
+ *   GET /quote?symbols=AAPL,BTCUSDT    → JSON: last known price per symbol
  *   GET /health                        → JSON: connection + slot accounting
  *
  * Every failure here is designed to be survivable by the client: if this
@@ -19,6 +20,8 @@ import { randomUUID } from 'node:crypto';
 import { routeSymbol } from '../../../lib/stream/symbols.ts';
 import { SymbolRegistry } from './registry.ts';
 import { UpstreamPool, type Tick } from './upstream.ts';
+import { QuoteCache } from './quote-cache.ts';
+import { groupTicksByClient } from './batch.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEYS = (process.env.FINNHUB_STREAM_KEYS ?? '')
@@ -32,6 +35,19 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
 
 /** Cap per connection, so one client cannot claim every symbol slot in the pool. */
 const MAX_SYMBOLS_PER_CLIENT = 25;
+/** Cap per /quote request — generous, since one call is meant to cover a whole cron sweep. */
+const MAX_SYMBOLS_PER_QUOTE_REQUEST = 100;
+/**
+ * How old a cached tick may be and still be served from /quote.
+ *
+ * Wide enough that a symbol nobody has traded in the last few seconds (most
+ * symbols, most of the time) still answers from cache rather than forcing a
+ * miss; tight enough that a stale price is never handed to code that fills
+ * orders. 30s against a resolution measured in whole seconds for a human
+ * reading a chart is a very different bar than 30s for an execution price —
+ * this cutoff is deliberately conservative for the latter.
+ */
+const QUOTE_MAX_AGE_MS = 30_000;
 /**
  * Comment frames keep intermediaries from closing an idle stream. On Render's
  * free tier they double as the inbound traffic that stops the service being
@@ -39,13 +55,16 @@ const MAX_SYMBOLS_PER_CLIENT = 25;
  */
 const HEARTBEAT_MS = 15_000;
 /**
- * Ticks are coalesced into one frame per symbol per flush rather than forwarded
- * individually.
+ * Ticks are coalesced into one frame per *client* per flush, carrying every
+ * symbol that client watches, rather than forwarded individually or even one
+ * frame per symbol.
  *
  * Measured: BTCUSDT alone arrives at ~13 trades/second, and a busy watchlist
- * would multiply that. Forwarding each one spends bandwidth and a chart redraw
- * on a price difference no one can see — a chart cannot render faster than its
- * frame rate, and the library does real work per bar update.
+ * multiplies that across many symbols at once on the same connection. One
+ * physical write per symbol per flush — the original design, fine for a
+ * single chart — turns into dozens of writes and dispatches per client per
+ * flush once a client is watching a whole watchlist; batching them into one
+ * frame keeps that cost flat regardless of how many symbols a client holds.
  *
  * The cost is intermediate prices inside the window, which can in principle
  * clip a very brief high or low from a candle's wick. That is acceptable here:
@@ -66,13 +85,20 @@ interface Client {
 const registry = new SymbolRegistry();
 const clients = new Map<string, Client>();
 
-/** Newest tick per symbol awaiting the next flush. */
+/** Newest tick per symbol awaiting the next flush, to browsers over SSE. */
 const pending = new Map<string, Tick>();
+/** Newest tick per symbol full stop — the server-side fast-price-lookup cache. See /quote below. */
+const quoteCache = new QuoteCache();
 
 const pool = new UpstreamPool(API_KEYS, (tick: Tick) => {
-  // Drop rather than queue when nobody is watching: a symbol can still be
-  // arriving from upstream for the moment between the last client leaving and
-  // the unsubscribe taking effect.
+  // Recorded unconditionally, unlike `pending` below: the quote cache exists to
+  // answer "what did we last see for this symbol" for a little while even past
+  // the moment the last SSE watcher left, not only while one is actively open.
+  quoteCache.record(tick);
+
+  // Drop from the SSE flush buffer rather than queue when nobody is watching
+  // over SSE right now: a symbol can still be arriving from upstream for the
+  // moment between the last client leaving and the unsubscribe taking effect.
   if (registry.watchersOf(tick.symbol).length === 0) return;
   pending.set(tick.symbol, tick);
 });
@@ -80,17 +106,14 @@ const pool = new UpstreamPool(API_KEYS, (tick: Tick) => {
 function flush(): void {
   if (pending.size === 0) return;
 
-  for (const [symbol, tick] of pending) {
-    const watchers = registry.watchersOf(symbol);
-    if (watchers.length === 0) continue;
+  const byClient = groupTicksByClient(pending, (symbol) => registry.watchersOf(symbol));
 
-    const frame = `event: tick\ndata: ${JSON.stringify(tick)}\n\n`;
-    for (const clientId of watchers) {
-      const client = clients.get(clientId);
-      // `write` returning false only means the kernel buffer is full; SSE frames
-      // are tiny and the socket drains on its own, so there is nothing to handle.
-      if (client) client.res.write(frame);
-    }
+  for (const [clientId, ticks] of byClient) {
+    const client = clients.get(clientId);
+    if (!client) continue; // torn down between the loop above and here
+    // `write` returning false only means the kernel buffer is full; SSE frames
+    // are tiny and the socket drains on its own, so there is nothing to handle.
+    client.res.write(`event: ticks\ndata: ${JSON.stringify(ticks)}\n\n`);
   }
   pending.clear();
 }
@@ -179,6 +202,43 @@ function handleStream(req: IncomingMessage, res: ServerResponse, url: URL): void
   req.on('error', teardown);
 }
 
+// ── /quote ───────────────────────────────────────────────────────────────────
+
+/**
+ * The server-side fast path: "what's the last price we saw for this symbol,"
+ * answered from memory with no upstream call. Consumed by lib/paper-trading/
+ * pricing.ts as a fast-path ahead of its Yahoo fallback — never a replacement
+ * for it. A symbol this worker isn't currently streaming, or hasn't ticked
+ * recently enough, is simply absent from the response; the caller reads that
+ * exactly like a cache miss and falls through to Yahoo, same as it always has.
+ *
+ * Keyed in the response by the caller's *original* spelling, not the upstream
+ * one — `BTCUSD`, `BTC-USD` and `BINANCE:BTCUSDT` all resolve to the same
+ * upstream symbol, and the caller should not need to know that to match a
+ * response back to the symbol it asked about.
+ */
+function handleQuote(req: IncomingMessage, res: ServerResponse, url: URL): void {
+  const requested = (url.searchParams.get('symbols') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, MAX_SYMBOLS_PER_QUOTE_REQUEST);
+
+  const now = Date.now();
+  const quotes: Record<string, { price: number; timeMs: number }> = {};
+
+  for (const raw of requested) {
+    const route = routeSymbol(raw);
+    if (route.feed === 'none') continue;
+
+    const tick = quoteCache.get(route.upstream, now, QUOTE_MAX_AGE_MS);
+    if (tick) quotes[raw] = { price: tick.price, timeMs: tick.timeMs };
+  }
+
+  res.writeHead(200, { 'Content-Type': 'application/json', ...corsHeaders(req.headers.origin) });
+  res.end(JSON.stringify(quotes));
+}
+
 // ── server ───────────────────────────────────────────────────────────────────
 
 const server = createServer((req, res) => {
@@ -199,6 +259,7 @@ const server = createServer((req, res) => {
   }
 
   if (url.pathname === '/stream') return handleStream(req, res, url);
+  if (url.pathname === '/quote') return handleQuote(req, res, url);
 
   if (url.pathname === '/health') {
     const body = JSON.stringify({
@@ -210,6 +271,7 @@ const server = createServer((req, res) => {
       // you are looking at this endpoint to find out why.
       clients: clients.size,
       symbols: registry.symbolCount,
+      quoteCacheSize: quoteCache.size,
       upstream: pool.health(),
     }, null, 2);
     res.writeHead(200, { 'Content-Type': 'application/json', ...corsHeaders(req.headers.origin) });

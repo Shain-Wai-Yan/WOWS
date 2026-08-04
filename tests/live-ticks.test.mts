@@ -27,15 +27,31 @@ const settle = () => wait(DEBOUNCE_MS + 250);
 interface StubSource {
   url: string;
   closed: boolean;
+  readyState: number;
   emit(type: string, data: unknown): void;
-  fail(): void;
+  open(): void;
+  /** A hiccup the real browser would retry on its own — readyState stays CONNECTING. */
+  failTransient(): void;
+  /** A fatal response (bad status/content-type) the browser will never retry — readyState becomes CLOSED. */
+  failFatal(): void;
 }
 
 let opened: StubSource[] = [];
 
+/**
+ * Mirrors just enough of the real EventSource state machine for the
+ * CONNECTING-vs-CLOSED branch in live-ticks.ts to be exercised honestly: a
+ * transient failure leaves the browser mid-retry (CONNECTING), and only a
+ * fatal one reaches CLOSED, which is the one case our own code must react to.
+ */
 class FakeEventSource {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 2;
+
   url: string;
   closed = false;
+  readyState = FakeEventSource.CONNECTING;
   private handlers = new Map<string, ((e: unknown) => void)[]>();
 
   constructor(url: string) {
@@ -49,13 +65,27 @@ class FakeEventSource {
     this.handlers.set(type, list);
   }
 
-  close() { this.closed = true; }
+  close() {
+    this.closed = true;
+    this.readyState = FakeEventSource.CLOSED;
+  }
 
   emit(type: string, data: unknown) {
     for (const h of this.handlers.get(type) ?? []) h({ data: JSON.stringify(data) });
   }
 
-  fail() {
+  open() {
+    this.readyState = FakeEventSource.OPEN;
+    for (const h of this.handlers.get('open') ?? []) h({});
+  }
+
+  failTransient() {
+    this.readyState = FakeEventSource.CONNECTING;
+    for (const h of this.handlers.get('error') ?? []) h({});
+  }
+
+  failFatal() {
+    this.readyState = FakeEventSource.CLOSED;
     for (const h of this.handlers.get('error') ?? []) h({});
   }
 }
@@ -259,8 +289,75 @@ describe('LiveTickSource status', () => {
     await settle();
     current().emit('ready', { accepted: ['AAPL'], rejected: [], unsupported: [] });
 
-    current().fail();
+    current().failTransient();
     assert.equal(states[states.length - 1], false);
+  });
+});
+
+/**
+ * The behaviour these protect: a real EventSource retries a transient failure
+ * on its own, natively, in a few seconds — but only reaches `readyState ===
+ * CLOSED` on a fatal one it will never retry. The bug this replaced treated
+ * every failure as fatal, closing and manually rebuilding the connection with
+ * a 2s-4s-8s-16s-32s ramp regardless of which kind it was — turning any single
+ * transient hiccup (a cold container's first request, in particular) into tens
+ * of seconds of dead air before a single tick arrived. See lib/live-ticks.ts.
+ */
+describe('LiveTickSource reconnection', () => {
+  test('a transient failure is left for the browser — no close, no manual reconnect', async () => {
+    source.subscribe('AAPL', () => {});
+    await settle();
+    assert.equal(opened.length, 1);
+
+    current().failTransient();
+    await wait(300); // well under the 1s first-retry floor
+
+    assert.equal(opened.length, 1, 'must not open a second connection');
+    assert.equal(current().closed, false, 'must not close the one the browser is already retrying');
+  });
+
+  test('a fatal failure closes the connection and reconnects quickly', async () => {
+    source.subscribe('AAPL', () => {});
+    await settle();
+    const first = current();
+
+    first.failFatal();
+    assert.equal(first.closed, true, 'a CLOSED failure is one the browser will not retry itself');
+
+    await wait(1_200); // past the 1s first-retry floor
+    assert.equal(opened.length, 2, 'must rebuild the connection itself');
+  });
+
+  test('resets to a fast retry once a connection has opened again', async () => {
+    source.subscribe('AAPL', () => {});
+    await settle();
+
+    opened[0].failFatal();
+    await wait(1_200);
+    assert.equal(opened.length, 2, 'first reconnect at the fast tier');
+
+    opened[1].open(); // a real success — clears the backoff
+    opened[1].failFatal();
+    await wait(1_200); // still the fast tier, not the doubled one
+    assert.equal(opened.length, 3, 'a fresh failure after a real open must not inherit the old backoff');
+  });
+
+  test('backs off further on consecutive failures with no successful open between them', async () => {
+    source.subscribe('AAPL', () => {});
+    await settle();
+
+    opened[0].failFatal();
+    await wait(1_200);
+    assert.equal(opened.length, 2, 'first reconnect at ~1s');
+
+    // Fails again without ever opening — the ramp must still protect a
+    // genuinely down worker from being hammered every second.
+    opened[1].failFatal();
+    await wait(1_200);
+    assert.equal(opened.length, 2, 'too soon for the doubled ~2s wait');
+
+    await wait(1_200); // total ~2.4s, past the doubled wait
+    assert.equal(opened.length, 3);
   });
 });
 

@@ -123,6 +123,15 @@ export class UDFDatafeed {
   private realtimeTip: Map<string, number> = new Map();
 
   private destroyed = false;
+  /**
+   * Releases the connection opened by `prefetch`'s live-stream warm-up.
+   *
+   * Kept separate from the per-subscription `releaseLive` in `Subscription`:
+   * this one exists before `subscribeBars` has been called at all, and the two
+   * are independent listeners on the same shared connection (see `prefetch`) —
+   * releasing one must never affect the other.
+   */
+  private prewarmLive: (() => void) | null = null;
   private searchController: AbortController | null = null;
   /** Non-subscription requests, so `destroy()` can cancel them too. */
   private pending: Set<AbortController> = new Set();
@@ -507,16 +516,31 @@ export class UDFDatafeed {
   };
 
   /**
-   * Warms the symbol and its history before the library asks for them.
+   * Warms the symbol, its history and the live connection before the library
+   * asks for any of them.
    *
-   * Called at mount, in parallel with the 2.1MB library bundle download. Both
-   * requests are then already in flight — usually already answered — by the time
-   * the library boots and calls `resolveSymbol`/`getBars`, so roughly one upstream
-   * round trip of latency disappears behind a download that had to happen anyway.
+   * Called at mount, in parallel with the 2.1MB library bundle download. All
+   * three are then already in flight — usually already answered — by the time
+   * the library boots and calls `resolveSymbol`/`getBars`/`subscribeBars`, so
+   * their latency disappears behind a download that had to happen anyway.
    *
-   * Everything it starts is tracked by the normal abort bookkeeping, so a chart
-   * unmounted before the library loads (StrictMode does exactly this) cancels
-   * both requests rather than leaking them.
+   * The live connection matters here specifically because `subscribeBars` is
+   * the library's own call, made only after `resolveSymbol` and the first
+   * `getBars` have both completed — i.e. after the bundle has downloaded and
+   * history has loaded. Without warming it here, the `EventSource` to the
+   * stream worker does not even begin connecting until the chart is otherwise
+   * fully up, which on a cold cache is several real seconds of a live feed
+   * doing nothing before it has even tried.
+   *
+   * The listener is a no-op: nothing needs these ticks yet. Its only job is to
+   * hold the shared connection open, via the same refcounting that already
+   * lets two charts on one symbol share a connection (see lib/live-ticks.ts)
+   * — the real listener `subscribeBars` attaches later for the same symbol is
+   * just a second listener on a connection that is, by then, already open.
+   *
+   * Everything it starts is tracked by the normal abort/release bookkeeping,
+   * so a chart unmounted before the library loads (StrictMode does exactly
+   * this) tears all three down rather than leaking any of them.
    */
   prefetch = (symbol: string, resolution: string) => {
     if (this.destroyed || !symbol) return;
@@ -525,6 +549,9 @@ export class UDFDatafeed {
     this.ensureSymbol(symbol).catch(() => {});
     this.ensureSeries(this.seriesKey(symbol, resolution), symbol, resolution, Infinity)
       .catch(() => {});
+
+    this.prewarmLive?.();
+    this.prewarmLive = liveTicks.subscribe(symbol, () => {});
   };
 
   /**
@@ -982,6 +1009,8 @@ export class UDFDatafeed {
     if (this.destroyed) return;
     this.destroyed = true;
     for (const uid of Array.from(this.subscriptions.keys())) this.unsubscribeBars(uid);
+    this.prewarmLive?.();
+    this.prewarmLive = null;
     this.searchController?.abort();
     this.searchController = null;
     for (const controller of this.pending) controller.abort();

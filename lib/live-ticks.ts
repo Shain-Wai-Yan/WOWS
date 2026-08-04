@@ -30,8 +30,14 @@ export type TickListener = (tick: LiveTick) => void;
  * only the settled result is worth a connection.
  */
 const RECONNECT_DEBOUNCE_MS = 250;
-/** Backoff bounds for a worker that is down, asleep, or cold-starting. */
-const RETRY_BASE_MS = 2_000;
+/**
+ * Backoff for a worker confirmed down — `readyState === CLOSED`, meaning the
+ * browser itself gave up rather than merely being mid-retry. The first retry is
+ * fast because the common case reaching this path is one bad handshake, not a
+ * truly dead worker; the ramp exists to protect a genuinely down worker from
+ * being hammered by repeated *consecutive* failures, not to punish the first one.
+ */
+const RETRY_FIRST_MS = 1_000;
 const RETRY_MAX_MS = 60_000;
 
 function streamUrl(): string {
@@ -143,6 +149,14 @@ export class LiveTickSource {
     }
     this.source = source;
 
+    source.addEventListener('open', () => {
+      // A successful (re)connection, whether the browser's own native retry
+      // got us here or our manual one did. Reset here rather than only on
+      // `ready` so a connection that opens but is slow to get its first server
+      // frame doesn't sit on a stale, escalated backoff in the meantime.
+      this.attempt = 0;
+    });
+
     source.addEventListener('ready', (event) => {
       try {
         const { accepted } = JSON.parse((event as MessageEvent).data);
@@ -150,7 +164,6 @@ export class LiveTickSource {
         // is out of slots. The connection is up but nothing will arrive, and
         // the badge must not claim otherwise.
         this.setStreaming(Array.isArray(accepted) && accepted.length > 0);
-        this.attempt = 0;
       } catch { /* keep the connection; ticks are what matter */ }
     });
 
@@ -170,14 +183,33 @@ export class LiveTickSource {
     });
 
     source.addEventListener('error', () => {
-      // EventSource retries by itself, but not when the server is unreachable
-      // outright — and on a free tier that is the common case (a cold start can
-      // take the better part of a minute). Back off and rebuild explicitly.
-      this.setStreaming(false);
       if (this.source !== source) return;
+      this.setStreaming(false);
+
+      // `readyState === CONNECTING` means the browser is already retrying this
+      // exact connection on its own — natively, typically within a few
+      // seconds, with no application code involved. Stepping in here would
+      // only make things slower: it would tear down a connection already on
+      // its way back up and replace a fast native retry with our much more
+      // conservative backoff. This was the actual cause of the 45-second wait
+      // reported in production — every transient hiccup, including the first
+      // connection to a container that had not taken a request in a while, hit
+      // this handler and got the full manual treatment.
+      //
+      // The browser only reaches `CLOSED` on its own for a *fatal* response —
+      // a non-2xx status or the wrong content type — which it will never
+      // retry itself. That, and that alone, is when manual reconnection is
+      // actually needed.
+      if (source.readyState !== EventSource.CLOSED) return;
+
       this.disconnect();
 
-      const wait = Math.min(RETRY_BASE_MS * 2 ** this.attempt++, RETRY_MAX_MS);
+      // First retry is fast: the common path reaching here is one bad
+      // handshake, not a genuinely dead worker. The ramp exists to protect a
+      // truly down worker from being hammered by repeated *consecutive*
+      // failures — `open` resets `attempt`, so a single blip never inherits
+      // yesterday's backoff either.
+      const wait = Math.min(RETRY_FIRST_MS * 2 ** this.attempt++, RETRY_MAX_MS);
       if (this.retry) clearTimeout(this.retry);
       this.retry = setTimeout(() => {
         this.retry = null;

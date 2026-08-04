@@ -263,6 +263,89 @@ describe('datafeed live ticks — lifecycle', () => {
   });
 });
 
+/**
+ * `prefetch()` is called at chart mount, in parallel with the 2.1MB library
+ * bundle download — before the library has resolved the symbol or fetched any
+ * history, let alone called `subscribeBars`. Before this, the live connection
+ * only opened once the library called `subscribeBars` itself, which — because
+ * that call happens only after `resolveSymbol` and the first `getBars` both
+ * complete — meant the EventSource did not even begin connecting until the
+ * chart had otherwise fully booted. Reported in production as a ~45s wait
+ * before the first live tick. These tests protect the fix: the connection must
+ * open at `prefetch()`, not at `subscribeBars()`.
+ */
+describe('datafeed live ticks — prefetch warms the connection early', () => {
+  // Symbol subscriptions go through liveTicks' own debounce (see
+  // RECONNECT_DEBOUNCE_MS in lib/live-ticks.ts) so a burst of subscribe calls in
+  // one tick of work settles into one connection rather than several — `settle()`
+  // clears that debounce, not any behaviour specific to `prefetch`.
+
+  test('prefetch opens the live connection before subscribeBars is ever called', async () => {
+    const df = new UDFDatafeed('/api/tradingview');
+    df.prefetch('AAPL', '1');
+    await settle();
+
+    assert.equal(sources.length, 1, 'the EventSource must open at prefetch, not at subscribeBars');
+    df.destroy();
+  });
+
+  test('a later subscribeBars for the same symbol shares the prewarmed connection', async () => {
+    const df = new UDFDatafeed('/api/tradingview');
+    df.prefetch('AAPL', '1');
+    await settle();
+    assert.equal(sources.length, 1);
+
+    const emitted: Bar[] = [];
+    df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
+    await settle();
+
+    assert.equal(sources.filter((s) => !s.closed).length, 1,
+      'subscribeBars must not open a second connection for a symbol prefetch already warmed');
+    df.destroy();
+  });
+
+  test('a tick delivered while only prefetch is subscribed reaches the chart once subscribeBars attaches', async () => {
+    // The realistic race this covers: ticks can arrive on the prewarmed
+    // connection before the library has gotten around to calling subscribeBars.
+    const df = new UDFDatafeed('/api/tradingview');
+    df.prefetch('AAPL', '1');
+    await settle();
+
+    live().emit('ready', { accepted: ['AAPL'], rejected: [], unsupported: [] });
+    live().emit('tick', { symbol: 'AAPL', price: 111, timeMs: 1 }); // seen only by prefetch's no-op listener
+
+    const emitted: Bar[] = [];
+    df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
+    serverBars = [{ t: 0, o: 100, h: 105, l: 99, c: 102, v: 5000 }];
+    poll(df, 'uid-1');
+    await flush();
+
+    live().emit('tick', { symbol: 'AAPL', price: 107, timeMs: 30_000 });
+    assert.equal(emitted[emitted.length - 1]?.close, 107, 'ticks after subscribeBars must still reach the chart');
+    df.destroy();
+  });
+
+  test('destroy before subscribeBars releases the prewarmed connection (StrictMode mount/cleanup/mount)', async () => {
+    const df = new UDFDatafeed('/api/tradingview');
+    df.prefetch('AAPL', '1');
+    await settle();
+    df.destroy();
+    await settle();
+
+    assert.ok(sources.every((s) => s.closed), 'a chart torn down before the library finishes must not leak the stream');
+  });
+
+  test('calling prefetch twice does not duplicate the prewarm subscription', async () => {
+    const df = new UDFDatafeed('/api/tradingview');
+    df.prefetch('AAPL', '1');
+    df.prefetch('AAPL', '1'); // e.g. a retry — must release the first warm-up, not stack a second
+    await settle();
+
+    assert.equal(sources.filter((s) => !s.closed).length, 1);
+    df.destroy();
+  });
+});
+
 describe('datafeed live ticks — when the stream is unavailable', () => {
   test('an unsupported symbol charts normally on the poll alone', async () => {
     const df = new UDFDatafeed('/api/tradingview');

@@ -123,6 +123,31 @@
   --accent-purple: #8B22AE;
   --accent-purple-fill: #7E22CE;
 
+  /* --- Sector palette --------------------------------------------------
+     Eleven hues, one per sector in `lib/seo/symbol-universe.ts`. The variable
+     names match that file's sector `id` exactly, so `/stocks` can resolve a
+     tile's colour with `var(--sector-${id})` instead of carrying an
+     eleven-entry class map — and a new sector needs one line here rather than
+     an edit in two files.
+
+     They are NOT Tailwind's raw `violet-400` / `sky-400` and so on. Those
+     names are unmapped in this project (only the handful of `--color-*`
+     aliases further down are theme-aware), so a raw palette class would keep
+     its dark-theme brightness on the light theme and drop to roughly 2:1
+     against white. These are the ~700 steps for light, the ~400 steps for
+     dark, which is the same light/dark split every other accent above uses. */
+  --sector-technology: #6D28D9;
+  --sector-communication: #0369A1;
+  --sector-consumer-discretionary: #C2410C;
+  --sector-consumer-staples: #047857;
+  --sector-financials: #B45309;
+  --sector-healthcare: #BE123C;
+  --sector-industrials: #1D4ED8;
+  --sector-energy: #B91C1C;
+  --sector-materials: #4D7C0F;
+  --sector-real-estate: #0F766E;
+  --sector-utilities: #A21CAF;
+
   /* --- Elevation -------------------------------------------------------
      Light shadows are tight, cool and short-throw; a dark-theme drop shadow
      reads as grime on a white card. Named `--elev-*` rather than `--shadow-*`
@@ -214,6 +239,18 @@
   --accent-orange: #FF8243;
   --accent-purple: #D13BFF;
   --accent-purple-fill: #9333EA;
+
+  --sector-technology: #A78BFA;
+  --sector-communication: #38BDF8;
+  --sector-consumer-discretionary: #FB923C;
+  --sector-consumer-staples: #34D399;
+  --sector-financials: #FBBF24;
+  --sector-healthcare: #FB7185;
+  --sector-industrials: #60A5FA;
+  --sector-energy: #F87171;
+  --sector-materials: #A3E635;
+  --sector-real-estate: #2DD4BF;
+  --sector-utilities: #E879F9;
 
   --elev-1: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
   --elev-2: 0 20px 25px -5px rgb(0 0 0 / 0.4), 0 8px 10px -6px rgb(0 0 0 / 0.4);

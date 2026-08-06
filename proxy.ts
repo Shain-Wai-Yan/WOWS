@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 import { CANONICAL_HOST } from "@/lib/seo";
 import { pairSlugFor, parsePairSlug, parseSymbolsParam } from "@/lib/seo/compare-pairs";
+import { isMoverCategory } from "@/lib/markets/screener";
 
 /**
  * Route gate. Must live at the project root as `proxy.ts` (Next 16's successor
@@ -91,6 +92,18 @@ export default async function proxy(request: NextRequest) {
             target.search = '';
             return NextResponse.redirect(target, 308);
         }
+    } else if (pathname === '/markets') {
+        // Bare `/markets` used to render the "gainers" tab directly, which
+        // meant `/markets` and `/markets/gainers` were two different URLs
+        // serving identical content the moment the pretty path shipped.
+        // Sending it onward — honouring the old `?tab=` param when present —
+        // makes `/markets/[tab]` the single canonical URL for every tab
+        // instead of leaving `/markets` as a silent duplicate of one of them.
+        const tab = request.nextUrl.searchParams.get('tab');
+        const target = request.nextUrl.clone();
+        target.pathname = `/markets/${isMoverCategory(tab) ? tab : 'gainers'}`;
+        target.search = '';
+        return NextResponse.redirect(target, 308);
     } else if (pathname.startsWith('/compare/')) {
         const slug = pathname.slice('/compare/'.length);
         const symbols = parsePairSlug(slug);

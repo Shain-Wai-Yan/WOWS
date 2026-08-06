@@ -37,7 +37,7 @@ export const NAV_ITEMS: NavEntry[] = [
     type: "group",
     label: "Markets",
     items: [
-      { href: "/markets", label: "Movers", description: "Gainers, losers and most active" },
+      { href: "/markets/gainers", label: "Movers", description: "Gainers, losers and most active" },
       { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },
       { href: "/calendar", label: "Calendar", description: "Earnings and economic events" },
       { href: "/compare", label: "Compare", description: "Put two or more symbols side by side" },

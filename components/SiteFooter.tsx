@@ -21,7 +21,7 @@ const COLUMNS: FooterColumn[] = [
         heading: "Markets",
         links: [
             { href: "/dashboard", label: "Dashboard" },
-            { href: "/markets", label: "Movers" },
+            { href: "/markets/gainers", label: "Movers" },
             { href: "/crypto-dashboard", label: "Crypto" },
             { href: "/calendar", label: "Calendar" },
             { href: "/compare", label: "Compare" },

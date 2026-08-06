@@ -221,7 +221,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   const graph = jsonLdGraph(
     breadcrumbJsonLd([
       { name: "Home", path: "/" },
-      { name: "Markets", path: "/markets" },
+      { name: "Markets", path: "/markets/gainers" },
       { name: displayTitle, path: `/stocks/${apiSymbol}` },
     ]),
     corporationJsonLd({
@@ -249,7 +249,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
         <ol className="flex flex-wrap items-center gap-1.5">
           <li><Link href="/" className="transition-colors hover:text-gray-300">Home</Link></li>
           <li aria-hidden>/</li>
-          <li><Link href="/markets" className="transition-colors hover:text-gray-300">Markets</Link></li>
+          <li><Link href="/markets/gainers" className="transition-colors hover:text-gray-300">Markets</Link></li>
           <li aria-hidden>/</li>
           <li className="truncate text-gray-400" aria-current="page">{apiSymbol}</li>
         </ol>
@@ -491,7 +491,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
           Compare {apiSymbol} with another symbol
         </Link>
         <Link
-          href="/markets"
+          href="/markets/gainers"
           className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-gray-400 transition-colors hover:border-hairline-strong hover:text-gray-100"
         >
           Today&apos;s market movers

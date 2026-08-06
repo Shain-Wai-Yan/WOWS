@@ -3,6 +3,7 @@ import { absoluteUrl } from '@/lib/seo';
 import { listBlogSlugs } from '@/lib/blog';
 import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
 import { CURATED_PAIRS } from '@/lib/seo/compare-pairs';
+import { MOVER_CATEGORIES } from '@/lib/markets/screener';
 
 /** Re-fetch the Strapi index at most hourly rather than on every crawler hit. */
 export const revalidate = 3600;
@@ -28,7 +29,9 @@ export const revalidate = 3600;
 const STATIC_ROUTES = [
   '/',
   '/dashboard',
-  '/markets',
+  // Not `/markets` — that path 308s to `/markets/gainers` now that each tab
+  // is its own indexable route, and a sitemap entry should be the thing
+  // Google lands on, not a redirect to it.
   '/crypto-dashboard',
   '/calendar',
   '/compare',
@@ -66,6 +69,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   for (const pair of CURATED_PAIRS) {
     routes.push({ url: absoluteUrl(`/compare/${pair}`) });
+  }
+
+  for (const tab of MOVER_CATEGORIES) {
+    routes.push({ url: absoluteUrl(`/markets/${tab}`) });
   }
 
   return routes;

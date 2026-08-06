@@ -13,7 +13,7 @@ import { Compass } from "lucide-react";
 
 const DESTINATIONS = [
   { href: "/dashboard", label: "Market dashboard", hint: "Charts, movers and news in one view" },
-  { href: "/markets", label: "Market movers", hint: "Today's gainers, losers and most active" },
+  { href: "/markets/gainers", label: "Market movers", hint: "Today's gainers, losers and most active" },
   { href: "/crypto-dashboard", label: "Crypto", hint: "Bitcoin and the major pairs" },
   { href: "/compare", label: "Compare stocks", hint: "Put symbols side by side" },
   { href: "/blogs", label: "Articles", hint: "Guides and market write-ups" },

@@ -35,10 +35,8 @@ import { isMoverCategory } from "@/lib/markets/screener";
  */
 const protectedRoutes = [
     '/trade',
-    '/watchlist',
     '/alerts',
     '/settings',
-    '/ai-analyst',
 ];
 
 export default async function proxy(request: NextRequest) {

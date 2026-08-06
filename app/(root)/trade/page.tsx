@@ -7,9 +7,15 @@ import { buildMetadata } from "@/lib/seo";
 
 // Still auth-gated, so a crawler receives a 307 to /sign-in and never sees this
 // at all. Declaring it indexable with a canonical, as it used to, advertised a
-// page that does not exist for the only visitor that reads canonicals. Phase 4
-// gives signed-out visitors a real marketing page here — the way `/` already
-// branches — and this flips back to indexable then.
+// page that does not exist for the only visitor that reads canonicals.
+//
+// Rather than branching this route on session the way `/` and `/dashboard`
+// do — where the signed-in and signed-out views are the same content — the
+// marketing pitch for paper trading and the actual order-entry tool are
+// different enough in shape that they live at two URLs: /paper-trading
+// (indexable, describes the feature) and /trade (this page, the tool
+// itself, gated and noindex). /paper-trading links here for "open the
+// simulator".
 export const metadata: Metadata = buildMetadata({
   title: "Paper Trading",
   description:

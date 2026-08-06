@@ -1,29 +1,25 @@
-import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getSessionUserId } from "@/lib/better-auth/session";
 import WatchlistTable from "@/components/WatchlistTable";
 import { MotionSection } from "@/components/MotionWrappers";
-import { buildMetadata } from "@/lib/seo";
-
-export const metadata: Metadata = buildMetadata({
-  title: "My Watchlist",
-  description: "Every symbol you track, with live prices, daily change and market cap.",
-  path: "/watchlist",
-  // Per-user content, and gated — but `follow` stays on. `nofollow` stopped
-  // crawlers traversing the symbol links out of this page for no benefit.
-  noindex: true,
-});
+import WatchlistMarketing, { watchlistMetadata } from "@/components/marketing/WatchlistMarketing";
 
 /**
- * The watchlist previously only existed as a panel on the dashboard, and the
- * account menu's "My watchlist" link pointed at `/` as a stand-in.
+ * Branches on session — the same pattern `/` uses for `LandingHome` vs
+ * `DashboardScreen`. A crawler is always signed out, so `watchlistMetadata`
+ * describes the marketing branch, which is what actually gets indexed here.
+ *
+ * This used to `redirect("/sign-in")` for anyone without a valid session,
+ * including the "revoked-but-still-present cookie" case `proxy.ts`'s gate
+ * can't catch on its own (a stale cookie passes the gate; the real session
+ * lookup here is what actually knows). That redirect is now implicit: no
+ * session simply renders the marketing branch instead of the table, which
+ * covers both "never signed in" and "signed out since" the same way.
  */
+export const metadata = watchlistMetadata;
+
 const WatchlistPage = async () => {
-  // Without this, a revoked-but-still-present session cookie gets past the gate
-  // in `proxy.ts` and lands here, where an empty list reads as "your watchlist
-  // is gone" rather than "you are signed out". See `getSessionUserId`.
-  if (!(await getSessionUserId())) redirect("/sign-in");
+  if (!(await getSessionUserId())) return <WatchlistMarketing />;
 
   const watchlistItems = await getWatchlistItems();
 

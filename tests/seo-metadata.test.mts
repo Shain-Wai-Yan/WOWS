@@ -80,7 +80,16 @@ describe('page metadata', () => {
         /path:\s*[`'"]/.test(source) ||
         /alternates:\s*{[^}]*canonical/s.test(source) ||
         /noindex:\s*true/.test(source) ||
-        /index:\s*false/.test(source);
+        /index:\s*false/.test(source) ||
+        // `/ai-analyst` and `/watchlist` branch on session (the LandingHome
+        // vs DashboardScreen pattern), so their `buildMetadata({ path })`
+        // call lives in the marketing component the signed-out branch
+        // renders, not in page.tsx itself — the page just re-exports it. A
+        // bare `export const metadata = someIdentifier;` is trusted here
+        // rather than re-parsed, since this codebase has exactly one way to
+        // construct a Metadata object at all (`buildMetadata`), so the
+        // identifier can only have come from that.
+        /export const metadata = \w+;/.test(source);
 
       assert.ok(
         declaresCanonical,
@@ -175,13 +184,20 @@ describe('route gate', () => {
 
     const listed = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
 
-    for (const route of ['/trade', '/watchlist', '/alerts', '/settings']) {
+    for (const route of ['/trade', '/alerts', '/settings']) {
       assert.ok(listed.includes(route), `${route} requires a session and must be listed`);
     }
 
+    // /watchlist and /ai-analyst deliberately are NOT in this list — both
+    // branch on session inside the page itself (the same pattern `/` uses for
+    // LandingHome vs DashboardScreen), so a signed-out visitor gets real
+    // marketing content at these URLs instead of a redirect. Listing them
+    // here would put the proxy's redirect back in front of that branch and a
+    // crawler would never reach it.
+    //
     // A public route creeping into this list silently deindexes it: crawlers
     // are always signed out, so it would answer 307 forever.
-    for (const route of ['/', '/dashboard', '/markets', '/blogs', '/stocks', '/compare']) {
+    for (const route of ['/', '/dashboard', '/markets', '/blogs', '/stocks', '/compare', '/watchlist', '/ai-analyst']) {
       assert.ok(
         !listed.includes(route),
         `${route} is public content and must never be gated — a crawler would only ` +

@@ -13,11 +13,59 @@
  * term unless you're as confident in the definition as the ones already here.
  */
 
+/**
+ * The five groups the glossary is browsed by.
+ *
+ * Twenty definitions sorted A–Z is a list you scan rather than read: "Bear
+ * Market" next to "Bid-Ask Spread" next to "Bull Market" puts three unrelated
+ * ideas in a row and gives a beginner no way in. Grouped, the page answers
+ * "what kind of thing am I trying to understand" first, which is the actual
+ * question someone arrives with.
+ *
+ * `blurb` is what the section header says, so each group earns a line of its
+ * own indexable copy rather than being a bare heading.
+ */
+export const GLOSSARY_CATEGORIES = [
+  {
+    id: "basics",
+    label: "Market basics",
+    blurb: "The vocabulary every quote and chart assumes you already know.",
+  },
+  {
+    id: "valuation",
+    label: "Valuation & fundamentals",
+    blurb: "The numbers that describe what a company is worth and what it earns.",
+  },
+  {
+    id: "charts",
+    label: "Charts & indicators",
+    blurb: "How price is drawn, and the tools used to read it.",
+  },
+  {
+    id: "orders",
+    label: "Orders & execution",
+    blurb: "The instructions you give a broker, and what each one guarantees.",
+  },
+  {
+    id: "strategy",
+    label: "Strategies & conditions",
+    blurb: "Ways of trading, and the market backdrops they run into.",
+  },
+] as const;
+
+export type GlossaryCategoryId = (typeof GLOSSARY_CATEGORIES)[number]["id"];
+export type GlossaryCategory = (typeof GLOSSARY_CATEGORIES)[number];
+
 export interface GlossaryTerm {
   slug: string;
+  category: GlossaryCategoryId;
   term: string;
   /** One sentence, for the index page and search-result snippets. */
   short: string;
+  /** The arithmetic, where the term has any — rendered as a formula line on
+   *  the entry page. Only for terms that genuinely are a calculation; a
+   *  made-up formula for "Bear Market" would be worse than none. */
+  formula?: string;
   /** Full entry, 2-4 paragraphs. Plain strings, one per paragraph. */
   body: string[];
   /** Slugs of related terms, for the "see also" block. */
@@ -27,6 +75,8 @@ export interface GlossaryTerm {
 export const GLOSSARY_TERMS: GlossaryTerm[] = [
   {
     slug: "market-cap",
+    category: "valuation",
+    formula: "Share price × Shares outstanding",
     term: "Market Capitalisation",
     short: "The total value of a company's outstanding shares — share price multiplied by shares outstanding.",
     body: [
@@ -38,6 +88,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "pe-ratio",
+    category: "valuation",
+    formula: "Share price ÷ Earnings per share",
     term: "P/E Ratio",
     short: "Price-to-earnings ratio: share price divided by earnings per share, a shorthand for how expensive a stock is relative to its profit.",
     body: [
@@ -49,6 +101,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "eps",
+    category: "valuation",
+    formula: "Net profit ÷ Shares outstanding",
     term: "EPS (Earnings Per Share)",
     short: "A company's net profit divided by its number of outstanding shares.",
     body: [
@@ -60,6 +114,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "dividend-yield",
+    category: "valuation",
+    formula: "(Annual dividend per share ÷ Share price) × 100",
     term: "Dividend Yield",
     short: "Annual dividend payments per share, expressed as a percentage of the current share price.",
     body: [
@@ -71,6 +127,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "52-week-range",
+    category: "basics",
     term: "52-Week High/Low",
     short: "The highest and lowest prices a stock has traded at over the past year.",
     body: [
@@ -82,6 +139,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "candlestick-chart",
+    category: "charts",
     term: "Candlestick Chart",
     short: "A chart style showing a period's open, high, low and close price as a single 'candle' with a body and wicks.",
     body: [
@@ -93,6 +151,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "moving-average",
+    category: "charts",
+    formula: "Sum of the last N closes ÷ N",
     term: "Moving Average",
     short: "The average price over a rolling recent window, used to smooth out day-to-day noise and show the underlying trend.",
     body: [
@@ -104,6 +164,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "rsi",
+    category: "charts",
     term: "RSI (Relative Strength Index)",
     short: "A momentum indicator, scaled 0-100, that measures how fast and how far a price has moved recently.",
     body: [
@@ -115,6 +176,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "volume",
+    category: "basics",
     term: "Trading Volume",
     short: "The number of shares (or contracts) that changed hands over a given period.",
     body: [
@@ -126,6 +188,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "volatility",
+    category: "charts",
     term: "Volatility",
     short: "How much and how fast a price moves — a measure of risk and uncertainty, not of direction.",
     body: [
@@ -137,6 +200,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "ticker-symbol",
+    category: "basics",
     term: "Ticker Symbol",
     short: "The short letter code — like AAPL or MSFT — used to identify a specific listed stock on an exchange.",
     body: [
@@ -148,6 +212,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "market-order",
+    category: "orders",
     term: "Market Order",
     short: "An order to buy or sell immediately at the best currently available price.",
     body: [
@@ -159,6 +224,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "limit-order",
+    category: "orders",
     term: "Limit Order",
     short: "An order to buy or sell only at a specified price or better — trading certainty of execution for certainty of price.",
     body: [
@@ -170,6 +236,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "stop-order",
+    category: "orders",
     term: "Stop Order",
     short: "An order that becomes a market order once a stock trades at a specified trigger price — commonly used to limit a loss.",
     body: [
@@ -181,6 +248,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "short-selling",
+    category: "strategy",
     term: "Short Selling",
     short: "Borrowing and selling a stock you don't own, betting the price falls so you can buy it back cheaper later.",
     body: [
@@ -192,6 +260,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "day-trading",
+    category: "strategy",
     term: "Day Trading",
     short: "Buying and selling a position within the same trading day, closing everything before the market closes.",
     body: [
@@ -203,6 +272,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "swing-trading",
+    category: "strategy",
     term: "Swing Trading",
     short: "Holding a position for several days to a few weeks, aiming to catch a shorter-term price swing within a larger trend.",
     body: [
@@ -214,6 +284,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "bull-market",
+    category: "strategy",
     term: "Bull Market",
     short: "A sustained period of rising prices, generally accompanied by broad optimism.",
     body: [
@@ -225,6 +296,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "bear-market",
+    category: "strategy",
     term: "Bear Market",
     short: "A sustained period of falling prices, generally accompanied by widespread pessimism.",
     body: [
@@ -236,6 +308,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   },
   {
     slug: "bid-ask-spread",
+    category: "basics",
+    formula: "Ask price − Bid price",
     term: "Bid-Ask Spread",
     short: "The gap between the highest price a buyer will pay (bid) and the lowest price a seller will accept (ask).",
     body: [
@@ -256,4 +330,38 @@ export function relatedTerms(term: GlossaryTerm): GlossaryTerm[] {
   return term.related
     .map((slug) => getGlossaryTerm(slug))
     .filter((t): t is GlossaryTerm => Boolean(t));
+}
+
+/** The glossary grouped for browsing, in `GLOSSARY_CATEGORIES` order, terms
+ *  alphabetised within each group. */
+export function glossaryByCategory(): Array<{
+  category: GlossaryCategory;
+  terms: GlossaryTerm[];
+}> {
+  return GLOSSARY_CATEGORIES.map((category) => ({
+    category,
+    terms: GLOSSARY_TERMS.filter((t) => t.category === category.id).sort((a, b) =>
+      a.term.localeCompare(b.term),
+    ),
+  })).filter((group) => group.terms.length > 0);
+}
+
+/**
+ * The entries either side of `term` in reading order — category order first,
+ * alphabetical within it, which is the order `/glossary` presents them in.
+ *
+ * Prev/next is not decoration here. Every entry previously had exactly two
+ * outbound links that weren't "related terms", so the glossary was twenty
+ * near-islands; this chains them into one path a reader (or a crawler
+ * following links rather than the sitemap) can walk end to end.
+ */
+export function adjacentTerms(term: GlossaryTerm): {
+  previous?: GlossaryTerm;
+  next?: GlossaryTerm;
+} {
+  const ordered = glossaryByCategory().flatMap((group) => group.terms);
+  const index = ordered.findIndex((t) => t.slug === term.slug);
+  if (index === -1) return {};
+
+  return { previous: ordered[index - 1], next: ordered[index + 1] };
 }

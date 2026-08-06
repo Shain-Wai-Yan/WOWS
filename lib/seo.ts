@@ -380,6 +380,33 @@ export function corporationJsonLd(company: {
   };
 }
 
+/** A glossary entry. `inDefinedTermSet` ties it back to the glossary index
+ *  it belongs to, which is what makes the individual pages read as one
+ *  reference work rather than a set of disconnected definitions. */
+export function definedTermJsonLd(term: { term: string; short: string; path: string }) {
+  return {
+    '@type': 'DefinedTerm',
+    name: term.term,
+    description: term.short,
+    url: absoluteUrl(term.path),
+    inDefinedTermSet: { '@id': `${absoluteUrl('/glossary')}#set` },
+  };
+}
+
+export function definedTermSetJsonLd(terms: Array<{ term: string; path: string }>) {
+  return {
+    '@type': 'DefinedTermSet',
+    '@id': `${absoluteUrl('/glossary')}#set`,
+    name: `${SITE_NAME} Finance Glossary`,
+    description: 'Plain-language definitions of the trading and market terms used across WOWS.',
+    hasDefinedTerm: terms.map((t) => ({
+      '@type': 'DefinedTerm',
+      name: t.term,
+      url: absoluteUrl(t.path),
+    })),
+  };
+}
+
 /** Wraps nodes in a single `@graph` so they can cross-reference by `@id`.
  *  Separate <script> blocks force Google to guess the nodes are related. */
 export function jsonLdGraph(...nodes: Array<Record<string, unknown>>) {

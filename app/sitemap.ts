@@ -4,6 +4,7 @@ import { listBlogSlugs } from '@/lib/blog';
 import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
 import { CURATED_PAIRS } from '@/lib/seo/compare-pairs';
 import { MOVER_CATEGORIES } from '@/lib/markets/screener';
+import { GLOSSARY_TERMS } from '@/lib/glossary';
 
 /** Re-fetch the Strapi index at most hourly rather than on every crawler hit. */
 export const revalidate = 3600;
@@ -43,6 +44,7 @@ const STATIC_ROUTES = [
   '/paper-trading',
   '/price-alerts',
   '/charts',
+  '/glossary',
   '/ai-analyst',
   '/watchlist',
   '/disclaimer',
@@ -80,6 +82,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   for (const tab of MOVER_CATEGORIES) {
     routes.push({ url: absoluteUrl(`/markets/${tab}`) });
+  }
+
+  for (const term of GLOSSARY_TERMS) {
+    routes.push({ url: absoluteUrl(`/glossary/${term.slug}`) });
   }
 
   return routes;

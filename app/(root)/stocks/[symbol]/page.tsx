@@ -190,7 +190,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   // never drift out of sync with each other. Each carries an icon: nine bare
   // numbers in a row read as a spreadsheet, nine numbers each anchored to a
   // small glyph read as a dashboard.
-  const stats: Array<{ label: string; value: string; icon: LucideIcon }> = [
+  const stats: Array<{ label: string; value: string; icon: LucideIcon; glossarySlug?: string }> = [
     quote?.dayHigh != null && quote?.dayLow != null && {
       label: "Day range",
       value: `${quote.dayLow.toFixed(2)}–${quote.dayHigh.toFixed(2)}`,
@@ -200,23 +200,43 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
       label: "52-week range",
       value: `${quote.fiftyTwoWeekLow.toFixed(2)}–${quote.fiftyTwoWeekHigh.toFixed(2)}`,
       icon: CalendarRange,
+      glossarySlug: "52-week-range",
     },
-    quote?.volume != null && { label: "Volume", value: formatMagnitude(quote.volume), icon: BarChart3 },
+    quote?.volume != null && {
+      label: "Volume",
+      value: formatMagnitude(quote.volume),
+      icon: BarChart3,
+      glossarySlug: "volume",
+    },
     profile?.marketCapitalization != null && {
       label: "Market cap",
       value: `${formatMagnitude(profile.marketCapitalization * 1_000_000)} ${profile.currency}`,
       icon: Landmark,
+      glossarySlug: "market-cap",
     },
-    metrics?.peTTM != null && { label: "P/E (TTM)", value: metrics.peTTM.toFixed(2), icon: Percent },
-    metrics?.epsTTM != null && { label: "EPS (TTM)", value: metrics.epsTTM.toFixed(2), icon: Wallet },
+    metrics?.peTTM != null && {
+      label: "P/E (TTM)",
+      value: metrics.peTTM.toFixed(2),
+      icon: Percent,
+      glossarySlug: "pe-ratio",
+    },
+    metrics?.epsTTM != null && {
+      label: "EPS (TTM)",
+      value: metrics.epsTTM.toFixed(2),
+      icon: Wallet,
+      glossarySlug: "eps",
+    },
     metrics?.dividendYieldAnnual != null && {
       label: "Dividend yield",
       value: `${metrics.dividendYieldAnnual.toFixed(2)}%`,
       icon: Percent,
+      glossarySlug: "dividend-yield",
     },
     profile?.industry && { label: "Sector", value: profile.industry, icon: Building2 },
     profile?.ipo && { label: "IPO date", value: profile.ipo, icon: CalendarClock },
-  ].filter((stat): stat is { label: string; value: string; icon: LucideIcon } => Boolean(stat));
+  ].filter((stat): stat is { label: string; value: string; icon: LucideIcon; glossarySlug?: string } =>
+    Boolean(stat),
+  );
 
   const graph = jsonLdGraph(
     breadcrumbJsonLd([
@@ -389,14 +409,24 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               </dl>
 
               <dl className="mt-5 hidden grid-cols-3 gap-3 sm:grid lg:grid-cols-6">
-                {stats.map(({ label, value, icon: Icon }) => (
+                {stats.map(({ label, value, icon: Icon, glossarySlug }) => (
                   <div
                     key={label}
                     className="group rounded-lg border border-hairline bg-surface-2 px-3 py-2.5 transition-colors hover:border-hairline-strong"
                   >
                     <dt className="flex items-center gap-1.5 text-[11px] text-gray-500">
                       <Icon className="h-3.5 w-3.5 shrink-0 text-gray-500 transition-colors group-hover:text-accent-ink" aria-hidden />
-                      <span className="truncate">{label}</span>
+                      {/* Linked to the glossary where a term has one — "P/E
+                          (TTM)" means nothing to a first-time visitor without
+                          it, and this is the one place on the page that
+                          number is defined rather than just displayed. */}
+                      {glossarySlug ? (
+                        <Link href={`/glossary/${glossarySlug}`} className="truncate underline decoration-dotted underline-offset-2 hover:text-gray-300">
+                          {label}
+                        </Link>
+                      ) : (
+                        <span className="truncate">{label}</span>
+                      )}
                     </dt>
                     <dd className="tnum mt-1 truncate text-sm font-semibold text-gray-100">{value}</dd>
                   </div>

@@ -16,7 +16,7 @@
 const SUFFIX_TO_TV_EXCHANGE: Record<string, string> = {
   // Europe
   '.PA': 'EURONEXT', '.AS': 'EURONEXT', '.BR': 'EURONEXT', '.LS': 'EURONEXT',
-  '.MI': 'EURONEXT', '.OL': 'EURONEXT', '.L': 'LSE', '.DE': 'XETR', '.F': 'FWB',
+  '.MI': 'MIL', '.OL': 'EURONEXT', '.L': 'LSE', '.DE': 'XETR', '.F': 'FWB',
   '.VI': 'VIE', '.ST': 'STO', '.SW': 'SIX', '.CO': 'CPH', '.HE': 'HEL',
   // Asia
   '.T': 'TSE', '.HK': 'HKEX', '.SS': 'SSE', '.SZ': 'SZSE', '.KS': 'KRX',
@@ -39,7 +39,22 @@ export function formatForTVWidgets(symbol: string): string {
 
   for (const suffix of SUFFIXES_BY_LENGTH) {
     if (s.endsWith(suffix)) {
-      return `${SUFFIX_TO_TV_EXCHANGE[suffix]}:${s.slice(0, -suffix.length)}`;
+      const exchange = SUFFIX_TO_TV_EXCHANGE[suffix];
+      let ticker = s.slice(0, -suffix.length);
+
+      // Hong Kong stock codes are five digits zero-padded at Yahoo (`0700.HK`)
+      // and unpadded at TradingView (`HKEX:700`). Without this, every HK
+      // symbol produced `HKEX:0700`, which TradingView's own symbol search
+      // returns zero results for — so all five widgets on the page rendered
+      // "invalid symbol" while the server-side price panel above them showed
+      // Tencent perfectly well.
+      //
+      // Deliberately HKEX-only. Korea pads too and TradingView *keeps* the
+      // padding there (`KRX:005930` resolves; `KRX:5930` does not), so a
+      // blanket strip would break Seoul to fix Hong Kong.
+      if (exchange === 'HKEX') ticker = ticker.replace(/^0+(?=\d)/, '');
+
+      return `${exchange}:${ticker}`;
     }
   }
 
@@ -76,7 +91,7 @@ export function tickerFor(symbol: string): string {
  */
 const EXCHANGE_DISPLAY_NAME: Record<string, string> = {
   NASDAQ: 'the Nasdaq', NYSE: 'the NYSE', ARCA: 'NYSE Arca', AMEX: 'the NYSE American',
-  EURONEXT: 'Euronext', LSE: 'the London Stock Exchange', XETR: 'Deutsche Börse Xetra',
+  EURONEXT: 'Euronext', MIL: 'Borsa Italiana', LSE: 'the London Stock Exchange', XETR: 'Deutsche Börse Xetra',
   FWB: 'the Frankfurt Stock Exchange', VIE: 'the Vienna Stock Exchange',
   STO: 'Nasdaq Stockholm', SIX: 'the SIX Swiss Exchange', CPH: 'Nasdaq Copenhagen',
   HEL: 'Nasdaq Helsinki', TSE: 'the Tokyo Stock Exchange', HKEX: 'the Hong Kong Stock Exchange',

@@ -16,7 +16,13 @@
 export const exchangeSessions: Record<string, string> = {
   'NASDAQ': '0930-1600', 'NYSE': '0930-1600', 'ARCA': '0930-1600', 'AMEX': '0930-1600',
   'BATS': '0930-1600', 'OTC': '0930-1600', 'BINANCE': '24x7', 'COINBASE': '24x7',
-  'EURONEXT': '0900-1730', 'XETRA': '0800-2200', 'FWB': '0800-2200', 'LSE': '0800-1630',
+  // Xetra's own continuous session is 0900-1730 CET. It previously shared
+  // FWB's 0800-2200, which is the Frankfurt floor / Tradegate retail window —
+  // a different venue with genuinely longer hours. The two only became
+  // distinguishable on screen once `/stocks` started showing live session
+  // state per exchange, where Xetra sat marked "open" in a row of European
+  // venues that had all closed hours earlier.
+  'EURONEXT': '0900-1730', 'XETRA': '0900-1730', 'FWB': '0800-2200', 'LSE': '0800-1630',
   'VIE': '0900-1730', 'TSE': '0900-1500', 'TSX': '0930-1600', 'TSXV': '0930-1600',
   'BOVESPA': '1000-1755', 'BMV': '0830-1500', 'SGX': '0900-1700', 'SSE': '0930-1500',
   'SZSE': '0930-1500', 'HKEX': '0930-1600', 'IDX': '0900-1600', 'KRX': '0900-1530',
@@ -67,7 +73,10 @@ const exchangeAliases: [RegExp, string][] = [
   [/XETRA|\bXETR\b/i, 'XETRA'],
   [/FRANKFURT|BOERSE/i, 'FWB'],
   [/LONDON|\bLSE\b/i, 'LSE'],
-  [/PARIS|AMSTERDAM|BRUSSELS|LISBON|MILAN|EURONEXT/i, 'EURONEXT'],
+  // Borsa Italiana ("MIL" is TradingView's prefix) keeps 0900-1730 CET, the
+  // same session and the same UTC offset as the Euronext venues, so it maps
+  // here rather than earning a near-duplicate row of its own.
+  [/PARIS|AMSTERDAM|BRUSSELS|LISBON|MILAN|\bMIL\b|EURONEXT/i, 'EURONEXT'],
   [/SWISS|\bSIX\b|ZURICH/i, 'SIX'],
   [/VIENNA/i, 'VIE'],
   [/STOCKHOLM/i, 'STO'],

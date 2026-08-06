@@ -63,13 +63,32 @@ export async function generateStaticParams() {
  *  body. Both `getStockQuote` and `getCompanyProfile` already degrade to
  *  `null` on failure — Yahoo and Finnhub both go down independently of each
  *  other often enough that the page has to keep working with only one, or
- *  neither. */
+ *  neither.
+ *
+ *  FINNHUB IS ONLY CONSULTED FOR US LISTINGS. Its `/stock/profile2` is keyed
+ *  on bare US tickers, so the previous version — which passed
+ *  `tickerFor(apiSymbol)`, i.e. the symbol with its exchange suffix removed —
+ *  did not get "no result" for a foreign listing. It got a *different real
+ *  company that happens to own that ticker in the US*: `/stocks/MC.PA` (LVMH,
+ *  Paris) rendered as Moelis & Co, `/stocks/OR.PA` (L'Oréal) as OR Royalties.
+ *  Wrong company name, wrong description, wrong `Corporation` JSON-LD, on a
+ *  page whose URL says otherwise.
+ *
+ *  Yahoo's `longName` is exchange-correct for every symbol it resolves, so it
+ *  is the name source for anything suffixed. That costs the Finnhub-only
+ *  fields (sector, IPO date, market cap, P/E) on foreign listings — a page
+ *  with fewer, right numbers, instead of more, wrong ones — and saves two
+ *  upstream requests that could only ever have returned something misleading. */
 async function loadSymbolData(apiSymbol: string) {
   const ticker = tickerFor(apiSymbol);
+  // `tickerFor` strips a recognised exchange suffix; an unchanged symbol means
+  // there was none, which is what "US listing" means everywhere in this app.
+  const isUsListing = ticker === apiSymbol.toUpperCase();
+
   const [quote, profile, metrics] = await Promise.all([
     getStockQuote(apiSymbol).catch(() => null),
-    getCompanyProfile(ticker).catch(() => null),
-    getKeyMetrics(ticker).catch(() => null),
+    isUsListing ? getCompanyProfile(ticker).catch(() => null) : null,
+    isUsListing ? getKeyMetrics(ticker).catch(() => null) : null,
   ]);
   return { quote, profile, metrics };
 }
@@ -84,7 +103,10 @@ export async function generateMetadata({ params }: StockDetailsPageProps): Promi
   const symbol = raw.toUpperCase();
   const { quote, profile } = await loadSymbolData(symbol);
 
-  const companyName = profile?.name;
+  // Finnhub first for US listings (it carries the fuller legal name), Yahoo
+  // otherwise — see `loadSymbolData` for why Finnhub is not consulted at all
+  // for suffixed symbols.
+  const companyName = profile?.name ?? quote?.longName;
   const exchangeName = exchangeDisplayName(exchangeCodeFor(symbol));
 
   const title = companyName
@@ -178,7 +200,10 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   const exchangeCode = exchangeCodeFor(apiSymbol);
 
   const { quote, profile, metrics } = await loadSymbolData(apiSymbol);
-  const companyName = profile?.name;
+  // Finnhub first for US listings (it carries the fuller legal name), Yahoo
+  // otherwise — see `loadSymbolData` for why Finnhub is not consulted at all
+  // for suffixed symbols.
+  const companyName = profile?.name ?? quote?.longName;
   const displayTitle = companyName ? `${companyName} (${ticker})` : apiSymbol;
   const up = (quote?.changePercent ?? 0) >= 0;
 
@@ -292,7 +317,11 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
       <Panel className="mb-4 sm:mb-6">
         <div className="panel-head flex-col items-stretch gap-3 xs:flex-row xs:items-center xs:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <SymbolLogo symbol={ticker} size="lg" className="shrink-0" />
+            {/* The FULL symbol, not `ticker`. The logo CDN keys on the
+                exchange-suffixed form — `BMW.DE.png` and `2454.TW.png` are
+                real logos there — so stripping the suffix first turned every
+                international listing into a 404 and a monogram plate. */}
+            <SymbolLogo symbol={apiSymbol} size="lg" className="shrink-0" />
             <div className="min-w-0">
               <h1 className="truncate text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
                 {displayTitle}

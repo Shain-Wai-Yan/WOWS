@@ -98,7 +98,10 @@ const CURATED_PAIR_SYMBOLS: ReadonlyArray<readonly [string, string]> = [
   ['NVDA', 'INTC'],
   ['UBER', 'LYFT'],
   ['DIS', 'NFLX'],
-  ['PYPL', 'SQ'],
+  // Block trades as XYZ, not SQ — it renamed the ticker in January 2025, and
+  // `SQ` had been sitting here (and in the symbol universe) pointing at a
+  // page that could only render empty.
+  ['PYPL', 'XYZ'],
   ['SHOP', 'AMZN'],
   ['BABA', 'JD'],
   ['XOM', 'CVX'],

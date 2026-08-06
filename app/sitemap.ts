@@ -11,11 +11,11 @@ export const revalidate = 3600;
 /**
  * Only routes a signed-out crawler actually receives a 200 for belong here.
  *
- * `/ai-analyst` used to be listed as a "headline feature worth a landing entry"
- * despite being auth-gated. It answered `307 → /sign-in` for every crawler,
- * which is a soft 404: the entry advertised a dead end and spent crawl budget
- * doing it. It earns its place back in Phase 4, once it serves real marketing
- * content to signed-out visitors the way `/` already does.
+ * `/ai-analyst` and `/watchlist` now branch on session — a signed-out
+ * crawler gets real marketing content at both, the same way it always has at
+ * `/`, so both belong here now. They used to redirect every crawler to
+ * `/sign-in`, which is a soft 404: the entry advertised a dead end and spent
+ * crawl budget doing it.
  *
  * `lastModified` is deliberately absent from the static routes. It was
  * `new Date()` on every entry, so each fetch claimed the entire site had
@@ -38,6 +38,13 @@ const STATIC_ROUTES = [
   '/stocks',
   '/search',
   '/blogs',
+  '/about',
+  '/data-sources',
+  '/paper-trading',
+  '/price-alerts',
+  '/charts',
+  '/ai-analyst',
+  '/watchlist',
   '/disclaimer',
   '/terms',
   '/privacy',

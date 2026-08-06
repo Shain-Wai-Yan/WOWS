@@ -51,12 +51,20 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
             {/* RIGHT SIDE: Full Background Image */}
             <section className="relative hidden overflow-hidden border-l border-hairline lg:flex lg:w-1/2">
                 <Image
-                    // Capital D — that is the filename on disk. macOS is
-                    // case-insensitive so the lowercase spelling worked in dev
-                    // and 400ed everywhere else, leaving this half of the
-                    // sign-in and sign-up screens blank in production.
-                    src="/assets/images/Dashboard.png"
-                    alt="WOWS dashboard preview"
+                    // Was `/assets/images/Dashboard.png`, which 404ed in
+                    // production for the whole life of that filename: the disk
+                    // copy had been renamed to a capital D, but git still
+                    // tracked `dashboard.png`, and only macOS is
+                    // case-insensitive enough to hide the difference. This half
+                    // of the sign-in and sign-up screens was blank everywhere
+                    // except the machine it was written on.
+                    //
+                    // The all-lowercase name sidesteps the class of bug, and
+                    // WebP replaces a 4.1MB PNG that was a second, worse-encoded
+                    // copy of `og-image.jpg` — same artwork, eight times the
+                    // bytes.
+                    src="/assets/images/auth-hero.webp"
+                    alt=""
                     fill
                     priority
                     sizes="50vw"

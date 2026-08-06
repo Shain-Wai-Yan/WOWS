@@ -41,12 +41,19 @@ export async function generateMetadata({
   const { slug } = await params;
   const post = await getPostBySlug(slug);
 
-  // A missing post renders a 404 below, and a 404 must not advertise itself as
-  // indexable. Returning a generic title here (as the old version did) left the
-  // page answering 200-with-a-title for any slug at all.
-  if (!post) {
-    return { title: "Article not found", robots: { index: false, follow: true } };
-  }
+  // Calling notFound() HERE, rather than returning "not found" metadata and
+  // leaving the 404 to the page body below, is load-bearing. `app/(root)/
+  // loading.tsx` wraps every route in this group in an implicit Suspense
+  // boundary, so once the page component's own `await getPostBySlug()`
+  // suspends, Next has already streamed the loading fallback — with a 200
+  // status line already committed — before that fetch resolves and the page
+  // discovers the post doesn't exist. Every unknown slug shipped as HTTP 200.
+  //
+  // `generateMetadata` runs to completion before Next decides how to stream
+  // the response at all, so calling `notFound()` from here sets the real
+  // status before any byte is sent. The page component keeps its own check as
+  // a defensive fallback, not as the mechanism.
+  if (!post) notFound();
 
   const overrides = seoOverrides(post.seo);
   const description =

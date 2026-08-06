@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { buildMetadata } from "@/lib/seo";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
+import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import WatchlistButton from "@/components/WatchlistButton";
 import TradeButton from "@/components/trade/TradeButton";
 import AlertButton from "@/components/alerts/AlertButton";
@@ -119,6 +120,10 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
 
   return (
     <div className="page-shell">
+      {/* This route and the dashboard are the only two that load the 2.1MB
+          self-hosted charting library, so the preload hint lives with them
+          rather than in the `(root)` layout. */}
+      <ChartingLibraryPreload />
 
       {/* ── Page header: symbol + actions ──
           The actions stack under the ticker on narrow screens so a long

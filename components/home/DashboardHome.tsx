@@ -3,6 +3,7 @@ import TradingViewWidget from "@/components/TradingViewWidget";
 import WatchlistTable from "@/components/WatchlistTable";
 import NewsSection from "@/components/NewsSection";
 import AdvancedChart from "@/components/AdvancedChart";
+import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import MarketTicker from "@/components/markets/MarketTicker";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
@@ -44,6 +45,13 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: Dashboar
 
   return (
     <div className="flex w-full flex-col gap-5 pb-16 sm:gap-7 lg:gap-8">
+
+      {/* Sits here, next to the AdvancedChart that needs it, rather than in the
+          `(root)` layout where it used to live. From the layout it warmed 2.1MB
+          of charting library on every route in the app — /terms, /privacy,
+          /blogs, /settings, the signed-out landing page — none of which render
+          a chart at all. Only this view and /stocks/[symbol] load the library. */}
+      <ChartingLibraryPreload />
 
       {/* The page's only h1, and deliberately invisible.
           Every panel below carries an h2, so without this the document starts

@@ -7,6 +7,7 @@ import {
     VOLUME_ALERT_EMAIL_TEMPLATE,
 } from "@/lib/nodemailer/templates";
 import { createUnsubscribeToken } from "@/lib/unsubscribe-token";
+import { SITE_URL as CANONICAL_SITE_URL } from "@/lib/seo";
 import type { AlertCondition } from "@/database/models/alert.model";
 // WelcomeEmailData is a global ambient type (see types/global.d.ts)
 
@@ -18,7 +19,16 @@ export const transporter = nodemailer.createTransport({
     }
 })
 
-const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://wows.shainwaiyan.com';
+/**
+ * Re-exported from `lib/seo` rather than read from a second environment
+ * variable. This module used to define its own `SITE_URL` from
+ * `NEXT_PUBLIC_BASE_URL`, which made three different names for the same value
+ * across the codebase — and four "View Dashboard" buttons in these templates
+ * bypassed it entirely for a hardcoded `stock-market-dev.vercel.app`, a
+ * deployment that now answers 307. Every one of those emails sent its reader to
+ * a redirect.
+ */
+const SITE_URL = CANONICAL_SITE_URL;
 
 /** Gmail rewrites `From` to the authenticated mailbox anyway, so default to it. */
 const FROM_ADDRESS = process.env.NODEMAILER_EMAIL || 'wows@shainwaiyan.com';

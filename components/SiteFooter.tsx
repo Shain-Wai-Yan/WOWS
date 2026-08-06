@@ -21,25 +21,35 @@ const COLUMNS: FooterColumn[] = [
         heading: "Markets",
         links: [
             { href: "/dashboard", label: "Dashboard" },
-            { href: "/markets", label: "Movers" },
+            { href: "/markets/gainers", label: "Movers" },
             { href: "/crypto-dashboard", label: "Crypto" },
             { href: "/calendar", label: "Calendar" },
             { href: "/compare", label: "Compare" },
+            { href: "/stocks", label: "Stock directory" },
         ],
     },
     {
         heading: "Product",
         links: [
-            { href: "/trade", label: "Paper trading" },
+            // Point at the marketing pages, not the gated tools (/trade,
+            // /alerts) directly — the footer renders for signed-out visitors
+            // too, and those URLs 307 anyone without a session straight to
+            // /sign-in. /ai-analyst is already correct: it branches on
+            // session itself rather than needing a separate marketing URL.
+            { href: "/paper-trading", label: "Paper trading" },
             { href: "/ai-analyst", label: "AI Analyst" },
-            { href: "/alerts", label: "Price alerts" },
+            { href: "/price-alerts", label: "Price alerts" },
+            { href: "/charts", label: "Charts" },
             { href: "/search", label: "Search" },
             { href: "/blogs", label: "Blogs" },
+            { href: "/glossary", label: "Glossary" },
         ],
     },
     {
-        heading: "Legal",
+        heading: "Company",
         links: [
+            { href: "/about", label: "About" },
+            { href: "/data-sources", label: "Data sources" },
             { href: "/disclaimer", label: "Risk disclaimer" },
             { href: "/terms", label: "Terms of service" },
             { href: "/privacy", label: "Privacy policy" },

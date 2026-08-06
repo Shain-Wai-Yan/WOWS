@@ -4,12 +4,14 @@ import { verifyUnsubscribeToken } from "@/lib/unsubscribe-token";
 import { setDailyDigestOptOut } from "@/lib/user-store";
 import { Button } from "@/components/ui/button";
 import { MailCheck, MailX } from "lucide-react";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "Unsubscribe",
   description: "Stop receiving the WOWS daily market digest.",
-  robots: { index: false, follow: false },
-};
+  path: "/unsubscribe",
+  noindex: true,
+});
 
 /**
  * Unsubscribe confirmation.

@@ -1,55 +1,68 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-import { getMovers, isMoverCategory, type MoverCategory } from "@/lib/markets/screener";
+import { getMovers, type Mover, type MoverCategory } from "@/lib/markets/screener";
 import MoversTable from "@/components/markets/MoversTable";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { HEATMAP_WIDGET_CONFIG, STATIC_TICKER_CONFIG } from "@/lib/constants";
+import { absoluteUrl, breadcrumbJsonLd, jsonLdGraph } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Market Movers & Screener",
-  description:
-    "The day's biggest gainers, losers and most actively traded stocks, plus the crypto market and a live S&P 500 heatmap.",
-  alternates: { canonical: "/markets" },
-};
+/**
+ * Market discovery, shared by every `/markets/[tab]`.
+ *
+ * Until this existed the only way to find a symbol was to already know its
+ * ticker and search for it — there was no browse surface anywhere in the
+ * app. Each tab keeps its own URL rather than living behind client state, so
+ * a specific view (today's losers, the most active names) is linkable and
+ * separately indexable — that is the entire reason this is a route per tab
+ * instead of one page with a toggle.
+ */
 
-const TABS: { value: MoverCategory; label: string; blurb: string }[] = [
+export const TABS: { value: MoverCategory; label: string; blurb: string }[] = [
   { value: "gainers", label: "Gainers", blurb: "Biggest percentage gains in the trading day." },
   { value: "losers", label: "Losers", blurb: "Biggest percentage falls in the trading day." },
   { value: "actives", label: "Most active", blurb: "Highest traded volume today." },
   { value: "crypto", label: "Crypto", blurb: "The largest cryptocurrencies by market cap." },
 ];
 
-/**
- * Market discovery.
- *
- * Until now the only way to find a symbol was to already know its ticker and
- * search for it — there was no browse surface anywhere in the app.
- *
- * The tab is a URL parameter rather than client state so each view is
- * linkable and separately indexable.
- */
-const MarketsPage = async ({
-  searchParams,
-}: {
-  searchParams: Promise<{ tab?: string }>;
-}) => {
-  const requested = (await searchParams).tab ?? null;
-  const active: MoverCategory = isMoverCategory(requested) ? requested : "gainers";
+export default async function MarketsView({ active }: { active: MoverCategory }) {
   const activeTab = TABS.find((t) => t.value === active)!;
 
   // Rendered server-side so the first paint has real rows; `MoversTable` then
   // keeps them fresh. A failure here must not take the page down — the client
   // poll will retry on its own.
-  let initialMovers: Awaited<ReturnType<typeof getMovers>> = [];
+  let initialMovers: Mover[] = [];
   try {
     initialMovers = await getMovers(active);
   } catch (error) {
     console.error("[markets] initial movers failed", error);
   }
 
+  const graph = jsonLdGraph(
+    breadcrumbJsonLd([
+      { name: "Home", path: "/" },
+      { name: "Markets", path: "/markets/gainers" },
+      { name: activeTab.label, path: `/markets/${active}` },
+    ]),
+    {
+      "@type": "ItemList",
+      name: `${activeTab.label} — WOWS`,
+      description: activeTab.blurb,
+      itemListElement: initialMovers.slice(0, 25).map((mover, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: mover.name,
+        url: absoluteUrl(`/stocks/${mover.symbol}`),
+      })),
+    },
+  );
+
   return (
     <div className="page-shell pb-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+      />
+
       {/* Ticker tape sets the terminal tone before the page content starts. */}
       <div className="mb-6 overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
         <TradingViewWidget
@@ -62,7 +75,7 @@ const MarketsPage = async ({
       <header className="mb-5">
         <div className="flex items-center gap-2.5">
           <h1 className="text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-            Market movers
+            {activeTab.label === "Crypto" ? "Crypto market movers" : `Market ${activeTab.label.toLowerCase()}`}
           </h1>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
             {/* Two-layer dot: a soft pulsing halo behind a solid core, so the
@@ -77,7 +90,9 @@ const MarketsPage = async ({
         <p className="mt-1.5 text-sm text-gray-400">{activeTab.blurb}</p>
       </header>
 
-      {/* Segmented control. Rendered as links so each tab keeps its own URL. */}
+      {/* Segmented control. Rendered as links to the pretty path directly —
+          not the old `?tab=` form — so switching tabs from inside the page
+          doesn't cost a redirect hop through proxy.ts. */}
       <nav
         aria-label="Mover categories"
         className="mb-4 inline-flex w-full gap-1 overflow-x-auto rounded-xl border border-hairline bg-surface-2 p-1 sm:w-auto"
@@ -87,7 +102,7 @@ const MarketsPage = async ({
           return (
             <Link
               key={tab.value}
-              href={`/markets?tab=${tab.value}`}
+              href={`/markets/${tab.value}`}
               aria-current={isActive ? "page" : undefined}
               className={`flex-1 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-center text-sm font-medium transition-colors sm:flex-none ${
                 isActive
@@ -124,6 +139,4 @@ const MarketsPage = async ({
       </div>
     </div>
   );
-};
-
-export default MarketsPage;
+}

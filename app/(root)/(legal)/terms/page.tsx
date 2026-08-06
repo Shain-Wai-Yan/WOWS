@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
     title: "Terms of Service",
     description:
         "The terms governing your use of WOWS — account rules, acceptable use, intellectual property, and the limits of the service.",
-    alternates: { canonical: "/terms" },
-};
+    path: "/terms",
+});
 
 const LAST_UPDATED = "2 August 2026";
 

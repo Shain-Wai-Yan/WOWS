@@ -6,14 +6,13 @@ import { Metadata } from "next";
 import { getMovers, type Mover } from "@/lib/markets/screener";
 import SymbolLogo from "@/components/SymbolLogo";
 import { parseCryptoSymbol } from "@/lib/symbol-logo";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "Crypto Market Dashboard",
   description: "Real-time cryptocurrency market trends, Bitcoin price charts, and global crypto metrics. Stay ahead of the market with WOWS.",
-  alternates: {
-    canonical: "/crypto-dashboard",
-  },
-};
+  path: "/crypto-dashboard",
+});
 
 /**
  * The sidebar used to render hardcoded sample figures ("$2.1T market cap",

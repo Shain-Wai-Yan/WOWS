@@ -1,58 +1,36 @@
 import React from 'react';
+import {
+  jsonLdGraph,
+  organizationJsonLd,
+  websiteJsonLd,
+  softwareApplicationJsonLd,
+} from '@/lib/seo';
 
+/**
+ * Sitewide entity graph, emitted once in the root `<head>`.
+ *
+ * One `<script>` holding a single `@graph`, not several holding disconnected
+ * objects. Nodes inside a graph resolve each other's `@id` references — so
+ * `WebSite.publisher` → `Organization`, `Organization.founder` → the Person on
+ * shainwaiyan.com — whereas separate blocks leave Google to infer the
+ * relationships, which it does not reliably do.
+ *
+ * Page-specific nodes (BlogPosting, FinancialProduct, BreadcrumbList) are
+ * emitted by their own routes and reference these by `@id` rather than
+ * redefining them.
+ */
 const StructuredData = () => {
-  const siteUrl = 'https://wows.shainwaiyan.com';
-  const mainBrandUrl = 'https://www.shainwaiyan.com';
-  
-  const organizationData = {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    'name': 'Shain Studio',
-    'url': mainBrandUrl,
-    'logo': `${siteUrl}/assets/images/logo.png`,
-    'sameAs': [
-      'https://github.com/Shain-Wai-Yan',
-      'https://www.linkedin.com/in/shainwaiyan',
-    ],
-    'founder': {
-      '@type': 'Person',
-      'name': 'Shain Wai Yan'
-    }
-  };
-
-  const softwareApplicationData = {
-    '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
-    'name': 'WOWS Stock Analyzer',
-    'operatingSystem': 'Web',
-    'applicationCategory': 'FinanceApplication',
-    'url': siteUrl,
-    'description': 'A professional-grade market terminal for stocks, crypto, and global assets with advanced TradingView charts.',
-    'author': {
-      '@type': 'Person',
-      'name': 'Shain Wai Yan'
-    },
-    'publisher': organizationData,
-    'featureList': [
-        'Real-time Stock Tracking',
-        'Advanced TradingView Charts',
-        'Crypto Market Dashboard',
-        'AI-Powered Market Analysis',
-        'Global Financial Data'
-    ]
-  };
+  const graph = jsonLdGraph(
+    organizationJsonLd(),
+    websiteJsonLd(),
+    softwareApplicationJsonLd(),
+  );
 
   return (
-    <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationData) }}
-      />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareApplicationData) }}
-      />
-    </>
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+    />
   );
 };
 

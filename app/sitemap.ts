@@ -1,139 +1,91 @@
-import { MetadataRoute } from 'next';
+import type { MetadataRoute } from 'next';
+import { absoluteUrl } from '@/lib/seo';
+import { listBlogSlugs } from '@/lib/blog';
+import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
+import { CURATED_PAIRS } from '@/lib/seo/compare-pairs';
+import { MOVER_CATEGORIES } from '@/lib/markets/screener';
+import { GLOSSARY_TERMS } from '@/lib/glossary';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || 'https://api.shainwaiyan.com/api';
-const SITE_URL = 'https://wows.shainwaiyan.com';
-
-interface BlogPost {
-  id: number;
-  attributes?: {
-    slug: string;
-    updatedAt?: string;
-  };
-  slug?: string;
-  updatedAt?: string;
-}
+/** Re-fetch the Strapi index at most hourly rather than on every crawler hit. */
+export const revalidate = 3600;
 
 /**
- * Only routes a signed-out crawler can actually reach belong here — they must
- * match the `publicRoutes` allowlist in `proxy.ts`. Anything
- * auth-gated (`/trade`, `/watchlist`, `/alerts`, `/settings`) would be served a
- * redirect to `/sign-in`, so listing it advertises a dead end.
+ * Only routes a signed-out crawler actually receives a 200 for belong here.
  *
- * `/ai-analyst` is the one deliberate exception: it is auth-gated, but it is a
- * headline feature worth a landing entry, and the redirect is a soft one.
+ * `/ai-analyst` and `/watchlist` now branch on session — a signed-out
+ * crawler gets real marketing content at both, the same way it always has at
+ * `/`, so both belong here now. They used to redirect every crawler to
+ * `/sign-in`, which is a soft 404: the entry advertised a dead end and spent
+ * crawl budget doing it.
+ *
+ * `lastModified` is deliberately absent from the static routes. It was
+ * `new Date()` on every entry, so each fetch claimed the entire site had
+ * changed that second — which trains Google to stop trusting the field
+ * altogether. Google's guidance is to omit it unless the value is accurate, so
+ * only blog posts (which have a real `updatedAt`) carry one.
+ *
+ * `priority` and `changeFrequency` are gone for the same reason: Google has
+ * said for years that it ignores both, and they were pure noise here.
  */
+const STATIC_ROUTES = [
+  '/',
+  '/dashboard',
+  // Not `/markets` — that path 308s to `/markets/gainers` now that each tab
+  // is its own indexable route, and a sitemap entry should be the thing
+  // Google lands on, not a redirect to it.
+  '/crypto-dashboard',
+  '/calendar',
+  '/compare',
+  '/stocks',
+  '/search',
+  '/blogs',
+  '/about',
+  '/data-sources',
+  '/paper-trading',
+  '/price-alerts',
+  '/charts',
+  '/glossary',
+  '/ai-analyst',
+  '/watchlist',
+  '/disclaimer',
+  '/terms',
+  '/privacy',
+];
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const routes: MetadataRoute.Sitemap = [
-    {
-      url: `${SITE_URL}`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 1,
-    },
-    {
-      url: `${SITE_URL}/dashboard`,
-      lastModified: new Date(),
-      changeFrequency: 'hourly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/markets`,
-      lastModified: new Date(),
-      changeFrequency: 'hourly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/crypto-dashboard`,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/calendar`,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 0.8,
-    },
-    {
-      url: `${SITE_URL}/compare`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.7,
-    },
-    {
-      url: `${SITE_URL}/search`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${SITE_URL}/ai-analyst`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${SITE_URL}/blogs`,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/disclaimer`,
-      lastModified: new Date(),
-      changeFrequency: 'yearly',
-      priority: 0.3,
-    },
-    {
-      url: `${SITE_URL}/terms`,
-      lastModified: new Date(),
-      changeFrequency: 'yearly',
-      priority: 0.3,
-    },
-    {
-      url: `${SITE_URL}/privacy`,
-      lastModified: new Date(),
-      changeFrequency: 'yearly',
-      priority: 0.3,
-    },
-  ];
+  const routes: MetadataRoute.Sitemap = STATIC_ROUTES.map((path) => ({
+    url: absoluteUrl(path),
+  }));
 
-  try {
-    // Fixed: Changed /blogs to /wows-blogs and fixed fetch syntax
-    const response = await fetch(
-      `${API_BASE_URL}/wows-blogs?pagination[pageSize]=1000&populate=*`,
-      {
-        next: { revalidate: 3600 },
-      }
-    );
+  const posts = await listBlogSlugs();
 
-    if (response.ok) {
-      const data = await response.json();
-      const blogPosts = data.data || [];
+  for (const post of posts) {
+    routes.push({
+      url: absoluteUrl(`/blogs/${post.slug}`),
+      ...(post.updatedAt ? { lastModified: new Date(post.updatedAt) } : {}),
+    });
+  }
 
-      blogPosts.forEach((post: BlogPost) => {
-        const attributes = post.attributes || post;
-        const slug = attributes.slug || `post-${post.id}`;
-        const lastModified = attributes.updatedAt
-          ? new Date(attributes.updatedAt)
-          : new Date();
+  // The curated symbol and comparison-pair universes — see
+  // lib/seo/symbol-universe.ts and lib/seo/compare-pairs.ts for why these are
+  // a verified few hundred entries rather than every ticker Yahoo/Finnhub can
+  // resolve. Combined with the routes above this is a few hundred URLs total,
+  // nowhere near the 50,000-per-sitemap limit, so there is no need to split
+  // this into a sitemap index the way a much larger universe would require.
+  for (const symbol of SYMBOL_UNIVERSE) {
+    routes.push({ url: absoluteUrl(`/stocks/${symbol}`) });
+  }
 
-        routes.push({
-          url: `${SITE_URL}/blogs/${slug}`,
-          lastModified,
-          changeFrequency: 'monthly',
-          priority: 0.8,
-        });
-      });
-    } else {
-      console.error(
-        '[v0] Error fetching blogs for sitemap:',
-        response.status,
-        response.statusText
-      );
-    }
-  } catch (error) {
-    console.error('[v0] Error fetching blogs for sitemap:', error);
+  for (const pair of CURATED_PAIRS) {
+    routes.push({ url: absoluteUrl(`/compare/${pair}`) });
+  }
+
+  for (const tab of MOVER_CATEGORIES) {
+    routes.push({ url: absoluteUrl(`/markets/${tab}`) });
+  }
+
+  for (const term of GLOSSARY_TERMS) {
+    routes.push({ url: absoluteUrl(`/glossary/${term.slug}`) });
   }
 
   return routes;

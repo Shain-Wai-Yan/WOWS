@@ -123,6 +123,31 @@
   --accent-purple: #8B22AE;
   --accent-purple-fill: #7E22CE;
 
+  /* --- Sector palette --------------------------------------------------
+     Eleven hues, one per sector in `lib/seo/symbol-universe.ts`. The variable
+     names match that file's sector `id` exactly, so `/stocks` can resolve a
+     tile's colour with `var(--sector-${id})` instead of carrying an
+     eleven-entry class map — and a new sector needs one line here rather than
+     an edit in two files.
+
+     They are NOT Tailwind's raw `violet-400` / `sky-400` and so on. Those
+     names are unmapped in this project (only the handful of `--color-*`
+     aliases further down are theme-aware), so a raw palette class would keep
+     its dark-theme brightness on the light theme and drop to roughly 2:1
+     against white. These are the ~700 steps for light, the ~400 steps for
+     dark, which is the same light/dark split every other accent above uses. */
+  --sector-technology: #6D28D9;
+  --sector-communication: #0369A1;
+  --sector-consumer-discretionary: #C2410C;
+  --sector-consumer-staples: #047857;
+  --sector-financials: #B45309;
+  --sector-healthcare: #BE123C;
+  --sector-industrials: #1D4ED8;
+  --sector-energy: #B91C1C;
+  --sector-materials: #4D7C0F;
+  --sector-real-estate: #0F766E;
+  --sector-utilities: #A21CAF;
+
   /* --- Elevation -------------------------------------------------------
      Light shadows are tight, cool and short-throw; a dark-theme drop shadow
      reads as grime on a white card. Named `--elev-*` rather than `--shadow-*`
@@ -214,6 +239,18 @@
   --accent-orange: #FF8243;
   --accent-purple: #D13BFF;
   --accent-purple-fill: #9333EA;
+
+  --sector-technology: #A78BFA;
+  --sector-communication: #38BDF8;
+  --sector-consumer-discretionary: #FB923C;
+  --sector-consumer-staples: #34D399;
+  --sector-financials: #FBBF24;
+  --sector-healthcare: #FB7185;
+  --sector-industrials: #60A5FA;
+  --sector-energy: #F87171;
+  --sector-materials: #A3E635;
+  --sector-real-estate: #2DD4BF;
+  --sector-utilities: #E879F9;
 
   --elev-1: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
   --elev-2: 0 20px 25px -5px rgb(0 0 0 / 0.4), 0 8px 10px -6px rgb(0 0 0 / 0.4);
@@ -1301,4 +1338,148 @@ iframe[src*="tradingview"] {
   .inflation-map path[data-band] {
     transition: none;
   }
+}
+
+/* ── Article body ─────────────────────────────────────────────────────────
+   Styles for CMS-authored HTML rendered into `.article-body`.
+
+   This replaces a ~120-line `sanitizeAndRenderHTML()` that walked the parsed
+   document and stamped a Tailwind class onto every single element. That
+   function could only ever run in the browser — it used `DOMParser` and
+   returned the input untouched when `document` was undefined — so moving the
+   article to a server component would have shipped unstyled markup. Expressing
+   the same rules as descendant selectors makes them work identically in both
+   places, costs nothing per render, and is a great deal less code.
+
+   Note the old function was named "sanitize" but performed no sanitisation:
+   `<script>` passed through it unchanged. Nothing here is a security boundary
+   either. The content is first-party, authored in our own Strapi, and is
+   trusted on that basis — the same basis as before. If the CMS ever accepts
+   third-party authors, this needs a real sanitiser (rehype-sanitize or
+   DOMPurify) at the point of render, not more CSS. */
+.article-body {
+  color: var(--color-gray-300);
+}
+
+/* Strapi's rich-text editor writes literal colours into inline styles, picked
+   against its own light editing canvas. On a dark article they land as
+   near-black on near-black. The specificity here has to beat an inline style,
+   which is what `!important` is for; the rest of the inline declaration
+   (alignment, width) is left alone. */
+.article-body [style*="color"] {
+  color: inherit !important;
+}
+
+.article-body p {
+  margin-bottom: 1rem;
+  line-height: 1.75;
+}
+
+.article-body h1,
+.article-body h2,
+.article-body h3,
+.article-body h4 {
+  color: var(--color-gray-100);
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+/* The page's own <h1> is the post title, so a heading inside the body is at
+   most a section heading. These sizes reflect that rather than competing. */
+.article-body h1 { font-size: 1.875rem; margin: 2rem 0 1rem; }
+.article-body h2 { font-size: 1.5rem;   margin: 2rem 0 1rem; }
+.article-body h3 { font-size: 1.25rem;  margin: 1.5rem 0 0.75rem; }
+.article-body h4 { font-size: 1.125rem; margin: 1.25rem 0 0.5rem; }
+
+.article-body ul,
+.article-body ol {
+  margin: 1rem 0 1rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.article-body ul { list-style: disc; }
+.article-body ol { list-style: decimal; }
+.article-body li { line-height: 1.75; }
+
+.article-body a {
+  color: var(--color-accent-ink);
+  text-decoration: underline;
+  transition: color 140ms ease-out;
+}
+
+.article-body blockquote {
+  border-left: 4px solid var(--color-yellow-500);
+  padding: 0.5rem 0 0.5rem 1rem;
+  margin: 1rem 0;
+  font-style: italic;
+  background: var(--color-surface-2);
+  border-radius: 0.375rem;
+}
+
+.article-body code {
+  background: var(--color-surface-3);
+  color: var(--color-accent-ink);
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  font-size: 0.875em;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+.article-body pre {
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-hairline);
+  padding: 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+/* A code block inside <pre> must not repeat the inline chip treatment. */
+.article-body pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+}
+
+.article-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-hairline);
+  margin: 1.5rem 0;
+}
+
+/* A wide CMS table must scroll inside the article, not push the page sideways. */
+.article-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  display: block;
+  overflow-x: auto;
+}
+
+.article-body th,
+.article-body td {
+  border: 1px solid var(--color-hairline);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.article-body th {
+  background: var(--color-surface-2);
+  color: var(--color-accent-ink);
+  font-weight: 700;
+}
+
+.article-body strong,
+.article-body b {
+  color: var(--color-gray-100);
+  font-weight: 700;
+}
+
+.article-body hr {
+  border: 0;
+  border-top: 1px solid var(--color-hairline);
+  margin: 2rem 0;
 }

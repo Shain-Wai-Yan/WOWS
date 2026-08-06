@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/better-auth/auth";
 import DashboardScreen from "@/components/home/DashboardScreen";
+import { buildMetadata } from "@/lib/seo";
 
 /**
  * The dashboard, open to everyone.
@@ -15,12 +16,12 @@ import DashboardScreen from "@/components/home/DashboardScreen";
  * news are all public market data. The watchlist panel is the sole exception
  * and `DashboardScreen` substitutes live movers there.
  */
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
     title: "Market Dashboard",
     description:
         "Live charts, a market heatmap, sector overview, quotes and market news on one screen. Open to everyone — sign in to add your own watchlist.",
-    alternates: { canonical: "/dashboard" },
-};
+    path: "/dashboard",
+});
 
 const DashboardPage = async () => {
     const auth = await getAuth();

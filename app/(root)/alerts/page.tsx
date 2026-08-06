@@ -4,12 +4,14 @@ import { getAlerts } from "@/lib/actions/alerts.actions";
 import { getSessionUserId } from "@/lib/better-auth/session";
 import AlertsList from "@/components/alerts/AlertsList";
 import { MAX_ACTIVE_ALERTS_PER_USER } from "@/lib/alerts/engine";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "Price Alerts",
   description: "Get an email when a stock or crypto symbol crosses a price you set.",
-  robots: { index: false, follow: false },
-};
+  path: "/alerts",
+  noindex: true,
+});
 
 const AlertsPage = async () => {
   // The gate in `proxy.ts` only proves a session cookie exists. Without this,

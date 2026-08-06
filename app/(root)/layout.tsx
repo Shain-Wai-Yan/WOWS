@@ -7,10 +7,20 @@ import { PaperTradingProvider } from "@/components/PaperTradingProvider";
 import { getWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
 import { MotionProvider } from "@/components/MotionWrappers";
-import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import SiteFooter from "@/components/SiteFooter";
 
-export const dynamic = 'force-dynamic';
+/**
+ * No `export const dynamic = 'force-dynamic'` here any more.
+ *
+ * It was redundant — the session lookup below reads `headers()`, so Next infers
+ * a dynamic render for every route under this layout regardless — but it was
+ * not harmless. `force-dynamic` opts the segment out of buffering entirely, so
+ * the shell flushes before the page component has run. By the time
+ * `/blogs/[slug]` called `notFound()` for an unknown slug the status line was
+ * already committed, and the route answered 200 with a not-found body: a soft
+ * 404 on every bad blog URL. Removing it lets Next hold the status open long
+ * enough for `notFound()` to set it.
+ */
 
 const Layout = async ({ children }: { children : React.ReactNode }) => {
     const auth = await getAuth();
@@ -28,7 +38,6 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
     return (
         // Adding the warning here stops the specific error in your logs
         <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400" suppressHydrationWarning>
-            <ChartingLibraryPreload />
             <MotionProvider>
             <WatchlistProvider initialSymbols={watchlistSymbols}>
                 <PaperTradingProvider>

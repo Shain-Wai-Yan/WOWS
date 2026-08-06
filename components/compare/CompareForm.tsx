@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SymbolLogo from "@/components/SymbolLogo";
+import { pairSlugFor } from "@/lib/seo/compare-pairs";
 
 /**
- * Symbol picker for `/compare`.
+ * Symbol picker for `/compare` and `/compare/[pair]` alike.
  *
- * Writes to the query string rather than holding state, so a comparison is a
- * URL you can share — which is most of the point of having this as a page
- * instead of a widget.
+ * Writes to a URL rather than holding state, so a comparison is a link you
+ * can share — which is most of the point of having this as a page instead of
+ * a widget. Two or more symbols navigate to the pretty, indexable
+ * `/compare/aapl-vs-msft` path directly; a single symbol has no "vs" to be
+ * indexable, so that case keeps the query-string form.
  */
 const CompareForm = ({ symbols, max }: { symbols: string[]; max: number }) => {
   const router = useRouter();
@@ -19,7 +22,13 @@ const CompareForm = ({ symbols, max }: { symbols: string[]; max: number }) => {
 
   const navigate = (next: string[]) => {
     const unique = Array.from(new Set(next.map((s) => s.trim().toUpperCase()).filter(Boolean)));
-    router.push(unique.length ? `/compare?symbols=${unique.join(",")}` : "/compare");
+    if (unique.length >= 2) {
+      router.push(`/compare/${pairSlugFor(unique)}`);
+    } else if (unique.length === 1) {
+      router.push(`/compare?symbols=${unique[0]}`);
+    } else {
+      router.push("/compare");
+    }
   };
 
   const add = (e: React.FormEvent) => {

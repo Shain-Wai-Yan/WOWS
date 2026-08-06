@@ -112,7 +112,11 @@ export default function RootLayout({
     // <html> from a blocking inline script before first paint, so there is no
     // flash of the wrong theme. `suppressHydrationWarning` is required because
     // that script mutates the element the server just rendered.
-    <html lang="en" suppressHydrationWarning>
+    // `data-scroll-behavior="smooth"` tells Next that the `scroll-behavior:
+    // smooth` in globals.css is deliberate. Without it, Next 16 warns on every
+    // page load, and its router restores scroll position through the smooth
+    // animation rather than jumping — so a back navigation visibly scrolls.
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         {/* TradingView's embed widgets are requested from a third origin the
             preload scanner cannot discover until a widget component mounts.

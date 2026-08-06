@@ -1,6 +1,8 @@
 import React from "react"
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
@@ -137,6 +139,13 @@ export default function RootLayout({
           {children}
           <Toaster />
         </ThemeProvider>
+        {/* Zero analytics existed anywhere in the app before this — every
+            change in this branch shipped with no way to measure whether it
+            actually moved anything. Both are no-ops off Vercel (they only
+            report when the collection endpoint is reachable), so this is
+            safe to ship regardless of where the app is currently hosted. */}
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

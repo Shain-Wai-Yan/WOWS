@@ -52,6 +52,7 @@ const APP_ROOT_ROUTES: Record<string, string> = {
   'icon.png': '/icon.png',
   'icon.svg': '/icon.svg',
   'apple-icon.png': '/apple-icon.png',
+  'opengraph-image.tsx': '/opengraph-image',
 };
 
 const appEntries = readdirSync(join(root, 'app'), { withFileTypes: true });

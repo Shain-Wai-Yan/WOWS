@@ -132,7 +132,17 @@ export function buildMetadata({
   keywords,
 }: BuildMetadataOptions): Metadata {
   const url = absoluteUrl(path);
-  const images = image ? [{ url: image, alt: imageAlt ?? title }] : undefined;
+
+  // Next auto-merges `app/opengraph-image.tsx` into `openGraph.images` ONLY
+  // when a page's metadata omits `openGraph` entirely. Every page here returns
+  // a populated `openGraph` object (title, description, url, …), which is
+  // enough to suppress that merge — a page with no `image` argument shipped
+  // with no `og:image` tag at all, verified by inspecting the rendered head.
+  // Resolving the default explicitly, the same way a browser hitting
+  // `/opengraph-image` would, makes the card independent of that merge
+  // behaviour rather than depending on it.
+  const resolvedImage = image ?? absoluteUrl('/opengraph-image');
+  const images = [{ url: resolvedImage, alt: imageAlt ?? title }];
 
   return {
     title,
@@ -161,7 +171,7 @@ export function buildMetadata({
       card: 'summary_large_image',
       title,
       description,
-      ...(image ? { images: [image] } : {}),
+      images: [resolvedImage],
     },
     robots: noindex
       ? { index: false, follow: true }

@@ -46,7 +46,7 @@ import MarketTicker from "@/components/markets/MarketTicker";
  * carry it four times over.
  */
 
-type Feature = { icon: LucideIcon; title: string; body: string };
+type Feature = { icon: LucideIcon; title: string; body: string; href: string };
 
 const FEATURES: Feature[] = [
   {
@@ -54,36 +54,42 @@ const FEATURES: Feature[] = [
     title: "The charts professionals actually use",
     body:
       "The licensed TradingView Advanced Charts engine, running on our own datafeed. Every indicator, every drawing tool, saved layouts — not the free embed widget everyone else ships.",
+    href: "/charts",
   },
   {
     icon: BrainCircuit,
     title: "An analyst that has read your watchlist",
     body:
       "Ask about any symbol and the answer comes back with your own positions and the day's headlines already in context. Not a generic chatbot bolted onto a stock app.",
+    href: "/ai-analyst",
   },
   {
     icon: LineChart,
     title: "A broker's order ticket, minus the broker",
     body:
       "$100,000 to work with, priced off live market data. Market, limit and stop orders, long and short, margin and fractional shares — with commission and slippage modelled, so a good P&L is one you earned.",
+    href: "/paper-trading",
   },
   {
     icon: Bell,
     title: "Levels that watch themselves",
     body:
       "Set a price above or below the market and the email arrives when it trades through. Checked every minute in the background — tab open or not, laptop shut or not.",
+    href: "/price-alerts",
   },
   {
     icon: Star,
     title: "One list for everything you follow",
     body:
       "Stocks and crypto, across global exchanges, in a single table — live price, the day's move and the numbers that matter, without switching apps.",
+    href: "/watchlist",
   },
   {
     icon: Newspaper,
     title: "News, narrowed to your names",
     body:
       "Per-symbol headlines on the dashboard, plus an optional morning digest covering the tickers you actually follow and nothing else.",
+    href: "/dashboard",
   },
 ];
 
@@ -366,19 +372,25 @@ const LandingHome = () => {
             </p>
           </div>
 
+          {/* Each card links to that feature's own page — before this they
+              were static, so the homepage (the highest-authority page on the
+              site) passed no internal link equity to /charts, /ai-analyst,
+              /paper-trading, /price-alerts or /watchlist at all. */}
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
-            {FEATURES.map(({ icon: Icon, title, body }) => (
-              <li
-                key={title}
-                className="group relative overflow-hidden rounded-xl border border-hairline bg-surface-1 p-5 shadow-elev-1 transition-colors hover:border-hairline-strong sm:rounded-2xl sm:p-6"
-              >
-                <span className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-accent-ink transition-colors group-hover:bg-tint-strong">
-                  <Icon className="h-5 w-5" aria-hidden />
-                </span>
-                <h3 className="mb-2 text-base font-semibold tracking-tight text-gray-100">
-                  {title}
-                </h3>
-                <p className="text-sm leading-relaxed text-gray-400">{body}</p>
+            {FEATURES.map(({ icon: Icon, title, body, href }) => (
+              <li key={title}>
+                <Link
+                  href={href}
+                  className="group relative block h-full overflow-hidden rounded-xl border border-hairline bg-surface-1 p-5 shadow-elev-1 transition-colors hover:border-hairline-strong sm:rounded-2xl sm:p-6"
+                >
+                  <span className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-accent-ink transition-colors group-hover:bg-tint-strong">
+                    <Icon className="h-5 w-5" aria-hidden />
+                  </span>
+                  <h3 className="mb-2 text-base font-semibold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink">
+                    {title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-gray-400">{body}</p>
+                </Link>
               </li>
             ))}
           </ul>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 import { CANONICAL_HOST } from "@/lib/seo";
+import { pairSlugFor, parsePairSlug, parseSymbolsParam } from "@/lib/seo/compare-pairs";
 
 /**
  * Route gate. Must live at the project root as `proxy.ts` (Next 16's successor
@@ -67,6 +68,43 @@ export default async function proxy(request: NextRequest) {
         // 308 rather than 301: Google treats them identically for
         // canonicalisation, and 308 cannot silently downgrade a POST to a GET.
         return NextResponse.redirect(target, 308);
+    }
+
+    /**
+     * `/compare` canonicalisation.
+     *
+     * A comparison has no meaningful order — "AAPL vs MSFT" and "MSFT vs
+     * AAPL" are the same page — so without a canonical rule the two would
+     * index as separate URLs for identical content. Both rules below funnel
+     * everything onto one form: alphabetically sorted, lowercase,
+     * `-vs-`-joined, at `/compare/[pair]`.
+     */
+    if (pathname === '/compare') {
+        const symbols = parseSymbolsParam(request.nextUrl.searchParams.get('symbols'));
+        // Two or more symbols is a real comparison and belongs at the pretty
+        // path. Zero or one has no "vs" to make a pair out of — CompareForm
+        // itself never produces that shape here, but an old bookmark or a
+        // hand-edited URL might, and those still work at the bare route.
+        if (symbols.length >= 2) {
+            const target = request.nextUrl.clone();
+            target.pathname = `/compare/${pairSlugFor(symbols)}`;
+            target.search = '';
+            return NextResponse.redirect(target, 308);
+        }
+    } else if (pathname.startsWith('/compare/')) {
+        const slug = pathname.slice('/compare/'.length);
+        const symbols = parsePairSlug(slug);
+        // An invalid slug (one symbol, six symbols, garbage) falls through
+        // un-redirected — the route itself 404s it. Only a well-formed pair
+        // that isn't already in canonical order/case gets sent there.
+        if (symbols) {
+            const canonical = pairSlugFor(symbols);
+            if (canonical !== slug) {
+                const target = request.nextUrl.clone();
+                target.pathname = `/compare/${canonical}`;
+                return NextResponse.redirect(target, 308);
+            }
+        }
     }
 
     const isProtected = protectedRoutes.some(

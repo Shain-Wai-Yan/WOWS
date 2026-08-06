@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { absoluteUrl } from '@/lib/seo';
 import { listBlogSlugs } from '@/lib/blog';
+import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
+import { CURATED_PAIRS } from '@/lib/seo/compare-pairs';
 
 /** Re-fetch the Strapi index at most hourly rather than on every crawler hit. */
 export const revalidate = 3600;
@@ -50,6 +52,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: absoluteUrl(`/blogs/${post.slug}`),
       ...(post.updatedAt ? { lastModified: new Date(post.updatedAt) } : {}),
     });
+  }
+
+  // The curated symbol and comparison-pair universes — see
+  // lib/seo/symbol-universe.ts and lib/seo/compare-pairs.ts for why these are
+  // a verified few hundred entries rather than every ticker Yahoo/Finnhub can
+  // resolve. Combined with the routes above this is a few hundred URLs total,
+  // nowhere near the 50,000-per-sitemap limit, so there is no need to split
+  // this into a sitemap index the way a much larger universe would require.
+  for (const symbol of SYMBOL_UNIVERSE) {
+    routes.push({ url: absoluteUrl(`/stocks/${symbol}`) });
+  }
+
+  for (const pair of CURATED_PAIRS) {
+    routes.push({ url: absoluteUrl(`/compare/${pair}`) });
   }
 
   return routes;

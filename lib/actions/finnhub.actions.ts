@@ -139,6 +139,102 @@ function parseYahooSymbol(
   };
 }
 
+export interface CompanyProfile {
+  name: string;
+  exchange: string;
+  finnhubExchange: string;
+  country?: string;
+  currency?: string;
+  industry?: string;
+  ipo?: string;
+  marketCapitalization?: number;
+  shareOutstanding?: number;
+  weburl?: string;
+  logo?: string;
+}
+
+/**
+ * Finnhub's `/stock/profile2`, extracted from `searchStocks` (which fetched it
+ * inline, once per symbol, purely to resolve a TradingView exchange code for
+ * search results) so `/stocks/[symbol]` can use the same call for its
+ * company-description content instead of writing a second Finnhub client.
+ *
+ * `profile2` is keyed on Finnhub's own symbol convention, which matches Yahoo's
+ * bare US tickers (AAPL, MSFT) but not Yahoo's exchange-suffixed international
+ * ones (UBI.PA, VOD.L) — Finnhub expects those unsuffixed with a different
+ * exchange qualifier it doesn't take here. Passing an unsupported symbol
+ * returns an empty body from Finnhub, not an error, so the null check below is
+ * the only signal; callers degrade to the numbers-only view rather than
+ * failing the page.
+ */
+export const getCompanyProfile = cache(async (symbol: string): Promise<CompanyProfile | null> => {
+  if (!API_KEY) return null;
+
+  try {
+    const url = `${FINNHUB_BASE_URL}/stock/profile2?symbol=${encodeURIComponent(symbol)}&token=${API_KEY}`;
+    const profile = await fetchJSON<any>(url, 3600);
+    if (!profile?.name) return null;
+
+    const finnhubExchange = (profile.exchange || '').toUpperCase();
+
+    return {
+      name: profile.name,
+      exchange: YAHOO_EXCH_DISP_TO_TV[finnhubExchange] || 'NASDAQ',
+      finnhubExchange,
+      country: profile.country,
+      currency: profile.currency,
+      industry: profile.finnhubIndustry,
+      ipo: profile.ipo,
+      marketCapitalization: profile.marketCapitalization,
+      shareOutstanding: profile.shareOutstanding,
+      weburl: profile.weburl,
+      logo: profile.logo,
+    };
+  } catch {
+    return null;
+  }
+});
+
+export interface KeyMetrics {
+  peTTM?: number;
+  epsTTM?: number;
+  dividendYieldAnnual?: number;
+}
+
+/**
+ * Finnhub's `/stock/metric` (P/E, EPS, dividend yield) — separate from
+ * `/stock/profile2` because it's a different Finnhub endpoint with its own
+ * response shape, keyed the same way `getCompanyProfile` is.
+ *
+ * Built to replace the embedded TradingView "symbol info" widget on
+ * `/stocks/[symbol]` with a server-rendered equivalent carrying the same
+ * information density (price, change, market cap, P/E, EPS, dividend yield)
+ * plus a company logo, rather than shipping a second surface showing the same
+ * numbers as an opaque iframe next to it.
+ */
+export const getKeyMetrics = cache(async (symbol: string): Promise<KeyMetrics | null> => {
+  if (!API_KEY) return null;
+
+  try {
+    const url = `${FINNHUB_BASE_URL}/stock/metric?symbol=${encodeURIComponent(symbol)}&metric=all&token=${API_KEY}`;
+    const data = await fetchJSON<any>(url, 3600);
+    const metric = data?.metric;
+    if (!metric) return null;
+
+    return {
+      peTTM: typeof metric.peBasicExclExtraTTM === 'number' ? metric.peBasicExclExtraTTM : undefined,
+      epsTTM:
+        typeof metric.epsInclExtraItemsTTM === 'number' ? metric.epsInclExtraItemsTTM : undefined,
+      dividendYieldAnnual:
+        typeof metric.dividendYieldIndicatedAnnual === 'number'
+          ? metric.dividendYieldIndicatedAnnual
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+});
+
 export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
   if (!API_KEY) {
     console.error('API key is not configured.');
@@ -152,23 +248,16 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
 
     const profiles = await Promise.all(
       POPULAR_STOCK_SYMBOLS.map(async (sym) => {
-        try {
-          const url = `${FINNHUB_BASE_URL}/stock/profile2?symbol=${sym}&token=${API_KEY}`;
-          const profile = await fetchJSON<any>(url, 3600);
-          if (!profile?.name) return null;
+        const profile = await getCompanyProfile(sym);
+        if (!profile) return null;
 
-          const tvExchange = YAHOO_EXCH_DISP_TO_TV[(profile.exchange || '').toUpperCase()] || 'NASDAQ';
-
-          return {
-            symbol: sym.toUpperCase(),
-            name: profile.name,
-            exchange: tvExchange,
-            type: 'Stock',
-            isInWatchlist: false,
-          } as StockWithWatchlistStatus;
-        } catch {
-          return null;
-        }
+        return {
+          symbol: sym.toUpperCase(),
+          name: profile.name,
+          exchange: profile.exchange,
+          type: 'Stock',
+          isInWatchlist: false,
+        } as StockWithWatchlistStatus;
       })
     );
 
@@ -292,12 +381,12 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
     
     const currentPrice = meta.regularMarketPrice || quote.close?.[quote.close.length - 1];
     const previousClose = meta.chartPreviousClose || meta.previousClose;
-    
+
     if (!currentPrice || !previousClose) return null;
-    
+
     const change = currentPrice - previousClose;
     const changePercent = (change / previousClose) * 100;
-    
+
     return {
       symbol: symbol,
       price: currentPrice,
@@ -306,6 +395,16 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
       volume: meta.regularMarketVolume,
       marketCap: meta.marketCap,
       currency: meta.currency || 'USD',
+      // Present on Yahoo's `meta` block regardless of the requested range, not
+      // just on longer-range requests as the field names might suggest — the
+      // `/stocks/[symbol]` stat table reads these directly rather than issuing
+      // a second, wider-range request just to get a 52-week band.
+      fiftyTwoWeekHigh: meta.fiftyTwoWeekHigh as number | undefined,
+      fiftyTwoWeekLow: meta.fiftyTwoWeekLow as number | undefined,
+      dayHigh: meta.regularMarketDayHigh as number | undefined,
+      dayLow: meta.regularMarketDayLow as number | undefined,
+      longName: (meta.longName || meta.shortName) as string | undefined,
+      fullExchangeName: meta.fullExchangeName as string | undefined,
     };
   } catch (error) {
     console.error(`[Quote] Error fetching quote for ${symbol}:`, error);

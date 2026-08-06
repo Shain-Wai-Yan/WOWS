@@ -133,14 +133,28 @@ export function buildMetadata({
 }: BuildMetadataOptions): Metadata {
   const url = absoluteUrl(path);
 
-  // Next auto-merges `app/opengraph-image.tsx` into `openGraph.images` ONLY
-  // when a page's metadata omits `openGraph` entirely. Every page here returns
-  // a populated `openGraph` object (title, description, url, …), which is
-  // enough to suppress that merge — a page with no `image` argument shipped
-  // with no `og:image` tag at all, verified by inspecting the rendered head.
-  // Resolving the default explicitly, the same way a browser hitting
-  // `/opengraph-image` would, makes the card independent of that merge
-  // behaviour rather than depending on it.
+  // Next auto-merges a segment's own `opengraph-image.tsx` into
+  // `openGraph.images` ONLY when a page's metadata omits `openGraph` entirely
+  // — confirmed directly: returning a bare `{ title, description }` from a
+  // route's `generateMetadata` picks up its sibling image file correctly
+  // (including Next's own internal hashed filename for a dynamic route nested
+  // under a `[param]` segment, which is not otherwise predictable from
+  // outside Next). The instant `openGraph` is populated with anything —
+  // even just `title`/`description`/`url`, no `images` key at all — that
+  // merge stops firing, full stop; this was checked as its own condition, not
+  // inferred from the images case alone.
+  //
+  // Every page here returns a populated `openGraph` object, so this default
+  // is resolved explicitly instead of relying on that merge. The trade-off:
+  // a route can't have BOTH `buildMetadata`'s other fields (canonical,
+  // robots, keywords, …) AND have Next auto-discover its own dynamic
+  // `opengraph-image.tsx` — which is why `/stocks/[symbol]` does not have a
+  // per-symbol social card despite `getStockQuote`/`getCompanyProfile` having
+  // everything needed to build one; the route for it was built and then
+  // retired for exactly this reason. Fixing that for real means giving
+  // `buildMetadata` a mode that omits `openGraph` altogether and lets Next's
+  // file-convention resolution take over — a change to the contract every
+  // page here depends on, not attempted in this pass.
   const resolvedImage = image ?? absoluteUrl('/opengraph-image');
   const images = [{ url: resolvedImage, alt: imageAlt ?? title }];
 
@@ -336,6 +350,33 @@ export function breadcrumbJsonLd(trail: Array<{ name: string; path: string }>) {
       name: crumb.name,
       item: absoluteUrl(crumb.path),
     })),
+  };
+}
+
+/**
+ * The company a `/stocks/[symbol]` page is about.
+ *
+ * The original plan for this page called for `FinancialProduct` schema. On
+ * closer reading, schema.org's `FinancialProduct` covers things a bank or
+ * insurer offers a customer — accounts, loans, deposits — not a
+ * publicly-traded equity, and marking a stock page up as one would be
+ * structurally wrong in a way Google's own validators can flag. `Corporation`
+ * (an `Organization` subtype) carries `tickerSymbol` specifically for this:
+ * "The exchange traded instrument associated with a Corporation object." That
+ * is the accurate fit, so that's what this emits.
+ */
+export function corporationJsonLd(company: {
+  name: string;
+  tickerSymbol: string;
+  url?: string;
+  description?: string;
+}) {
+  return {
+    '@type': 'Corporation',
+    name: company.name,
+    tickerSymbol: company.tickerSymbol,
+    ...(company.url ? { url: company.url } : {}),
+    ...(company.description ? { description: company.description } : {}),
   };
 }
 

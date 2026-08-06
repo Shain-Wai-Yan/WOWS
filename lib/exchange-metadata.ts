@@ -59,7 +59,12 @@ const exchangeAliases: [RegExp, string][] = [
   [/NYSE|NEW YORK/i, 'NYSE'],
   [/BATS|CBOE/i, 'BATS'],
   [/OTC|PINK/i, 'OTC'],
-  [/XETRA/i, 'XETRA'],
+  // TradingView's own widget-symbol prefix for Xetra is "XETR", not "XETRA" —
+  // see `lib/seo/symbol-format.ts`, which has to emit "XETR" because that's
+  // the string the embedded widgets require. Recognising it here is what lets
+  // a German-stock page look up real session hours instead of falling through
+  // to the 24x7 default.
+  [/XETRA|\bXETR\b/i, 'XETRA'],
   [/FRANKFURT|BOERSE/i, 'FWB'],
   [/LONDON|\bLSE\b/i, 'LSE'],
   [/PARIS|AMSTERDAM|BRUSSELS|LISBON|MILAN|EURONEXT/i, 'EURONEXT'],
@@ -115,6 +120,101 @@ export function normalizeExchange(raw: string | undefined | null): string {
  * @param timeZone IANA zone the session should be expressed in.
  * @returns The session string, or null when the input can't produce a usable one.
  */
+export interface MarketStatus {
+  isOpen: boolean;
+  /** "Market open" / "Market closed" — the badge label. */
+  label: string;
+  /** "Closes in 2h 14m" / "Opens in 14h 6m" / "Opens Monday" — the detail line. */
+  detail: string;
+}
+
+/** Minutes since local midnight, from an "HHMM" session token. */
+function minutesFromToken(token: string): number {
+  return Number(token.slice(0, 2)) * 60 + Number(token.slice(2, 4));
+}
+
+function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h <= 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+/**
+ * Whether an exchange is trading right now, computed from `exchangeSessions`
+ * / `exchangeTimezones` rather than fetched — there is no live "is the market
+ * open" upstream endpoint worth a request for something that follows
+ * entirely from the clock and a fixed schedule.
+ *
+ * Deliberately does not model holidays: the session tables only carry
+ * regular weekday hours, so a market closed for a holiday shows as "open" for
+ * up to the length of that session. That is a known, disclosed gap rather
+ * than a silent one — modelling ~30 exchanges' holiday calendars is out of
+ * scope for a status badge, and being wrong a handful of days a year is a
+ * better trade than fabricating holiday data with no source of truth.
+ */
+export function getMarketStatus(tvExchangeCode: string): MarketStatus | null {
+  const code = normalizeExchange(tvExchangeCode);
+  const session = exchangeSessions[code];
+  const timezone = exchangeTimezones[code];
+  if (!session || !timezone) return null;
+
+  if (session === '24x7') {
+    return { isOpen: true, label: 'Market open', detail: 'Trades around the clock' };
+  }
+
+  const [openToken, closeToken] = session.split('-');
+  const openMinutes = minutesFromToken(openToken);
+  const closeMinutes = minutesFromToken(closeToken);
+
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const weekday = get('weekday');
+  const nowMinutes = Number(get('hour')) * 60 + Number(get('minute'));
+  const isWeekend = weekday === 'Sat' || weekday === 'Sun';
+
+  const isOpen = !isWeekend && nowMinutes >= openMinutes && nowMinutes < closeMinutes;
+
+  if (isOpen) {
+    return {
+      isOpen: true,
+      label: 'Market open',
+      detail: `Closes in ${formatDuration(closeMinutes - nowMinutes)}`,
+    };
+  }
+
+  if (isWeekend) {
+    return { isOpen: false, label: 'Market closed', detail: 'Opens Monday' };
+  }
+
+  if (nowMinutes < openMinutes) {
+    return {
+      isOpen: false,
+      label: 'Market closed',
+      detail: `Opens in ${formatDuration(openMinutes - nowMinutes)}`,
+    };
+  }
+
+  // Past today's close. Minutes until tomorrow's open, in the exchange's own
+  // timezone rather than the server's — a session that closed 10 minutes ago
+  // in Tokyo is "opens in ~24h", not "opens in -10m".
+  const minutesUntilMidnight = 24 * 60 - nowMinutes;
+  return {
+    isOpen: false,
+    label: 'Market closed',
+    detail: `Opens in ${formatDuration(minutesUntilMidnight + openMinutes)}`,
+  };
+}
+
 export function sessionFromTradingPeriod(
   period: { start?: number; end?: number } | null | undefined,
   timeZone: string | null | undefined,

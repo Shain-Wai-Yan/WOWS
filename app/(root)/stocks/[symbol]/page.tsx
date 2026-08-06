@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { buildMetadata } from "@/lib/seo";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import WatchlistButton from "@/components/WatchlistButton";
@@ -69,6 +71,33 @@ const formatForTVWidgets = (symbol: string) => {
   // US stocks have no suffix
   return s;
 };
+
+/**
+ * This route shipped with no metadata at all, so every symbol page inherited
+ * the root layout's title, description AND its `alternates: { canonical: "/" }`
+ * — meaning `/stocks/AAPL` served a canonical pointing at the homepage. Google
+ * was being told, for every ticker on the site, that the page it had just
+ * fetched was a duplicate of `/`.
+ *
+ * Phase 3.1 adds the company name, live stats and FinancialProduct schema on
+ * top of this; the canonical and a symbol-specific title are the part that
+ * cannot wait.
+ */
+export async function generateMetadata({ params }: StockDetailsPageProps): Promise<Metadata> {
+  const raw = (await params)?.symbol;
+
+  if (!raw || raw === "undefined") {
+    return { title: "Stock not found", robots: { index: false, follow: true } };
+  }
+
+  const symbol = raw.toUpperCase();
+
+  return buildMetadata({
+    title: `${symbol} — stock price, chart & financials`,
+    description: `Live ${symbol} price, interactive candlestick and baseline charts, technical analysis, company profile and financials on WOWS.`,
+    path: `/stocks/${symbol}`,
+  });
+}
 
 export default async function StockDetails({ params }: StockDetailsPageProps) {
   const resolvedParams = await params;

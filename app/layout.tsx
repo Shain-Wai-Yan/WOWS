@@ -5,24 +5,19 @@ import { Toaster } from "@/components/ui/sonner"
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
 import ThemeProvider from "@/components/ThemeProvider";
+import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL, TITLE_SUFFIX, PARENT_SITE_URL, PERSON } from "@/lib/seo";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  display: "swap",
 });
-
-const siteConfig = {
-  name: "WOWS - Stock Analyzer",
-  description: "Advanced market terminal for stocks, crypto, and global assets. Powered by TradingView and Shain Studio.",
-  url: "https://wows.shainwaiyan.com",
-  ogImage: "https://wows.shainwaiyan.com/assets/images/og-image.jpg",
-  author: "Shain Wai Yan",
-}
 
 export const viewport: Viewport = {
   // Matches --surface-0 in each theme, so the iOS/Android browser chrome blends
@@ -48,40 +43,45 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 }
 
+/**
+ * Root metadata: defaults only.
+ *
+ * There is deliberately NO `alternates.canonical` here. Next merges metadata
+ * down the tree, so a canonical declared at the root is inherited by every page
+ * that does not set its own — which is how `/stocks/AAPL` shipped a
+ * `<link rel="canonical" href="https://wows.shainwaiyan.com">` telling Google it
+ * *was* the homepage. Every indexable page now declares its own via
+ * `buildMetadata({ path })`, and `tests/canonical-coverage.test.mts` fails the
+ * build if one forgets.
+ *
+ * Icons are likewise absent: `app/icon.svg`, `app/apple-icon.png` and
+ * `app/favicon.ico` are file conventions Next discovers and links on its own.
+ * The old manual block pointed `apple` at a 32px `.ico`, which iOS cannot use
+ * as a touch icon at all.
+ */
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: siteConfig.name,
-    template: `%s | ${siteConfig.name}`,
+    default: `${SITE_NAME} — a trading desk that fits in a browser tab`,
+    template: `%s | ${TITLE_SUFFIX}`,
   },
-  description: siteConfig.description,
-  keywords: ["stock analyzer", "tradingview", "crypto dashboard", "market terminal", "shain studio", "financial data", "stock tracking"],
-  authors: [{ name: siteConfig.author, url: "https://www.shainwaiyan.com" }],
-  creator: siteConfig.author,
-  metadataBase: new URL(siteConfig.url),
-  alternates: {
-    canonical: "/",
-  },
+  description: DEFAULT_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: PERSON.name, url: PARENT_SITE_URL }],
+  creator: PERSON.name,
+  publisher: "Shain Studio",
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: siteConfig.url,
-    title: siteConfig.name,
-    description: siteConfig.description,
-    siteName: siteConfig.name,
-    images: [
-      {
-        url: siteConfig.ogImage,
-        width: 2000,
-        height: 1414,
-        alt: siteConfig.name,
-      },
-    ],
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: `${SITE_NAME} — a trading desk that fits in a browser tab`,
+    description: DEFAULT_DESCRIPTION,
   },
   twitter: {
     card: "summary_large_image",
-    title: siteConfig.name,
-    description: siteConfig.description,
-    images: [siteConfig.ogImage],
+    title: `${SITE_NAME} — a trading desk that fits in a browser tab`,
+    description: DEFAULT_DESCRIPTION,
     creator: "@shainwaiyan",
   },
   robots: {
@@ -95,11 +95,9 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  icons: {
-    icon: "/favicon.ico",
-    shortcut: "/favicon.ico",
-    apple: "/favicon.ico",
-  },
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {}),
 };
 
 export default function RootLayout({
@@ -114,6 +112,12 @@ export default function RootLayout({
     // that script mutates the element the server just rendered.
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* TradingView's embed widgets are requested from a third origin the
+            preload scanner cannot discover until a widget component mounts.
+            Warming the connection here saves the DNS + TLS round trips off the
+            critical path of every chart on the page. */}
+        <link rel="preconnect" href="https://s3.tradingview.com" />
+        <link rel="dns-prefetch" href="https://s3.tradingview.com" />
         <StructuredData />
       </head>
       <body

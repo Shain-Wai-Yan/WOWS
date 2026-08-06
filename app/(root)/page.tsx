@@ -3,17 +3,18 @@ import { getAuth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
 import LandingHome from "@/components/home/LandingHome";
 import DashboardScreen from "@/components/home/DashboardScreen";
+import { buildMetadata } from "@/lib/seo";
 
 /**
  * Describes the product, not the dashboard. Crawlers are always signed out, so
  * the landing branch is what actually gets indexed for the canonical URL.
  */
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "WOWS — A trading desk that fits in a browser tab",
   description:
     "Licensed TradingView charts, live prices across global stocks and crypto, price alerts and an AI analyst that reads your watchlist — plus a $100,000 paper account to trade on.",
-  alternates: { canonical: "/" },
-};
+  path: "/",
+});
 
 const Home = async () => {
   const auth = await getAuth();

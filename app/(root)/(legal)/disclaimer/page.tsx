@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
     title: "Risk Disclaimer",
     description:
         "WOWS is an educational trading simulator. Nothing on the platform is investment advice, all trading uses virtual money, and market data may be delayed.",
-    alternates: { canonical: "/disclaimer" },
-};
+    path: "/disclaimer",
+});
 
 const LAST_UPDATED = "2 August 2026";
 

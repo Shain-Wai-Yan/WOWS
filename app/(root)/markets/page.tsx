@@ -5,13 +5,14 @@ import MoversTable from "@/components/markets/MoversTable";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { HEATMAP_WIDGET_CONFIG, STATIC_TICKER_CONFIG } from "@/lib/constants";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "Market Movers & Screener",
   description:
     "The day's biggest gainers, losers and most actively traded stocks, plus the crypto market and a live S&P 500 heatmap.",
-  alternates: { canonical: "/markets" },
-};
+  path: "/markets",
+});
 
 const TABS: { value: MoverCategory; label: string; blurb: string }[] = [
   { value: "gainers", label: "Gainers", blurb: "Biggest percentage gains in the trading day." },

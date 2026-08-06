@@ -4,12 +4,16 @@ import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getSessionUserId } from "@/lib/better-auth/session";
 import WatchlistTable from "@/components/WatchlistTable";
 import { MotionSection } from "@/components/MotionWrappers";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "My Watchlist",
   description: "Every symbol you track, with live prices, daily change and market cap.",
-  robots: { index: false, follow: false },
-};
+  path: "/watchlist",
+  // Per-user content, and gated — but `follow` stays on. `nofollow` stopped
+  // crawlers traversing the symbol links out of this page for no benefit.
+  noindex: true,
+});
 
 /**
  * The watchlist previously only existed as a panel on the dashboard, and the

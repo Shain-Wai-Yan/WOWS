@@ -5,13 +5,14 @@ import {
   ECONOMIC_CALENDAR_WIDGET_CONFIG,
   SYMBOL_EVENTS_WIDGET_CONFIG,
 } from "@/lib/constants";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "Economic & Earnings Calendar",
   description:
     "Upcoming economic releases, central-bank decisions and company earnings — the scheduled events that move markets.",
-  alternates: { canonical: "/calendar" },
-};
+  path: "/calendar",
+});
 
 /**
  * Scheduled market events.

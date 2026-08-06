@@ -49,6 +49,9 @@ const APP_ROOT_ROUTES: Record<string, string> = {
   'sitemap.js': '/sitemap.xml',
   'manifest.ts': '/manifest.webmanifest',
   'manifest.json': '/manifest.webmanifest',
+  'icon.png': '/icon.png',
+  'icon.svg': '/icon.svg',
+  'apple-icon.png': '/apple-icon.png',
 };
 
 const appEntries = readdirSync(join(root, 'app'), { withFileTypes: true });

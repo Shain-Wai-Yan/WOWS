@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
     title: "Privacy Policy",
     description:
         "What data WOWS collects, why, which third parties it reaches, how long it is kept, and how to export or delete it.",
-    alternates: { canonical: "/privacy" },
-};
+    path: "/privacy",
+});
 
 const LAST_UPDATED = "2 August 2026";
 

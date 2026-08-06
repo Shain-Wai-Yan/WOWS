@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getProfile } from "@/lib/actions/profile.actions";
 import SettingsView from "@/components/settings/SettingsView";
+import { buildMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "Account Settings",
   description: "Manage your WOWS profile, email preferences, password and account.",
-  robots: { index: false, follow: false },
-};
+  path: "/settings",
+  noindex: true,
+});
 
 const SettingsPage = async () => {
   const profile = await getProfile();

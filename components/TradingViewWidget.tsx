@@ -3,6 +3,8 @@
 import React from 'react';
 import useTradingViewWidget from "@/hooks/useTradingViewWidget";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
+import useTradingViewEmbedStatus from "@/hooks/useTradingViewEmbedStatus";
+import WidgetUnavailable from "@/components/WidgetUnavailable";
 import { themeWidgetConfig } from "@/lib/widget-theme";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +18,11 @@ interface TradingViewWidgetProps {
     containerId?: string;
     /** If true, hides the "Powered by TradingView" attribution below the chart */
     hideAttribution?: boolean;
+    /**
+     * What this panel shows, in words — "Market heatmap", "Economic calendar".
+     * Named in the notice shown when TradingView is unreachable.
+     */
+    fallbackLabel?: string;
 }
 
 export default function TradingViewWidget({
@@ -26,6 +33,7 @@ export default function TradingViewWidget({
     className,
     containerId,
     hideAttribution = false,
+    fallbackLabel,
 }: TradingViewWidgetProps) {
     const id = React.useId();
 
@@ -48,13 +56,41 @@ export default function TradingViewWidget({
         [config, theme]
     );
 
+    // Only third-party embeds can be cut off. This component also drives the
+    // self-hosted charting library (BitcoinPriceChart, AdvancedStockChart),
+    // which is served from our own origin against our own UDF datafeed — it
+    // works on precisely the networks the embeds fail on, so substituting it
+    // would replace a working chart with an apology.
+    const isSelfHosted = React.useMemo(
+        () => scriptUrl.startsWith('/') || scriptUrl.includes('charting_library'),
+        [scriptUrl]
+    );
+
+    // `blocked` means TradingView's own hosts are unreachable from here, so
+    // there is no point injecting a script that will leave an empty box. The
+    // hook is still called unconditionally — hooks must be — and simply holds
+    // off, exactly as it does while the theme resolves.
+    const embedStatus = useTradingViewEmbedStatus();
+    const blocked = embedStatus === 'blocked' && !isSelfHosted;
+
     const containerRef = useTradingViewWidget(
         scriptUrl,
         themedConfig,
         height,
         uniqueId,
-        theme !== null
+        theme !== null && !blocked
     );
+
+    if (blocked) {
+        return (
+            <div className={cn("w-full", className)}>
+                {title && (
+                    <h3 className="font-semibold text-xl text-gray-100 mb-4 px-1">{title}</h3>
+                )}
+                <WidgetUnavailable label={fallbackLabel ?? title ?? 'This panel'} height={height} />
+            </div>
+        );
+    }
 
     return (
         <div

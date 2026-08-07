@@ -38,9 +38,16 @@ type DashboardHomeProps = {
    * visitor cannot act on.
    */
   previewMovers?: Mover[];
+  /**
+   * Symbols for the multi-pane chart grid, in pane order — the visitor's
+   * watchlist when they have one, the day's most-active symbols otherwise.
+   * Resolved server-side in `DashboardScreen` because auth in this app is
+   * server-only, and the list also caps how many panes open.
+   */
+  chartSymbols?: string[];
 };
 
-const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: DashboardHomeProps) => {
+const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbols }: DashboardHomeProps) => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
@@ -78,7 +85,7 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers }: Dashboar
           container's gutter), inset from sm up. */}
       <MotionSection className="container">
         <div className="-mx-4 sm:mx-0">
-          <AdvancedChart />
+          <AdvancedChart symbols={chartSymbols} />
         </div>
       </MotionSection>
 

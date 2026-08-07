@@ -1,22 +1,28 @@
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped charting-library API */
 
-import { useEffect, useRef, useState } from 'react';
-import { UDFDatafeed } from "@/lib/udf-datafeed";
-import { loadChartingLibrary } from "@/lib/charting-library-loader";
-import { ChartError } from "@/components/ChartSkeleton";
-import useResolvedTheme from "@/hooks/useResolvedTheme";
-import useLiveStreamStatus from "@/hooks/useLiveStreamStatus";
-import { chartingLibraryOverrides } from "@/lib/widget-theme";
-import { chartMetrics } from "@/lib/chart-metrics";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link2, Link2Off, Maximize2, Minimize2 } from 'lucide-react';
+import { UDFDatafeed } from '@/lib/udf-datafeed';
+import ChartPane, { type RangeEvent } from '@/components/charts/ChartPane';
+import LayoutPicker from '@/components/charts/LayoutPicker';
+import {
+  layoutById,
+  primaryLayout,
+  templateAreas,
+  templateDimensions,
+  SLOTS,
+  type ChartLayout,
+} from '@/lib/chart-layouts';
+import useResolvedTheme from '@/hooks/useResolvedTheme';
+import useLiveStreamStatus from '@/hooks/useLiveStreamStatus';
+import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
+import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
+import { probeFrameRate, type FrameProbe } from '@/lib/frame-probe';
+import { chartMetrics } from '@/lib/chart-metrics';
 
-const SYMBOLS = [
-  { label: 'NVDA', value: 'NVDA' },
-  { label: 'AAPL', value: 'AAPL' },
-  { label: 'MSFT', value: 'MSFT' },
-  { label: 'TSLA', value: 'TSLA' },
-  { label: 'BTC', value: 'BTCUSD' },
-  { label: 'ETH', value: 'ETHUSD' },
-];
+/** Fallback when no symbol list is supplied — see the `symbols` prop. */
+const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
 
 const INTERVALS = [
   { label: '1D', value: 'D' },
@@ -32,144 +38,327 @@ const CHART_STYLES = [
   { label: 'Area', value: 3 },
 ];
 
-const AdvancedChart = () => {
-  const [symbol, setSymbol] = useState('NVDA');
+/** The rungs automatic sizing moves between, ascending. */
+const PANE_LADDER = [1, 2, 4, 6, 8];
+
+/** How long the selection outline stays up after a pane is chosen. */
+const RING_MS = 2200;
+
+/** How long a pane count survives before the frame rate is measured. */
+const SETTLE_MS = 2500;
+
+/** Median frame time above which the grid sheds a pane: ~36fps sustained. */
+const SLOW_FRAME_MS = 28;
+
+/** A session sheds at most this many rungs, so an unrelated CPU spike cannot walk it to one. */
+const MAX_DOWNGRADES = 3;
+
+/**
+ * How long after a synced zoom the panes that followed stay ignored.
+ *
+ * Applying a range to a pane makes it announce that range, which would be read
+ * as a fresh gesture and echoed back — panes fighting each other until they
+ * drift apart. The pane that started the gesture keeps driving throughout, so
+ * this window only silences followers, never the hand on the mouse.
+ */
+const SYNC_QUIET_MS = 250;
+
+const STORAGE_KEY = 'wows:multi-chart';
+
+/**
+ * The visitor's own layout choice.
+ *
+ * Tolerates the pane count this key used to hold, so an existing preference
+ * becomes that count's default arrangement rather than being discarded.
+ */
+function readStoredLayout(): ChartLayout | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const byId = layoutById(raw);
+    if (byId) return byId;
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 1 && n <= 8 ? primaryLayout(n) : null;
+  } catch {
+    // Storage disabled (Safari private mode, embedded webviews) — the choice
+    // simply stops surviving a reload.
+    return null;
+  }
+}
+
+function writeStoredLayout(id: string): void {
+  try { window.localStorage.setItem(STORAGE_KEY, id); } catch { /* see readStoredLayout */ }
+}
+
+/** The next rung below `n`, or `n` when it is already at the bottom. */
+function stepDown(n: number): number {
+  const lower = PANE_LADDER.filter((v) => v < n);
+  return lower.length ? lower[lower.length - 1] : n;
+}
+
+interface AdvancedChartProps {
+  /**
+   * Symbols to open, one per pane, in order.
+   *
+   * Supplied by the dashboard: the signed-in visitor's watchlist, or the day's
+   * most-active symbols for everyone else. The list also caps the grid — three
+   * symbols means three panes, never three charts and five duplicates.
+   */
+  symbols?: string[];
+}
+
+const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
+  const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
+  const symbolsKey = paneSymbols.join(',');
+
   const [interval, setIntervalState] = useState('D');
   const [chartStyle, setChartStyle] = useState(1);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [layout, setLayout] = useState<ChartLayout | null>(null);
+  const [ringVisible, setRingVisible] = useState(false);
+  const [syncRanges, setSyncRanges] = useState(true);
+  const [maximized, setMaximized] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const widgetRef = useRef<any>(null);
-  const datafeedRef = useRef<UDFDatafeed | null>(null);
-  const chartReadyRef = useRef(false);
-  const [failed, setFailed] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
   const theme = useResolvedTheme();
   const streaming = useLiveStreamStatus();
+  const desktop = useIsDesktopViewport();
+  const ceiling = useDeviceTier();
 
-  // Create the widget once; subsequent control changes update it in place.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const downgradesRef = useRef(0);
+
+  /**
+   * One datafeed for the whole grid, created in an effect rather than in render
+   * so StrictMode's double-invoke cannot leave an orphan holding subscriptions.
+   * Panes are not rendered until it exists.
+   */
+  const [datafeed, setDatafeed] = useState<UDFDatafeed | null>(null);
   useEffect(() => {
-    // Wait for the resolved theme rather than guessing: the charting library
-    // bakes `theme` in at construction, so getting it wrong means a full
-    // teardown and re-download of the library's chart.
-    if (!theme) return;
-
-    let isMounted = true;
-    chartReadyRef.current = false;
-    setFailed(false);
-    // Milestones are measured from navigation start, not from here, so they
-    // include the library bundle download — the part that actually dominates.
+    const df = new UDFDatafeed('/api/tradingview');
+    setDatafeed(df);
     chartMetrics.markChartMount();
+    return () => {
+      // Cancels every poll, subscription and in-flight request the panes cannot
+      // reach themselves.
+      df.destroy();
+      setDatafeed(null);
+    };
+  }, []);
 
-    // Built before the library rather than after it, so the symbol and its
-    // history are already on the wire while the 2.1MB bundle downloads. By the
-    // time the library boots and asks, the answers are usually in memory —
-    // roughly one upstream round trip hidden behind a download that has to
-    // happen anyway. `destroy()` in the cleanup below cancels both if the chart
-    // is torn down first, which StrictMode does on every mount.
-    const datafeed = new UDFDatafeed('/api/tradingview');
-    datafeedRef.current = datafeed;
-    datafeed.prefetch(symbol, interval);
+  /** Most panes this visitor can be offered: the device ceiling, bounded by how many symbols exist. */
+  const maxPanes = Math.min(ceiling ?? 1, paneSymbols.length, 8);
+  const canSplit = desktop === true && maxPanes > 1;
 
-    loadChartingLibrary()
-      .then(() => {
-        if (!isMounted || !containerRef.current) return;
-        const TV = (window as unknown as { TradingView?: { widget?: new (c: object) => unknown } }).TradingView;
-        if (!TV?.widget) throw new Error('TradingView unavailable');
+  // Resolves the layout, and re-resolves it whenever the viewport class or the
+  // device ceiling changes.
+  //
+  // Deliberately not a run-once effect. Gating the grid only at mount meant a
+  // window dragged narrow — or a tablet rotated to portrait — kept whatever
+  // grid it was built with, leaving eight unreadable charts on a phone-width
+  // screen. The viewport is not a fact established at startup.
+  useEffect(() => {
+    if (desktop === null || ceiling === null) return;
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const widget: any = new TV.widget({
-          symbol,
-          interval,
-          container: containerRef.current,
-          theme,
-          timezone: 'Etc/UTC',
-          datafeed,
-          library_path: '/charting_library/',
-          autosize: true,
-          fullscreen: false,
-          style: chartStyle,
-          // Runs indicator calculations off the main thread (CL v32). Falls back
-          // to the main thread by itself if the worker fails to start.
-          workers: { enabled: true },
-          disabled_features: [
-            'use_localstorage_for_settings',
-            'save_chart_properties_to_local_storage',
-            'study_templates',
-          ],
-          enabled_features: [
-            // Required for workers.enabled above: the library resolves the worker
-            // URL against document.baseURI, and in its default blob: iframe that
-            // relative path cannot resolve, so worker startup fails silently and
-            // the chart quietly stays on the main thread.
-            'iframe_loading_same_origin',
-            'show_symbol_logos',
-            'show_symbol_logo_in_legend',
-          ],
-          overrides: {
-            // Surface, grid and scale colours tracking the app tokens, so the
-            // chart canvas blends into its card instead of showing a seam.
-            ...chartingLibraryOverrides(theme),
-            'mainSeriesProperties.style': chartStyle,
-            // v32 extends the bar-close countdown to daily/weekly/monthly.
-            'mainSeriesProperties.showCountdown': true,
-          },
-        });
-        widgetRef.current = widget;
+    // Below desktop width the grid collapses, and the choice is deliberately
+    // not persisted: this is the viewport talking, not the visitor. Widening
+    // the window again restores whatever they actually picked.
+    if (!desktop) { setLayout(primaryLayout(1)); return; }
 
-        // v32 deprecates the onChartReady callback in favour of a promise, but the
-        // library is reached through an untyped global, so feature-detect it.
-        const whenReady: Promise<void> = typeof widget.chartReady === 'function'
-          ? widget.chartReady()
-          : new Promise<void>((resolve) => widget.onChartReady(resolve));
+    const stored = readStoredLayout();
+    const wanted = stored ?? primaryLayout(DEFAULT_PANES);
+    setLayout(wanted.count <= maxPanes ? wanted : primaryLayout(maxPanes));
+  }, [desktop, ceiling, maxPanes]);
 
-        whenReady
-          .then(() => {
-            if (!isMounted) return;
-            chartReadyRef.current = true;
-            chartMetrics.markChartReady();
-          })
-          .catch(() => { /* torn down before ready */ });
-      })
-      .catch((e) => {
-        console.error('[AdvancedChart] load error:', e);
-        if (isMounted) setFailed(true);
+  const visible = layout?.count ?? 1;
+  const isSplit = visible > 1;
+
+  // The selection outline is transient: raised whenever the active pane
+  // changes, then lowered so the grid is not permanently framed. `activeIndex`
+  // alone drives it, so the timer restarts on each selection.
+  useEffect(() => {
+    if (!isSplit) return;
+    setRingVisible(true);
+    const t = window.setTimeout(() => setRingVisible(false), RING_MS);
+    return () => window.clearTimeout(t);
+  }, [activeIndex, isSplit, visible]);
+
+  /**
+   * Per-pane symbol changes made from the shared picker, by pane index.
+   *
+   * The pane's own header search can change its symbol too; this only records
+   * what the strip above did, so the grid's default assignment stays intact for
+   * every pane the user has not touched.
+   */
+  const [overrides, setOverrides] = useState<Record<number, string>>({});
+  const shownSymbols = paneSymbols
+    .slice(0, visible)
+    .map((s, i) => overrides[i] ?? s);
+
+  // Warming every pane's symbol in one burst is not only a latency win.
+  // `lib/live-ticks.ts` rebuilds its EventSource whenever the symbol set
+  // changes, debounced by 250ms, and each pane's own `subscribeBars` fires only
+  // after that pane has resolved its symbol and loaded history — seconds apart.
+  // Left alone, eight panes would tear the shared connection down and rebuild it
+  // eight times, dropping ticks for every pane each time. Subscribing here puts
+  // the whole set inside one debounce window.
+  //
+  // Capped at four because `prefetch` pulls a full history window per symbol,
+  // and eight at once is a bandwidth and memory spike on exactly the machines a
+  // large grid already asks a lot of. The rest load on demand.
+  useEffect(() => {
+    if (!datafeed || layout === null) return;
+
+    // Every symbol on screen, in one pass, before anything else. This is what
+    // puts the whole set inside `live-ticks`'s single 250ms debounce window, so
+    // the shared EventSource opens once already carrying all of them. Warming
+    // only some of them measured four connections opened and three torn down
+    // for an eight-pane grid, each teardown dropping ticks for the panes
+    // already connected. It also releases symbols the grid no longer shows.
+    datafeed.retainLiveWarm(shownSymbols);
+
+    // History is the expensive half — a full window per symbol — so only the
+    // first few panes get a head start and the rest load on demand.
+    for (const s of shownSymbols.slice(0, 4)) datafeed.prefetch(s, interval);
+    // Tracks the symbol set and how many panes show it, so growing the grid
+    // warms the newly revealed symbols and shrinking it releases them.
+    // `interval` is deliberately absent: re-running on it would re-pull full
+    // history for every pane on every button press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datafeed, symbolsKey, visible]);
+
+  // ── Synced zoom and pan ────────────────────────────────────────────────────
+  const chartsRef = useRef(new Map<number, any>());
+  /** The pane currently driving a gesture; its own events are never suppressed. */
+  const driverRef = useRef<number | null>(null);
+  const quietTimerRef = useRef(0);
+  const rafRef = useRef(0);
+  const pendingRef = useRef<RangeEvent | null>(null);
+
+  const handleReady = useCallback((index: number, chart: any) => {
+    chartsRef.current.set(index, chart);
+    if (index === 0) chartMetrics.markChartReady();
+  }, []);
+
+  const handleRemoved = useCallback((index: number) => {
+    chartsRef.current.delete(index);
+  }, []);
+
+  const handleRangeChange = useCallback((event: RangeEvent) => {
+    if (!syncRanges) return;
+    // An echo from a pane that was just moved, not a hand on the mouse.
+    if (driverRef.current !== null && driverRef.current !== event.index) return;
+
+    driverRef.current = event.index;
+    window.clearTimeout(quietTimerRef.current);
+    quietTimerRef.current = window.setTimeout(() => { driverRef.current = null; }, SYNC_QUIET_MS);
+
+    // Coalesced to one frame: a drag emits far more events than there are
+    // frames, and each one would otherwise write to every other pane.
+    pendingRef.current = event;
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const latest = pendingRef.current;
+      pendingRef.current = null;
+      if (!latest) return;
+
+      for (const [i, chart] of chartsRef.current) {
+        if (i === latest.index) continue;
+        try { chart.setVisibleRange(latest.range, { applyDefaultRightMargin: false })?.catch?.(() => {}); }
+        catch { /* pane torn down mid-gesture */ }
+      }
+    });
+  }, [syncRanges]);
+
+  useEffect(() => () => {
+    window.clearTimeout(quietTimerRef.current);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  // ── Automatic downgrade on a struggling machine ────────────────────────────
+  useEffect(() => {
+    if (layout === null || !datafeed) return;
+    if (layout.count <= 1 || downgradesRef.current >= MAX_DOWNGRADES) return;
+
+    let cancelled = false;
+    let probe: FrameProbe | null = null;
+
+    const settle = window.setTimeout(() => {
+      if (cancelled) return;
+      probe = probeFrameRate();
+      probe.result.then((r) => {
+        // `null` is "no opinion" — a hidden tab or too few samples — and must
+        // never be read as slow.
+        if (cancelled || !r || r.medianFrameMs <= SLOW_FRAME_MS) return;
+        downgradesRef.current += 1;
+        // The default arrangement for the smaller count, not a nearest-shape
+        // match: the visitor did not ask for this change, so it should land on
+        // the shape they would have been given at that size anyway.
+        setLayout((prev) => (prev === null ? prev : primaryLayout(stepDown(prev.count))));
       });
+    }, SETTLE_MS);
 
     return () => {
-      isMounted = false;
-      chartReadyRef.current = false;
-      if (widgetRef.current?.remove) {
-        try { widgetRef.current.remove(); } catch { /* silent */ }
-        widgetRef.current = null;
-      }
-      // Cancels polling and any in-flight request the widget can't reach itself.
-      datafeedRef.current?.destroy();
-      datafeedRef.current = null;
+      cancelled = true;
+      window.clearTimeout(settle);
+      probe?.cancel();
     };
-    // Recreate on explicit retry or a theme change — other control changes are
-    // handled live below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retryKey, theme]);
+  }, [layout, datafeed]);
 
-  // Live updates — no teardown/rebuild.
+  // ── Fullscreen for the whole grid ──────────────────────────────────────────
+  // The browser's own fullscreen on the grid container, not the library's
+  // per-widget `startFullscreen()`: that would blow up one pane and hide the
+  // rest, where the point is to see them all together.
   useEffect(() => {
-    if (!chartReadyRef.current || !widgetRef.current) return;
-    try { widgetRef.current.activeChart().setSymbol(symbol)?.catch?.(() => {}); } catch { /* silent */ }
-  }, [symbol]);
+    const sync = () => setIsFullscreen(document.fullscreenElement === rootRef.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
 
-  useEffect(() => {
-    if (!chartReadyRef.current || !widgetRef.current) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    try { widgetRef.current.activeChart().setResolution(interval as any)?.catch?.(() => {}); } catch { /* silent */ }
-  }, [interval]);
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+    rootRef.current?.requestFullscreen?.().catch(() => {});
+  }, []);
 
-  useEffect(() => {
-    if (!chartReadyRef.current || !widgetRef.current) return;
-    // Since CL v32 setChartType returns a promise that rejects when the new type
-    // cannot load data; a bare try/catch would leave that rejection unhandled.
-    try { widgetRef.current.activeChart().setChartType(chartStyle)?.catch?.(() => {}); } catch { /* silent */ }
-  }, [chartStyle]);
+  const chooseLayout = (next: ChartLayout) => {
+    downgradesRef.current = 0;
+    setMaximized(false);
+    setActiveIndex((i) => Math.min(i, next.count - 1));
+    setLayout(next);
+    writeStoredLayout(next.id);
+  };
+
+  const activeSymbol = shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0];
+
+  // Height: one pane keeps the original fixed sizing. A grid grows with its rows
+  // instead, so panes are never squeezed below a readable height, and fills the
+  // screen outright in fullscreen.
+  //
+  // Row height has to be set on the grid itself, not with a utility class:
+  // `grid-template-areas` makes the rows explicit, and an explicit row with no
+  // declared size collapses to its content — which for a chart that sizes
+  // itself to its container is zero. `auto-rows` never applies here.
+  //
+  // A split pane is almost all plot area, its header, drawing rail and bottom
+  // bars stripped, so it reads well far shorter than a full chart needs.
+  const rowCount = layout ? templateDimensions(layout).rows : 1;
+  const rowSize = isFullscreen ? 'minmax(0, 1fr)' : 'minmax(300px, 1fr)';
+  const gridRows = `repeat(${rowCount}, ${rowSize})`;
+
+  // The container only needs a height of its own when the rows do not give it
+  // one: a single chart keeps its original fixed sizing, and fullscreen fills.
+  const gridSizing = isFullscreen
+    ? 'h-full'
+    : isSplit
+      ? ''
+      : 'h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]';
+
+  const btn = (on: boolean, accent: string) =>
+    `rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+      on ? accent : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
+    }`;
 
   return (
     <div className="advanced-chart-root w-full relative">
@@ -177,24 +366,23 @@ const AdvancedChart = () => {
       {/* `inset-0` below sm, not `-inset-px`. The chart is full-bleed on a
           phone (the parent cancels the container gutter with `-mx-4`), so a
           bloom that reaches one pixel past its own box reaches one pixel past
-          the viewport — enough to give the whole page a horizontal scrollbar.
-          From sm up the chart is inset from the gutter, so the pixel has room
-          and the glow can sit outside the rounded edge as intended. */}
+          the viewport — enough to give the whole page a horizontal scrollbar. */}
       <div className="pointer-events-none absolute inset-0 sm:-inset-px sm:rounded-2xl bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl" />
       <div className="pointer-events-none absolute inset-0 sm:rounded-2xl ring-1 ring-hairline" />
 
-      {/* Card — square edges on mobile (full-bleed), rounded on sm+ */}
-      <div className="relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 sm:rounded-2xl sm:border">
-
+      <div
+        ref={rootRef}
+        className={`relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 sm:rounded-2xl sm:border ${
+          isFullscreen ? 'flex h-screen flex-col rounded-none border-0' : ''
+        }`}
+      >
         {/* Header */}
         <div className="flex flex-col gap-2.5 border-b border-hairline bg-tint px-3 py-2.5 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center">
 
-          {/* Left — Title + Live Badge */}
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            {/* Reflects the actual feed rather than asserting "Live" unconditionally.
-                The distinction is real: streaming ticks move the price within a
-                second, while the 60s poll is what supplies volume in both states —
-                so the tooltip says so rather than implying the whole bar is live. */}
+            {/* Reflects the actual feed rather than asserting "Live"
+                unconditionally: streaming ticks move the price within a second,
+                while the 60s poll supplies volume in both states. */}
             <div
               className="flex items-center gap-2"
               title={streaming
@@ -205,115 +393,181 @@ const AdvancedChart = () => {
                 className={streaming ? 'live-indicator' : 'live-indicator live-indicator-idle'}
                 aria-hidden="true"
               />
-              <span
-                className={`text-[10px] font-semibold uppercase tracking-widest ${
-                  streaming ? 'text-emerald-400' : 'text-gray-500'
-                }`}
-              >
+              <span className={`text-[10px] font-semibold uppercase tracking-widest ${
+                streaming ? 'text-emerald-400' : 'text-gray-500'
+              }`}>
                 {streaming ? 'Live' : 'Delayed'}
               </span>
             </div>
             <div className="h-4 w-px bg-tint-strong" />
             <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">
               Advanced Chart
-              <span className="ml-2 font-mono text-accent-ink">{symbol}</span>
+              <span className="ml-2 font-mono text-accent-ink">{activeSymbol}</span>
             </h2>
           </div>
 
-          {/* Controls. Fourteen buttons can't share one row on a phone: below lg
-              the three groups sit on a single horizontally scrollable strip
-              with comfortable 32px-tall targets. */}
+          {/* Controls. Below lg the groups sit on one horizontally scrollable
+              strip with comfortable 32px-tall targets. */}
           <div className="scroll-x scroll-x-fade -mx-3 gap-2 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:ml-auto lg:flex-nowrap lg:px-0">
 
-            {/* Symbol Picker */}
-            <div
-              role="group"
-              aria-label="Symbol"
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1"
-            >
-              {SYMBOLS.map((s) => (
+            {/* Symbol — the one control that is per-pane, applying to whichever
+                pane is selected. Interval and style below apply to all. */}
+            <div role="group" aria-label="Symbol" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+              {paneSymbols.map((s) => (
                 <button
-                  key={s.value}
-                  onClick={() => setSymbol(s.value)}
-                  aria-pressed={symbol === s.value}
-                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                    symbol === s.value
-                      ? 'bg-yellow-400 text-ink shadow-sm shadow-yellow-400/30'
-                      : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
-                  }`}
+                  key={s}
+                  onClick={() => setOverrides((prev) => ({ ...prev, [activeIndex]: s }))}
+                  aria-pressed={activeSymbol === s}
+                  className={btn(activeSymbol === s, 'bg-yellow-400 text-ink shadow-sm shadow-yellow-400/30')}
                 >
-                  {s.label}
+                  {s}
                 </button>
               ))}
             </div>
 
-            {/* Interval Picker */}
-            <div
-              role="group"
-              aria-label="Interval"
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1"
-            >
+            {/* Interval — applies to every pane */}
+            <div role="group" aria-label="Interval" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
               {INTERVALS.map((iv) => (
                 <button
                   key={iv.value}
                   onClick={() => setIntervalState(iv.value)}
                   aria-pressed={interval === iv.value}
-                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                    interval === iv.value
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
-                      : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
-                  }`}
+                  className={btn(interval === iv.value, 'bg-blue-600 text-white shadow-sm shadow-blue-600/30')}
                 >
                   {iv.label}
                 </button>
               ))}
             </div>
 
-            {/* Chart Style Picker */}
-            <div
-              role="group"
-              aria-label="Chart style"
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1"
-            >
+            {/* Chart style — applies to every pane */}
+            <div role="group" aria-label="Chart style" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
               {CHART_STYLES.map((cs) => (
                 <button
                   key={cs.value}
                   onClick={() => setChartStyle(cs.value)}
                   aria-pressed={chartStyle === cs.value}
-                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                    chartStyle === cs.value
-                      ? 'bg-purple-600 text-white shadow-sm shadow-purple-600/30'
-                      : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
-                  }`}
+                  className={btn(chartStyle === cs.value, 'bg-purple-600 text-white shadow-sm shadow-purple-600/30')}
                 >
                   {cs.label}
                 </button>
               ))}
             </div>
+
+            {/* Layout. Hidden on phones, and on machines whose ceiling is one
+                pane — offering a split that would stutter is worse than not
+                offering it. */}
+            {canSplit && layout && (
+              <LayoutPicker value={layout.id} maxPanes={maxPanes} onChange={chooseLayout} />
+            )}
+
+            {/* View: link zoom across panes, focus one, go fullscreen */}
+            <div role="group" aria-label="View" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+              {isSplit && (
+                <>
+                  <button
+                    onClick={() => setSyncRanges((v) => !v)}
+                    aria-pressed={syncRanges}
+                    title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
+                    className={btn(syncRanges, 'bg-amber-500 text-ink shadow-sm shadow-amber-500/30')}
+                  >
+                    {syncRanges
+                      ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      : <Link2Off className="h-3.5 w-3.5" aria-hidden="true" />}
+                    <span className="sr-only">Link zoom across charts</span>
+                  </button>
+                  <button
+                    onClick={() => setMaximized((v) => !v)}
+                    aria-pressed={maximized}
+                    title={maximized
+                      ? 'Show all charts'
+                      : 'Focus the selected chart — restores its toolbars and drawing tools'}
+                    className={btn(maximized, 'bg-emerald-500 text-ink shadow-sm shadow-emerald-500/30')}
+                  >
+                    {maximized
+                      ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                    <span className="sr-only">Focus selected chart</span>
+                  </button>
+                </>
+              )}
+              <button
+                onClick={toggleFullscreen}
+                aria-pressed={isFullscreen}
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                className={btn(isFullscreen, 'bg-accent-ink text-ink shadow-sm')}
+              >
+                {isFullscreen ? 'Exit' : 'Full'}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Chart Body — a chart shorter than ~420px is unusable, and it should
-            grow with the viewport on large displays. */}
-        <div className="relative h-[420px] w-full sm:h-[520px] md:h-[600px] xl:h-[680px]">
-          <div
-            id="tv_advanced_chart_container"
-            ref={containerRef}
-            className="h-full w-full"
-          />
-          {failed && <ChartError onRetry={() => setRetryKey((k) => k + 1)} />}
+        {/* Chart body */}
+        <div className={`relative w-full p-1.5 ${isFullscreen ? 'min-h-0 flex-1' : ''}`}>
+          {datafeed && theme && layout ? (
+            <div
+              className={`grid gap-1.5 ${
+                maximized && !isFullscreen ? 'h-[520px] md:h-[640px]' : gridSizing
+              }`}
+              // Areas rather than a column count, because the arrangements are
+              // not all uniform grids — "one left, three right" and "one top,
+              // three below" cannot be expressed as a column count at all. One
+              // description drives the grid here and the preview icon in the
+              // picker, so the two can never disagree.
+              style={maximized
+                ? undefined
+                : { gridTemplateAreas: templateAreas(layout), gridTemplateRows: gridRows }}
+            >
+              {shownSymbols.map((sym, i) => (
+                (!maximized || i === activeIndex) && (
+                  <div
+                    // Keyed by position, not symbol: a symbol change should move
+                    // a live chart, not throw away its iframe and build another.
+                    key={i}
+                    className="min-h-0 min-w-0"
+                    style={maximized ? undefined : { gridArea: SLOTS[i] }}
+                  >
+                    <ChartPane
+                      index={i}
+                      symbol={sym}
+                      interval={interval}
+                      chartStyle={chartStyle}
+                      theme={theme}
+                      datafeed={datafeed}
+                      isActive={i === activeIndex}
+                      showRing={ringVisible}
+                      isSplit={isSplit && !maximized}
+                      onActivate={() => setActiveIndex(i)}
+                      onReady={handleReady}
+                      onRangeChange={handleRangeChange}
+                      onRemoved={handleRemoved}
+                    />
+                  </div>
+                )
+              ))}
+            </div>
+          ) : (
+            <div className={gridSizing} />
+          )}
         </div>
 
         {/* Footer */}
-        {/* `bg-tint`, not `bg-black/20`: this is a footer strip inside a card, not
-            a scrim over imagery — a 20% black wash turns a white card grey. */}
-        <div className="flex items-center justify-between px-4 py-2 border-t border-hairline bg-tint">
-          <span className="text-[10px] text-gray-500 tracking-wide uppercase">WOWS Market Terminal</span>
+        {/* `bg-tint`, not `bg-black/20`: a footer strip inside a card, not a
+            scrim over imagery — a 20% black wash turns a white card grey. */}
+        <div className="flex items-center justify-between border-t border-hairline bg-tint px-4 py-2">
+          <span className="text-[10px] uppercase tracking-wide text-gray-500">
+            WOWS Market Terminal
+            {isSplit && (
+              <span className="ml-2 normal-case tracking-normal text-gray-600">
+                {visible} charts · {syncRanges ? 'zoom linked' : 'zoom independent'}
+              </span>
+            )}
+          </span>
           <a
             href="https://www.tradingview.com/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[10px] text-gray-500 hover:text-accent-ink transition-colors"
+            className="text-[10px] text-gray-500 transition-colors hover:text-accent-ink"
           >
             Powered by TradingView
           </a>

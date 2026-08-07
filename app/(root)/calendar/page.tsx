@@ -47,6 +47,7 @@ const CalendarPage = () => {
               config={ECONOMIC_CALENDAR_WIDGET_CONFIG}
               className="h-full w-full"
               hideAttribution
+              fallbackLabel="Economic calendar"
             />
           </PanelBody>
         </Panel>
@@ -68,6 +69,7 @@ const CalendarPage = () => {
               }}
               className="h-full w-full"
               hideAttribution
+              fallbackLabel="Upcoming earnings"
             />
           </PanelBody>
         </Panel>

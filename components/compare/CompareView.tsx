@@ -153,6 +153,7 @@ export default async function CompareView({
                 }}
                 className="h-full w-full"
                 hideAttribution
+                fallbackLabel={`${symbol} price chart`}
               />
             </PanelBody>
           </Panel>
@@ -191,6 +192,7 @@ export default async function CompareView({
             }}
             className="h-full w-full"
             hideAttribution
+            fallbackLabel="Relative performance"
           />
         </PanelBody>
       </Panel>

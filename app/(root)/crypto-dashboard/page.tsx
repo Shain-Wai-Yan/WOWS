@@ -157,6 +157,7 @@ const CryptoDashboard = async () => {
               }}
               className="h-full w-full"
               hideAttribution
+              fallbackLabel="Crypto market screener"
             />
           </PanelBody>
         </Panel>

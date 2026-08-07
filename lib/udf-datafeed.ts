@@ -141,14 +141,21 @@ export class UDFDatafeed {
 
   private destroyed = false;
   /**
-   * Releases the connection opened by `prefetch`'s live-stream warm-up.
+   * Releases the connections opened by `prefetch`'s live-stream warm-up, keyed
+   * by the symbol each one warmed.
    *
    * Kept separate from the per-subscription `releaseLive` in `Subscription`:
-   * this one exists before `subscribeBars` has been called at all, and the two
-   * are independent listeners on the same shared connection (see `prefetch`) —
+   * these exist before `subscribeBars` has been called at all, and the two are
+   * independent listeners on the same shared connection (see `prefetch`) —
    * releasing one must never affect the other.
+   *
+   * A map rather than a single slot because one datafeed now serves a whole
+   * multi-pane layout. When this held one releaser, warming a second symbol
+   * released the first, so prefetching eight panes left exactly one warmed and
+   * the other seven waited for their own `subscribeBars` to open the stream —
+   * the precise latency `prefetch` exists to remove.
    */
-  private prewarmLive: (() => void) | null = null;
+  private prewarmLive: Map<string, () => void> = new Map();
   private searchController: AbortController | null = null;
   /** Non-subscription requests, so `destroy()` can cancel them too. */
   private pending: Set<AbortController> = new Set();
@@ -567,8 +574,57 @@ export class UDFDatafeed {
     this.ensureSeries(this.seriesKey(symbol, resolution), symbol, resolution, Infinity)
       .catch(() => {});
 
-    this.prewarmLive?.();
-    this.prewarmLive = liveTicks.subscribe(symbol, () => {});
+    this.warmLive(symbol);
+  };
+
+  /**
+   * Holds the live stream open for `symbol` without pulling any history.
+   *
+   * The cheap half of `prefetch`, split out because the two halves scale
+   * differently. History is a full window per symbol — real bandwidth and real
+   * memory — so a grid only prefetches its first few panes. Warming the stream
+   * costs one listener on a connection that is being opened anyway, so it
+   * should cover *every* symbol on screen.
+   *
+   * Conflating them is a bug with a specific shape: `lib/live-ticks.ts`
+   * rebuilds its EventSource whenever the symbol set changes, debounced by
+   * 250ms, so any symbol not warmed inside that first window arrives later as
+   * its own reconnect. An eight-pane grid warming only four measured four
+   * connections opened and three torn down, each teardown dropping ticks for
+   * every pane already connected.
+   */
+  warmLive = (symbol: string) => {
+    if (this.destroyed || !symbol) return;
+    // Idempotent per symbol: warming one already held would otherwise stack a
+    // second no-op listener that nothing ever releases.
+    if (!this.prewarmLive.has(symbol)) {
+      this.prewarmLive.set(symbol, liveTicks.subscribe(symbol, () => {}));
+    }
+  };
+
+  /**
+   * Warms exactly `symbols` and releases every other warm this datafeed holds.
+   *
+   * Declarative on purpose — the caller states what is on screen rather than
+   * tracking what changed. A grid that shrinks from eight panes to four would
+   * otherwise keep asking the stream for eight symbols for the rest of the
+   * session, because a warm, unlike a chart's own subscription, has no
+   * component unmounting to release it.
+   *
+   * Additions happen before removals so the set never momentarily empties,
+   * which would close the shared connection and immediately reopen it.
+   */
+  retainLiveWarm = (symbols: string[]) => {
+    if (this.destroyed) return;
+    const wanted = new Set(symbols.filter(Boolean));
+
+    for (const symbol of wanted) this.warmLive(symbol);
+
+    for (const [symbol, release] of this.prewarmLive) {
+      if (wanted.has(symbol)) continue;
+      release();
+      this.prewarmLive.delete(symbol);
+    }
   };
 
   /**
@@ -1079,8 +1135,8 @@ export class UDFDatafeed {
     if (this.destroyed) return;
     this.destroyed = true;
     for (const uid of Array.from(this.subscriptions.keys())) this.unsubscribeBars(uid);
-    this.prewarmLive?.();
-    this.prewarmLive = null;
+    for (const release of this.prewarmLive.values()) release();
+    this.prewarmLive.clear();
     this.searchController?.abort();
     this.searchController = null;
     for (const controller of this.pending) controller.abort();

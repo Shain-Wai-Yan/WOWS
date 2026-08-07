@@ -3,10 +3,25 @@
 import { useEffect, useRef } from 'react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
 import { loadChartingLibrary } from '@/lib/charting-library-loader';
+import { reportEmbedBlocked, reportEmbedSlowToLoad } from '@/lib/tv-embed-availability';
 
 // Prevent loading the standard embed (tv.js) script multiple times.
 let isTvScriptAdded = false;
 let tvScriptLoadingPromise: Promise<void> | null = null;
+
+/**
+ * How long an embed gets to produce a loaded iframe before it is treated as
+ * blocked rather than slow. Well clear of the 3s veil: revealing an empty panel
+ * is cosmetic and can be optimistic, whereas declaring the CDN unreachable
+ * swaps the widget out, so it should only happen once slowness stops being a
+ * plausible explanation.
+ *
+ * A backstop rather than the main signal — the probe in
+ * lib/tv-embed-availability.ts starts on mount and almost always settles first.
+ * This covers the case where the loader script neither loads nor fires `error`,
+ * which is what a silently dropped connection looks like.
+ */
+const EMBED_FAILURE_MS = 12000;
 
 const useTradingViewWidget = (
   scriptUrl: string,
@@ -31,6 +46,9 @@ const useTradingViewWidget = (
 
     let embedRaf = 0;
 
+    const isChartingLibrary = scriptUrl.includes('charting_library');
+    const isAdvancedChart = scriptUrl.includes('tv.js') || isChartingLibrary;
+
     // The widget's own iframe document paints white before its dark theme
     // applies, which flashes against this dark UI. `.tradingview-widget-container`
     // covers itself with an opaque surface-coloured overlay until we add
@@ -38,6 +56,7 @@ const useTradingViewWidget = (
     // blocked or never loads, we still reveal the container rather than leaving
     // a permanently blank panel.
     let readyTimer = 0;
+    let blockedTimer = 0;
     let iframeObserver: MutationObserver | null = null;
     container.classList.remove('tv-ready');
 
@@ -53,6 +72,14 @@ const useTradingViewWidget = (
     };
     readyTimer = window.setTimeout(markReady, 3000);
 
+    // Only third-party embeds can be cut off by a filtered network — the
+    // charting library and its datafeed are both same-origin, so if the page
+    // itself arrived they will too, and a slow chart must never be mistaken for
+    // a blocked one.
+    if (!isAdvancedChart) {
+      blockedTimer = window.setTimeout(reportEmbedSlowToLoad, EMBED_FAILURE_MS);
+    }
+
     // Reveal shortly after the widget iframe reports load. `load` fires when the
     // iframe document arrives, which is before TradingView paints its dark
     // theme — revealing on it directly still shows a white frame — so allow a
@@ -62,6 +89,12 @@ const useTradingViewWidget = (
       const existing = container.querySelector('iframe');
       if (existing) {
         existing.addEventListener('load', () => {
+          // Cancels the "no iframe ever appeared" timer, and nothing more. A
+          // loaded iframe proves the CDN is reachable but says nothing about the
+          // data socket behind it — on a filtered network this fires and the box
+          // stays empty, which is the whole failure being handled here. Only the
+          // probe in lib/tv-embed-availability.ts may declare embeds healthy.
+          window.clearTimeout(blockedTimer);
           window.setTimeout(markReady, 500);
         }, { once: true });
         return true;
@@ -75,6 +108,7 @@ const useTradingViewWidget = (
 
     const cleanup = () => {
       window.clearTimeout(readyTimer);
+      window.clearTimeout(blockedTimer);
       if (iframeObserver) { iframeObserver.disconnect(); iframeObserver = null; }
       if (embedRaf) cancelAnimationFrame(embedRaf);
       if (widgetInstanceRef.current && typeof widgetInstanceRef.current.remove === 'function') {
@@ -87,9 +121,6 @@ const useTradingViewWidget = (
       datafeedRef.current = null;
       if (container) container.innerHTML = '';
     };
-
-    const isChartingLibrary = scriptUrl.includes('charting_library');
-    const isAdvancedChart = scriptUrl.includes('tv.js') || isChartingLibrary;
 
     if (isAdvancedChart) {
       if (!container.id) {
@@ -200,6 +231,10 @@ const useTradingViewWidget = (
         script.src = scriptUrl;
         script.type = 'text/javascript';
         script.async = true;
+        // Fires when the loader never arrives — a filtered network, a blocked
+        // DNS answer or a content blocker. The most direct evidence available
+        // that embeds cannot work here, and it lands far sooner than the timer.
+        script.onerror = () => reportEmbedBlocked();
         script.innerHTML = JSON.stringify({ ...config });
         container.appendChild(script);
       });

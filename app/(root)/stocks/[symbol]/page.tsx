@@ -506,6 +506,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
                 config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)}
                 className="h-full w-full"
                 hideAttribution
+                fallbackLabel="Technical analysis"
               />
             </PanelBody>
           </Panel>
@@ -518,6 +519,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
                 config={COMPANY_PROFILE_WIDGET_CONFIG(widgetSymbol)}
                 className="h-full w-full"
                 hideAttribution
+                fallbackLabel="Company profile"
               />
             </PanelBody>
           </Panel>
@@ -530,6 +532,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
                 config={COMPANY_FINANCIALS_WIDGET_CONFIG(widgetSymbol)}
                 className="h-full w-full"
                 hideAttribution
+                fallbackLabel="Financials"
               />
             </PanelBody>
           </Panel>

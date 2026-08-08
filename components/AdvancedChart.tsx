@@ -4,19 +4,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link2, Link2Off, Maximize2, Minimize2 } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
-import ChartPane, { type RangeEvent } from '@/components/charts/ChartPane';
+import ChartPane, { type ScaleReport } from '@/components/charts/ChartPane';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
   layoutById,
   primaryLayout,
-  sameRange,
   stackedLayout,
   templateAreas,
   templateDimensions,
   SLOTS,
   type ChartLayout,
-  type VisibleRange,
 } from '@/lib/chart-layouts';
+import { RangeSync } from '@/lib/chart-sync';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import useLiveStreamStatus from '@/hooks/useLiveStreamStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
@@ -296,26 +295,39 @@ const AdvancedChart = ({
 
   // ── Synced zoom and pan ────────────────────────────────────────────────────
   const chartsRef = useRef(new Map<number, any>());
-  const rafRef = useRef(0);
-  const pendingRef = useRef<RangeEvent | null>(null);
-  /** The last range written to each pane, so an unchanged pane is never rewritten. */
-  const appliedRef = useRef(new Map<number, VisibleRange>());
+
   /**
-   * Panes that were just written to, and whose next announcement is therefore
-   * an echo of our own write rather than news.
+   * The follow engine. All of the ordering — echoes, coalescing, learning which
+   * panes cannot follow — lives in `lib/chart-sync.ts`, where it can be tested
+   * against a clock this file does not have to fake.
    *
-   * Indexed rather than global, and that distinction is load-bearing. A single
-   * "we are applying" flag also silences the pane the user is dragging — its
-   * events stop reaching the broadcaster mid-gesture, the followers stop being
-   * updated, and the grid quietly desynchronises. Measured: only 2 of 8 panes
-   * moved during a drag. Suppressing by index leaves the driver's stream
-   * untouched, and also fixes the older hazard where grabbing a second pane
-   * was ignored for a quarter of a second.
+   * Built in an effect and replaced rather than revived, exactly as the datafeed
+   * above is, and for the same reason: StrictMode mounts, unmounts and mounts
+   * again, so anything created once and destroyed in a cleanup is destroyed for
+   * good. Holding it in `useState` cost an afternoon — the panes re-attached to
+   * an engine that had already been shut down, and every pane sat perfectly
+   * still while the one being dragged moved alone.
    */
-  const suppressedRef = useRef(new Set<number>());
+  const [sync, setSync] = useState<RangeSync | null>(null);
+  useEffect(() => {
+    const engine = new RangeSync();
+    setSync(engine);
+    return () => {
+      engine.destroy();
+      setSync(null);
+    };
+  }, []);
+
+  useEffect(() => { sync?.setEnabled(syncRanges); }, [sync, syncRanges]);
+
+  // Every belief the engine holds is about a series that no longer exists once
+  // the timeframe or the symbol set changes — including which panes had run out
+  // of history, since that answer is per resolution.
+  useEffect(() => { sync?.reset(); }, [sync, timeframe, symbolsKey]);
 
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
+    sync?.attach(index, chart);
     if (index === 0) chartMetrics.markChartReady();
     // A handle on the live charts for debugging the sync, which is otherwise
     // invisible: the visible range lives on the chart API, and the legend and
@@ -324,78 +336,23 @@ const AdvancedChart = ({
     // production builds by the constant condition.
     if (process.env.NODE_ENV !== 'production') {
       (window as unknown as { __wowsPanes?: Map<number, any> }).__wowsPanes = chartsRef.current;
+      (window as unknown as { __wowsSync?: RangeSync | null }).__wowsSync = sync;
     }
-  }, []);
+  }, [sync]);
 
   const handleRemoved = useCallback((index: number) => {
     chartsRef.current.delete(index);
-    appliedRef.current.delete(index);
-  }, []);
-
-  /**
-   * Read by every pane before it does anything with a range event.
-   *
-   * One-shot: a pane we wrote to is armed, and the single announcement that
-   * write provokes disarms it. Nothing is timed, which matters because the
-   * announcement is asynchronous and arrives a frame or more later — an
-   * earlier version released the suppression on `setTimeout(0)` and measured
-   * 708 cross-iframe reads for 301 writes, because every echo landed after the
-   * flag had already been cleared. Writes that would change nothing are
-   * skipped by `sameRange` before arming, so an armed pane always has exactly
-   * one announcement coming.
-   */
-  const shouldReportRange = useCallback((index: number) => {
-    if (!suppressedRef.current.has(index)) return true;
-    suppressedRef.current.delete(index);
-    return false;
-  }, []);
+    sync?.detach(index);
+  }, [sync]);
 
   // Stable identity, so `React.memo` on ChartPane is not defeated by a fresh
   // closure per pane per render. The pane passes its own index back.
   const handleActivate = useCallback((index: number) => setActiveIndex(index), []);
 
-  const handleRangeChange = useCallback((event: RangeEvent) => {
-    if (!syncRanges) return;
-    // Belt and braces: panes already check `shouldReportRange` before reading
-    // their range, but a callback in flight when the flag went up still lands
-    // here, and re-broadcasting it would restart the loop this exists to stop.
-    if (suppressedRef.current.has(event.index)) return;
+  /** Asked by a pane before it pays for a cross-iframe read of its own range. */
+  const shouldReportRange = useCallback((index: number) => sync?.shouldReport(index) ?? true, [sync]);
 
-    // Coalesced to one frame: a drag emits far more events than there are
-    // frames, and each one would otherwise write to every other pane.
-    pendingRef.current = event;
-    if (rafRef.current) return;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = 0;
-      const latest = pendingRef.current;
-      pendingRef.current = null;
-      if (!latest) return;
-
-      appliedRef.current.set(latest.index, latest.range);
-
-      // Any pane still armed from the previous frame never announced — clear
-      // before re-arming so a stale flag cannot swallow a real gesture.
-      suppressedRef.current.clear();
-
-      for (const [i, chart] of chartsRef.current) {
-        if (i === latest.index) continue;
-        // The single largest saving here. During a steady drag most panes are
-        // already where they are about to be told to go, and writing a range a
-        // chart already holds still costs a cross-iframe call and still makes
-        // it announce the result.
-        if (sameRange(appliedRef.current.get(i), latest.range)) continue;
-        appliedRef.current.set(i, latest.range);
-        suppressedRef.current.add(i);
-        try { chart.setVisibleRange(latest.range, { applyDefaultRightMargin: false })?.catch?.(() => {}); }
-        catch { /* pane torn down mid-gesture */ }
-      }
-
-    });
-  }, [syncRanges]);
-
-  useEffect(() => () => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-  }, []);
+  const handleRangeChange = useCallback((event: ScaleReport) => sync?.report(event), [sync]);
 
   // ── Automatic downgrade on a struggling machine ────────────────────────────
   useEffect(() => {
@@ -625,7 +582,7 @@ const AdvancedChart = ({
 
         {/* Chart body */}
         <div className={`relative w-full p-1.5 ${isFullscreen ? 'min-h-0 flex-1' : ''}`}>
-          {datafeed && theme && layout ? (
+          {datafeed && theme && layout && sync ? (
             <div
               className={`grid gap-1.5 ${
                 maximized && !isFullscreen ? 'h-[520px] md:h-[640px]' : gridSizing

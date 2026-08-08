@@ -1,22 +1,20 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped window.TradingView global */
 
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { loadChartingLibrary } from '@/lib/charting-library-loader';
 import { chartingLibraryOverrides } from '@/lib/widget-theme';
 import type { ResolvedTheme } from '@/lib/widget-theme';
 
-import type { VisibleRange } from '@/lib/chart-layouts';
+import type { ScaleReport } from '@/lib/chart-sync';
 
-export type { VisibleRange };
+export type { ScaleReport };
 
-/**
- * A time window, and which pane it came from.
- *
- * The origin is what makes synced zoom possible without a feedback loop: a pane
- * applies a range only when it did not send it.
- */
-export type RangeEvent = { index: number; range: VisibleRange };
+/** How many times the opening range is retried before the pane keeps what it has. */
+const RANGE_ATTEMPTS = 5;
+
+/** Base gap between retries; it lengthens with each attempt. */
+const RANGE_RETRY_MS = 400;
 
 interface ChartPaneProps {
   index: number;
@@ -59,16 +57,15 @@ interface ChartPaneProps {
   /** Called once the pane's chart is usable, with its `IChartWidgetApi`. */
   onReady: (index: number, chart: any) => void;
   /** Fired when the user zooms or pans this pane. */
-  onRangeChange: (event: RangeEvent) => void;
+  onRangeChange: (event: ScaleReport) => void;
   onRemoved: (index: number) => void;
   /**
-   * Asked before this pane reads or reports its range.
+   * Asked before this pane reads or reports its time scale.
    *
-   * Returns false while the grid is applying a synced range, because the
-   * announcement a pane makes about a range it was just given tells the parent
-   * nothing it did not already know. Checked *before* `getVisibleRange()` —
-   * that is a cross-iframe read, and paying for it and then discarding the
-   * result is the whole cost this removes.
+   * Returns false while the grid is applying a synced scale, because the
+   * announcement a pane makes about a value it was just given tells the parent
+   * nothing it did not already know. Checked *before* the read, which crosses
+   * an iframe boundary.
    *
    * A getter rather than a boolean prop so the parent can flip it inside an
    * animation frame without re-rendering eight panes to deliver the news.
@@ -109,6 +106,19 @@ function ChartPane({
   const widgetRef = useRef<any>(null);
   const chartRef = useRef<any>(null);
   const readyRef = useRef(false);
+  /**
+   * Bumped when a chart becomes usable, purely so the effects below re-run.
+   *
+   * They all begin `if (!readyRef.current) return`, and on mount none of them
+   * ever passes that line: the chart takes a second or two to build, and by
+   * then the effect that would have configured it has long since run and will
+   * not run again on its own. So the opening timeframe was never applied to any
+   * pane — every chart in the grid sat at the library's default screenful, at
+   * the library's default zoom, and only a click on a *different* timeframe
+   * ever set one. Measured across four panes: bar spacing 6 and right offset 10
+   * on all of them, which are the defaults, not anything this code asked for.
+   */
+  const [readyTick, setReadyTick] = useState(0);
 
   // Latest callbacks, so the widget effect below never lists them as
   // dependencies — a new function identity from the parent must not tear down
@@ -207,21 +217,32 @@ function ChartPane({
             const chart = widget.activeChart();
             chartRef.current = chart;
 
+            // Zoom and scroll, reported as the two numbers that define them.
+            // Not `onVisibleRangeChanged`: the grid follows through the time
+            // scale, because `setVisibleRange` is refused outright by some
+            // panes on this build — see lib/chart-sync.ts.
             try {
-              chart.onVisibleRangeChanged().subscribe(null, () => {
-                // Before the read, not after: this fires once for every pane on
-                // every synced write, and `getVisibleRange` crosses an iframe
+              const scale = chart.getTimeScale();
+              const announce = () => {
+                // Before the read, not after: this fires on every pane on every
+                // synced write, and reading the scale crosses an iframe
                 // boundary. Checking first is the difference between eight
                 // cheap no-ops per frame and eight expensive ones.
                 if (!cbRef.current.shouldReportRange(index)) return;
                 try {
-                  const range = chart.getVisibleRange();
-                  if (range) cbRef.current.onRangeChange({ index, range });
+                  const barSpacing = scale.barSpacing();
+                  const rightOffset = scale.rightOffset();
+                  if (Number.isFinite(barSpacing) && Number.isFinite(rightOffset)) {
+                    cbRef.current.onRangeChange({ index, scale: { barSpacing, rightOffset } });
+                  }
                 } catch { /* silent */ }
-              });
-            } catch { /* range sync unavailable; panes simply stay independent */ }
+              };
+              scale.barSpacingChanged().subscribe(null, announce);
+              scale.rightOffsetChanged().subscribe(null, announce);
+            } catch { /* sync unavailable; panes simply stay independent */ }
 
             cbRef.current.onReady(index, chart);
+            setReadyTick((n) => n + 1);
           })
           .catch(() => { /* torn down before ready */ });
       })
@@ -252,7 +273,7 @@ function ChartPane({
       if (chartRef.current.symbol() === symbol) return;
       chartRef.current.setSymbol(symbol)?.catch?.(() => {});
     } catch { /* silent */ }
-  }, [symbol]);
+  }, [symbol, readyTick]);
 
   // Resolution and opening range together: one timeframe button changed both,
   // and the range has to be applied after the resolution settles or the reload
@@ -261,14 +282,33 @@ function ChartPane({
     const chart = chartRef.current;
     if (!readyRef.current || !chart) return;
 
+    let cancelled = false;
+    let attempt = 0;
+    let timer = 0;
+
+    // `setVisibleRange` is the only way to say "show me a year", and on this
+    // build it rejects with `Value is null` on a pane whose series is not yet
+    // in a state it likes — permanently, for that chart, if nothing tries
+    // again. That is how panes ended up sitting at the library's default
+    // screenful while their neighbours showed the timeframe that was asked
+    // for. So it retries: the failure is transient, the giving up was not.
     const applyRange = () => {
+      if (cancelled) return;
+      const to = Math.floor(Date.now() / 1000);
+      const retry = () => {
+        if (cancelled || attempt >= RANGE_ATTEMPTS) return;
+        attempt += 1;
+        timer = window.setTimeout(applyRange, RANGE_RETRY_MS * attempt);
+      };
       try {
-        const to = Math.floor(Date.now() / 1000);
         // Seconds. The library multiplies by 1000 itself, whatever
         // datafeed-api.d.ts claims about milliseconds.
-        chart.setVisibleRange({ from: to - rangeDays * 86_400, to },
-          { applyDefaultRightMargin: true })?.catch?.(() => {});
-      } catch { /* torn down mid-change */ }
+        const pending = chart.setVisibleRange({ from: to - rangeDays * 86_400, to },
+          { applyDefaultRightMargin: true });
+        if (pending?.catch) pending.catch(retry);
+      } catch {
+        retry();
+      }
     };
 
     try {
@@ -276,14 +316,16 @@ function ChartPane({
       if (pending?.then) pending.then(applyRange).catch(() => {});
       else applyRange();
     } catch { /* silent */ }
-  }, [interval, rangeDays]);
+
+    return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
+  }, [interval, rangeDays, readyTick]);
 
   useEffect(() => {
     if (!readyRef.current || !chartRef.current) return;
     // Since CL v32 setChartType returns a promise that rejects when the new type
     // cannot load data; a bare try/catch would leave that rejection unhandled.
     try { chartRef.current.setChartType(chartStyle)?.catch?.(() => {}); } catch { /* silent */ }
-  }, [chartStyle]);
+  }, [chartStyle, readyTick]);
 
   return (
     <div
@@ -314,6 +356,7 @@ function ChartPane({
           }`}
         />
       )}
+
     </div>
   );
 }

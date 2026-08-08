@@ -348,6 +348,61 @@ describe('UDFDatafeed series cache', () => {
     df.destroy();
   });
 
+  test('a symbol that listed recently walls at its first bar, not before it', async () => {
+    // The everyday version of the case above: a grid scrolled back five years
+    // holding a symbol that listed two years ago. Paging has to stop at the
+    // listing, cleanly, without a `nextTime` inviting the library to keep
+    // walking backwards through a company that did not exist.
+    const { end, day } = dailyBackend(500);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 100 * day, to: end, countBack: 100, firstDataRequest: true });
+
+    const before = await page(df, {
+      from: end - 2000 * day, to: end - 1500 * day, countBack: 100, firstDataRequest: false,
+    });
+    assert.equal(before.bars.length, 0);
+    assert.equal(before.meta?.noData, true);
+    assert.equal(before.meta?.nextTime, undefined,
+      'nextTime before the first bar sends the library looking for data that cannot exist');
+    assert.equal(before.error, undefined, 'a short history is not an error');
+    df.destroy();
+  });
+
+  test('a failed page does not become the start of history', async () => {
+    // `{s:'error'}` and `{s:'no_data'}` arrive in the same shape and could not
+    // mean more different things. Treating a failure as the end of history
+    // marks the series complete *in the cache*, where it outlives the bad
+    // response — one dropped request used to leave a symbol permanently short
+    // of data for the rest of the session, with no way back but a reload.
+    const { end, day } = dailyBackend(3000);
+    const backend = globalThis.fetch;
+    let failNext = false;
+    globalThis.fetch = ((url: string, init?: RequestInit) => {
+      if (!failNext) return (backend as typeof fetch)(url as string, init);
+      failNext = false;
+      const body = { s: 'error', errmsg: 'upstream unavailable' };
+      return Promise.resolve({
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(JSON.stringify(body)),
+        headers: new Headers(),
+      });
+    }) as unknown as typeof fetch;
+
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 200 * day, to: end, countBack: 200, firstDataRequest: true });
+
+    // Well past the initial two-year view, so this has to reach the network.
+    const deep = { from: end - 1200 * day, to: end - 1000 * day, countBack: 200, firstDataRequest: false };
+
+    failNext = true;
+    await page(df, deep);
+
+    const recovered = await page(df, deep);
+    assert.ok(recovered.bars.length > 0,
+      'the failed page was cached as the start of history, so the retry never happened');
+    df.destroy();
+  });
+
   test('honours countBack even when the from window holds fewer bars', async () => {
     // The library documents countBack as the exact number of bars it needs
     // ending at `to`, and treats it as higher priority than `from`.

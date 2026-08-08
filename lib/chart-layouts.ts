@@ -19,38 +19,6 @@
 /** Pane slot names, in the order panes are assigned. */
 export const SLOTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 
-/** A chart's visible time window, in SECONDS — the unit the library's own API uses. */
-export interface VisibleRange {
-  from: number;
-  to: number;
-}
-
-/**
- * Half a second. Ranges closer together than this are the same window as far
- * as anyone looking at a chart is concerned.
- *
- * The comparison needs a tolerance rather than `===` because a chart rounds the
- * range it is given to its own bar grid and then reports the rounded value
- * back. An exact test would therefore never match, every pane would be
- * rewritten on every frame, and the guard would do nothing at all.
- */
-const RANGE_EPSILON_SECONDS = 0.5;
-
-/**
- * Whether two visible ranges are close enough that writing one over the other
- * would change nothing on screen.
- *
- * This is what stops the synced grid from writing a range to a pane that
- * already holds it — each such write costs a cross-iframe call and provokes an
- * announcement back, which at eight panes was hundreds of wasted round trips a
- * second during a drag.
- */
-export function sameRange(a: VisibleRange | undefined, b: VisibleRange | undefined): boolean {
-  if (!a || !b) return false;
-  return Math.abs(a.from - b.from) < RANGE_EPSILON_SECONDS
-    && Math.abs(a.to - b.to) < RANGE_EPSILON_SECONDS;
-}
-
 export interface ChartLayout {
   /** Stable id, persisted in localStorage. */
   id: string;

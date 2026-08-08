@@ -866,7 +866,22 @@ export class UDFDatafeed {
         this.settle(signal);
         if (this.destroyed) return;
 
-        const older = data?.s === 'ok' && Array.isArray(data.t) ? this.mapBars(data) : [];
+        // "Nothing came back" and "the request failed" are the same shape on the
+        // wire and could not be more different in meaning. Only the provider
+        // actually saying `no_data` — or returning an empty but valid page — is
+        // the start of history; anything else is a failure, and treating it as
+        // the start of history writes `complete: true` into the cache, where it
+        // walls that symbol for the rest of the session. One bad response used
+        // to be enough to make a chart look permanently short of data.
+        const ok = data?.s === 'ok' && Array.isArray(data.t);
+        if (!ok && data?.s !== 'no_data') {
+          if (series.bars.length > 0) {
+            return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
+          }
+          return onErrorCallback(data?.errmsg || 'history request failed');
+        }
+
+        const older = ok ? this.mapBars(data) : [];
         // Guard the seam by index rather than by filtering the whole page: a
         // provider that returns an inclusive boundary bar would duplicate it,
         // and the library draws duplicate times badly.

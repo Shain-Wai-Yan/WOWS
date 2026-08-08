@@ -82,6 +82,31 @@ export function layoutById(id: string): ChartLayout | undefined {
   return CHART_LAYOUTS.find((l) => l.id === id);
 }
 
+/**
+ * `count` panes in one column, for viewports too narrow to place them beside
+ * each other.
+ *
+ * Every arrangement in the registry declares a fixed number of columns, which
+ * is correct on a desktop and wrong on a phone: `"a b" "c d"` is two columns at
+ * any width, so four charts on a 390px screen are four 195px charts. Where the
+ * comparison itself is the point — several symbols on one page — collapsing to
+ * a single chart would remove the feature, and squeezing the grid would make it
+ * illegible. Stacking keeps every chart at full width and lets the page scroll.
+ *
+ * Generated rather than declared because it exists for every count, and a
+ * registry entry per count would be eight rows of the same idea.
+ */
+export function stackedLayout(count: number): ChartLayout {
+  const clamped = Math.max(1, Math.min(count, 8));
+  const slots = SLOTS.slice(0, clamped);
+  return {
+    id: `stack-${clamped}`,
+    count: clamped,
+    areas: slots.map((s) => s),
+    label: `${clamped} stacked`,
+  };
+}
+
 /** The default arrangement for `count`, clamped into the range that exists. */
 export function primaryLayout(count: number): ChartLayout {
   const clamped = Math.max(1, Math.min(count, 8));

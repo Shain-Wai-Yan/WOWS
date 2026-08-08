@@ -1,19 +1,21 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped charting-library API */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link2, Link2Off, Maximize2, Minimize2 } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
-import ChartPane, { type RangeEvent } from '@/components/charts/ChartPane';
+import ChartPane, { type ScaleReport } from '@/components/charts/ChartPane';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
   layoutById,
   primaryLayout,
+  stackedLayout,
   templateAreas,
   templateDimensions,
   SLOTS,
   type ChartLayout,
 } from '@/lib/chart-layouts';
+import { RangeSync } from '@/lib/chart-sync';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import useLiveStreamStatus from '@/hooks/useLiveStreamStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
@@ -24,13 +26,29 @@ import { chartMetrics } from '@/lib/chart-metrics';
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
 
-const INTERVALS = [
-  { label: '1D', value: 'D' },
-  { label: '1W', value: 'W' },
-  { label: '1M', value: 'M' },
-  { label: '1H', value: '60' },
-  { label: '15m', value: '15' },
+/**
+ * A range and the candle size that suits it, the way a terminal pairs them.
+ *
+ * The old buttons were resolutions wearing range labels: `1D` meant daily
+ * candles, not one day of data, so picking it on a chart already showing years
+ * changed the candles and nothing else. TradingView pairs the two, and so does
+ * this — one button sets both.
+ *
+ * `days` is the opening view only. Scrolling past it pages older bars in; how
+ * far back that can go is the provider's business, not this table's — see
+ * `maxHistorySeconds` in lib/udf-datafeed.ts.
+ */
+const TIMEFRAMES = [
+  { label: '1D', resolution: '1', days: 1 },
+  { label: '5D', resolution: '5', days: 5 },
+  { label: '1M', resolution: '30', days: 30 },
+  { label: '3M', resolution: '60', days: 90 },
+  { label: '1Y', resolution: 'D', days: 365 },
+  { label: '5Y', resolution: 'W', days: 1825 },
 ];
+
+/** Opens on a year of daily candles — the view that pans without touching the network. */
+const DEFAULT_TIMEFRAME = TIMEFRAMES[4];
 
 const CHART_STYLES = [
   { label: 'Candles', value: 1 },
@@ -53,17 +71,7 @@ const SLOW_FRAME_MS = 28;
 /** A session sheds at most this many rungs, so an unrelated CPU spike cannot walk it to one. */
 const MAX_DOWNGRADES = 3;
 
-/**
- * How long after a synced zoom the panes that followed stay ignored.
- *
- * Applying a range to a pane makes it announce that range, which would be read
- * as a fresh gesture and echoed back — panes fighting each other until they
- * drift apart. The pane that started the gesture keeps driving throughout, so
- * this window only silences followers, never the hand on the mouse.
- */
-const SYNC_QUIET_MS = 250;
-
-const STORAGE_KEY = 'wows:multi-chart';
+const DEFAULT_STORAGE_KEY = 'wows:multi-chart';
 
 /**
  * The visitor's own layout choice.
@@ -71,10 +79,10 @@ const STORAGE_KEY = 'wows:multi-chart';
  * Tolerates the pane count this key used to hold, so an existing preference
  * becomes that count's default arrangement rather than being discarded.
  */
-function readStoredLayout(): ChartLayout | null {
+function readStoredLayout(key: string): ChartLayout | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const byId = layoutById(raw);
     if (byId) return byId;
@@ -87,8 +95,8 @@ function readStoredLayout(): ChartLayout | null {
   }
 }
 
-function writeStoredLayout(id: string): void {
-  try { window.localStorage.setItem(STORAGE_KEY, id); } catch { /* see readStoredLayout */ }
+function writeStoredLayout(key: string, id: string): void {
+  try { window.localStorage.setItem(key, id); } catch { /* see readStoredLayout */ }
 }
 
 /** The next rung below `n`, or `n` when it is already at the bottom. */
@@ -106,13 +114,42 @@ interface AdvancedChartProps {
    * symbols means three panes, never three charts and five duplicates.
    */
   symbols?: string[];
+  /**
+   * Panes to open before the visitor chooses. The dashboard leaves this at four
+   * because its symbol list is a feed it happens to be showing; the compare
+   * page passes its symbol count, because there every symbol was asked for by
+   * name and showing three of four would be dropping one.
+   */
+  defaultPanes?: number;
+  /**
+   * Where the layout choice is remembered. Separate keys keep pages from
+   * overwriting each other — a two-pane choice on the dashboard should not
+   * silently hide half of a four-symbol comparison.
+   */
+  storageKey?: string;
+  /** Header label. */
+  title?: string;
+  /**
+   * What a viewport too narrow to place panes side by side should do.
+   *
+   * `collapse` shows the first chart only, which suits a dashboard where the
+   * grid is a convenience. `stack` keeps every chart at full width, one per
+   * row, which is the only honest option where the comparison is the page.
+   */
+  narrowBehaviour?: 'collapse' | 'stack';
 }
 
-const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
+const AdvancedChart = ({
+  symbols,
+  defaultPanes = DEFAULT_PANES,
+  storageKey = DEFAULT_STORAGE_KEY,
+  title = 'Advanced Chart',
+  narrowBehaviour = 'collapse',
+}: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
 
-  const [interval, setIntervalState] = useState('D');
+  const [timeframe, setTimeframe] = useState(DEFAULT_TIMEFRAME);
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
@@ -151,6 +188,25 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
   const maxPanes = Math.min(ceiling ?? 1, paneSymbols.length, 8);
   const canSplit = desktop === true && maxPanes > 1;
 
+  /**
+   * How `count` panes should be arranged *here*, given the viewport.
+   *
+   * Every path that sets a layout goes through this, and that is the point.
+   * The automatic downgrade used to call `primaryLayout` directly, which always
+   * returns a side-by-side arrangement — so a phone that had correctly stacked
+   * three charts silently ended up with two of them across a 390px screen the
+   * moment the frame probe fired. A pane count and an arrangement are different
+   * decisions, and only one of them is the probe's to make.
+   */
+  const arrange = useCallback(
+    (count: number): ChartLayout => (
+      desktop === false && narrowBehaviour === 'stack'
+        ? stackedLayout(count)
+        : primaryLayout(count)
+    ),
+    [desktop, narrowBehaviour],
+  );
+
   // Resolves the layout, and re-resolves it whenever the viewport class or the
   // device ceiling changes.
   //
@@ -161,15 +217,20 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
   useEffect(() => {
     if (desktop === null || ceiling === null) return;
 
-    // Below desktop width the grid collapses, and the choice is deliberately
-    // not persisted: this is the viewport talking, not the visitor. Widening
-    // the window again restores whatever they actually picked.
-    if (!desktop) { setLayout(primaryLayout(1)); return; }
+    // Below desktop width the panes cannot sit beside each other, and the
+    // choice is deliberately not persisted: this is the viewport talking, not
+    // the visitor. Widening the window restores whatever they actually picked.
+    if (!desktop) {
+      setLayout(narrowBehaviour === 'stack'
+        ? arrange(Math.min(defaultPanes, maxPanes))
+        : primaryLayout(1));
+      return;
+    }
 
-    const stored = readStoredLayout();
-    const wanted = stored ?? primaryLayout(DEFAULT_PANES);
-    setLayout(wanted.count <= maxPanes ? wanted : primaryLayout(maxPanes));
-  }, [desktop, ceiling, maxPanes]);
+    const stored = readStoredLayout(storageKey);
+    const wanted = stored ?? arrange(Math.min(defaultPanes, maxPanes));
+    setLayout(wanted.count <= maxPanes ? wanted : arrange(maxPanes));
+  }, [desktop, ceiling, maxPanes, defaultPanes, storageKey, narrowBehaviour, arrange]);
 
   const visible = layout?.count ?? 1;
   const isSplit = visible > 1;
@@ -192,9 +253,13 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
    * every pane the user has not touched.
    */
   const [overrides, setOverrides] = useState<Record<number, string>>({});
-  const shownSymbols = paneSymbols
-    .slice(0, visible)
-    .map((s, i) => overrides[i] ?? s);
+  const shownSymbols = useMemo(
+    () => paneSymbols.slice(0, visible).map((s, i) => overrides[i] ?? s),
+    // `symbolsKey` stands in for `paneSymbols`, which is a new array on every
+    // render of the server component above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [symbolsKey, visible, overrides],
+  );
 
   // Warming every pane's symbol in one burst is not only a latency win.
   // `lib/live-ticks.ts` rebuilds its EventSource whenever the symbol set
@@ -220,7 +285,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
 
     // History is the expensive half — a full window per symbol — so only the
     // first few panes get a head start and the rest load on demand.
-    for (const s of shownSymbols.slice(0, 4)) datafeed.prefetch(s, interval);
+    for (const s of shownSymbols.slice(0, 4)) datafeed.prefetch(s, timeframe.resolution);
     // Tracks the symbol set and how many panes show it, so growing the grid
     // warms the newly revealed symbols and shrinking it releases them.
     // `interval` is deliberately absent: re-running on it would re-pull full
@@ -230,52 +295,64 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
 
   // ── Synced zoom and pan ────────────────────────────────────────────────────
   const chartsRef = useRef(new Map<number, any>());
-  /** The pane currently driving a gesture; its own events are never suppressed. */
-  const driverRef = useRef<number | null>(null);
-  const quietTimerRef = useRef(0);
-  const rafRef = useRef(0);
-  const pendingRef = useRef<RangeEvent | null>(null);
+
+  /**
+   * The follow engine. All of the ordering — echoes, coalescing, learning which
+   * panes cannot follow — lives in `lib/chart-sync.ts`, where it can be tested
+   * against a clock this file does not have to fake.
+   *
+   * Built in an effect and replaced rather than revived, exactly as the datafeed
+   * above is, and for the same reason: StrictMode mounts, unmounts and mounts
+   * again, so anything created once and destroyed in a cleanup is destroyed for
+   * good. Holding it in `useState` cost an afternoon — the panes re-attached to
+   * an engine that had already been shut down, and every pane sat perfectly
+   * still while the one being dragged moved alone.
+   */
+  const [sync, setSync] = useState<RangeSync | null>(null);
+  useEffect(() => {
+    const engine = new RangeSync();
+    setSync(engine);
+    return () => {
+      engine.destroy();
+      setSync(null);
+    };
+  }, []);
+
+  useEffect(() => { sync?.setEnabled(syncRanges); }, [sync, syncRanges]);
+
+  // Every belief the engine holds is about a series that no longer exists once
+  // the timeframe or the symbol set changes — including which panes had run out
+  // of history, since that answer is per resolution.
+  useEffect(() => { sync?.reset(); }, [sync, timeframe, symbolsKey]);
 
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
+    sync?.attach(index, chart);
     if (index === 0) chartMetrics.markChartReady();
-  }, []);
+    // A handle on the live charts for debugging the sync, which is otherwise
+    // invisible: the visible range lives on the chart API, and the legend and
+    // axes are canvas-drawn, so from outside there is no way to tell a pane
+    // that followed a pan from one that silently did not. Stripped from
+    // production builds by the constant condition.
+    if (process.env.NODE_ENV !== 'production') {
+      (window as unknown as { __wowsPanes?: Map<number, any> }).__wowsPanes = chartsRef.current;
+      (window as unknown as { __wowsSync?: RangeSync | null }).__wowsSync = sync;
+    }
+  }, [sync]);
 
   const handleRemoved = useCallback((index: number) => {
     chartsRef.current.delete(index);
-  }, []);
+    sync?.detach(index);
+  }, [sync]);
 
-  const handleRangeChange = useCallback((event: RangeEvent) => {
-    if (!syncRanges) return;
-    // An echo from a pane that was just moved, not a hand on the mouse.
-    if (driverRef.current !== null && driverRef.current !== event.index) return;
+  // Stable identity, so `React.memo` on ChartPane is not defeated by a fresh
+  // closure per pane per render. The pane passes its own index back.
+  const handleActivate = useCallback((index: number) => setActiveIndex(index), []);
 
-    driverRef.current = event.index;
-    window.clearTimeout(quietTimerRef.current);
-    quietTimerRef.current = window.setTimeout(() => { driverRef.current = null; }, SYNC_QUIET_MS);
+  /** Asked by a pane before it pays for a cross-iframe read of its own range. */
+  const shouldReportRange = useCallback((index: number) => sync?.shouldReport(index) ?? true, [sync]);
 
-    // Coalesced to one frame: a drag emits far more events than there are
-    // frames, and each one would otherwise write to every other pane.
-    pendingRef.current = event;
-    if (rafRef.current) return;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = 0;
-      const latest = pendingRef.current;
-      pendingRef.current = null;
-      if (!latest) return;
-
-      for (const [i, chart] of chartsRef.current) {
-        if (i === latest.index) continue;
-        try { chart.setVisibleRange(latest.range, { applyDefaultRightMargin: false })?.catch?.(() => {}); }
-        catch { /* pane torn down mid-gesture */ }
-      }
-    });
-  }, [syncRanges]);
-
-  useEffect(() => () => {
-    window.clearTimeout(quietTimerRef.current);
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-  }, []);
+  const handleRangeChange = useCallback((event: ScaleReport) => sync?.report(event), [sync]);
 
   // ── Automatic downgrade on a struggling machine ────────────────────────────
   useEffect(() => {
@@ -293,10 +370,10 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
         // never be read as slow.
         if (cancelled || !r || r.medianFrameMs <= SLOW_FRAME_MS) return;
         downgradesRef.current += 1;
-        // The default arrangement for the smaller count, not a nearest-shape
-        // match: the visitor did not ask for this change, so it should land on
-        // the shape they would have been given at that size anyway.
-        setLayout((prev) => (prev === null ? prev : primaryLayout(stepDown(prev.count))));
+        // The arrangement this viewport would have been given at the smaller
+        // count, not a nearest-shape match: the visitor did not ask for this
+        // change, so it should land where they would have started anyway.
+        setLayout((prev) => (prev === null ? prev : arrange(stepDown(prev.count))));
       });
     }, SETTLE_MS);
 
@@ -305,7 +382,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
       window.clearTimeout(settle);
       probe?.cancel();
     };
-  }, [layout, datafeed]);
+  }, [layout, datafeed, arrange]);
 
   // ── Fullscreen for the whole grid ──────────────────────────────────────────
   // The browser's own fullscreen on the grid container, not the library's
@@ -327,7 +404,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
     setMaximized(false);
     setActiveIndex((i) => Math.min(i, next.count - 1));
     setLayout(next);
-    writeStoredLayout(next.id);
+    writeStoredLayout(storageKey, next.id);
   };
 
   const activeSymbol = shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0];
@@ -401,7 +478,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
             </div>
             <div className="h-4 w-px bg-tint-strong" />
             <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">
-              Advanced Chart
+              {title}
               <span className="ml-2 font-mono text-accent-ink">{activeSymbol}</span>
             </h2>
           </div>
@@ -425,16 +502,17 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
               ))}
             </div>
 
-            {/* Interval — applies to every pane */}
-            <div role="group" aria-label="Interval" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
-              {INTERVALS.map((iv) => (
+            {/* Timeframe — sets both the candle size and the opening range, on every pane */}
+            <div role="group" aria-label="Timeframe" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+              {TIMEFRAMES.map((tf) => (
                 <button
-                  key={iv.value}
-                  onClick={() => setIntervalState(iv.value)}
-                  aria-pressed={interval === iv.value}
-                  className={btn(interval === iv.value, 'bg-blue-600 text-white shadow-sm shadow-blue-600/30')}
+                  key={tf.label}
+                  onClick={() => setTimeframe(tf)}
+                  aria-pressed={timeframe.label === tf.label}
+                  title={`${tf.label} of ${tf.resolution === 'D' ? 'daily' : tf.resolution === 'W' ? 'weekly' : `${tf.resolution}-minute`} candles`}
+                  className={btn(timeframe.label === tf.label, 'bg-blue-600 text-white shadow-sm shadow-blue-600/30')}
                 >
-                  {iv.label}
+                  {tf.label}
                 </button>
               ))}
             </div>
@@ -504,7 +582,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
 
         {/* Chart body */}
         <div className={`relative w-full p-1.5 ${isFullscreen ? 'min-h-0 flex-1' : ''}`}>
-          {datafeed && theme && layout ? (
+          {datafeed && theme && layout && sync ? (
             <div
               className={`grid gap-1.5 ${
                 maximized && !isFullscreen ? 'h-[520px] md:h-[640px]' : gridSizing
@@ -530,17 +608,19 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
                     <ChartPane
                       index={i}
                       symbol={sym}
-                      interval={interval}
+                      interval={timeframe.resolution}
+                      rangeDays={timeframe.days}
                       chartStyle={chartStyle}
                       theme={theme}
                       datafeed={datafeed}
                       isActive={i === activeIndex}
                       showRing={ringVisible}
                       isSplit={isSplit && !maximized}
-                      onActivate={() => setActiveIndex(i)}
+                      onActivate={handleActivate}
                       onReady={handleReady}
                       onRangeChange={handleRangeChange}
                       onRemoved={handleRemoved}
+                      shouldReportRange={shouldReportRange}
                     />
                   </div>
                 )

@@ -300,23 +300,106 @@ describe('UDFDatafeed series cache', () => {
         (error) => resolve({ bars: [], meta: null, error }));
     });
 
-  test('pages backwards without touching the network again', async () => {
-    // The whole point of over-fetching: latency upstream is per-request, not
-    // per-byte, so one wide fetch makes every later page a memory read.
+  test('pages backwards progressively, in growing chunks', async () => {
+    // The contract changed deliberately. This used to over-fetch the provider's
+    // entire retention on the first request so every later page was a memory
+    // read — one request, sixty years of daily bars. Across eight panes that is
+    // ~120,000 bar objects allocated before anything is on screen, and the
+    // eager window doubled as a hard wall on how far back anyone could scroll.
+    //
+    // Now the first load is a *view* and older bars are paged in. What must
+    // stay true is that paging is cheap: chunks double as the user scrolls, so
+    // eight screenfuls cost a handful of requests, not eight.
     const { end, day } = dailyBackend(2000);
     const df = new UDFDatafeed('/api');
 
     await page(df, { from: end - 200 * day, to: end, countBack: 200, firstDataRequest: true });
-    assert.equal(fetchCount, 1);
+    assert.equal(fetchCount, 1, 'the initial view is one request');
 
     for (let i = 1; i <= 8; i++) {
       const r = await page(df, {
         from: end - (200 * (i + 1)) * day, to: end - 200 * i * day,
         countBack: 200, firstDataRequest: false,
       });
-      assert.ok(r.bars.length > 0, `page ${i} should be served from cache`);
+      assert.ok(r.bars.length > 0, `page ${i} must return bars`);
     }
-    assert.equal(fetchCount, 1, 'eight scroll-back pages must cost zero extra requests');
+
+    assert.ok(fetchCount <= 4,
+      `eight scroll-back pages should cost a handful of requests, took ${fetchCount}`);
+    assert.ok(fetchCount > 1, 'and paging must actually reach the network, or nothing was paged');
+    df.destroy();
+  });
+
+  test('stops paging once the provider has nothing older', async () => {
+    // Without a terminating answer the library pages forever on empty results.
+    const { end, day } = dailyBackend(300);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 100 * day, to: end, countBack: 100, firstDataRequest: true });
+
+    let last: Awaited<ReturnType<typeof page>> | null = null;
+    for (let i = 1; i <= 12; i++) {
+      last = await page(df, {
+        from: end - (100 * (i + 1)) * day, to: end - 100 * i * day,
+        countBack: 100, firstDataRequest: false,
+      });
+    }
+    assert.equal(last?.bars.length, 0, 'past the start of history there are no bars');
+    assert.equal(last?.meta?.noData, true, 'and the library must be told to stop');
+    df.destroy();
+  });
+
+  test('a symbol that listed recently walls at its first bar, not before it', async () => {
+    // The everyday version of the case above: a grid scrolled back five years
+    // holding a symbol that listed two years ago. Paging has to stop at the
+    // listing, cleanly, without a `nextTime` inviting the library to keep
+    // walking backwards through a company that did not exist.
+    const { end, day } = dailyBackend(500);
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 100 * day, to: end, countBack: 100, firstDataRequest: true });
+
+    const before = await page(df, {
+      from: end - 2000 * day, to: end - 1500 * day, countBack: 100, firstDataRequest: false,
+    });
+    assert.equal(before.bars.length, 0);
+    assert.equal(before.meta?.noData, true);
+    assert.equal(before.meta?.nextTime, undefined,
+      'nextTime before the first bar sends the library looking for data that cannot exist');
+    assert.equal(before.error, undefined, 'a short history is not an error');
+    df.destroy();
+  });
+
+  test('a failed page does not become the start of history', async () => {
+    // `{s:'error'}` and `{s:'no_data'}` arrive in the same shape and could not
+    // mean more different things. Treating a failure as the end of history
+    // marks the series complete *in the cache*, where it outlives the bad
+    // response — one dropped request used to leave a symbol permanently short
+    // of data for the rest of the session, with no way back but a reload.
+    const { end, day } = dailyBackend(3000);
+    const backend = globalThis.fetch;
+    let failNext = false;
+    globalThis.fetch = ((url: string, init?: RequestInit) => {
+      if (!failNext) return (backend as typeof fetch)(url as string, init);
+      failNext = false;
+      const body = { s: 'error', errmsg: 'upstream unavailable' };
+      return Promise.resolve({
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(JSON.stringify(body)),
+        headers: new Headers(),
+      });
+    }) as unknown as typeof fetch;
+
+    const df = new UDFDatafeed('/api');
+    await page(df, { from: end - 200 * day, to: end, countBack: 200, firstDataRequest: true });
+
+    // Well past the initial two-year view, so this has to reach the network.
+    const deep = { from: end - 1200 * day, to: end - 1000 * day, countBack: 200, firstDataRequest: false };
+
+    failNext = true;
+    await page(df, deep);
+
+    const recovered = await page(df, deep);
+    assert.ok(recovered.bars.length > 0,
+      'the failed page was cached as the start of history, so the retry never happened');
     df.destroy();
   });
 
@@ -372,14 +455,18 @@ describe('UDFDatafeed series cache', () => {
     df.destroy();
   });
 
-  test('over-fetches far beyond the requested window on a daily chart', async () => {
+  test('loads a bounded initial window on a daily chart, not the whole listing', async () => {
+    // Was multi-decade. A first view is now roughly two years: generous enough
+    // that ordinary panning stays in memory, ~30x lighter than pulling every
+    // bar a symbol ever printed, and no longer a ceiling on scrolling back.
     const { end, day } = dailyBackend(100);
     const df = new UDFDatafeed('/api');
     await page(df, { from: end - 30 * day, to: end, countBack: 30, firstDataRequest: true });
 
     const u = new URL(urls[0], 'http://x');
     const span = Number(u.searchParams.get('to')) - Number(u.searchParams.get('from'));
-    assert.ok(span > 40 * 365 * day, `expected a multi-decade window, got ${Math.round(span / (365 * day))}y`);
+    const years = span / (365 * day);
+    assert.ok(years > 1 && years < 4, `expected a ~2y initial window, got ${years.toFixed(1)}y`);
     df.destroy();
   });
 
@@ -666,7 +753,12 @@ describe('UDFDatafeed resolution keys', () => {
     // full-history fetches. Observed in a browser: two 56-year requests, 13,844
     // bars, for one daily chart.
     installStubs();
-    serverBars = [bar(1, 100), bar(2, 101), bar(3, 102)];
+    // Recent timestamps, because the initial window is now a bounded two years
+    // rather than sixty. Bars a few seconds after the epoch fall outside any
+    // realistic window and would be paged for rather than reused, which says
+    // nothing about key normalisation.
+    const nowMin = Math.floor(Date.now() / 60_000);
+    serverBars = [bar(nowMin - 2, 100), bar(nowMin - 1, 101), bar(nowMin, 102)];
     const df = new UDFDatafeed('/api');
 
     df.prefetch('NVDA', 'D');
@@ -675,7 +767,7 @@ describe('UDFDatafeed resolution keys', () => {
 
     await new Promise<void>((resolve) => {
       df.getBars({ ticker: 'NVDA', name: 'NVDA' }, '1D',
-        { from: 1, to: 4, countBack: 3, firstDataRequest: true },
+        { from: (nowMin - 3) * 60, to: (nowMin + 1) * 60, countBack: 3, firstDataRequest: true },
         () => resolve(), () => resolve());
     });
 

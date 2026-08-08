@@ -69,6 +69,12 @@ interface Series {
   coveredFrom: number;
   /** True once the provider is known to have nothing older. */
   complete: boolean;
+  /**
+   * How much history the next page should ask for, doubling as the user keeps
+   * scrolling. Small pages keep each one cheap; growing them stops a determined
+   * scroll back through months from costing a request per screenful.
+   */
+  chunkSeconds: number;
   fetchedAt: number;
 }
 
@@ -84,6 +90,8 @@ type SeriesLoad =
   | { kind: 'aborted' };
 
 interface Subscription {
+  /** This subscription's own id, so `emit` can address its frame buffer. */
+  uid: string;
   symbolInfo: any;
   resolution: string;
   apiSymbol: string;
@@ -126,6 +134,8 @@ export class UDFDatafeed {
   /** In-flight loads, so a prefetch and the library's own request share one. */
   private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
   private pendingSymbols: Map<string, Promise<any>> = new Map();
+  /** In-flight history pages, one per series, so a fast scroll cannot stack requests. */
+  private pendingExtends: Map<string, Promise<void>> = new Map();
 
   /**
    * Newest bar time (ms) handed to the chart by the realtime path, per series.
@@ -140,6 +150,9 @@ export class UDFDatafeed {
   private realtimeTip: Map<string, number> = new Map();
 
   private destroyed = false;
+  /** Realtime bars waiting for the next animation frame, keyed by subscription. */
+  private pendingBars: Map<string, any[]> = new Map();
+  private flushHandle = 0;
   /**
    * Releases the connections opened by `prefetch`'s live-stream warm-up, keyed
    * by the symbol each one warmed.
@@ -369,38 +382,55 @@ export class UDFDatafeed {
   }
 
   /**
-   * The widest span one upstream request can serve for this resolution.
+   * How much history loads before the user has scrolled anywhere.
    *
-   * Measured against Yahoo: a request costs ~320ms whatever its width, so asking
-   * for everything up front is close to free, and it turns every later scroll-back
-   * page into a memory read. The intraday values are the provider's hard caps —
-   * ask for more and it errors rather than truncating.
+   * Deliberately small, and deliberately not the same number as
+   * `maxHistorySeconds`. This used to be one eager window that pulled the
+   * provider's whole retention on the first request — sixty years of daily bars
+   * — which meant roughly 120,000 bar objects allocated on the main thread
+   * across eight panes before anything was on screen, and made the eager window
+   * double as a hard wall on how far back anyone could ever scroll.
+   *
+   * Initial density follows the resolution, the way a terminal behaves: someone
+   * opening 1-minute bars wants today, not two months of them.
    */
-  private overfetchSeconds(resolution: string): number {
+  private initialWindowSeconds(resolution: string): number {
     const upper = resolution.toUpperCase();
-    if (upper === 'M' || upper === '1M') return 60 * YEAR_SECONDS;
-    if (upper === 'W' || upper === '1W') return 40 * YEAR_SECONDS;
-    if (upper === 'D' || upper === '1D') return 60 * YEAR_SECONDS;
+    if (upper === 'M' || upper === '1M') return 10 * YEAR_SECONDS;
+    if (upper === 'W' || upper === '1W') return 5 * YEAR_SECONDS;
+    // Generous on purpose: daily is the default view, and this is still ~30x
+    // lighter than before while keeping ordinary panning entirely in memory.
+    if (upper === 'D' || upper === '1D') return 2 * YEAR_SECONDS;
 
     const minutes = parseInt(resolution, 10);
-    if (!Number.isFinite(minutes) || minutes <= 0) return 59 * DAY_SECONDS;
-    if (minutes >= 60) return 729 * DAY_SECONDS;   // hourly: capped at 730d
-    if (minutes === 1) return 7 * DAY_SECONDS;     // 1m: capped at 8d per request
-    return 59 * DAY_SECONDS;                       // 5/15/30m: capped at 60d
+    if (!Number.isFinite(minutes) || minutes <= 0) return 30 * DAY_SECONDS;
+    if (minutes >= 30) return 30 * DAY_SECONDS;
+    if (minutes >= 15) return 14 * DAY_SECONDS;
+    if (minutes >= 5) return 5 * DAY_SECONDS;
+    // Two days rather than one, so a Monday morning opens on Friday's session
+    // instead of an empty chart.
+    return 2 * DAY_SECONDS;
   }
 
   /**
-   * Whether one over-fetch provably reaches the start of a symbol's history.
+   * How far back paging may go before the provider genuinely has nothing.
    *
-   * For daily and up the window (40-60 years) outruns any real listing, so
-   * whatever comes back is the whole series and paging can stop there. Intraday
-   * windows are the provider's retention limit instead, so older bars may still
-   * exist and the series has to be extended a chunk at a time.
+   * These are Yahoo's retention limits rather than preferences: 1-minute data
+   * thins out around a month (and is capped at 8 days per request, which
+   * lib/history-chunks.ts exists to work around), the other intraday
+   * resolutions stop near 60 days, hourly near 730. Daily and up have no
+   * practical limit, so paging there ends when the provider returns nothing.
    */
-  private isFullHistoryWindow(resolution: string): boolean {
+  private maxHistorySeconds(resolution: string): number {
     const upper = resolution.toUpperCase();
-    return upper === 'D' || upper === '1D' || upper === 'W' || upper === '1W'
-      || upper === 'M' || upper === '1M';
+    if (upper === 'D' || upper === '1D' || upper === 'W' || upper === '1W'
+      || upper === 'M' || upper === '1M') return Infinity;
+
+    const minutes = parseInt(resolution, 10);
+    if (!Number.isFinite(minutes) || minutes <= 0) return 59 * DAY_SECONDS;
+    if (minutes >= 60) return 729 * DAY_SECONDS;
+    if (minutes === 1) return 30 * DAY_SECONDS;
+    return 59 * DAY_SECONDS;
   }
 
   /**
@@ -653,6 +683,11 @@ export class UDFDatafeed {
     if (countBack > 0 && slice.length < countBack) {
       slice = series.bars.slice(Math.max(0, end - countBack), end);
     }
+    // `slice` is shallow, so these are the very objects held in the cache, and
+    // TradingView's docs are explicit that the library may modify the bars it
+    // is handed. Copy the delivered window — a screenful, not the whole series
+    // — so a mutation cannot corrupt what every later pan reads back.
+    slice = slice.map((b: any) => ({ ...b }));
 
     chartMetrics.markFirstBars();
 
@@ -717,7 +752,7 @@ export class UDFDatafeed {
     // `from` would travel through the cache key and out to the provider as a
     // negative Unix timestamp. No free provider serves pre-1970 daily bars, so
     // this costs nothing and keeps every downstream consumer on safe values.
-    const windowFrom = Math.max(0, Math.min(from, windowTo - this.overfetchSeconds(resolution)));
+    const windowFrom = Math.max(0, Math.min(from, windowTo - this.initialWindowSeconds(resolution)));
     const signal = this.newSignal();
 
     const request: Promise<SeriesLoad> = this.fetchHistory(
@@ -730,8 +765,13 @@ export class UDFDatafeed {
           const series: Series = {
             bars: this.mapBars(data),
             coveredFrom: windowFrom,
-            // Daily and up: the window outran any real listing, so this is all of it.
-            complete: this.isFullHistoryWindow(resolution),
+            // Never complete on arrival now. The initial window is a view, not
+            // the whole history, so whether anything older exists is a question
+            // only the provider can answer — and it answers it by returning an
+            // empty page. Declaring completeness here is what used to wall the
+            // chart at the eager window.
+            complete: false,
+            chunkSeconds: this.initialWindowSeconds(resolution),
             fetchedAt: Date.now(),
           };
           this.storeSeries(key, series);
@@ -778,33 +818,82 @@ export class UDFDatafeed {
   }
 
   /**
-   * Intraday only. Daily and up are complete after one load, but intraday windows
-   * are the provider's retention limit, so paging past the loaded range means
-   * fetching another chunk and prepending it.
+   * Loads the next page of older bars and prepends it.
+   *
+   * Every resolution reaches here now, not just intraday: the initial load is a
+   * view rather than the whole history, so daily pages too once the user
+   * scrolls past two years. Pages grow as they go, so scrolling back a long way
+   * costs a handful of requests rather than one per screenful.
    */
   private extendSeries(key: string, series: Series, apiSymbol: string, resolution: string,
                        from: number, to: number, countBack: number,
                        onHistoryCallback: (bars: any[], meta: any) => void,
                        onErrorCallback: (reason: string) => void) {
-    const chunkTo = series.coveredFrom;
-    const chunkFrom = Math.max(0, Math.min(from, chunkTo - this.overfetchSeconds(resolution)));
-    const signal = this.newSignal();
+    // One page per series at a time. Without this, a fast scroll fires a fresh
+    // request per frame per pane — eight panes stacking uncancelled round trips
+    // at ~320ms each — because nothing here was ever registered as in flight.
+    const inflight = this.pendingExtends.get(key);
+    if (inflight) {
+      inflight.then(() => {
+        if (this.destroyed) return;
+        // Re-enter through the front door: the series has grown, so this may now
+        // be answerable from memory, and if not it starts the next page itself.
+        this.getBars({ ticker: apiSymbol, name: apiSymbol }, resolution,
+          { from, to, countBack, firstDataRequest: false },
+          onHistoryCallback, onErrorCallback);
+      });
+      return;
+    }
 
-    this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
+    const chunkTo = series.coveredFrom;
+    const span = Math.max(series.chunkSeconds, chunkTo - from);
+    const floor = this.maxHistorySeconds(resolution) === Infinity
+      ? 0
+      : Math.max(0, this.snapUp(Math.floor(Date.now() / 1000)) - this.maxHistorySeconds(resolution));
+    const chunkFrom = Math.max(floor, Math.min(from, chunkTo - span));
+
+    // Already at the provider's retention edge — asking again returns the same
+    // nothing, and the library would page forever on the empty answer.
+    if (chunkFrom >= chunkTo) {
+      const capped: Series = { ...series, complete: true };
+      this.storeSeries(key, capped);
+      return this.deliverSlice(capped, from, to, countBack, onHistoryCallback);
+    }
+
+    const signal = this.newSignal();
+    const request = this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
       .then((data) => {
         this.settle(signal);
         if (this.destroyed) return;
 
-        const older = data?.s === 'ok' && Array.isArray(data.t) ? this.mapBars(data) : [];
+        // "Nothing came back" and "the request failed" are the same shape on the
+        // wire and could not be more different in meaning. Only the provider
+        // actually saying `no_data` — or returning an empty but valid page — is
+        // the start of history; anything else is a failure, and treating it as
+        // the start of history writes `complete: true` into the cache, where it
+        // walls that symbol for the rest of the session. One bad response used
+        // to be enough to make a chart look permanently short of data.
+        const ok = data?.s === 'ok' && Array.isArray(data.t);
+        if (!ok && data?.s !== 'no_data') {
+          if (series.bars.length > 0) {
+            return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
+          }
+          return onErrorCallback(data?.errmsg || 'history request failed');
+        }
+
+        const older = ok ? this.mapBars(data) : [];
+        // Guard the seam by index rather than by filtering the whole page: a
+        // provider that returns an inclusive boundary bar would duplicate it,
+        // and the library draws duplicate times badly.
+        const oldestHeld = series.bars.length ? series.bars[0].time : Infinity;
+        const cut = this.lowerBound(older, oldestHeld);
+
         const extended: Series = {
-          // Guard the seam: a provider that returns an inclusive boundary bar would
-          // otherwise duplicate it, and the library draws duplicate times badly.
-          bars: older.length > 0
-            ? older.filter((b) => b.time < (series.bars[0]?.time ?? Infinity)).concat(series.bars)
-            : series.bars,
+          bars: cut > 0 ? older.slice(0, cut).concat(series.bars) : series.bars,
           coveredFrom: chunkFrom,
-          // Nothing older came back at the retention edge — stop asking.
-          complete: older.length === 0,
+          // Nothing older came back, or we have reached the retention edge.
+          complete: older.length === 0 || chunkFrom <= floor,
+          chunkSeconds: Math.min(span * 2, this.maxHistorySeconds(resolution)),
           fetchedAt: series.fetchedAt,
         };
         this.storeSeries(key, extended);
@@ -817,7 +906,10 @@ export class UDFDatafeed {
         // the whole pan on one bad chunk.
         if (series.bars.length > 0) return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
         onErrorCallback(e?.message || 'history request failed');
-      });
+      })
+      .finally(() => { this.pendingExtends.delete(key); });
+
+    this.pendingExtends.set(key, request);
   }
 
   /**
@@ -868,9 +960,64 @@ export class UDFDatafeed {
     if (bar.time > tip) this.realtimeTip.set(key, bar.time);
     // Retained so the next live tick has something to fold into. Every path that
     // reaches the chart goes through here, so this cannot fall behind what the
-    // chart holds — which is the same reason `realtimeTip` lives here.
+    // chart holds — which is the same reason `realtimeTip` lives here. Stays
+    // synchronous: `getBars` consults both on its next call, and deferring them
+    // would let it answer from a series it already knows is behind.
     sub.lastBar = bar as LiveBar;
-    sub.listener(bar);
+
+    // No frames to wait for — a hidden tab stops firing them entirely, and a
+    // non-browser caller never had any. Deliver straight through rather than
+    // buffering something that would never be flushed.
+    if (typeof requestAnimationFrame !== 'function'
+      || (typeof document !== 'undefined' && document.hidden)) {
+      sub.listener(bar);
+      return;
+    }
+
+    const queue = this.pendingBars.get(sub.uid);
+    if (!queue) {
+      this.pendingBars.set(sub.uid, [bar]);
+    } else {
+      // Coalesce by bar time rather than keeping only the newest. The frequent
+      // case is the same forming bar being revised many times a second, which
+      // collapses to one delivery; the rare case is a catch-up poll handing
+      // over several *distinct* closed bars, and dropping those would leave
+      // gaps the chart cannot fill in.
+      const last = queue[queue.length - 1];
+      if (last && last.time === bar.time) queue[queue.length - 1] = bar;
+      else queue.push(bar);
+    }
+
+    if (!this.flushHandle) {
+      this.flushHandle = requestAnimationFrame(() => this.flushBars());
+    }
+  }
+
+  /**
+   * Hands every buffered bar to its chart, once per animation frame.
+   *
+   * Eight synced charts each taking a synchronous cross-iframe update on every
+   * tick frame is eight main-thread jolts competing with whatever the user is
+   * doing. One flush per frame delivers the same data at the rate the screen
+   * can actually show it, and satisfies the library's own instruction that
+   * datafeed callbacks be invoked asynchronously.
+   */
+  private flushBars() {
+    this.flushHandle = 0;
+    if (this.destroyed) return;
+
+    const batch = this.pendingBars;
+    this.pendingBars = new Map();
+
+    for (const [uid, bars] of batch) {
+      // Unsubscribed between buffering and flushing — its listener is gone.
+      const sub = this.subscriptions.get(uid);
+      if (!sub) continue;
+      for (const bar of bars) {
+        // One chart throwing must not stop the others being updated.
+        try { sub.listener(bar); } catch { /* ignore */ }
+      }
+    }
   }
 
   /**
@@ -1084,6 +1231,7 @@ export class UDFDatafeed {
     const apiSymbol = symbolInfo.ticker || symbolInfo.name;
 
     this.subscriptions.set(subscriberUID, {
+      uid: subscriberUID,
       symbolInfo,
       resolution,
       apiSymbol,
@@ -1121,6 +1269,7 @@ export class UDFDatafeed {
     // Delete before aborting so a late `.then` sees the identity check fail.
     this.subscriptions.delete(subscriberUID);
     sub.controller?.abort();
+    this.pendingBars.delete(subscriberUID);
     // Refcounted: the shared source only drops the symbol upstream once every
     // chart watching it has gone.
     sub.releaseLive();
@@ -1134,6 +1283,11 @@ export class UDFDatafeed {
   destroy = () => {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (this.flushHandle && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.flushHandle);
+    }
+    this.flushHandle = 0;
+    this.pendingBars.clear();
     for (const uid of Array.from(this.subscriptions.keys())) this.unsubscribeBars(uid);
     for (const release of this.prewarmLive.values()) release();
     this.prewarmLive.clear();
@@ -1147,6 +1301,7 @@ export class UDFDatafeed {
     // so a rebuilt datafeed cannot inherit a settled load from the old one.
     this.pendingSeries.clear();
     this.pendingSymbols.clear();
+    this.pendingExtends.clear();
     this.realtimeTip.clear();
     this.symbolCache.clear();
   };

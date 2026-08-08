@@ -1,12 +1,14 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped window.TradingView global */
 
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { loadChartingLibrary } from '@/lib/charting-library-loader';
 import { chartingLibraryOverrides } from '@/lib/widget-theme';
 import type { ResolvedTheme } from '@/lib/widget-theme';
 
-export type VisibleRange = { from: number; to: number };
+import type { VisibleRange } from '@/lib/chart-layouts';
+
+export type { VisibleRange };
 
 /**
  * A time window, and which pane it came from.
@@ -44,12 +46,26 @@ interface ChartPaneProps {
   showRing: boolean;
   /** Whether the grid shows more than one pane; trims chrome that does not fit. */
   isSplit: boolean;
-  onActivate: () => void;
+  /** Receives this pane's index, so the parent can pass one stable function to every pane. */
+  onActivate: (index: number) => void;
   /** Called once the pane's chart is usable, with its `IChartWidgetApi`. */
   onReady: (index: number, chart: any) => void;
   /** Fired when the user zooms or pans this pane. */
   onRangeChange: (event: RangeEvent) => void;
   onRemoved: (index: number) => void;
+  /**
+   * Asked before this pane reads or reports its range.
+   *
+   * Returns false while the grid is applying a synced range, because the
+   * announcement a pane makes about a range it was just given tells the parent
+   * nothing it did not already know. Checked *before* `getVisibleRange()` —
+   * that is a cross-iframe read, and paying for it and then discarding the
+   * result is the whole cost this removes.
+   *
+   * A getter rather than a boolean prop so the parent can flip it inside an
+   * animation frame without re-rendering eight panes to deliver the news.
+   */
+  shouldReportRange: (index: number) => boolean;
 }
 
 /**
@@ -64,7 +80,7 @@ interface ChartPaneProps {
  * panes, and a crosshair that cannot be driven across panes (`setCrossHairXY`
  * does not exist here either).
  */
-export default function ChartPane({
+function ChartPane({
   index,
   symbol,
   interval,
@@ -78,6 +94,7 @@ export default function ChartPane({
   onReady,
   onRangeChange,
   onRemoved,
+  shouldReportRange,
 }: ChartPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetRef = useRef<any>(null);
@@ -87,8 +104,8 @@ export default function ChartPane({
   // Latest callbacks, so the widget effect below never lists them as
   // dependencies — a new function identity from the parent must not tear down
   // and rebuild a live chart.
-  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved });
-  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved };
+  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange });
+  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange };
 
   // Build once per theme. Everything else is applied live by the effects below;
   // `theme` alone is baked in at construction and cannot be changed after.
@@ -183,6 +200,11 @@ export default function ChartPane({
 
             try {
               chart.onVisibleRangeChanged().subscribe(null, () => {
+                // Before the read, not after: this fires once for every pane on
+                // every synced write, and `getVisibleRange` crosses an iframe
+                // boundary. Checking first is the difference between eight
+                // cheap no-ops per frame and eight expensive ones.
+                if (!cbRef.current.shouldReportRange(index)) return;
                 try {
                   const range = chart.getVisibleRange();
                   if (range) cbRef.current.onRangeChange({ index, range });
@@ -239,7 +261,7 @@ export default function ChartPane({
     <div
       // Pointer-down rather than click: the chart iframe swallows clicks, so a
       // click handler here would never see the user selecting a pane.
-      onPointerDownCapture={onActivate}
+      onPointerDownCapture={() => onActivate(index)}
       className={`relative h-full w-full overflow-hidden rounded-lg bg-surface-1 ${
         isSplit ? 'ring-1 ring-hairline' : ''
       }`}
@@ -267,3 +289,12 @@ export default function ChartPane({
     </div>
   );
 }
+
+/**
+ * Memoised because the grid re-renders on things a chart does not care about —
+ * the selection outline going up and down, the active pane changing — and
+ * reconciling eight live widgets for a border is wasted work. Every prop is
+ * either a primitive or a stable callback, so the default shallow compare is
+ * enough.
+ */
+export default memo(ChartPane);

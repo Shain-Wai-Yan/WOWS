@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped charting-library API */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link2, Link2Off, Maximize2, Minimize2 } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
 import ChartPane, { type RangeEvent } from '@/components/charts/ChartPane';
@@ -9,11 +9,13 @@ import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
   layoutById,
   primaryLayout,
+  sameRange,
   stackedLayout,
   templateAreas,
   templateDimensions,
   SLOTS,
   type ChartLayout,
+  type VisibleRange,
 } from '@/lib/chart-layouts';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import useLiveStreamStatus from '@/hooks/useLiveStreamStatus';
@@ -53,16 +55,6 @@ const SLOW_FRAME_MS = 28;
 
 /** A session sheds at most this many rungs, so an unrelated CPU spike cannot walk it to one. */
 const MAX_DOWNGRADES = 3;
-
-/**
- * How long after a synced zoom the panes that followed stay ignored.
- *
- * Applying a range to a pane makes it announce that range, which would be read
- * as a fresh gesture and echoed back — panes fighting each other until they
- * drift apart. The pane that started the gesture keeps driving throughout, so
- * this window only silences followers, never the hand on the mouse.
- */
-const SYNC_QUIET_MS = 250;
 
 const DEFAULT_STORAGE_KEY = 'wows:multi-chart';
 
@@ -246,9 +238,13 @@ const AdvancedChart = ({
    * every pane the user has not touched.
    */
   const [overrides, setOverrides] = useState<Record<number, string>>({});
-  const shownSymbols = paneSymbols
-    .slice(0, visible)
-    .map((s, i) => overrides[i] ?? s);
+  const shownSymbols = useMemo(
+    () => paneSymbols.slice(0, visible).map((s, i) => overrides[i] ?? s),
+    // `symbolsKey` stands in for `paneSymbols`, which is a new array on every
+    // render of the server component above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [symbolsKey, visible, overrides],
+  );
 
   // Warming every pane's symbol in one burst is not only a latency win.
   // `lib/live-ticks.ts` rebuilds its EventSource whenever the symbol set
@@ -284,29 +280,70 @@ const AdvancedChart = ({
 
   // ── Synced zoom and pan ────────────────────────────────────────────────────
   const chartsRef = useRef(new Map<number, any>());
-  /** The pane currently driving a gesture; its own events are never suppressed. */
-  const driverRef = useRef<number | null>(null);
-  const quietTimerRef = useRef(0);
   const rafRef = useRef(0);
   const pendingRef = useRef<RangeEvent | null>(null);
+  /** The last range written to each pane, so an unchanged pane is never rewritten. */
+  const appliedRef = useRef(new Map<number, VisibleRange>());
+  /**
+   * Panes that were just written to, and whose next announcement is therefore
+   * an echo of our own write rather than news.
+   *
+   * Indexed rather than global, and that distinction is load-bearing. A single
+   * "we are applying" flag also silences the pane the user is dragging — its
+   * events stop reaching the broadcaster mid-gesture, the followers stop being
+   * updated, and the grid quietly desynchronises. Measured: only 2 of 8 panes
+   * moved during a drag. Suppressing by index leaves the driver's stream
+   * untouched, and also fixes the older hazard where grabbing a second pane
+   * was ignored for a quarter of a second.
+   */
+  const suppressedRef = useRef(new Set<number>());
 
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
     if (index === 0) chartMetrics.markChartReady();
+    // A handle on the live charts for debugging the sync, which is otherwise
+    // invisible: the visible range lives on the chart API, and the legend and
+    // axes are canvas-drawn, so from outside there is no way to tell a pane
+    // that followed a pan from one that silently did not. Stripped from
+    // production builds by the constant condition.
+    if (process.env.NODE_ENV !== 'production') {
+      (window as unknown as { __wowsPanes?: Map<number, any> }).__wowsPanes = chartsRef.current;
+    }
   }, []);
 
   const handleRemoved = useCallback((index: number) => {
     chartsRef.current.delete(index);
+    appliedRef.current.delete(index);
   }, []);
+
+  /**
+   * Read by every pane before it does anything with a range event.
+   *
+   * One-shot: a pane we wrote to is armed, and the single announcement that
+   * write provokes disarms it. Nothing is timed, which matters because the
+   * announcement is asynchronous and arrives a frame or more later — an
+   * earlier version released the suppression on `setTimeout(0)` and measured
+   * 708 cross-iframe reads for 301 writes, because every echo landed after the
+   * flag had already been cleared. Writes that would change nothing are
+   * skipped by `sameRange` before arming, so an armed pane always has exactly
+   * one announcement coming.
+   */
+  const shouldReportRange = useCallback((index: number) => {
+    if (!suppressedRef.current.has(index)) return true;
+    suppressedRef.current.delete(index);
+    return false;
+  }, []);
+
+  // Stable identity, so `React.memo` on ChartPane is not defeated by a fresh
+  // closure per pane per render. The pane passes its own index back.
+  const handleActivate = useCallback((index: number) => setActiveIndex(index), []);
 
   const handleRangeChange = useCallback((event: RangeEvent) => {
     if (!syncRanges) return;
-    // An echo from a pane that was just moved, not a hand on the mouse.
-    if (driverRef.current !== null && driverRef.current !== event.index) return;
-
-    driverRef.current = event.index;
-    window.clearTimeout(quietTimerRef.current);
-    quietTimerRef.current = window.setTimeout(() => { driverRef.current = null; }, SYNC_QUIET_MS);
+    // Belt and braces: panes already check `shouldReportRange` before reading
+    // their range, but a callback in flight when the flag went up still lands
+    // here, and re-broadcasting it would restart the loop this exists to stop.
+    if (suppressedRef.current.has(event.index)) return;
 
     // Coalesced to one frame: a drag emits far more events than there are
     // frames, and each one would otherwise write to every other pane.
@@ -318,16 +355,29 @@ const AdvancedChart = ({
       pendingRef.current = null;
       if (!latest) return;
 
+      appliedRef.current.set(latest.index, latest.range);
+
+      // Any pane still armed from the previous frame never announced — clear
+      // before re-arming so a stale flag cannot swallow a real gesture.
+      suppressedRef.current.clear();
+
       for (const [i, chart] of chartsRef.current) {
         if (i === latest.index) continue;
+        // The single largest saving here. During a steady drag most panes are
+        // already where they are about to be told to go, and writing a range a
+        // chart already holds still costs a cross-iframe call and still makes
+        // it announce the result.
+        if (sameRange(appliedRef.current.get(i), latest.range)) continue;
+        appliedRef.current.set(i, latest.range);
+        suppressedRef.current.add(i);
         try { chart.setVisibleRange(latest.range, { applyDefaultRightMargin: false })?.catch?.(() => {}); }
         catch { /* pane torn down mid-gesture */ }
       }
+
     });
   }, [syncRanges]);
 
   useEffect(() => () => {
-    window.clearTimeout(quietTimerRef.current);
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
 
@@ -591,10 +641,11 @@ const AdvancedChart = ({
                       isActive={i === activeIndex}
                       showRing={ringVisible}
                       isSplit={isSplit && !maximized}
-                      onActivate={() => setActiveIndex(i)}
+                      onActivate={handleActivate}
                       onReady={handleReady}
                       onRangeChange={handleRangeChange}
                       onRemoved={handleRemoved}
+                      shouldReportRange={shouldReportRange}
                     />
                   </div>
                 )

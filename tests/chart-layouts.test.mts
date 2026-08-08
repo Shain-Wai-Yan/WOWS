@@ -17,6 +17,7 @@ import {
   layoutById,
   layoutsForCount,
   primaryLayout,
+  sameRange,
   stackedLayout,
   templateAreas,
   templateDimensions,
@@ -134,6 +135,36 @@ describe('stackedLayout', () => {
 
   test('produces valid grid-template-areas', () => {
     assert.equal(templateAreas(stackedLayout(3)), '"a" "b" "c"');
+  });
+});
+
+describe('sameRange', () => {
+  test('identical ranges match', () => {
+    assert.equal(sameRange({ from: 100, to: 200 }, { from: 100, to: 200 }), true);
+  });
+
+  test('tolerates sub-second rounding', () => {
+    // The guard exists because a chart rounds the range it is given to its own
+    // bar grid and reports the rounded value back. An exact test would never
+    // match, every pane would be rewritten every frame, and the guard would do
+    // nothing at all.
+    assert.equal(sameRange({ from: 100, to: 200 }, { from: 100.2, to: 199.8 }), true);
+  });
+
+  test('a real move does not match', () => {
+    assert.equal(sameRange({ from: 100, to: 200 }, { from: 101, to: 201 }), false);
+    assert.equal(sameRange({ from: 100, to: 200 }, { from: 100, to: 260 }), false);
+  });
+
+  test('an unknown range never matches, so a pane is written at least once', () => {
+    assert.equal(sameRange(undefined, { from: 1, to: 2 }), false);
+    assert.equal(sameRange({ from: 1, to: 2 }, undefined), false);
+    assert.equal(sameRange(undefined, undefined), false);
+  });
+
+  test('either end moving is enough to count as a change', () => {
+    assert.equal(sameRange({ from: 0, to: 100 }, { from: 0, to: 105 }), false);
+    assert.equal(sameRange({ from: 0, to: 100 }, { from: -5, to: 100 }), false);
   });
 });
 

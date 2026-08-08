@@ -462,3 +462,97 @@ describe('datafeed live ticks — when the stream is unavailable', () => {
     df.destroy();
   });
 });
+
+/**
+ * Delivery to the chart is batched to one animation frame.
+ *
+ * Eight synced charts each taking a synchronous cross-iframe update on every
+ * tick frame is eight main-thread jolts competing with whatever the user is
+ * doing. These tests pin the batching *and* the two things it must not break:
+ * distinct closed bars must all survive, and an environment with no frames must
+ * still deliver.
+ *
+ * Node has no `requestAnimationFrame`, so without this stub the datafeed takes
+ * its synchronous fallback and the batching path is never exercised at all.
+ */
+describe('realtime delivery is coalesced per frame', () => {
+  let frames: (() => void)[] = [];
+
+  const installRaf = () => {
+    frames = [];
+    (globalThis as Record<string, unknown>).requestAnimationFrame =
+      (cb: () => void) => { frames.push(cb); return frames.length; };
+    (globalThis as Record<string, unknown>).cancelAnimationFrame = () => {};
+  };
+  const removeRaf = () => {
+    delete (globalThis as Record<string, unknown>).requestAnimationFrame;
+    delete (globalThis as Record<string, unknown>).cancelAnimationFrame;
+  };
+  /** Runs whatever the datafeed scheduled, as the browser would on the next frame. */
+  const nextFrame = () => { const due = frames.splice(0); for (const cb of due) cb(); };
+
+  test('several ticks on the same bar reach the chart once', async () => {
+    const { df, emitted } = await seeded();
+    installRaf();
+    try {
+      const before = emitted.length;
+      live().emit('ticks', [{ symbol: 'AAPL', price: 103, timeMs: 10_000 }]);
+      live().emit('ticks', [{ symbol: 'AAPL', price: 104, timeMs: 20_000 }]);
+      live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
+
+      assert.equal(emitted.length, before, 'nothing may reach the chart before the frame');
+      nextFrame();
+      assert.equal(emitted.length, before + 1, 'three revisions of one bar are one delivery');
+      assert.equal(emitted[emitted.length - 1].close, 107, 'and it carries the newest price');
+    } finally { removeRaf(); df.destroy(); }
+  });
+
+  test('distinct bars are all delivered, in order', async () => {
+    const { df, emitted } = await seeded();
+    installRaf();
+    try {
+      const before = emitted.length;
+      // Each tick opens a later bar, so these are three different bars — the
+      // catch-up case. Coalescing by "keep only the newest" would lose two of
+      // them and leave gaps the chart cannot fill in.
+      live().emit('ticks', [{ symbol: 'AAPL', price: 110, timeMs: MIN_MS + 5_000 }]);
+      live().emit('ticks', [{ symbol: 'AAPL', price: 111, timeMs: 2 * MIN_MS + 5_000 }]);
+      live().emit('ticks', [{ symbol: 'AAPL', price: 112, timeMs: 3 * MIN_MS + 5_000 }]);
+
+      nextFrame();
+      const delivered = emitted.slice(before);
+      assert.equal(delivered.length, 3, 'no bar may be dropped');
+      const times = delivered.map((b) => b.time);
+      assert.deepEqual([...times].sort((a, b) => a - b), times, 'and they must stay ascending');
+    } finally { removeRaf(); df.destroy(); }
+  });
+
+  test('with no frames available, delivery stays synchronous', async () => {
+    // The fallback every other test in this file relies on without saying so.
+    // Buffering where nothing will ever flush would strand the bar: node has no
+    // `requestAnimationFrame`, and neither does a backgrounded tab.
+    const { df, emitted } = await seeded();
+    assert.equal(
+      typeof (globalThis as Record<string, unknown>).requestAnimationFrame,
+      'undefined',
+      'sanity: this test is only meaningful without rAF',
+    );
+
+    const before = emitted.length;
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
+    assert.equal(emitted.length, before + 1, 'the bar must reach the chart immediately');
+    df.destroy();
+  });
+
+  test('unsubscribing before the frame drops the buffered bar', async () => {
+    const { df, emitted } = await seeded();
+    installRaf();
+    try {
+      const before = emitted.length;
+      live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
+      df.unsubscribeBars('uid-1');
+      nextFrame();
+      assert.equal(emitted.length, before, 'a gone listener must not be called');
+    } finally { removeRaf(); df.destroy(); }
+  });
+});

@@ -84,6 +84,8 @@ type SeriesLoad =
   | { kind: 'aborted' };
 
 interface Subscription {
+  /** This subscription's own id, so `emit` can address its frame buffer. */
+  uid: string;
   symbolInfo: any;
   resolution: string;
   apiSymbol: string;
@@ -140,6 +142,9 @@ export class UDFDatafeed {
   private realtimeTip: Map<string, number> = new Map();
 
   private destroyed = false;
+  /** Realtime bars waiting for the next animation frame, keyed by subscription. */
+  private pendingBars: Map<string, any[]> = new Map();
+  private flushHandle = 0;
   /**
    * Releases the connections opened by `prefetch`'s live-stream warm-up, keyed
    * by the symbol each one warmed.
@@ -653,6 +658,11 @@ export class UDFDatafeed {
     if (countBack > 0 && slice.length < countBack) {
       slice = series.bars.slice(Math.max(0, end - countBack), end);
     }
+    // `slice` is shallow, so these are the very objects held in the cache, and
+    // TradingView's docs are explicit that the library may modify the bars it
+    // is handed. Copy the delivered window — a screenful, not the whole series
+    // — so a mutation cannot corrupt what every later pan reads back.
+    slice = slice.map((b: any) => ({ ...b }));
 
     chartMetrics.markFirstBars();
 
@@ -868,9 +878,64 @@ export class UDFDatafeed {
     if (bar.time > tip) this.realtimeTip.set(key, bar.time);
     // Retained so the next live tick has something to fold into. Every path that
     // reaches the chart goes through here, so this cannot fall behind what the
-    // chart holds — which is the same reason `realtimeTip` lives here.
+    // chart holds — which is the same reason `realtimeTip` lives here. Stays
+    // synchronous: `getBars` consults both on its next call, and deferring them
+    // would let it answer from a series it already knows is behind.
     sub.lastBar = bar as LiveBar;
-    sub.listener(bar);
+
+    // No frames to wait for — a hidden tab stops firing them entirely, and a
+    // non-browser caller never had any. Deliver straight through rather than
+    // buffering something that would never be flushed.
+    if (typeof requestAnimationFrame !== 'function'
+      || (typeof document !== 'undefined' && document.hidden)) {
+      sub.listener(bar);
+      return;
+    }
+
+    const queue = this.pendingBars.get(sub.uid);
+    if (!queue) {
+      this.pendingBars.set(sub.uid, [bar]);
+    } else {
+      // Coalesce by bar time rather than keeping only the newest. The frequent
+      // case is the same forming bar being revised many times a second, which
+      // collapses to one delivery; the rare case is a catch-up poll handing
+      // over several *distinct* closed bars, and dropping those would leave
+      // gaps the chart cannot fill in.
+      const last = queue[queue.length - 1];
+      if (last && last.time === bar.time) queue[queue.length - 1] = bar;
+      else queue.push(bar);
+    }
+
+    if (!this.flushHandle) {
+      this.flushHandle = requestAnimationFrame(() => this.flushBars());
+    }
+  }
+
+  /**
+   * Hands every buffered bar to its chart, once per animation frame.
+   *
+   * Eight synced charts each taking a synchronous cross-iframe update on every
+   * tick frame is eight main-thread jolts competing with whatever the user is
+   * doing. One flush per frame delivers the same data at the rate the screen
+   * can actually show it, and satisfies the library's own instruction that
+   * datafeed callbacks be invoked asynchronously.
+   */
+  private flushBars() {
+    this.flushHandle = 0;
+    if (this.destroyed) return;
+
+    const batch = this.pendingBars;
+    this.pendingBars = new Map();
+
+    for (const [uid, bars] of batch) {
+      // Unsubscribed between buffering and flushing — its listener is gone.
+      const sub = this.subscriptions.get(uid);
+      if (!sub) continue;
+      for (const bar of bars) {
+        // One chart throwing must not stop the others being updated.
+        try { sub.listener(bar); } catch { /* ignore */ }
+      }
+    }
   }
 
   /**
@@ -1084,6 +1149,7 @@ export class UDFDatafeed {
     const apiSymbol = symbolInfo.ticker || symbolInfo.name;
 
     this.subscriptions.set(subscriberUID, {
+      uid: subscriberUID,
       symbolInfo,
       resolution,
       apiSymbol,
@@ -1121,6 +1187,7 @@ export class UDFDatafeed {
     // Delete before aborting so a late `.then` sees the identity check fail.
     this.subscriptions.delete(subscriberUID);
     sub.controller?.abort();
+    this.pendingBars.delete(subscriberUID);
     // Refcounted: the shared source only drops the symbol upstream once every
     // chart watching it has gone.
     sub.releaseLive();
@@ -1134,6 +1201,11 @@ export class UDFDatafeed {
   destroy = () => {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (this.flushHandle && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.flushHandle);
+    }
+    this.flushHandle = 0;
+    this.pendingBars.clear();
     for (const uid of Array.from(this.subscriptions.keys())) this.unsubscribeBars(uid);
     for (const release of this.prewarmLive.values()) release();
     this.prewarmLive.clear();

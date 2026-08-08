@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
 import TradingViewWidget from "@/components/TradingViewWidget";
+import AdvancedChart from "@/components/AdvancedChart";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import SymbolLogo from "@/components/SymbolLogo";
 import CompareForm from "@/components/compare/CompareForm";
@@ -119,45 +120,24 @@ export default async function CompareView({
       </div>
 
       {/* ── One chart per symbol ──
-          Side by side from lg up, stacked on a phone where two charts across
-          would each be too narrow to read a candle in. */}
-      <div className={`mb-6 grid gap-4 sm:gap-5 ${CHART_GRID[symbols.length] ?? "grid-cols-1 md:grid-cols-2"}`}>
-        {symbols.map((symbol) => (
-          <Panel key={symbol} className="widget-frame">
-            <PanelHeader
-              title={
-                <span className="flex items-center gap-2">
-                  <SymbolLogo symbol={symbol} size="sm" />
-                  {symbol}
-                </span>
-              }
-              subtitle="12-month price"
-            />
-            <PanelBody height={symbols.length > 2 ? "sm" : "md"}>
-              <TradingViewWidget
-                scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-symbol-overview.js"
-                config={{
-                  symbols: [[symbol, `${symbol}|12M`]],
-                  chartOnly: true,
-                  width: "100%",
-                  height: "100%",
-                  locale: "en",
-                  colorTheme: "dark",
-                  isTransparent: true,
-                  autosize: true,
-                  showVolume: false,
-                  showMA: false,
-                  fontSize: "10",
-                  lineWidth: 2,
-                  chartType: "area",
-                }}
-                className="h-full w-full"
-                hideAttribution
-                fallbackLabel={`${symbol} price chart`}
-              />
-            </PanelBody>
-          </Panel>
-        ))}
+          The licensed charting library rather than the view-only
+          `symbol-overview` embeds this used to render: every pane is a real
+          chart with indicators, drawing tools and a shared interval, and zoom
+          or pan on any one of them moves the rest — which is the whole point of
+          putting symbols side by side. It is also same-origin, so it keeps
+          working on the filtered networks where the embeds render an empty box.
+
+          `narrowBehaviour="stack"` because here the comparison *is* the page:
+          on a phone the charts go one per row rather than collapsing to the
+          first symbol, which is what the dashboard does. */}
+      <div className="mb-6">
+        <AdvancedChart
+          symbols={symbols}
+          defaultPanes={symbols.length}
+          storageKey="wows:compare-charts"
+          title="Comparison"
+          narrowBehaviour="stack"
+        />
       </div>
 
       {/* ── Overlaid comparison ── */}

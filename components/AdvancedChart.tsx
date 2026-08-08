@@ -9,6 +9,7 @@ import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
   layoutById,
   primaryLayout,
+  stackedLayout,
   templateAreas,
   templateDimensions,
   SLOTS,
@@ -63,7 +64,7 @@ const MAX_DOWNGRADES = 3;
  */
 const SYNC_QUIET_MS = 250;
 
-const STORAGE_KEY = 'wows:multi-chart';
+const DEFAULT_STORAGE_KEY = 'wows:multi-chart';
 
 /**
  * The visitor's own layout choice.
@@ -71,10 +72,10 @@ const STORAGE_KEY = 'wows:multi-chart';
  * Tolerates the pane count this key used to hold, so an existing preference
  * becomes that count's default arrangement rather than being discarded.
  */
-function readStoredLayout(): ChartLayout | null {
+function readStoredLayout(key: string): ChartLayout | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const byId = layoutById(raw);
     if (byId) return byId;
@@ -87,8 +88,8 @@ function readStoredLayout(): ChartLayout | null {
   }
 }
 
-function writeStoredLayout(id: string): void {
-  try { window.localStorage.setItem(STORAGE_KEY, id); } catch { /* see readStoredLayout */ }
+function writeStoredLayout(key: string, id: string): void {
+  try { window.localStorage.setItem(key, id); } catch { /* see readStoredLayout */ }
 }
 
 /** The next rung below `n`, or `n` when it is already at the bottom. */
@@ -106,9 +107,38 @@ interface AdvancedChartProps {
    * symbols means three panes, never three charts and five duplicates.
    */
   symbols?: string[];
+  /**
+   * Panes to open before the visitor chooses. The dashboard leaves this at four
+   * because its symbol list is a feed it happens to be showing; the compare
+   * page passes its symbol count, because there every symbol was asked for by
+   * name and showing three of four would be dropping one.
+   */
+  defaultPanes?: number;
+  /**
+   * Where the layout choice is remembered. Separate keys keep pages from
+   * overwriting each other — a two-pane choice on the dashboard should not
+   * silently hide half of a four-symbol comparison.
+   */
+  storageKey?: string;
+  /** Header label. */
+  title?: string;
+  /**
+   * What a viewport too narrow to place panes side by side should do.
+   *
+   * `collapse` shows the first chart only, which suits a dashboard where the
+   * grid is a convenience. `stack` keeps every chart at full width, one per
+   * row, which is the only honest option where the comparison is the page.
+   */
+  narrowBehaviour?: 'collapse' | 'stack';
 }
 
-const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
+const AdvancedChart = ({
+  symbols,
+  defaultPanes = DEFAULT_PANES,
+  storageKey = DEFAULT_STORAGE_KEY,
+  title = 'Advanced Chart',
+  narrowBehaviour = 'collapse',
+}: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
 
@@ -151,6 +181,25 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
   const maxPanes = Math.min(ceiling ?? 1, paneSymbols.length, 8);
   const canSplit = desktop === true && maxPanes > 1;
 
+  /**
+   * How `count` panes should be arranged *here*, given the viewport.
+   *
+   * Every path that sets a layout goes through this, and that is the point.
+   * The automatic downgrade used to call `primaryLayout` directly, which always
+   * returns a side-by-side arrangement — so a phone that had correctly stacked
+   * three charts silently ended up with two of them across a 390px screen the
+   * moment the frame probe fired. A pane count and an arrangement are different
+   * decisions, and only one of them is the probe's to make.
+   */
+  const arrange = useCallback(
+    (count: number): ChartLayout => (
+      desktop === false && narrowBehaviour === 'stack'
+        ? stackedLayout(count)
+        : primaryLayout(count)
+    ),
+    [desktop, narrowBehaviour],
+  );
+
   // Resolves the layout, and re-resolves it whenever the viewport class or the
   // device ceiling changes.
   //
@@ -161,15 +210,20 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
   useEffect(() => {
     if (desktop === null || ceiling === null) return;
 
-    // Below desktop width the grid collapses, and the choice is deliberately
-    // not persisted: this is the viewport talking, not the visitor. Widening
-    // the window again restores whatever they actually picked.
-    if (!desktop) { setLayout(primaryLayout(1)); return; }
+    // Below desktop width the panes cannot sit beside each other, and the
+    // choice is deliberately not persisted: this is the viewport talking, not
+    // the visitor. Widening the window restores whatever they actually picked.
+    if (!desktop) {
+      setLayout(narrowBehaviour === 'stack'
+        ? arrange(Math.min(defaultPanes, maxPanes))
+        : primaryLayout(1));
+      return;
+    }
 
-    const stored = readStoredLayout();
-    const wanted = stored ?? primaryLayout(DEFAULT_PANES);
-    setLayout(wanted.count <= maxPanes ? wanted : primaryLayout(maxPanes));
-  }, [desktop, ceiling, maxPanes]);
+    const stored = readStoredLayout(storageKey);
+    const wanted = stored ?? arrange(Math.min(defaultPanes, maxPanes));
+    setLayout(wanted.count <= maxPanes ? wanted : arrange(maxPanes));
+  }, [desktop, ceiling, maxPanes, defaultPanes, storageKey, narrowBehaviour, arrange]);
 
   const visible = layout?.count ?? 1;
   const isSplit = visible > 1;
@@ -293,10 +347,10 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
         // never be read as slow.
         if (cancelled || !r || r.medianFrameMs <= SLOW_FRAME_MS) return;
         downgradesRef.current += 1;
-        // The default arrangement for the smaller count, not a nearest-shape
-        // match: the visitor did not ask for this change, so it should land on
-        // the shape they would have been given at that size anyway.
-        setLayout((prev) => (prev === null ? prev : primaryLayout(stepDown(prev.count))));
+        // The arrangement this viewport would have been given at the smaller
+        // count, not a nearest-shape match: the visitor did not ask for this
+        // change, so it should land where they would have started anyway.
+        setLayout((prev) => (prev === null ? prev : arrange(stepDown(prev.count))));
       });
     }, SETTLE_MS);
 
@@ -305,7 +359,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
       window.clearTimeout(settle);
       probe?.cancel();
     };
-  }, [layout, datafeed]);
+  }, [layout, datafeed, arrange]);
 
   // ── Fullscreen for the whole grid ──────────────────────────────────────────
   // The browser's own fullscreen on the grid container, not the library's
@@ -327,7 +381,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
     setMaximized(false);
     setActiveIndex((i) => Math.min(i, next.count - 1));
     setLayout(next);
-    writeStoredLayout(next.id);
+    writeStoredLayout(storageKey, next.id);
   };
 
   const activeSymbol = shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0];
@@ -401,7 +455,7 @@ const AdvancedChart = ({ symbols }: AdvancedChartProps) => {
             </div>
             <div className="h-4 w-px bg-tint-strong" />
             <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">
-              Advanced Chart
+              {title}
               <span className="ml-2 font-mono text-accent-ink">{activeSymbol}</span>
             </h2>
           </div>

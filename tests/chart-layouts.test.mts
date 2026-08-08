@@ -17,6 +17,7 @@ import {
   layoutById,
   layoutsForCount,
   primaryLayout,
+  stackedLayout,
   templateAreas,
   templateDimensions,
 } from '../lib/chart-layouts.ts';
@@ -99,6 +100,40 @@ describe('lookup helpers', () => {
   test('layoutById round-trips, and misses return undefined', () => {
     assert.equal(layoutById('4-grid')?.id, '4-grid');
     assert.equal(layoutById('nope'), undefined);
+  });
+});
+
+describe('stackedLayout', () => {
+  test('is always exactly one column', () => {
+    // The reason it exists: a fixed-column arrangement on a phone puts four
+    // charts across 390px. Stacked keeps each at full width.
+    for (let n = 1; n <= 8; n++) {
+      assert.equal(templateDimensions(stackedLayout(n)).columns, 1, `${n} panes`);
+      assert.equal(templateDimensions(stackedLayout(n)).rows, n);
+    }
+  });
+
+  test('keeps every pane, in order', () => {
+    assert.deepEqual(stackedLayout(4).areas, ['a', 'b', 'c', 'd']);
+    assert.equal(stackedLayout(4).count, 4);
+  });
+
+  test('clamps out-of-range counts like primaryLayout', () => {
+    assert.equal(stackedLayout(0).count, 1);
+    assert.equal(stackedLayout(99).count, 8);
+  });
+
+  test('satisfies the same slot invariants as the registry', () => {
+    for (let n = 1; n <= 8; n++) {
+      const l = stackedLayout(n);
+      const used = new Set(l.areas.join(' ').trim().split(/\s+/));
+      assert.equal(used.size, l.count);
+      assert.deepEqual([...used].sort(), SLOTS.slice(0, l.count).slice().sort());
+    }
+  });
+
+  test('produces valid grid-template-areas', () => {
+    assert.equal(templateAreas(stackedLayout(3)), '"a" "b" "c"');
   });
 });
 

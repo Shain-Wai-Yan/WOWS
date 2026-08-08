@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Image from "next/image";
+import Logo from "@/components/Logo";
 import NavItems from "@/components/NavItems";
 import UserDropdown from "@/components/UserDropdown";
 import SearchCommand from "@/components/SearchCommand";
@@ -28,14 +28,7 @@ const Header = async ({ user }: { user: User | null }) => {
                         className="flex shrink-0 items-center gap-2 rounded-lg"
                         aria-label="WOWS home"
                     >
-                        <Image
-                            src="/assets/icons/wolf-logo.png"
-                            alt=""
-                            width={40}
-                            height={40}
-                            priority
-                            className="h-8 w-8 sm:h-10 sm:w-10"
-                        />
+                        <Logo priority className="h-6 sm:h-7" />
                         <span className="text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
                             WOWS
                         </span>

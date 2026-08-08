@@ -33,7 +33,15 @@ function readMatcher(): string {
 /** True when the gate runs for this path — i.e. Next's matcher matches it. */
 const isGated = (pattern: string, path: string) => new RegExp(`^${pattern}$`).test(path);
 
-const publicEntries = readdirSync(join(root, 'public'), { withFileTypes: true });
+/**
+ * Dotfiles are skipped because they are not deployed assets. macOS writes a
+ * `.DS_Store` into any folder Finder opens — dropping an image into
+ * `public/assets/` is enough — and it is gitignored, so it never reaches a
+ * build. Counting it as a served asset failed this suite on the developer's
+ * machine only, for a file the route gate will never be asked about.
+ */
+const publicEntries = readdirSync(join(root, 'public'), { withFileTypes: true })
+  .filter((e) => !e.name.startsWith('.'));
 
 /**
  * Next's root-level file conventions and the URLs they answer on.

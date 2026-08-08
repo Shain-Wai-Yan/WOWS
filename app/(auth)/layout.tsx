@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import Logo from "@/components/Logo";
 import { getAuth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -29,14 +30,7 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
             <section className="z-20 flex w-full flex-col items-center justify-center bg-gray-900 px-5 py-8 pb-safe-4 sm:px-6 sm:py-12 lg:w-1/2 lg:px-16">
                 <div className="w-full max-w-md">
                     <Link href="/" className="mb-8 flex items-center gap-3 sm:mb-10 lg:mb-12">
-                        <Image
-                            src="/assets/icons/wolf-logo.png"
-                            alt=""
-                            width={40}
-                            height={40}
-                            priority
-                            className="h-9 w-9 sm:h-10 sm:w-10"
-                        />
+                        <Logo priority className="h-7 sm:h-8" />
                         <span className="text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">WOWS</span>
                     </Link>
 

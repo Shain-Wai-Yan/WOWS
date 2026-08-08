@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import Logo from "@/components/Logo";
 import { AlertTriangle } from "lucide-react";
 
 /**
@@ -116,13 +117,7 @@ const SiteFooter = () => (
                     className="inline-flex items-center gap-2.5"
                     aria-label="WOWS home"
                 >
-                    <Image
-                        src="/assets/icons/wolf-logo.png"
-                        alt=""
-                        width={40}
-                        height={40}
-                        className="h-8 w-8 sm:h-9 sm:w-9"
-                    />
+                    <Logo className="h-6 sm:h-7" />
                     <span className="text-xl font-bold tracking-tight text-gray-100 sm:text-2xl">
                         WOWS
                     </span>

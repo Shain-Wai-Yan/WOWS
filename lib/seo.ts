@@ -69,8 +69,16 @@ export const ORGANIZATION = {
   wowsName: 'WOWS',
 } as const;
 
-/** Square brand mark. */
-export const LOGO_IMAGE = `${SITE_URL}/assets/icons/logo.svg`;
+/**
+ * The brand mark for the `Organization` node.
+ *
+ * The dark-on-transparent variant deliberately: Google renders a publisher
+ * logo on its own light surface, so the white-on-transparent one would come
+ * back as an invisible rectangle. Transparent rather than the supplied
+ * white-boxed original so it also sits correctly anywhere else that consumes
+ * this constant.
+ */
+export const LOGO_IMAGE = `${SITE_URL}/assets/icons/wows-mark-light.png`;
 
 /** Data providers, surfaced on /data-sources and in the SoftwareApplication node. */
 export const DATA_PROVIDERS = [

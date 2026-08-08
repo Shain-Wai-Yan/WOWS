@@ -5,7 +5,7 @@ import { Menu } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import NavItems from "./NavItems";
 import Link from "next/link";
-import Image from "next/image";
+import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
 
 export function MobileNav({ initialStocks }: { initialStocks: StockWithWatchlistStatus[] }) {
@@ -36,7 +36,7 @@ export function MobileNav({ initialStocks }: { initialStocks: StockWithWatchlist
           onClick={() => setOpen(false)}
           className="mx-4 mb-2 mt-5 flex items-center gap-2.5"
         >
-          <Image src="/assets/icons/wolf-logo.png" alt="" width={36} height={36} className="h-9 w-9" />
+          <Logo className="h-6" />
           <span className="text-xl font-bold tracking-tight text-gray-100">WOWS</span>
         </Link>
 

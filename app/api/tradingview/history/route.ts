@@ -1,6 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from external market-data APIs */
 import { NextResponse } from 'next/server';
 import { chunkSpans, isOneMinute, MAX_PARALLEL_CHUNKS } from '@/lib/history-chunks';
+import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
+import { WARM_RESOLUTION } from '@/lib/warm-cache/refresh';
+import { readSeries } from '@/lib/warm-cache/store';
+import { isWarmUsable, sliceWindow } from '@/lib/warm-cache/window';
+import {
+  fetchFromYahoo,
+  isCircuitOpen,
+  mapResolution,
+  normalizeBars,
+  recordProviderFailure,
+  recordProviderSuccess,
+  type BarData,
+  type ResolutionMaps,
+} from '@/lib/providers/yahoo-history';
 
 /**
  * ============================================================================
@@ -21,8 +35,6 @@ import { chunkSpans, isOneMinute, MAX_PARALLEL_CHUNKS } from '@/lib/history-chun
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes (ranges that still touch "now")
 const HISTORICAL_CACHE_TTL = 24 * 60 * 60 * 1000; // 24h in-memory for immutable past ranges
 const MAX_CACHE_SIZE = 200;
-const CIRCUIT_BREAKER_THRESHOLD = 3;
-const CIRCUIT_BREAKER_TIMEOUT = 60 * 1000; // 1 minute
 
 // A range whose end is older than ~2 days can never change (past daily candles
 // are immutable) — so it can be cached aggressively by the browser/CDN. Ranges
@@ -48,61 +60,33 @@ interface CacheEntry {
   hits: number;
 }
 
-interface CircuitBreakerState {
-  failures: number;
-  lastFailure: number;
-  isOpen: boolean;
-}
-
 const historyCache = new Map<string, CacheEntry>();
-const circuitBreakers = new Map<string, CircuitBreakerState>();
+
+/**
+ * The symbols the warm store holds, as a set built once.
+ *
+ * Checked before touching the network so the uncurated long tail — which the
+ * app still serves, it just does not pre-render or pre-warm it — costs a set
+ * lookup rather than a query that was always going to miss.
+ */
+const WARM_SYMBOLS = new Set<string>(SYMBOL_UNIVERSE);
+
+/**
+ * Whether the warm store could plausibly answer this request at all.
+ *
+ * Daily only, and only for a bare curated ticker. An exchange-prefixed symbol
+ * (`NASDAQ:AAPL`, `BINANCE:BTCUSDT`) is normalised further down and is not what
+ * the refresh job stores, so it is left to the providers.
+ */
+function isWarmCandidate(symbol: string, resolution: string): boolean {
+  const upper = resolution.toUpperCase();
+  if (upper !== 'D' && upper !== '1D') return false;
+  if (symbol.includes(':')) return false;
+  return WARM_SYMBOLS.has(symbol);
+}
 
 function getCacheKey(symbol: string, res: string, from: number, to: number): string {
   return `${symbol}:${res}:${from}:${to}`;
-}
-
-function initCircuitBreaker(provider: string): void {
-  if (!circuitBreakers.has(provider)) {
-    circuitBreakers.set(provider, {
-      failures: 0,
-      lastFailure: 0,
-      isOpen: false,
-    });
-  }
-}
-
-function recordProviderFailure(provider: string): void {
-  initCircuitBreaker(provider);
-  const state = circuitBreakers.get(provider)!;
-  state.failures++;
-  state.lastFailure = Date.now();
-
-  if (state.failures >= CIRCUIT_BREAKER_THRESHOLD) {
-    state.isOpen = true;
-    console.warn(`[History] ⚠️ Circuit breaker OPEN for ${provider}`);
-  }
-}
-
-function recordProviderSuccess(provider: string): void {
-  const state = circuitBreakers.get(provider);
-  if (state) {
-    state.failures = 0;
-    state.isOpen = false;
-  }
-}
-
-function isCircuitOpen(provider: string): boolean {
-  const state = circuitBreakers.get(provider);
-  if (!state || !state.isOpen) return false;
-
-  if (Date.now() - state.lastFailure > CIRCUIT_BREAKER_TIMEOUT) {
-    state.failures = 0;
-    state.isOpen = false;
-    console.log(`[History] 🔄 Circuit breaker RESET for ${provider}`);
-    return false;
-  }
-
-  return true;
 }
 
 function pruneCache(): void {
@@ -115,34 +99,6 @@ function pruneCache(): void {
 
     console.log(`[History] 🗑️ Cache pruned, removed ${toRemove.length} entries`);
   }
-}
-
-// ── RESOLUTION MAPPING ──────────────────────────────────────────────────
-
-interface ResolutionMaps {
-  poly: string;
-  polyMult: number;
-  binance: string;
-  yahoo: string;
-}
-
-function mapResolution(res: string): ResolutionMaps {
-  const upper = res.toUpperCase();
-
-  if (upper === '1D' || upper === 'D') return { poly: 'day', polyMult: 1, binance: '1d', yahoo: '1d' };
-  if (upper === '1W' || upper === 'W') return { poly: 'week', polyMult: 1, binance: '1w', yahoo: '1wk' };
-  if (upper === '1M' || upper === 'M') return { poly: 'month', polyMult: 1, binance: '1M', yahoo: '1mo' };
-
-  const n = parseInt(res, 10);
-  if (!isNaN(n) && n > 0) {
-    if (n >= 60) {
-      const hours = n / 60;
-      return { poly: 'hour', polyMult: hours, binance: `${hours}h`, yahoo: '60m' };
-    }
-    return { poly: 'minute', polyMult: n, binance: `${n}m`, yahoo: `${n}m` };
-  }
-
-  return { poly: 'day', polyMult: 1, binance: '1d', yahoo: '1d' };
 }
 
 // ── RESPONSE TYPES ──────────────────────────────────────────────────────
@@ -159,41 +115,7 @@ interface HistoryResponse {
   errmsg?: string;
 }
 
-interface BarData {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
-
 // ── VALIDATION & NORMALIZATION ──────────────────────────────────────────
-
-function validateBar(bar: BarData): boolean {
-  return (
-    bar.time > 0 &&
-    bar.open > 0 &&
-    bar.high >= bar.low &&
-    bar.high >= bar.close &&
-    bar.high >= bar.open &&
-    bar.low <= bar.close &&
-    bar.low <= bar.open &&
-    bar.volume >= 0
-  );
-}
-
-function normalizeBars(bars: BarData[]): BarData[] {
-  return bars
-    .filter(validateBar)
-    .sort((a, b) => a.time - b.time)
-    .reduce((unique, bar) => {
-      if (unique.length === 0 || unique[unique.length - 1].time !== bar.time) {
-        unique.push(bar);
-      }
-      return unique;
-    }, [] as BarData[]);
-}
 
 /**
  * How far back to look for the nearest earlier bar when a requested window came
@@ -478,84 +400,6 @@ async function fetchFromPolygon(
 }
 
 
-async function fetchFromYahoo(
-  yahooTicker: string,
-  mapped: ResolutionMaps,
-  from: number,
-  to: number
-): Promise<BarData[]> {
-  if (isCircuitOpen('yahoo')) {
-    console.log('[History] ⏭️ Yahoo circuit OPEN, skipping');
-    return [];
-  }
-
-  try {
-    console.log(`[History] 🔗 Waterfall #4: Trying Yahoo for ${yahooTicker}`);
-
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=${mapped.yahoo}&period1=${from}&period2=${to}&includePrePost=false`;
-
-    const res = await Promise.race([
-      fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Yahoo timeout')), 10000)
-      ),
-    ]) as Response;
-
-    // 400/404 mean "bad symbol or out-of-range request" for THIS query (e.g. a
-    // recent listing asked for old dates) — Yahoo is still healthy, so treat it
-    // as no-data and DON'T trip the global breaker. Only 429/5xx (and network/
-    // timeout in catch) count as real provider-health failures.
-    if (res.status === 400 || res.status === 404) {
-      recordProviderSuccess('yahoo');
-      console.log(`[History] ⚪ Yahoo: ${res.status} for ${yahooTicker} (bad symbol/range)`);
-      return [];
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const data = await res.json();
-    const result = data?.chart?.result?.[0];
-
-    // A 200 response proves Yahoo is healthy — reset its breaker even if this
-    // particular range has no bars. Empty is NOT a provider failure.
-    recordProviderSuccess('yahoo');
-
-    if (!result?.timestamp?.length) {
-      console.log('[History] ⚪ Yahoo: no data for this range');
-      return [];
-    }
-
-    const timestamps: number[] = result.timestamp;
-    const quote = result.indicators.quote[0];
-    const bars: BarData[] = [];
-
-    for (let i = 0; i < timestamps.length; i++) {
-      const close = quote.close[i];
-      if (close == null) continue;
-
-      bars.push({
-        time: timestamps[i],
-        open: quote.open[i] ?? close,
-        high: quote.high[i] ?? close,
-        low: quote.low[i] ?? close,
-        close,
-        volume: quote.volume[i] ?? 0,
-      });
-    }
-
-    if (bars.length === 0) {
-      console.log('[History] ⚪ Yahoo: no valid bars for this range');
-      return [];
-    }
-
-    console.log(`[History] ✅ Yahoo: ${bars.length} bars`);
-    return normalizeBars(bars);
-  } catch (e) {
-    recordProviderFailure('yahoo');
-    console.error(`[History] ❌ Yahoo failed: ${e}`);
-    return [];
-  }
-}
-
 // ── MAIN HANDLER ────────────────────────────────────────────────────────
 
 export async function GET(request: Request): Promise<NextResponse<HistoryResponse>> {
@@ -586,6 +430,41 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
         'Server-Timing': serverTiming(0, 'HIT', cached.data.t?.length ?? 0),
       },
     });
+  }
+
+  // The warm store: daily bars for the curated symbols, refilled nightly by
+  // `warmDailyBars`. Sits between the in-memory cache and the providers because
+  // it answers the case that actually hurts — a cold process serving a chart's
+  // opening two years, which otherwise costs a ~2s Yahoo round trip per pane.
+  //
+  // Every gate below is cheaper than the one after it, so a symbol this cache
+  // does not cover costs a string comparison and a set lookup, not a query. A
+  // miss, a malformed row, a store that is down, or bars too stale to trust all
+  // fall through to the providers untouched: this can make a request fast, and
+  // must never be the reason one fails.
+  if (isWarmCandidate(symbol, resolution)) {
+    const warm = await readSeries(symbol, WARM_RESOLUTION);
+
+    if (warm && isWarmUsable(warm, Date.now())) {
+      const slice = sliceWindow(warm.payload, from, to);
+
+      if (slice.s === 'ok') {
+        // Fill the in-memory cache too, so an identical request on this
+        // instance skips the store entirely and reuses the existing pruning.
+        historyCache.set(cacheKey, { data: slice, timestamp: Date.now(), hits: 0 });
+        pruneCache();
+
+        console.log(`[History] 🔥 Warm HIT for ${symbol} (${slice.t?.length ?? 0} bars)`);
+        return NextResponse.json(slice, {
+          headers: {
+            'X-Cache': 'WARM',
+            'Cache-Control': cacheControlFor(to),
+            // Zero upstream, like a memory hit — the whole point of the store.
+            'Server-Timing': serverTiming(0, 'HIT', slice.t?.length ?? 0),
+          },
+        });
+      }
+    }
   }
 
   console.log(`[History] 🔍 Cache MISS for ${cacheKey}, fetching from providers...`);

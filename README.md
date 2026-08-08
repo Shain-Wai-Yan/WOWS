@@ -177,6 +177,16 @@ NEXT_PUBLIC_STREAM_URL=
 # browser — deliberately not NEXT_PUBLIC_*, since it's never sent to the client.
 # Leave unset and order fills/alerts price purely from Yahoo, exactly as before.
 STREAM_WORKER_URL=
+
+# WARM BAR CACHE (optional)
+# A Turso/libSQL database holding two years of daily bars for the curated
+# symbols, refilled nightly by the `warm-daily-bars` Inngest job. With it, a
+# chart's opening view is served in ~20ms instead of the ~2s a Yahoo round trip
+# costs; leave both unset and every request goes straight to the providers,
+# exactly as before — the cache is purely an accelerator.
+# Accepts a local file for development: TURSO_DATABASE_URL=file:./warm.db
+TURSO_DATABASE_URL=
+TURSO_AUTH_TOKEN=
 ```
 
 Replace the placeholder values with your real credentials. You can get these by signing up at: [**MongoDB**](https://www.mongodb.com/products/platform/atlas-database), [**Gemini**](https://aistudio.google.com/prompts/new_chat?utm_source=chatgpt.com), [**Inngest**](https://jsm.dev/stocks-inggest), [**Finnhub**](https://finnhub.io).

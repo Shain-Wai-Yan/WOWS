@@ -8,11 +8,23 @@ import { getNews } from "@/lib/actions/finnhub.actions";
 import { getFormattedTodayDate } from "@/lib/utils";
 import { loadActiveTickState, sweepAccounts, pruneIntradayEquityPoints } from "@/lib/paper-trading/order-engine";
 import { getPricesForSymbols } from "@/lib/paper-trading/pricing";
+import { SYMBOL_UNIVERSE } from "@/lib/seo/symbol-universe";
+import { refreshBatch } from "@/lib/warm-cache/refresh";
+import { warmStoreEnabled } from "@/lib/warm-cache/store";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
 /** Accounts per Inngest step. Bounds one step's runtime on a serverless host. */
 const SWEEP_CHUNK_SIZE = 25;
+
+/**
+ * Symbols per Inngest step in the warm-cache refresh.
+ *
+ * ~403 curated symbols at 25 a step is ~17 steps, which keeps each step short
+ * enough for a serverless host while staying far below the per-run step budget.
+ * One step per symbol would be 403, which is both slower and wasteful.
+ */
+const WARM_CHUNK_SIZE = 25;
 
 /**
  * Margin liquidation writes only when this is explicitly enabled.
@@ -263,5 +275,73 @@ export const sendDailyNewsSummary = inngest.createFunction(
         });
 
         return { success: true, message: 'Daily news summary emails sent successfully' };
+    }
+);
+
+/**
+ * Refills the warm bar cache overnight, so charts stop racing Yahoo on load.
+ *
+ * Measured on a four-pane dashboard with a cold cache, every pane waits on its
+ * own Yahoo round trip — 1517ms, 2048ms, 2068ms, 2176ms. They go out within six
+ * milliseconds of each other and run in parallel, so that is not queueing; it
+ * is the provider's per-ticker latency, and the spread between fastest and
+ * slowest is why panes visibly finish at different times. This job moves that
+ * cost off the request path entirely for the curated symbols.
+ *
+ * WHY ONCE A NIGHT rather than through the day: the store deliberately holds
+ * only finished sessions. Today's forming candle arrives over the existing
+ * realtime stream, which already paints it a moment after first render, so
+ * refreshing intraday would buy a candle we already have at the cost of ~58,000
+ * Yahoo calls a day instead of ~400.
+ *
+ * WHY IT LIVES HERE and not in `services/stream-worker`, which is the other
+ * long-lived process: that service is deliberately dependency-free — its
+ * Dockerfile has no `npm install` at all — so giving it a database client would
+ * undo the thing that makes it simple to deploy. Inngest is already this app's
+ * scheduler.
+ *
+ * The step budget is the constraint that shapes the rest. Two existing crons
+ * run every minute, which is ~86,000 runs a month against a Hobby tier that
+ * allows on the order of 100,000, so this deliberately runs ~22 times a month
+ * and batches symbols rather than fanning out one step per symbol.
+ */
+export const warmDailyBars = inngest.createFunction(
+    {
+        id: 'warm-daily-bars',
+        // One run at a time. A run takes minutes; overlapping runs would double
+        // the load on Yahoo to write byte-identical rows.
+        concurrency: { limit: 1 },
+    },
+    // 23:00 UTC on weekdays: past the US close in both winter and summer, and
+    // past the settle allowance the read side applies (see `expectedLastSession`
+    // in lib/warm-cache/window.ts). Weekdays only — a weekend run would refetch
+    // Friday's bars to write exactly what is already stored.
+    { cron: '0 23 * * 1-5' },
+    async ({ step }) => {
+        if (!warmStoreEnabled()) {
+            // No Turso configured. Not an error: the cache is optional and the
+            // app serves live in exactly the way it did before it existed.
+            return { skipped: true, reason: 'warm store not configured' };
+        }
+
+        const symbols = [...SYMBOL_UNIVERSE];
+        let refreshed = 0;
+        const failures: string[] = [];
+
+        for (let i = 0; i < symbols.length; i += WARM_CHUNK_SIZE) {
+            const chunk = symbols.slice(i, i + WARM_CHUNK_SIZE);
+            const outcomes = await step.run(`warm-${i / WARM_CHUNK_SIZE}`, () => refreshBatch(chunk));
+
+            for (const outcome of outcomes) {
+                if (outcome.ok) refreshed += 1;
+                else failures.push(`${outcome.symbol}: ${outcome.error ?? 'unknown'}`);
+            }
+        }
+
+        // Returned rather than only logged so the count is visible in Inngest's
+        // run history: a job that quietly refreshes nothing looks identical to
+        // one that works, until the read side starts rejecting everything as
+        // stale three days later.
+        return { symbols: symbols.length, refreshed, failed: failures.length, failures: failures.slice(0, 20) };
     }
 );

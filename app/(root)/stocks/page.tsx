@@ -29,7 +29,7 @@ import { getMarketStatus } from "@/lib/exchange-metadata";
  * A–Z headings, and it was the wrong shape twice over. For a person: nobody
  * browses a directory by ticker unless they already know the ticker, which
  * makes the directory redundant. For a crawler: a page whose entire body is
- * 247 four-letter strings has essentially no indexable text, and the anchor
+ * 500 four-letter strings has essentially no indexable text, and the anchor
  * text on every link — the strongest signal a hub page can pass to the pages
  * it links — was a ticker rather than a company name.
  *
@@ -99,8 +99,8 @@ export default function StocksDirectoryPage() {
       { name: "Home", path: "/" },
       { name: "Stocks", path: "/stocks" },
     ]),
-    // An ItemList of the sectors rather than of all 247 companies: the sector
-    // sections are what this page is *about*, and a 247-element ItemList is
+    // An ItemList of the sectors rather than of all 500 companies: the sector
+    // sections are what this page is *about*, and a 500-element ItemList is
     // the kind of thing Google reads as boilerplate. The company links are
     // already in the HTML for it to follow.
     {

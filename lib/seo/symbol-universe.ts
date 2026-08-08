@@ -17,11 +17,11 @@
  * both a bad page for a human — nobody browses by ticker unless they already
  * know the ticker — and an almost contentless one for a crawler. The name is
  * the searchable text ("Freeport-McMoRan" is a query; "FCX" mostly isn't) and
- * the sector is what turns a 247-item wall into eleven browsable groups.
+ * the sector is what turns a 500-item wall into eleven browsable groups.
  *
  * These are static, editorial values rather than live provider fields on
  * purpose: `/stocks` renders as a fully static page with no upstream calls,
- * and grouping 247 symbols by sector from live data would mean 247 profile
+ * and grouping 500 symbols by sector from live data would mean 500 profile
  * requests to render an index. A company name and its sector change on the
  * order of once a decade; a stale one here is a cosmetic edit, not a bug.
  *
@@ -242,6 +242,13 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'APP', name: 'AppLovin Corporation', sector: 'technology', exchange: 'NASDAQ' },
   { symbol: 'TTD', name: 'The Trade Desk, Inc.', sector: 'technology', exchange: 'NASDAQ' },
   { symbol: 'MSTR', name: 'Strategy Inc', sector: 'technology', exchange: 'NASDAQ' },
+  { symbol: 'FTNT', name: 'Fortinet, Inc.', sector: 'technology', exchange: 'NASDAQ' },
+  { symbol: 'SWKS', name: 'Skyworks Solutions, Inc.', sector: 'technology', exchange: 'NASDAQ' },
+  { symbol: 'QRVO', name: 'Qorvo, Inc.', sector: 'technology', exchange: 'NASDAQ' },
+  { symbol: 'MPWR', name: 'Monolithic Power Systems, Inc.', sector: 'technology', exchange: 'NASDAQ' },
+  { symbol: 'AKAM', name: 'Akamai Technologies, Inc.', sector: 'technology', exchange: 'NASDAQ' },
+  { symbol: 'EPAM', name: 'EPAM Systems, Inc.', sector: 'technology', exchange: 'NYSE' },
+  { symbol: 'FSLR', name: 'First Solar, Inc.', sector: 'technology', exchange: 'NASDAQ' },
 
   // ── Communication Services ────────────────────────────────────────────────
   { symbol: 'GOOGL', name: 'Alphabet Inc.', sector: 'communication', exchange: 'NASDAQ' },
@@ -306,6 +313,8 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'PTON', name: 'Peloton Interactive, Inc.', sector: 'consumer-discretionary', exchange: 'NASDAQ' },
   { symbol: 'TM', name: 'Toyota Motor Corporation', sector: 'consumer-discretionary', exchange: 'NYSE' },
   { symbol: 'SONY', name: 'Sony Group Corporation', sector: 'consumer-discretionary', exchange: 'NYSE' },
+  { symbol: 'ORLY', name: 'O\'Reilly Automotive, Inc.', sector: 'consumer-discretionary', exchange: 'NASDAQ' },
+  { symbol: 'AZO', name: 'AutoZone, Inc.', sector: 'consumer-discretionary', exchange: 'NYSE' },
 
   // ── Consumer Staples ──────────────────────────────────────────────────────
   { symbol: 'WMT', name: 'Walmart Inc.', sector: 'consumer-staples', exchange: 'NASDAQ' },
@@ -353,6 +362,13 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'PYPL', name: 'PayPal Holdings, Inc.', sector: 'financials', exchange: 'NASDAQ' },
   { symbol: 'XYZ', name: 'Block, Inc.', sector: 'financials', exchange: 'NYSE' },
   { symbol: 'COIN', name: 'Coinbase Global, Inc.', sector: 'financials', exchange: 'NASDAQ' },
+  { symbol: 'BRK-B', name: 'Berkshire Hathaway Inc.', sector: 'financials', exchange: 'NYSE' },
+  { symbol: 'APO', name: 'Apollo Global Management, Inc.', sector: 'financials', exchange: 'NYSE' },
+  { symbol: 'MSCI', name: 'MSCI Inc.', sector: 'financials', exchange: 'NYSE' },
+  { symbol: 'CBOE', name: 'Cboe Global Markets, Inc.', sector: 'financials', exchange: 'NYSE' },
+  { symbol: 'NDAQ', name: 'Nasdaq, Inc.', sector: 'financials', exchange: 'NASDAQ' },
+  { symbol: 'TRV', name: 'The Travelers Companies, Inc.', sector: 'financials', exchange: 'NYSE' },
+  { symbol: 'AFL', name: 'Aflac Incorporated', sector: 'financials', exchange: 'NYSE' },
 
   // ── Healthcare ────────────────────────────────────────────────────────────
   { symbol: 'JNJ', name: 'Johnson & Johnson', sector: 'healthcare', exchange: 'NYSE' },
@@ -383,6 +399,11 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'AZN', name: 'AstraZeneca PLC', sector: 'healthcare', exchange: 'NYSE' },
   { symbol: 'GSK', name: 'GSK plc', sector: 'healthcare', exchange: 'NYSE' },
   { symbol: 'SNY', name: 'Sanofi', sector: 'healthcare', exchange: 'NASDAQ' },
+  { symbol: 'MCK', name: 'McKesson Corporation', sector: 'healthcare', exchange: 'NYSE' },
+  { symbol: 'COR', name: 'Cencora, Inc.', sector: 'healthcare', exchange: 'NYSE' },
+  { symbol: 'EW', name: 'Edwards Lifesciences Corporation', sector: 'healthcare', exchange: 'NYSE' },
+  { symbol: 'RMD', name: 'ResMed Inc.', sector: 'healthcare', exchange: 'NYSE' },
+  { symbol: 'ZBH', name: 'Zimmer Biomet Holdings, Inc.', sector: 'healthcare', exchange: 'NYSE' },
 
   // ── Industrials ───────────────────────────────────────────────────────────
   { symbol: 'BA', name: 'The Boeing Company', sector: 'industrials', exchange: 'NYSE' },
@@ -407,6 +428,13 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'UNP', name: 'Union Pacific Corporation', sector: 'industrials', exchange: 'NYSE' },
   { symbol: 'NSC', name: 'Norfolk Southern Corporation', sector: 'industrials', exchange: 'NYSE' },
   { symbol: 'WM', name: 'Waste Management, Inc.', sector: 'industrials', exchange: 'NYSE' },
+  { symbol: 'TT', name: 'Trane Technologies plc', sector: 'industrials', exchange: 'NYSE' },
+  { symbol: 'JCI', name: 'Johnson Controls International plc', sector: 'industrials', exchange: 'NYSE' },
+  { symbol: 'ODFL', name: 'Old Dominion Freight Line, Inc.', sector: 'industrials', exchange: 'NASDAQ' },
+  { symbol: 'URI', name: 'United Rentals, Inc.', sector: 'industrials', exchange: 'NYSE' },
+  { symbol: 'PWR', name: 'Quanta Services, Inc.', sector: 'industrials', exchange: 'NYSE' },
+  { symbol: 'RSG', name: 'Republic Services, Inc.', sector: 'industrials', exchange: 'NYSE' },
+  { symbol: 'FAST', name: 'Fastenal Company', sector: 'industrials', exchange: 'NASDAQ' },
 
   // ── Energy ────────────────────────────────────────────────────────────────
   { symbol: 'XOM', name: 'ExxonMobil Holdings Corporation', sector: 'energy', exchange: 'NYSE' },
@@ -421,6 +449,7 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'KMI', name: 'Kinder Morgan, Inc.', sector: 'energy', exchange: 'NYSE' },
   { symbol: 'BP', name: 'BP p.l.c.', sector: 'energy', exchange: 'NYSE' },
   { symbol: 'SHEL', name: 'Shell plc', sector: 'energy', exchange: 'NYSE' },
+  { symbol: 'EQNR', name: 'Equinor ASA', sector: 'energy', exchange: 'NYSE' },
 
   // ── Materials ─────────────────────────────────────────────────────────────
   { symbol: 'LIN', name: 'Linde plc', sector: 'materials', exchange: 'NASDAQ' },
@@ -433,6 +462,7 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'FCX', name: 'Freeport-McMoRan Inc.', sector: 'materials', exchange: 'NYSE' },
   { symbol: 'RIO', name: 'Rio Tinto Group', sector: 'materials', exchange: 'NYSE' },
   { symbol: 'BHP', name: 'BHP Group Limited', sector: 'materials', exchange: 'NYSE' },
+  { symbol: 'VMC', name: 'Vulcan Materials Company', sector: 'materials', exchange: 'NYSE' },
 
   // ── Real Estate ───────────────────────────────────────────────────────────
   { symbol: 'AMT', name: 'American Tower Corporation', sector: 'real-estate', exchange: 'NYSE' },
@@ -480,6 +510,10 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'DGE.L', name: 'Diageo plc', sector: 'consumer-staples', exchange: 'LSE' },
   { symbol: 'PRU.L', name: 'Prudential plc', sector: 'financials', exchange: 'LSE' },
   { symbol: 'III.L', name: '3i Group Ord', sector: 'financials', exchange: 'LSE' },
+  { symbol: 'BP.L', name: 'BP p.l.c.', sector: 'energy', exchange: 'LSE' },
+  { symbol: 'NG.L', name: 'National Grid plc', sector: 'utilities', exchange: 'LSE' },
+  { symbol: 'BA.L', name: 'BAE Systems plc', sector: 'industrials', exchange: 'LSE' },
+  { symbol: 'RR.L', name: 'Rolls-Royce Holdings plc', sector: 'industrials', exchange: 'LSE' },
 
   // ── Deutsche Börse Xetra ─────────────────────────────────────────────────
   { symbol: 'SIE.DE', name: 'Siemens Aktiengesellschaft', sector: 'industrials', exchange: 'XETR' },
@@ -502,6 +536,7 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'SAP.DE', name: 'SAP SE', sector: 'technology', exchange: 'XETR' },
   { symbol: 'EOAN.DE', name: 'E.ON SE', sector: 'utilities', exchange: 'XETR' },
   { symbol: 'P911.DE', name: 'Dr. Ing. h.c. F. Porsche AG', sector: 'consumer-discretionary', exchange: 'XETR' },
+  { symbol: 'RHM.DE', name: 'Rheinmetall AG', sector: 'industrials', exchange: 'XETR' },
 
   // ── Euronext (Paris & Amsterdam) ─────────────────────────────────────────
   { symbol: 'MC.PA', name: 'LVMH Moët Hennessy - Louis Vuitton, Société Européenne', sector: 'consumer-discretionary', exchange: 'EURONEXT' },
@@ -538,6 +573,7 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'UCG.MI', name: 'UniCredit S.p.A.', sector: 'financials', exchange: 'MIL' },
   { symbol: 'G.MI', name: 'Assicurazioni Generali S.p.A.', sector: 'financials', exchange: 'MIL' },
   { symbol: 'STLAM.MI', name: 'Stellantis N.V.', sector: 'consumer-discretionary', exchange: 'MIL' },
+  { symbol: 'LDO.MI', name: 'Leonardo S.p.a.', sector: 'industrials', exchange: 'MIL' },
 
   // ── SIX Swiss Exchange ───────────────────────────────────────────────────
   { symbol: 'NESN.SW', name: 'Nestlé S.A.', sector: 'consumer-staples', exchange: 'SIX' },
@@ -549,6 +585,8 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'LONN.SW', name: 'Lonza Group AG', sector: 'healthcare', exchange: 'SIX' },
   { symbol: 'SIKA.SW', name: 'Sika AG', sector: 'materials', exchange: 'SIX' },
   { symbol: 'GIVN.SW', name: 'Givaudan SA', sector: 'materials', exchange: 'SIX' },
+  { symbol: 'RO.SW', name: 'Roche Holding AG', sector: 'healthcare', exchange: 'SIX' },
+  { symbol: 'SREN.SW', name: 'Swiss Re AG', sector: 'financials', exchange: 'SIX' },
 
   // ── Tokyo Stock Exchange ─────────────────────────────────────────────────
   { symbol: '7203.T', name: 'Toyota Motor Corporation', sector: 'consumer-discretionary', exchange: 'TSE' },
@@ -566,6 +604,19 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: '6902.T', name: 'DENSO Corporation', sector: 'consumer-discretionary', exchange: 'TSE' },
   { symbol: '8058.T', name: 'Mitsubishi Corporation', sector: 'industrials', exchange: 'TSE' },
   { symbol: '9433.T', name: 'KDDI Corporation', sector: 'communication', exchange: 'TSE' },
+  { symbol: '6752.T', name: 'Panasonic Holdings Corporation', sector: 'technology', exchange: 'TSE' },
+  { symbol: '6503.T', name: 'Mitsubishi Electric Corporation', sector: 'industrials', exchange: 'TSE' },
+  { symbol: '4502.T', name: 'Takeda Pharmaceutical Company Limited', sector: 'healthcare', exchange: 'TSE' },
+  { symbol: '4503.T', name: 'Astellas Pharma Inc.', sector: 'healthcare', exchange: 'TSE' },
+  { symbol: '4519.T', name: 'Chugai Pharmaceutical Co., Ltd.', sector: 'healthcare', exchange: 'TSE' },
+  { symbol: '9983.T', name: 'Fast Retailing Co., Ltd.', sector: 'consumer-discretionary', exchange: 'TSE' },
+  { symbol: '3382.T', name: 'Seven & i Holdings Co., Ltd.', sector: 'consumer-staples', exchange: 'TSE' },
+  { symbol: '8766.T', name: 'Tokio Marine Holdings, Inc.', sector: 'financials', exchange: 'TSE' },
+  { symbol: '8316.T', name: 'Sumitomo Mitsui Financial Group, Inc.', sector: 'financials', exchange: 'TSE' },
+  { symbol: '6301.T', name: 'Komatsu Ltd.', sector: 'industrials', exchange: 'TSE' },
+  { symbol: '7741.T', name: 'HOYA Corporation', sector: 'healthcare', exchange: 'TSE' },
+  { symbol: '6954.T', name: 'Fanuc Corporation', sector: 'industrials', exchange: 'TSE' },
+  { symbol: '4661.T', name: 'Oriental Land Co., Ltd.', sector: 'consumer-discretionary', exchange: 'TSE' },
 
   // ── Hong Kong Stock Exchange ─────────────────────────────────────────────
   { symbol: '0700.HK', name: 'Tencent Holdings Limited', sector: 'communication', exchange: 'HKEX' },
@@ -580,6 +631,14 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: '0883.HK', name: 'CNOOC Limited', sector: 'energy', exchange: 'HKEX' },
   { symbol: '0939.HK', name: 'China Construction Bank Corporation', sector: 'financials', exchange: 'HKEX' },
   { symbol: '1398.HK', name: 'Industrial and Commercial Bank of China Limited', sector: 'financials', exchange: 'HKEX' },
+  { symbol: '9618.HK', name: 'JD.com, Inc.', sector: 'consumer-discretionary', exchange: 'HKEX' },
+  { symbol: '9999.HK', name: 'NetEase, Inc.', sector: 'communication', exchange: 'HKEX' },
+  { symbol: '1024.HK', name: 'Kuaishou Technology', sector: 'communication', exchange: 'HKEX' },
+  { symbol: '2269.HK', name: 'WuXi Biologics (Cayman) Inc.', sector: 'healthcare', exchange: 'HKEX' },
+  { symbol: '2020.HK', name: 'ANTA Sports Products Limited', sector: 'consumer-discretionary', exchange: 'HKEX' },
+  { symbol: '1211.HK', name: 'BYD Company Limited', sector: 'consumer-discretionary', exchange: 'HKEX' },
+  { symbol: '0016.HK', name: 'Sun Hung Kai Properties Limited', sector: 'real-estate', exchange: 'HKEX' },
+  { symbol: '0027.HK', name: 'Galaxy Entertainment Group Limited', sector: 'consumer-discretionary', exchange: 'HKEX' },
 
   // ── Australian Securities Exchange ───────────────────────────────────────
   { symbol: 'BHP.AX', name: 'BHP Group Limited', sector: 'materials', exchange: 'ASX' },
@@ -594,6 +653,13 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'TLS.AX', name: 'Telstra Group Limited', sector: 'communication', exchange: 'ASX' },
   { symbol: 'FMG.AX', name: 'Fortescue Ltd', sector: 'materials', exchange: 'ASX' },
   { symbol: 'RIO.AX', name: 'Rio Tinto Group', sector: 'materials', exchange: 'ASX' },
+  { symbol: 'TCL.AX', name: 'Transurban Group', sector: 'industrials', exchange: 'ASX' },
+  { symbol: 'COL.AX', name: 'Coles Group Limited', sector: 'consumer-staples', exchange: 'ASX' },
+  { symbol: 'ALL.AX', name: 'Aristocrat Leisure Limited', sector: 'consumer-discretionary', exchange: 'ASX' },
+  { symbol: 'REA.AX', name: 'REA Group Limited', sector: 'communication', exchange: 'ASX' },
+  { symbol: 'WDS.AX', name: 'Woodside Energy Group Ltd', sector: 'energy', exchange: 'ASX' },
+  { symbol: 'GMG.AX', name: 'Goodman Group', sector: 'real-estate', exchange: 'ASX' },
+  { symbol: 'STO.AX', name: 'Santos Limited', sector: 'energy', exchange: 'ASX' },
 
   // ── Toronto Stock Exchange ───────────────────────────────────────────────
   { symbol: 'RY.TO', name: 'Royal Bank of Canada', sector: 'financials', exchange: 'TSX' },
@@ -608,6 +674,12 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'BCE.TO', name: 'BCE Inc.', sector: 'communication', exchange: 'TSX' },
   { symbol: 'CP.TO', name: 'Canadian Pacific Kansas City Limited', sector: 'industrials', exchange: 'TSX' },
   { symbol: 'ATD.TO', name: 'Alimentation Couche-Tard Inc.', sector: 'consumer-staples', exchange: 'TSX' },
+  { symbol: 'BNS.TO', name: 'The Bank of Nova Scotia', sector: 'financials', exchange: 'TSX' },
+  { symbol: 'CM.TO', name: 'Canadian Imperial Bank of Commerce', sector: 'financials', exchange: 'TSX' },
+  { symbol: 'MFC.TO', name: 'Manulife Financial Corporation', sector: 'financials', exchange: 'TSX' },
+  { symbol: 'FTS.TO', name: 'Fortis Inc.', sector: 'utilities', exchange: 'TSX' },
+  { symbol: 'WCN.TO', name: 'Waste Connections, Inc.', sector: 'industrials', exchange: 'TSX' },
+  { symbol: 'SLF.TO', name: 'Sun Life Financial Inc.', sector: 'financials', exchange: 'TSX' },
 
   // ── National Stock Exchange of India ─────────────────────────────────────
   { symbol: 'RELIANCE.NS', name: 'Reliance Industries Limited', sector: 'energy', exchange: 'NSE' },
@@ -620,16 +692,44 @@ export const SYMBOL_DIRECTORY: readonly DirectoryEntry[] = [
   { symbol: 'ITC.NS', name: 'ITC Limited', sector: 'consumer-staples', exchange: 'NSE' },
   { symbol: 'LT.NS', name: 'Larsen & Toubro Limited', sector: 'industrials', exchange: 'NSE' },
   { symbol: 'HINDUNILVR.NS', name: 'Hindustan Unilever Limited', sector: 'consumer-staples', exchange: 'NSE' },
+  { symbol: 'MARUTI.NS', name: 'Maruti Suzuki India Limited', sector: 'consumer-discretionary', exchange: 'NSE' },
+  { symbol: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', sector: 'healthcare', exchange: 'NSE' },
+  { symbol: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', sector: 'financials', exchange: 'NSE' },
+  { symbol: 'HINDALCO.NS', name: 'Hindalco Industries Limited', sector: 'materials', exchange: 'NSE' },
+  { symbol: 'AXISBANK.NS', name: 'Axis Bank Limited', sector: 'financials', exchange: 'NSE' },
+  { symbol: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', sector: 'financials', exchange: 'NSE' },
+  { symbol: 'NTPC.NS', name: 'NTPC Limited', sector: 'utilities', exchange: 'NSE' },
 
   // ── Taiwan Stock Exchange ────────────────────────────────────────────────
   { symbol: '2330.TW', name: 'Taiwan Semiconductor Manufacturing Company Limited', sector: 'technology', exchange: 'TWSE' },
   { symbol: '2317.TW', name: 'Hon Hai Precision Industry Co., Ltd.', sector: 'technology', exchange: 'TWSE' },
   { symbol: '2454.TW', name: 'MediaTek Inc.', sector: 'technology', exchange: 'TWSE' },
+  { symbol: '2303.TW', name: 'United Microelectronics Corporation', sector: 'technology', exchange: 'TWSE' },
+  { symbol: '2308.TW', name: 'Delta Electronics, Inc.', sector: 'technology', exchange: 'TWSE' },
+  { symbol: '2881.TW', name: 'Fubon Financial Holding Co., Ltd.', sector: 'financials', exchange: 'TWSE' },
+  { symbol: '2882.TW', name: 'Cathay Financial Holding Co., Ltd.', sector: 'financials', exchange: 'TWSE' },
+  { symbol: '3008.TW', name: 'Largan Precision Co., Ltd.', sector: 'technology', exchange: 'TWSE' },
+  { symbol: '2412.TW', name: 'Chunghwa Telecom Co., Ltd.', sector: 'communication', exchange: 'TWSE' },
+  { symbol: '1301.TW', name: 'Formosa Plastics Corporation', sector: 'materials', exchange: 'TWSE' },
+  { symbol: '2002.TW', name: 'China Steel Corporation', sector: 'materials', exchange: 'TWSE' },
+  { symbol: '2891.TW', name: 'CTBC Financial Holding Co., Ltd.', sector: 'financials', exchange: 'TWSE' },
 
   // ── Korea Exchange ───────────────────────────────────────────────────────
   { symbol: '005930.KS', name: 'Samsung Electronics Co., Ltd.', sector: 'technology', exchange: 'KRX' },
   { symbol: '000660.KS', name: 'SK hynix Inc.', sector: 'technology', exchange: 'KRX' },
   { symbol: '005380.KS', name: 'Hyundai Motor Company', sector: 'consumer-discretionary', exchange: 'KRX' },
+  { symbol: '035420.KS', name: 'NAVER Corporation', sector: 'communication', exchange: 'KRX' },
+  { symbol: '035720.KS', name: 'Kakao Corp.', sector: 'communication', exchange: 'KRX' },
+  { symbol: '005490.KS', name: 'POSCO Holdings Inc.', sector: 'materials', exchange: 'KRX' },
+  { symbol: '012330.KS', name: 'Hyundai Mobis Co.,Ltd', sector: 'consumer-discretionary', exchange: 'KRX' },
+  { symbol: '066570.KS', name: 'LG Electronics Inc.', sector: 'technology', exchange: 'KRX' },
+  { symbol: '051910.KS', name: 'LG Chem, Ltd.', sector: 'materials', exchange: 'KRX' },
+  { symbol: '006400.KS', name: 'Samsung SDI Co., Ltd.', sector: 'industrials', exchange: 'KRX' },
+  { symbol: '000270.KS', name: 'Kia Corporation', sector: 'consumer-discretionary', exchange: 'KRX' },
+  { symbol: '105560.KS', name: 'KB Financial Group Inc.', sector: 'financials', exchange: 'KRX' },
+  { symbol: '055550.KS', name: 'Shinhan Financial Group Co., Ltd.', sector: 'financials', exchange: 'KRX' },
+  { symbol: '207940.KS', name: 'Samsung Biologics Co.,Ltd.', sector: 'healthcare', exchange: 'KRX' },
+  { symbol: '068270.KS', name: 'Celltrion, Inc.', sector: 'healthcare', exchange: 'KRX' },
 
 ];
 

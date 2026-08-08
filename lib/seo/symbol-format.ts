@@ -54,11 +54,31 @@ export function formatForTVWidgets(symbol: string): string {
       // blanket strip would break Seoul to fix Hong Kong.
       if (exchange === 'HKEX') ticker = ticker.replace(/^0+(?=\d)/, '');
 
+      // London quotes a three-character TIDM, and a two-letter one is padded
+      // to length with a trailing dot: BP is `BP.`, Rolls-Royce `RR.`, BAE
+      // `BA.`, National Grid `NG.`. Yahoo drops that padding (`BP.L`), so
+      // stripping the suffix leaves `LSE:BP`, which TradingView's symbol
+      // search returns nothing for while Yahoo happily prices the stock —
+      // the same half-rendered page the Hong Kong padding bug above caused.
+      //
+      // Every London name already in the directory has a three-or-more
+      // character TIDM, which is why this stayed invisible until BP, BAE,
+      // Rolls-Royce and National Grid were added. Confirmed against the
+      // search endpoint on the general rule, not just those four: `SN.` is
+      // Smith & Nephew and `JD.` is JD Sports, while three-letter codes like
+      // `CNA` and `SVT` take no dot.
+      if (exchange === 'LSE' && ticker.length === 2) ticker += '.';
+
       return `${exchange}:${ticker}`;
     }
   }
 
-  return s;
+  // US share classes: Yahoo separates them with a hyphen (`BRK-B`) and
+  // TradingView with a dot (`BRK.B`). Anchored to a trailing single letter so
+  // it only ever rewrites a class suffix, and reached only for symbols that
+  // matched no exchange suffix above — so an international ticker that
+  // legitimately contains a hyphen never gets here.
+  return s.replace(/-([A-Z])$/, '.$1');
 }
 
 /**

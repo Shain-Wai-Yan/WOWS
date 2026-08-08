@@ -73,9 +73,14 @@ describe('SYMBOL_DIRECTORY', () => {
 
   test('every symbol is a Yahoo-shaped ticker', () => {
     for (const { symbol } of SYMBOL_DIRECTORY) {
+      // The optional `-B` is a share class in Yahoo's spelling (`BRK-B`).
+      // Deliberately a single trailing letter rather than a free hyphen: it
+      // admits the class suffix that Berkshire needs without admitting the
+      // hyphen-separated pair forms (`BTC-USD`) that belong to `/compare`,
+      // not to a company directory.
       assert.match(
         symbol,
-        /^[A-Z0-9]{1,12}(\.[A-Z]{1,2})?$/,
+        /^[A-Z0-9]{1,12}(-[A-Z])?(\.[A-Z]{1,2})?$/,
         `${symbol} is not a bare US ticker or an exchange-suffixed one`,
       );
     }
@@ -123,6 +128,30 @@ describe('SYMBOL_DIRECTORY', () => {
     for (const { symbol, exchange } of SYMBOL_DIRECTORY) {
       assert.ok(exchangeMeta(exchange), `${symbol} sits on unlisted exchange "${exchange}"`);
     }
+  });
+
+  test('two-letter London TIDMs regain the trailing dot TradingView wants', () => {
+    // Sibling of the Hong Kong case below, and found the same way: Yahoo
+    // prices `BP.L` perfectly well while `LSE:BP` returns nothing from
+    // TradingView's symbol search, because London pads a two-letter TIDM to
+    // three characters with a dot. Longer codes must NOT be padded.
+    assert.equal(formatForTVWidgets('BP.L'), 'LSE:BP.');
+    assert.equal(formatForTVWidgets('RR.L'), 'LSE:RR.');
+    assert.equal(formatForTVWidgets('VOD.L'), 'LSE:VOD');
+    assert.equal(formatForTVWidgets('LSEG.L'), 'LSE:LSEG');
+
+    for (const { symbol } of SYMBOL_DIRECTORY.filter((e) => e.exchange === 'LSE')) {
+      const tidm = formatForTVWidgets(symbol).split(':')[1];
+      assert.ok(tidm.length >= 3, `${symbol} makes a ${tidm.length}-character TIDM "${tidm}"`);
+    }
+  });
+
+  test('US share classes swap Yahoo hyphen for TradingView dot', () => {
+    assert.equal(formatForTVWidgets('BRK-B'), 'BRK.B');
+    // The rewrite is anchored to a trailing single letter, so an ordinary
+    // ticker is untouched and a suffixed international symbol never reaches it.
+    assert.equal(formatForTVWidgets('AAPL'), 'AAPL');
+    assert.equal(formatForTVWidgets('MAERSK-B.CO'), 'CPH:MAERSK-B');
   });
 
   test('Hong Kong symbols keep Yahoo padding and lose it for TradingView', () => {

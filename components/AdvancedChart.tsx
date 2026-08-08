@@ -27,13 +27,29 @@ import { chartMetrics } from '@/lib/chart-metrics';
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
 
-const INTERVALS = [
-  { label: '1D', value: 'D' },
-  { label: '1W', value: 'W' },
-  { label: '1M', value: 'M' },
-  { label: '1H', value: '60' },
-  { label: '15m', value: '15' },
+/**
+ * A range and the candle size that suits it, the way a terminal pairs them.
+ *
+ * The old buttons were resolutions wearing range labels: `1D` meant daily
+ * candles, not one day of data, so picking it on a chart already showing years
+ * changed the candles and nothing else. TradingView pairs the two, and so does
+ * this — one button sets both.
+ *
+ * `days` is the opening view only. Scrolling past it pages older bars in; how
+ * far back that can go is the provider's business, not this table's — see
+ * `maxHistorySeconds` in lib/udf-datafeed.ts.
+ */
+const TIMEFRAMES = [
+  { label: '1D', resolution: '1', days: 1 },
+  { label: '5D', resolution: '5', days: 5 },
+  { label: '1M', resolution: '30', days: 30 },
+  { label: '3M', resolution: '60', days: 90 },
+  { label: '1Y', resolution: 'D', days: 365 },
+  { label: '5Y', resolution: 'W', days: 1825 },
 ];
+
+/** Opens on a year of daily candles — the view that pans without touching the network. */
+const DEFAULT_TIMEFRAME = TIMEFRAMES[4];
 
 const CHART_STYLES = [
   { label: 'Candles', value: 1 },
@@ -134,7 +150,7 @@ const AdvancedChart = ({
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
 
-  const [interval, setIntervalState] = useState('D');
+  const [timeframe, setTimeframe] = useState(DEFAULT_TIMEFRAME);
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
@@ -270,7 +286,7 @@ const AdvancedChart = ({
 
     // History is the expensive half — a full window per symbol — so only the
     // first few panes get a head start and the rest load on demand.
-    for (const s of shownSymbols.slice(0, 4)) datafeed.prefetch(s, interval);
+    for (const s of shownSymbols.slice(0, 4)) datafeed.prefetch(s, timeframe.resolution);
     // Tracks the symbol set and how many panes show it, so growing the grid
     // warms the newly revealed symbols and shrinking it releases them.
     // `interval` is deliberately absent: re-running on it would re-pull full
@@ -529,16 +545,17 @@ const AdvancedChart = ({
               ))}
             </div>
 
-            {/* Interval — applies to every pane */}
-            <div role="group" aria-label="Interval" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
-              {INTERVALS.map((iv) => (
+            {/* Timeframe — sets both the candle size and the opening range, on every pane */}
+            <div role="group" aria-label="Timeframe" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+              {TIMEFRAMES.map((tf) => (
                 <button
-                  key={iv.value}
-                  onClick={() => setIntervalState(iv.value)}
-                  aria-pressed={interval === iv.value}
-                  className={btn(interval === iv.value, 'bg-blue-600 text-white shadow-sm shadow-blue-600/30')}
+                  key={tf.label}
+                  onClick={() => setTimeframe(tf)}
+                  aria-pressed={timeframe.label === tf.label}
+                  title={`${tf.label} of ${tf.resolution === 'D' ? 'daily' : tf.resolution === 'W' ? 'weekly' : `${tf.resolution}-minute`} candles`}
+                  className={btn(timeframe.label === tf.label, 'bg-blue-600 text-white shadow-sm shadow-blue-600/30')}
                 >
-                  {iv.label}
+                  {tf.label}
                 </button>
               ))}
             </div>
@@ -634,7 +651,8 @@ const AdvancedChart = ({
                     <ChartPane
                       index={i}
                       symbol={sym}
-                      interval={interval}
+                      interval={timeframe.resolution}
+                      rangeDays={timeframe.days}
                       chartStyle={chartStyle}
                       theme={theme}
                       datafeed={datafeed}

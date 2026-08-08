@@ -69,6 +69,12 @@ interface Series {
   coveredFrom: number;
   /** True once the provider is known to have nothing older. */
   complete: boolean;
+  /**
+   * How much history the next page should ask for, doubling as the user keeps
+   * scrolling. Small pages keep each one cheap; growing them stops a determined
+   * scroll back through months from costing a request per screenful.
+   */
+  chunkSeconds: number;
   fetchedAt: number;
 }
 
@@ -128,6 +134,8 @@ export class UDFDatafeed {
   /** In-flight loads, so a prefetch and the library's own request share one. */
   private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
   private pendingSymbols: Map<string, Promise<any>> = new Map();
+  /** In-flight history pages, one per series, so a fast scroll cannot stack requests. */
+  private pendingExtends: Map<string, Promise<void>> = new Map();
 
   /**
    * Newest bar time (ms) handed to the chart by the realtime path, per series.
@@ -374,38 +382,55 @@ export class UDFDatafeed {
   }
 
   /**
-   * The widest span one upstream request can serve for this resolution.
+   * How much history loads before the user has scrolled anywhere.
    *
-   * Measured against Yahoo: a request costs ~320ms whatever its width, so asking
-   * for everything up front is close to free, and it turns every later scroll-back
-   * page into a memory read. The intraday values are the provider's hard caps —
-   * ask for more and it errors rather than truncating.
+   * Deliberately small, and deliberately not the same number as
+   * `maxHistorySeconds`. This used to be one eager window that pulled the
+   * provider's whole retention on the first request — sixty years of daily bars
+   * — which meant roughly 120,000 bar objects allocated on the main thread
+   * across eight panes before anything was on screen, and made the eager window
+   * double as a hard wall on how far back anyone could ever scroll.
+   *
+   * Initial density follows the resolution, the way a terminal behaves: someone
+   * opening 1-minute bars wants today, not two months of them.
    */
-  private overfetchSeconds(resolution: string): number {
+  private initialWindowSeconds(resolution: string): number {
     const upper = resolution.toUpperCase();
-    if (upper === 'M' || upper === '1M') return 60 * YEAR_SECONDS;
-    if (upper === 'W' || upper === '1W') return 40 * YEAR_SECONDS;
-    if (upper === 'D' || upper === '1D') return 60 * YEAR_SECONDS;
+    if (upper === 'M' || upper === '1M') return 10 * YEAR_SECONDS;
+    if (upper === 'W' || upper === '1W') return 5 * YEAR_SECONDS;
+    // Generous on purpose: daily is the default view, and this is still ~30x
+    // lighter than before while keeping ordinary panning entirely in memory.
+    if (upper === 'D' || upper === '1D') return 2 * YEAR_SECONDS;
 
     const minutes = parseInt(resolution, 10);
-    if (!Number.isFinite(minutes) || minutes <= 0) return 59 * DAY_SECONDS;
-    if (minutes >= 60) return 729 * DAY_SECONDS;   // hourly: capped at 730d
-    if (minutes === 1) return 7 * DAY_SECONDS;     // 1m: capped at 8d per request
-    return 59 * DAY_SECONDS;                       // 5/15/30m: capped at 60d
+    if (!Number.isFinite(minutes) || minutes <= 0) return 30 * DAY_SECONDS;
+    if (minutes >= 30) return 30 * DAY_SECONDS;
+    if (minutes >= 15) return 14 * DAY_SECONDS;
+    if (minutes >= 5) return 5 * DAY_SECONDS;
+    // Two days rather than one, so a Monday morning opens on Friday's session
+    // instead of an empty chart.
+    return 2 * DAY_SECONDS;
   }
 
   /**
-   * Whether one over-fetch provably reaches the start of a symbol's history.
+   * How far back paging may go before the provider genuinely has nothing.
    *
-   * For daily and up the window (40-60 years) outruns any real listing, so
-   * whatever comes back is the whole series and paging can stop there. Intraday
-   * windows are the provider's retention limit instead, so older bars may still
-   * exist and the series has to be extended a chunk at a time.
+   * These are Yahoo's retention limits rather than preferences: 1-minute data
+   * thins out around a month (and is capped at 8 days per request, which
+   * lib/history-chunks.ts exists to work around), the other intraday
+   * resolutions stop near 60 days, hourly near 730. Daily and up have no
+   * practical limit, so paging there ends when the provider returns nothing.
    */
-  private isFullHistoryWindow(resolution: string): boolean {
+  private maxHistorySeconds(resolution: string): number {
     const upper = resolution.toUpperCase();
-    return upper === 'D' || upper === '1D' || upper === 'W' || upper === '1W'
-      || upper === 'M' || upper === '1M';
+    if (upper === 'D' || upper === '1D' || upper === 'W' || upper === '1W'
+      || upper === 'M' || upper === '1M') return Infinity;
+
+    const minutes = parseInt(resolution, 10);
+    if (!Number.isFinite(minutes) || minutes <= 0) return 59 * DAY_SECONDS;
+    if (minutes >= 60) return 729 * DAY_SECONDS;
+    if (minutes === 1) return 30 * DAY_SECONDS;
+    return 59 * DAY_SECONDS;
   }
 
   /**
@@ -727,7 +752,7 @@ export class UDFDatafeed {
     // `from` would travel through the cache key and out to the provider as a
     // negative Unix timestamp. No free provider serves pre-1970 daily bars, so
     // this costs nothing and keeps every downstream consumer on safe values.
-    const windowFrom = Math.max(0, Math.min(from, windowTo - this.overfetchSeconds(resolution)));
+    const windowFrom = Math.max(0, Math.min(from, windowTo - this.initialWindowSeconds(resolution)));
     const signal = this.newSignal();
 
     const request: Promise<SeriesLoad> = this.fetchHistory(
@@ -740,8 +765,13 @@ export class UDFDatafeed {
           const series: Series = {
             bars: this.mapBars(data),
             coveredFrom: windowFrom,
-            // Daily and up: the window outran any real listing, so this is all of it.
-            complete: this.isFullHistoryWindow(resolution),
+            // Never complete on arrival now. The initial window is a view, not
+            // the whole history, so whether anything older exists is a question
+            // only the provider can answer — and it answers it by returning an
+            // empty page. Declaring completeness here is what used to wall the
+            // chart at the eager window.
+            complete: false,
+            chunkSeconds: this.initialWindowSeconds(resolution),
             fetchedAt: Date.now(),
           };
           this.storeSeries(key, series);
@@ -788,33 +818,67 @@ export class UDFDatafeed {
   }
 
   /**
-   * Intraday only. Daily and up are complete after one load, but intraday windows
-   * are the provider's retention limit, so paging past the loaded range means
-   * fetching another chunk and prepending it.
+   * Loads the next page of older bars and prepends it.
+   *
+   * Every resolution reaches here now, not just intraday: the initial load is a
+   * view rather than the whole history, so daily pages too once the user
+   * scrolls past two years. Pages grow as they go, so scrolling back a long way
+   * costs a handful of requests rather than one per screenful.
    */
   private extendSeries(key: string, series: Series, apiSymbol: string, resolution: string,
                        from: number, to: number, countBack: number,
                        onHistoryCallback: (bars: any[], meta: any) => void,
                        onErrorCallback: (reason: string) => void) {
-    const chunkTo = series.coveredFrom;
-    const chunkFrom = Math.max(0, Math.min(from, chunkTo - this.overfetchSeconds(resolution)));
-    const signal = this.newSignal();
+    // One page per series at a time. Without this, a fast scroll fires a fresh
+    // request per frame per pane — eight panes stacking uncancelled round trips
+    // at ~320ms each — because nothing here was ever registered as in flight.
+    const inflight = this.pendingExtends.get(key);
+    if (inflight) {
+      inflight.then(() => {
+        if (this.destroyed) return;
+        // Re-enter through the front door: the series has grown, so this may now
+        // be answerable from memory, and if not it starts the next page itself.
+        this.getBars({ ticker: apiSymbol, name: apiSymbol }, resolution,
+          { from, to, countBack, firstDataRequest: false },
+          onHistoryCallback, onErrorCallback);
+      });
+      return;
+    }
 
-    this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
+    const chunkTo = series.coveredFrom;
+    const span = Math.max(series.chunkSeconds, chunkTo - from);
+    const floor = this.maxHistorySeconds(resolution) === Infinity
+      ? 0
+      : Math.max(0, this.snapUp(Math.floor(Date.now() / 1000)) - this.maxHistorySeconds(resolution));
+    const chunkFrom = Math.max(floor, Math.min(from, chunkTo - span));
+
+    // Already at the provider's retention edge — asking again returns the same
+    // nothing, and the library would page forever on the empty answer.
+    if (chunkFrom >= chunkTo) {
+      const capped: Series = { ...series, complete: true };
+      this.storeSeries(key, capped);
+      return this.deliverSlice(capped, from, to, countBack, onHistoryCallback);
+    }
+
+    const signal = this.newSignal();
+    const request = this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
       .then((data) => {
         this.settle(signal);
         if (this.destroyed) return;
 
         const older = data?.s === 'ok' && Array.isArray(data.t) ? this.mapBars(data) : [];
+        // Guard the seam by index rather than by filtering the whole page: a
+        // provider that returns an inclusive boundary bar would duplicate it,
+        // and the library draws duplicate times badly.
+        const oldestHeld = series.bars.length ? series.bars[0].time : Infinity;
+        const cut = this.lowerBound(older, oldestHeld);
+
         const extended: Series = {
-          // Guard the seam: a provider that returns an inclusive boundary bar would
-          // otherwise duplicate it, and the library draws duplicate times badly.
-          bars: older.length > 0
-            ? older.filter((b) => b.time < (series.bars[0]?.time ?? Infinity)).concat(series.bars)
-            : series.bars,
+          bars: cut > 0 ? older.slice(0, cut).concat(series.bars) : series.bars,
           coveredFrom: chunkFrom,
-          // Nothing older came back at the retention edge — stop asking.
-          complete: older.length === 0,
+          // Nothing older came back, or we have reached the retention edge.
+          complete: older.length === 0 || chunkFrom <= floor,
+          chunkSeconds: Math.min(span * 2, this.maxHistorySeconds(resolution)),
           fetchedAt: series.fetchedAt,
         };
         this.storeSeries(key, extended);
@@ -827,7 +891,10 @@ export class UDFDatafeed {
         // the whole pan on one bad chunk.
         if (series.bars.length > 0) return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
         onErrorCallback(e?.message || 'history request failed');
-      });
+      })
+      .finally(() => { this.pendingExtends.delete(key); });
+
+    this.pendingExtends.set(key, request);
   }
 
   /**
@@ -1219,6 +1286,7 @@ export class UDFDatafeed {
     // so a rebuilt datafeed cannot inherit a settled load from the old one.
     this.pendingSeries.clear();
     this.pendingSymbols.clear();
+    this.pendingExtends.clear();
     this.realtimeTip.clear();
     this.symbolCache.clear();
   };

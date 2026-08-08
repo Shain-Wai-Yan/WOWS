@@ -22,6 +22,14 @@ interface ChartPaneProps {
   index: number;
   symbol: string;
   interval: string;
+  /**
+   * Days of history the chart should open on for the current timeframe.
+   *
+   * Applied together with the resolution, because the two are one decision: a
+   * resolution change reloads the series, and setting the range before that
+   * lands would be overwritten by the reload.
+   */
+  rangeDays: number;
   chartStyle: number;
   theme: ResolvedTheme;
   /**
@@ -84,6 +92,7 @@ function ChartPane({
   index,
   symbol,
   interval,
+  rangeDays,
   chartStyle,
   theme,
   datafeed,
@@ -245,10 +254,29 @@ function ChartPane({
     } catch { /* silent */ }
   }, [symbol]);
 
+  // Resolution and opening range together: one timeframe button changed both,
+  // and the range has to be applied after the resolution settles or the reload
+  // it triggers discards it.
   useEffect(() => {
-    if (!readyRef.current || !chartRef.current) return;
-    try { chartRef.current.setResolution(interval)?.catch?.(() => {}); } catch { /* silent */ }
-  }, [interval]);
+    const chart = chartRef.current;
+    if (!readyRef.current || !chart) return;
+
+    const applyRange = () => {
+      try {
+        const to = Math.floor(Date.now() / 1000);
+        // Seconds. The library multiplies by 1000 itself, whatever
+        // datafeed-api.d.ts claims about milliseconds.
+        chart.setVisibleRange({ from: to - rangeDays * 86_400, to },
+          { applyDefaultRightMargin: true })?.catch?.(() => {});
+      } catch { /* torn down mid-change */ }
+    };
+
+    try {
+      const pending = chart.setResolution(interval);
+      if (pending?.then) pending.then(applyRange).catch(() => {});
+      else applyRange();
+    } catch { /* silent */ }
+  }, [interval, rangeDays]);
 
   useEffect(() => {
     if (!readyRef.current || !chartRef.current) return;

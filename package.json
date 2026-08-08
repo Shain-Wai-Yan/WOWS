@@ -11,6 +11,7 @@
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mts",
     "test:db": "node scripts/test-db.mjs",
     "seo-audit": "node scripts/seo-audit.mjs",
+    "warm:bars": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/warm-bars.mjs",
     "verify-symbols": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verify-symbols.mjs"
   },
   "dependencies": {

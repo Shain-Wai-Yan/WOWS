@@ -343,6 +343,67 @@ describe('LiveTickSource status', () => {
 });
 
 /**
+ * `isSymbolAccepted` exists because `onStatusChange` alone conflates every
+ * symbol on the connection: one accepted crypto pair keeps `isStreaming` true
+ * for the whole page, including for an equity symbol that was rejected or
+ * simply hasn't had its own `ready` yet. A per-symbol grid — the multi-chart
+ * dashboard — needs to ask about the one it actually has on screen, not the
+ * connection as a whole.
+ */
+describe('LiveTickSource per-symbol acceptance', () => {
+  test('a symbol is not accepted before any ready event has named it', () => {
+    source.subscribe('AAPL', () => {});
+    assert.equal(source.isSymbolAccepted('AAPL'), false);
+  });
+
+  test('accepting one symbol does not accept another sharing the connection', async () => {
+    source.subscribe('AAPL', () => {});
+    source.subscribe('BTCUSDT', () => {});
+    await settle();
+
+    current().emit('ready', { accepted: ['BTCUSDT'], rejected: ['AAPL'], unsupported: [] });
+
+    assert.equal(source.isSymbolAccepted('BTCUSDT'), true);
+    assert.equal(source.isSymbolAccepted('AAPL'), false);
+  });
+
+  test('notifies accepted-change listeners on ready', async () => {
+    let fired = 0;
+    source.onAcceptedChange(() => { fired += 1; });
+    source.subscribe('AAPL', () => {});
+    await settle();
+
+    current().emit('ready', { accepted: ['AAPL'], rejected: [], unsupported: [] });
+    assert.equal(fired, 1);
+  });
+
+  test('a symbol stops reading as accepted once the connection drops', async () => {
+    source.subscribe('AAPL', () => {});
+    await settle();
+    current().emit('ready', { accepted: ['AAPL'], rejected: [], unsupported: [] });
+    assert.equal(source.isSymbolAccepted('AAPL'), true);
+
+    current().failFatal();
+    assert.equal(
+      source.isSymbolAccepted('AAPL'),
+      false,
+      'a symbol must not read as live once the worker is unreachable',
+    );
+  });
+
+  test('a later ready event replaces the accepted set rather than adding to it', async () => {
+    source.subscribe('AAPL', () => {});
+    await settle();
+    current().emit('ready', { accepted: ['AAPL'], rejected: [], unsupported: [] });
+    assert.equal(source.isSymbolAccepted('AAPL'), true);
+
+    // The worker ran out of room on a reconnect; AAPL is no longer in the set.
+    current().emit('ready', { accepted: [], rejected: ['AAPL'], unsupported: [] });
+    assert.equal(source.isSymbolAccepted('AAPL'), false);
+  });
+});
+
+/**
  * The behaviour these protect: a real EventSource retries a transient failure
  * on its own, natively, in a few seconds — but only reaches `readyState ===
  * CLOSED` on a fatal one it will never retry. The bug this replaced treated

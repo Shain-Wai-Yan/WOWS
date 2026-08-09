@@ -12,7 +12,10 @@ import assert from 'node:assert/strict';
 import {
   exchangeSessions,
   exchangeTimezones,
+  getMarketStatus,
   normalizeExchange,
+  parseSession,
+  preferredSession,
   sessionFromTradingPeriod,
 } from '../lib/exchange-metadata.ts';
 
@@ -166,5 +169,125 @@ describe('sessionFromTradingPeriod', () => {
   test('output always matches the session format the library expects', () => {
     const s = sessionFromTradingPeriod({ start: NY_OPEN, end: NY_CLOSE }, 'America/New_York');
     assert.match(s ?? '', /^\d{4}-\d{4}$/);
+  });
+});
+
+/**
+ * What the charting library is handed as `session` — which drives both the
+ * session breaks it draws and its own built-in market-status indicator in the
+ * legend, the one visible on every pane of the grid.
+ */
+describe('preferredSession', () => {
+  test('upstream wins for a continuously-traded venue', () => {
+    // Yahoo tracks half-days and schedule changes; the map is only a fallback.
+    assert.equal(preferredSession('NASDAQ', '0930-1300'), '0930-1300');
+  });
+
+  test('the curated session wins where the venue breaks for lunch', () => {
+    // Yahoo reports `currentTradingPeriod.regular` as ONE start/end pair, so
+    // Tokyo arrives as an unbroken 0900-1530 and the library would show it
+    // trading straight through the 1130-1230 break.
+    assert.equal(preferredSession('TSE', '0900-1530'), '0900-1130,1230-1530');
+    assert.equal(preferredSession('HKEX', '0930-1610'), '0930-1200,1300-1600');
+  });
+
+  test('falls back to the map when nothing was reported', () => {
+    assert.equal(preferredSession('NASDAQ', null), '0930-1600');
+    assert.equal(preferredSession('LSE', undefined), '0800-1630');
+  });
+
+  test('an unknown venue still yields a usable session', () => {
+    assert.equal(preferredSession('NOSUCHVENUE', null), exchangeSessions['DEFAULT']);
+  });
+});
+
+describe('parseSession', () => {
+  test('a continuously-traded venue parses to one segment', () => {
+    assert.deepEqual(parseSession('0930-1600'), [{ open: 570, close: 960 }]);
+  });
+
+  test('a lunch-break venue parses to two', () => {
+    assert.deepEqual(parseSession('0900-1130,1230-1530'), [
+      { open: 540, close: 690 },
+      { open: 750, close: 930 },
+    ]);
+  });
+
+  test('drops a malformed or inverted segment rather than trusting it', () => {
+    // `close <= open` would make a segment that can never contain "now", or
+    // worse, one that swallows the rest of the day.
+    assert.deepEqual(parseSession('0930-0930'), []);
+    assert.deepEqual(parseSession('1600-0930'), []);
+    assert.deepEqual(parseSession('nonsense'), []);
+  });
+});
+
+/**
+ * The clock is frozen per case: `getMarketStatus` reads `new Date()` and
+ * converts it into the exchange's own zone, so the only honest way to test a
+ * session boundary is to stand at one.
+ */
+describe('getMarketStatus across venues', () => {
+  const RealDate = Date;
+  const at = <T>(iso: string, fn: () => T): T => {
+    globalThis.Date = class extends RealDate {
+      constructor(...args: ConstructorParameters<typeof RealDate>) {
+        super(...(args.length ? args : [iso]) as ConstructorParameters<typeof RealDate>);
+      }
+      static now() { return new RealDate(iso).getTime(); }
+    } as DateConstructor;
+    try { return fn(); } finally { globalThis.Date = RealDate; }
+  };
+
+  test('Tokyo is shut for lunch, and says so', () => {
+    // 2026-08-11 02:45Z is 11:45 JST on a Tuesday — inside 1130-1230.
+    const status = at('2026-08-11T02:45:00Z', () => getMarketStatus('TSE'));
+    assert.equal(status?.isOpen, false);
+    assert.equal(status?.label, 'Lunch break');
+    assert.match(status?.detail ?? '', /Reopens in/);
+  });
+
+  test('Tokyo trades on either side of that break', () => {
+    for (const iso of ['2026-08-11T01:00:00Z', '2026-08-11T04:00:00Z']) {
+      assert.equal(at(iso, () => getMarketStatus('TSE'))?.isOpen, true, iso);
+    }
+  });
+
+  test("Tokyo's afternoon runs to 1530, not the 1500 the table used to claim", () => {
+    // 06:20Z is 15:20 JST — open under the real schedule, shut under the old one.
+    assert.equal(at('2026-08-11T06:20:00Z', () => getMarketStatus('TSE'))?.isOpen, true);
+    assert.equal(at('2026-08-11T06:40:00Z', () => getMarketStatus('TSE'))?.isOpen, false);
+  });
+
+  test('Hong Kong breaks for lunch too', () => {
+    // 04:30Z is 12:30 HKT, inside 1200-1300.
+    assert.equal(at('2026-08-11T04:30:00Z', () => getMarketStatus('HKEX'))?.isOpen, false);
+  });
+
+  test('each venue is judged on its own clock, not New York\'s', () => {
+    // 01:00Z Tuesday: 10:00 in Tokyo, but 21:00 Monday in New York.
+    at('2026-08-11T01:00:00Z', () => {
+      assert.equal(getMarketStatus('TSE')?.isOpen, true, 'Tokyo trades at 10:00 JST');
+      assert.equal(getMarketStatus('NASDAQ')?.isOpen, false, 'New York is shut at 21:00 ET');
+    });
+    // 14:00Z Tuesday: 10:00 in New York, 23:00 in Tokyo — the exact inverse.
+    at('2026-08-11T14:00:00Z', () => {
+      assert.equal(getMarketStatus('NASDAQ')?.isOpen, true);
+      assert.equal(getMarketStatus('TSE')?.isOpen, false);
+    });
+  });
+
+  test('crypto venues are always open', () => {
+    at('2026-08-08T03:00:00Z', () => {
+      assert.equal(getMarketStatus('BINANCE')?.isOpen, true, 'even on a Saturday');
+    });
+  });
+
+  test('every venue is shut at the weekend', () => {
+    at('2026-08-08T04:00:00Z', () => {
+      for (const code of ['NASDAQ', 'TSE', 'HKEX', 'LSE', 'ASX']) {
+        assert.equal(getMarketStatus(code)?.isOpen, false, `${code} on a Saturday`);
+      }
+    });
   });
 });

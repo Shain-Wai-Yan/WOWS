@@ -17,7 +17,7 @@ import {
 } from '@/lib/chart-layouts';
 import { RangeSync } from '@/lib/chart-sync';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
-import useLiveStreamStatus from '@/hooks/useLiveStreamStatus';
+import useLiveSymbolStatus from '@/hooks/useLiveSymbolStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
 import { probeFrameRate, type FrameProbe } from '@/lib/frame-probe';
@@ -159,7 +159,6 @@ const AdvancedChart = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const theme = useResolvedTheme();
-  const streaming = useLiveStreamStatus();
   const desktop = useIsDesktopViewport();
   const ceiling = useDeviceTier();
 
@@ -409,6 +408,17 @@ const AdvancedChart = ({
 
   const activeSymbol = shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0];
 
+  /**
+   * Reported for the SELECTED pane, not the grid.
+   *
+   * The badge sits beside `activeSymbol` in the header and reads as a claim
+   * about that symbol, so it has to be derived from it. The previous
+   * grid-wide flag made this actively wrong on a mixed grid: one accepted
+   * crypto pair held it at "Live" while the equity pane it was labelling had
+   * not ticked since the closing bell.
+   */
+  const live = useLiveSymbolStatus(activeSymbol);
+
   // Height: one pane keeps the original fixed sizing. A grid grows with its rows
   // instead, so panes are never squeezed below a readable height, and fills the
   // screen outright in fullscreen.
@@ -457,23 +467,24 @@ const AdvancedChart = ({
         <div className="flex flex-col gap-2.5 border-b border-hairline bg-tint px-3 py-2.5 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center">
 
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            {/* Reflects the actual feed rather than asserting "Live"
-                unconditionally: streaming ticks move the price within a second,
-                while the 60s poll supplies volume in both states. */}
-            <div
-              className="flex items-center gap-2"
-              title={streaming
-                ? 'Real-time price from a single venue. Volume and OHLC reconcile to consolidated data every 60s.'
-                : 'Prices refresh every 60 seconds.'}
-            >
+            {/* Describes the SELECTED symbol's feed, not the connection.
+                Three states, because "Delayed" is as misleading as "Live" for
+                a stock outside its session: the feed relays executed trades,
+                and a shut exchange produces none, so nothing is arriving and
+                nothing is late either. See hooks/useLiveSymbolStatus.ts. */}
+            <div className="flex items-center gap-2" title={live.detail}>
               <span
-                className={streaming ? 'live-indicator' : 'live-indicator live-indicator-idle'}
+                className={
+                  live.status === 'live'
+                    ? 'live-indicator'
+                    : 'live-indicator live-indicator-idle'
+                }
                 aria-hidden="true"
               />
-              <span className={`text-[10px] font-semibold uppercase tracking-widest ${
-                streaming ? 'text-emerald-400' : 'text-gray-500'
+              <span className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-widest ${
+                live.status === 'live' ? 'text-emerald-400' : 'text-gray-500'
               }`}>
-                {streaming ? 'Live' : 'Delayed'}
+                {live.label}
               </span>
             </div>
             <div className="h-4 w-px bg-tint-strong" />

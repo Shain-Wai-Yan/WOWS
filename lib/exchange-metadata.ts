@@ -12,7 +12,17 @@
  *   2. The per-exchange maps below, as a fallback.
  */
 
-/** Regular-hours session per exchange, in that exchange's own local time. */
+/**
+ * Regular-hours session per exchange, in that exchange's own local time.
+ *
+ * A session is one or more `HHMM-HHMM` segments joined by commas. Most venues
+ * trade continuously and need one; the Asian exchanges below break for lunch
+ * and genuinely have two, which is not a rounding detail — Tokyo is shut from
+ * 11:30 to 12:30 every trading day, and a single `0900-1530` span reports it
+ * as open through the whole of it. Comma-separated segments are also exactly
+ * what the charting library's `session` field accepts, so the same string
+ * still feeds `app/api/tradingview/symbols/route.ts` unchanged.
+ */
 export const exchangeSessions: Record<string, string> = {
   'NASDAQ': '0930-1600', 'NYSE': '0930-1600', 'ARCA': '0930-1600', 'AMEX': '0930-1600',
   'BATS': '0930-1600', 'OTC': '0930-1600', 'BINANCE': '24x7', 'COINBASE': '24x7',
@@ -23,12 +33,20 @@ export const exchangeSessions: Record<string, string> = {
   // state per exchange, where Xetra sat marked "open" in a row of European
   // venues that had all closed hours earlier.
   'EURONEXT': '0900-1730', 'XETRA': '0900-1730', 'FWB': '0800-2200', 'LSE': '0800-1630',
-  'VIE': '0900-1730', 'TSE': '0900-1500', 'TSX': '0930-1600', 'TSXV': '0930-1600',
-  'BOVESPA': '1000-1755', 'BMV': '0830-1500', 'SGX': '0900-1700', 'SSE': '0930-1500',
-  'SZSE': '0930-1500', 'HKEX': '0930-1600', 'IDX': '0900-1600', 'KRX': '0900-1530',
+  'VIE': '0900-1730', 'TSX': '0930-1600', 'TSXV': '0930-1600',
+  // Tokyo trades 0900-1130 and 1230-1530. The afternoon close moved from 1500
+  // to 1530 on 2024-11-05, the exchange's first extension in seventy years —
+  // so the previous '0900-1500' was wrong at both ends of the afternoon.
+  'TSE': '0900-1130,1230-1530',
+  // Hong Kong, Shanghai and Shenzhen all break for an hour at midday.
+  'HKEX': '0930-1200,1300-1600',
+  'SSE': '0930-1130,1300-1500', 'SZSE': '0930-1130,1300-1500',
+  'SGX': '0900-1200,1300-1700', 'SET': '1000-1230,1430-1630',
+  'BURSA': '0900-1230,1430-1700', 'IDX': '0900-1200,1330-1550',
+  'BOVESPA': '1000-1755', 'BMV': '0830-1500', 'KRX': '0900-1530',
   'TWSE': '0900-1330', 'TASE': '0930-1702', 'STO': '0900-1730', 'OSL': '0900-1625',
-  'NSE': '0915-1530', 'BSE': '0915-1530', 'ATHEN': '1000-1720', 'BURSA': '0900-1700',
-  'SET': '1000-1640', 'SIX': '0900-1730', 'CPH': '0900-1700', 'HEL': '1000-1830',
+  'NSE': '0915-1530', 'BSE': '0915-1530', 'ATHEN': '1000-1720',
+  'SIX': '0900-1730', 'CPH': '0900-1700', 'HEL': '1000-1830',
   'ICE': '0915-1616', 'ASX': '1000-1600', 'JSE': '0900-1700', 'DEFAULT': '24x7',
 };
 
@@ -142,6 +160,57 @@ function minutesFromToken(token: string): number {
   return Number(token.slice(0, 2)) * 60 + Number(token.slice(2, 4));
 }
 
+/** One continuous stretch of trading, in minutes since local midnight. */
+export interface SessionSegment {
+  open: number;
+  close: number;
+}
+
+/**
+ * Which session string to hand the charting library: the one the quote API
+ * reported for this specific symbol, or the curated one for its exchange.
+ *
+ * Upstream normally wins — `sessionFromTradingPeriod` derives it from the real
+ * trading period, so it tracks half-days and schedule changes we would
+ * otherwise have to chase by hand.
+ *
+ * The exception is venues that break for lunch. Yahoo reports
+ * `currentTradingPeriod.regular` as a single start/end pair, which cannot
+ * express a midday gap *by construction* — Tokyo comes back as one unbroken
+ * 0900-1530 span. Feeding that to the library makes its own market-status
+ * indicator show Tokyo trading right through the 11:30-12:30 break. Where the
+ * curated table carries more than one segment it therefore encodes something
+ * the upstream field structurally cannot, and wins.
+ */
+export function preferredSession(
+  exchangeKey: string,
+  reportedSession: string | null | undefined,
+): string {
+  const curated = exchangeSessions[exchangeKey];
+  if (curated && parseSession(curated).length > 1) return curated;
+  return reportedSession || curated || exchangeSessions['DEFAULT'];
+}
+
+/**
+ * Splits a session string into its segments, ascending.
+ *
+ * Tolerates the single-segment form unchanged, so every continuously-traded
+ * venue in the table parses to a one-element list and the rest of the logic
+ * needs no special case for "does this exchange break for lunch".
+ */
+export function parseSession(session: string): SessionSegment[] {
+  const segments: SessionSegment[] = [];
+  for (const part of session.split(',')) {
+    const [openToken, closeToken] = part.trim().split('-');
+    if (!openToken || !closeToken) continue;
+    const open = minutesFromToken(openToken);
+    const close = minutesFromToken(closeToken);
+    if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) continue;
+    segments.push({ open, close });
+  }
+  return segments.sort((a, b) => a.open - b.open);
+}
+
 function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -173,10 +242,13 @@ export function getMarketStatus(tvExchangeCode: string): MarketStatus | null {
     return { isOpen: true, label: 'Market open', detail: 'Trades around the clock' };
   }
 
-  const [openToken, closeToken] = session.split('-');
-  const openMinutes = minutesFromToken(openToken);
-  const closeMinutes = minutesFromToken(closeToken);
+  const segments = parseSession(session);
+  if (segments.length === 0) return null;
 
+  // The whole point of the timezone pairing: the instant is converted INTO the
+  // exchange's local time, rather than its hours being converted into ours.
+  // Everything below then compares local minutes to local minutes, so DST and
+  // the date line are the formatter's problem and never this function's.
   const now = new Date();
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
@@ -191,36 +263,50 @@ export function getMarketStatus(tvExchangeCode: string): MarketStatus | null {
   const nowMinutes = Number(get('hour')) * 60 + Number(get('minute'));
   const isWeekend = weekday === 'Sat' || weekday === 'Sun';
 
-  const isOpen = !isWeekend && nowMinutes >= openMinutes && nowMinutes < closeMinutes;
-
-  if (isOpen) {
-    return {
-      isOpen: true,
-      label: 'Market open',
-      detail: `Closes in ${formatDuration(closeMinutes - nowMinutes)}`,
-    };
-  }
+  const firstOpen = segments[0].open;
 
   if (isWeekend) {
     return { isOpen: false, label: 'Market closed', detail: 'Opens Monday' };
   }
 
-  if (nowMinutes < openMinutes) {
+  const current = segments.find((s) => nowMinutes >= s.open && nowMinutes < s.close);
+  if (current) {
     return {
-      isOpen: false,
-      label: 'Market closed',
-      detail: `Opens in ${formatDuration(openMinutes - nowMinutes)}`,
+      isOpen: true,
+      label: 'Market open',
+      detail: `Closes in ${formatDuration(current.close - nowMinutes)}`,
     };
   }
 
-  // Past today's close. Minutes until tomorrow's open, in the exchange's own
-  // timezone rather than the server's — a session that closed 10 minutes ago
-  // in Tokyo is "opens in ~24h", not "opens in -10m".
+  // Inside the day but between two segments — a lunch break. Named as such
+  // rather than reported as a plain close, because "Opens in 41m" on a Tokyo
+  // chart at 11:49 reads like the market has not started yet, when in fact it
+  // has been trading since nine and is pausing.
+  const next = segments.find((s) => nowMinutes < s.open);
+  if (next && nowMinutes >= firstOpen) {
+    return {
+      isOpen: false,
+      label: 'Lunch break',
+      detail: `Reopens in ${formatDuration(next.open - nowMinutes)}`,
+    };
+  }
+
+  if (nowMinutes < firstOpen) {
+    return {
+      isOpen: false,
+      label: 'Market closed',
+      detail: `Opens in ${formatDuration(firstOpen - nowMinutes)}`,
+    };
+  }
+
+  // Past today's final close. Minutes until tomorrow's open, in the exchange's
+  // own timezone rather than the server's — a session that closed 10 minutes
+  // ago in Tokyo is "opens in ~24h", not "opens in -10m".
   const minutesUntilMidnight = 24 * 60 - nowMinutes;
   return {
     isOpen: false,
     label: 'Market closed',
-    detail: `Opens in ${formatDuration(minutesUntilMidnight + openMinutes)}`,
+    detail: `Opens in ${formatDuration(minutesUntilMidnight + firstOpen)}`,
   };
 }
 

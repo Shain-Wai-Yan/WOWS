@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub/Yahoo symbol JSON */
 import { NextResponse } from 'next/server';
 import {
-  exchangeSessions,
   exchangeTimezones,
   normalizeExchange,
+  preferredSession,
   sessionFromTradingPeriod,
 } from '@/lib/exchange-metadata';
 import { TtlCache } from '@/lib/route-cache';
@@ -103,7 +103,7 @@ export async function GET(request: Request) {
                 exchange: resolvedExchange,
                 logo: data.logo,
                 type: isCrypto ? 'crypto' : 'stock',
-                session: isCrypto ? '24x7' : (exchangeSessions[exchangeKey] || exchangeSessions['DEFAULT']),
+                session: isCrypto ? '24x7' : preferredSession(exchangeKey, null),
                 timezone: isCrypto ? 'Etc/UTC' : (exchangeTimezones[exchangeKey] || exchangeTimezones['DEFAULT']),
                 minmov: 1,
                 pricescale: 100,
@@ -169,7 +169,7 @@ export async function GET(request: Request) {
                     exchange: resolvedExchange,
                     type: isCrypto ? 'crypto' : 'stock',
                     // Real metadata first; the maps are the fallback.
-                    session: isCrypto ? '24x7' : (metaSession || exchangeSessions[exchangeKey] || exchangeSessions['DEFAULT']),
+                    session: isCrypto ? '24x7' : preferredSession(exchangeKey, metaSession),
                     timezone: isCrypto ? 'Etc/UTC' : (metaTimezone || exchangeTimezones[exchangeKey] || exchangeTimezones['DEFAULT']),
                     minmov: 1,
                     pricescale: guessPriceScale(meta.regularMarketPrice ?? null),

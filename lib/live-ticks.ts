@@ -55,9 +55,44 @@ export class LiveTickSource {
   private attempt = 0;
   private streaming = false;
   private readonly statusListeners = new Set<(streaming: boolean) => void>();
+  /**
+   * Upstream symbols the worker actually gave a connection slot, as of the
+   * last `ready` event.
+   *
+   * `streaming` above answers "is the shared connection carrying *anything*
+   * live" — true the moment one symbol on the whole page is accepted, which a
+   * crypto pane satisfies forever. A grid mixing AAPL and BTCUSD would show
+   * the header badge as permanently "Live" on that flag alone, including for
+   * the AAPL pane specifically, which is not what the badge claims to say.
+   * This tracks acceptance per symbol so a caller can ask about the one it
+   * actually has on screen.
+   */
+  private readonly acceptedSymbols = new Set<string>();
+  private readonly acceptedChangeListeners = new Set<() => void>();
 
   /** True while a connection is open and carrying at least one accepted symbol. */
   get isStreaming(): boolean { return this.streaming; }
+
+  /** Whether this specific upstream symbol currently has a connection slot.
+   *  Not a guarantee a tick has arrived recently — see the note on
+   *  `hooks/useLiveSymbolStatus.ts` for why that distinction matters. */
+  isSymbolAccepted(upstreamSymbol: string): boolean {
+    return this.acceptedSymbols.has(upstreamSymbol);
+  }
+
+  /** Fires whenever the accepted set changes — a (re)connect settling, or the
+   *  connection dropping. Callers re-derive their own symbol's membership
+   *  rather than being told what changed, since the set is rarely large. */
+  onAcceptedChange(listener: () => void): () => void {
+    this.acceptedChangeListeners.add(listener);
+    return () => { this.acceptedChangeListeners.delete(listener); };
+  }
+
+  private setAccepted(symbols: string[]): void {
+    this.acceptedSymbols.clear();
+    for (const s of symbols) this.acceptedSymbols.add(s);
+    for (const l of this.acceptedChangeListeners) l();
+  }
 
   /** Whether the feature is configured at all. */
   get isEnabled(): boolean {
@@ -160,10 +195,12 @@ export class LiveTickSource {
     source.addEventListener('ready', (event) => {
       try {
         const { accepted } = JSON.parse((event as MessageEvent).data);
+        const list: string[] = Array.isArray(accepted) ? accepted : [];
         // Accepted-but-empty means every symbol was unsupported or the worker
         // is out of slots. The connection is up but nothing will arrive, and
         // the badge must not claim otherwise.
-        this.setStreaming(Array.isArray(accepted) && accepted.length > 0);
+        this.setStreaming(list.length > 0);
+        this.setAccepted(list);
       } catch { /* keep the connection; ticks are what matter */ }
     });
 
@@ -233,6 +270,9 @@ export class LiveTickSource {
     }
     this.connectedFor = '';
     this.setStreaming(false);
+    // Nothing is accepted by a connection that no longer exists — a symbol
+    // must not keep reading as "live" while the worker is unreachable.
+    if (this.acceptedSymbols.size > 0) this.setAccepted([]);
   }
 
   /** Tears everything down. Exists for tests; the singleton lives for the page's lifetime. */
@@ -245,6 +285,7 @@ export class LiveTickSource {
     this.listeners.clear();
     this.disconnect();
     this.statusListeners.clear();
+    this.acceptedChangeListeners.clear();
   }
 }
 

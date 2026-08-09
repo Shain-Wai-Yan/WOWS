@@ -24,6 +24,7 @@ import {
 import { isCuratedSymbol, SYMBOL_UNIVERSE } from "@/lib/seo/symbol-universe";
 import {
   exchangeSessions,
+  parseSession,
   exchangeTimezones,
   getMarketStatus,
   normalizeExchange,
@@ -172,8 +173,19 @@ function buildSummary(params: {
   const session = exchangeSessions[normalizeExchange(exchangeCode)];
   const timezone = exchangeTimezones[normalizeExchange(exchangeCode)];
   if (session && session !== "24x7" && timezone) {
-    const [open, close] = [session.slice(0, 2) + ":" + session.slice(2, 4), session.slice(5, 7) + ":" + session.slice(7, 9)];
-    sentences.push(`Regular trading hours on ${exchangeName} run ${open}–${close} local time.`);
+    // Rendered from the parsed segments rather than by slicing fixed offsets
+    // out of the string. The venues that break for lunch carry two segments
+    // ("0900-1130,1230-1530"), and the old slice read only the first — which
+    // would have told every reader of a Tokyo page that the exchange shuts at
+    // 11:30 and never reopens.
+    const clock = (minutes: number) =>
+      `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    const spans = parseSession(session).map((s) => `${clock(s.open)}–${clock(s.close)}`);
+    if (spans.length > 0) {
+      sentences.push(
+        `Regular trading hours on ${exchangeName} run ${spans.join(" and ")} local time.`,
+      );
+    }
   }
 
   return sentences.join(" ");

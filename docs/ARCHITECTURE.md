@@ -10,11 +10,15 @@ WOWS is a full-stack **Next.js 16 (App Router)** application written in **TypeSc
 
 The app is organized around a handful of largely independent subsystems that share the same auth, database, and market-data plumbing:
 
-- **Market analysis surface** — dashboards, watchlists, news, stock detail pages.
+- **Market analysis surface** — dashboards, watchlists, news, stock detail pages, cross-symbol comparison, a curated directory.
 - **Charting** — a self-hosted **TradingView Advanced Charts** library backed by a custom **UDF datafeed** implemented as Route Handlers.
+- **Live data streaming** — a standalone **stream-worker** service that holds long-lived Finnhub/Binance WebSocket connections and re-broadcasts ticks to the browser over SSE, since Vercel's serverless functions cannot hold a socket open.
+- **Warm bar cache** — a **Turso/libSQL** store of daily bars for the curated symbol set, refreshed nightly, so a chart's opening view is served without racing a live provider.
 - **AI Analyst** — a streaming chat endpoint with multi-provider model failover and portfolio/news context injection.
 - **Paper trading** — a layered, deterministic trading engine with its own persistence and a background fill/margin worker.
-- **Background jobs** — Inngest functions for order processing and lifecycle email.
+- **Price alerts** — a layered engine (mirroring paper trading's shape) evaluated on the same per-minute cron.
+- **Content & SEO surface** — a curated symbol directory, glossary, blog (headless CMS), and a centralized structured-data/canonicalization layer, built for organic search rather than app functionality per se.
+- **Background jobs** — Inngest functions for order processing, alert sweeps, bar warming, and lifecycle email.
 
 ---
 
@@ -27,11 +31,14 @@ The app is organized around a handful of largely independent subsystems that sha
 | UI | Tailwind CSS v4, shadcn/Radix UI primitives, Framer Motion, Recharts, Sonner (toasts) |
 | Auth | Better Auth (email/password) + MongoDB adapter, cookie sessions |
 | Database | MongoDB + Mongoose (ODM) |
+| Warm bar cache | Turso (libSQL), one row per symbol, refreshed nightly |
 | Background jobs / cron | Inngest |
 | Email | Nodemailer |
 | Charting | Self-hosted TradingView Advanced Charts library + custom UDF datafeed |
-| Market data | Finnhub + Yahoo Finance endpoints (multi-provider abstraction) |
-| AI | Google Gemini (primary) + Groq (fallback), streaming |
+| Live ticks | Standalone Node "stream-worker" service (Finnhub + Binance WebSockets), fanned out over SSE |
+| Market data | Finnhub + Yahoo Finance endpoints (multi-provider abstraction); Polygon/Binance resolution maps in the datafeed |
+| AI | Google Gemini (primary) + Groq (fallback), streaming, multi-key rotation per provider |
+| Content | Strapi (headless CMS) for the blog, consumed via `lib/blog.ts` |
 | Validation / forms | Zod, React Hook Form |
 
 ---
@@ -42,32 +49,39 @@ The app is organized around a handful of largely independent subsystems that sha
 app/
   (auth)/                 # sign-in / sign-up routes + layout
   (root)/                 # app shell (force-dynamic layout; public + private routes)
-    page.tsx              # landing page when signed out, dashboard when signed in
-    markets/              # movers & screener
+    page.tsx              # marketing landing page when signed out
+    dashboard/            # the dashboard proper — public; split from `/` so
+                           #   "Dashboard" in the nav has somewhere to go signed out
+    markets/               # movers & screener, per-tab routes
     crypto-dashboard/
-    calendar/             # economic + earnings calendar
-    compare/              # multi-symbol comparison
-    search/               # full-page search results
-    trade/                # paper trading dashboard
-    ai-analyst/
-    alerts/               # price alerts
-    watchlist/
-    settings/             # profile, email prefs, password, delete account
-    unsubscribe/          # signed, session-free digest opt-out
-    stocks/[symbol]/      # stock detail (chart, news, trade/alert/watchlist buttons)
-    blogs/
-    (legal)/              # terms, privacy, disclaimer
+    calendar/              # economic + earnings calendar
+    compare/  compare/[pair]/  # symbol-vs-symbol comparison; canonical pair slugs
+    search/                # full-page search results
+    stocks/                # curated directory: browse by sector/exchange, live session state
+    stocks/[symbol]/       # stock detail (chart, news, trade/alert/watchlist buttons)
+    glossary/  glossary/[term]/  # term index + individual definitions (SEO content)
+    charts/  price-alerts/  data-sources/  about/  # public marketing/SEO feature pages
+    trade/                 # paper trading dashboard (protected)
+    ai-analyst/            # branches on session: marketing content signed out, chat signed in
+    alerts/                # price-alert management (protected)
+    watchlist/             # branches on session, same pattern as ai-analyst
+    settings/              # profile, email prefs, password, delete account (protected)
+    unsubscribe/           # signed, session-free digest opt-out
+    blogs/  blogs/[slug]/
+    (legal)/               # terms, privacy, disclaimer
   api/
-    auth/[...all]/        # Better Auth handler
-    inngest/              # Inngest serve() endpoint
-    ai-analyst/           # streaming AI chat endpoint
-    markets/movers/       # Yahoo predefined screeners, cached
-    news/  blogs/
-    tradingview/          # UDF datafeed: config, symbols, history, search, quote, time
+    auth/[...all]/         # Better Auth handler
+    inngest/               # Inngest serve() endpoint
+    ai-analyst/            # streaming AI chat endpoint
+    markets/movers/        # Yahoo predefined screeners, cached
+    news/  blogs/  logo/
+    tradingview/           # UDF datafeed: config, symbols, history, search, quote, time
   layout.tsx  sitemap.ts  robots.ts
 
 components/
   trade/                  # paper-trading UI (dashboard, ticket, charts, tables)
+  stocks/                 # directory browsing UI
+  marketing/              # shared shell for the public SEO feature pages (FeaturePage)
   ui/                     # shadcn primitives
   forms/                  # input/select/country fields
   *.tsx                   # Header, AIAnalyst, AdvancedChart, Watchlist*, News*, etc.
@@ -75,23 +89,33 @@ components/
   PaperTradingProvider.tsx# client context
 
 lib/
-  actions/                # 'use server' server actions (auth, user, watchlist, finnhub, paperTrading)
+  actions/                # 'use server' server actions (auth, user, watchlist, finnhub, paperTrading, alerts)
   paper-trading/          # engine, pricing, order-engine, types
+  alerts/                 # pure engine + persistence, mirrors paper-trading's split
+  warm-cache/             # Turso store, freshness/window logic, nightly refresh
+  seo/                    # curated symbol universe, compare-pair slugs, glossary data
+  seo.ts                  # structured-data (Person/Organization/WebSite) + canonical-URL helpers
   inngest/                # client, functions, prompts
   better-auth/auth.ts     # getAuth() singleton
   nodemailer/             # transport + templates
+  blog.ts                 # Strapi CMS client
+  exchange-metadata.ts    # per-exchange session hours + timezones, live market-status
+  live-ticks.ts  live-price-cache.ts  # stream-worker client + fast-path quote cache
   datafeeds/udf/          # TradingView's official UDF adapter (vendored)
   charting-library-loader.ts, udf-datafeed.ts, constants.ts, utils.ts
 
 database/
   mongoose.ts             # cached connection singleton
-  models/                 # watchlist.model.ts, paperTrading.model.ts
+  models/                 # watchlist.model.ts, paperTrading.model.ts, alert.model.ts
+
+services/
+  stream-worker/          # standalone SSE tick relay — separate deploy, own README/Dockerfile
 
 proxy.ts                  # route-level auth gate (project root)
 public/charting_library/  # self-hosted TradingView Advanced Charts assets
 ```
 
-**Route groups:** `(auth)` and `(root)` are Next.js route groups (parentheses = no URL segment). The `(root)` layout is the authenticated app shell.
+**Route groups:** `(auth)` and `(root)` are Next.js route groups (parentheses = no URL segment). The `(root)` layout is the shell for both public and authenticated routes; several of its pages (`ai-analyst`, `watchlist`) render different content depending on whether a session is present rather than redirecting, so a signed-out visitor and a crawler both get real content instead of a bounce to `/sign-in`.
 
 ---
 
@@ -109,7 +133,7 @@ public/charting_library/  # self-hosted TradingView Advanced Charts assets
 - **Library:** Better Auth with the **MongoDB adapter**, email/password enabled (`minPasswordLength: 8`, `autoSignIn: true`, email verification off), `nextCookies()` plugin for cookie handling. Handler mounted at `app/api/auth/[...all]/route.ts`.
 - **Singleton:** `lib/better-auth/auth.ts` exposes `getAuth()` which lazily constructs the Better Auth instance once, after ensuring the Mongo connection, and reuses it (module-level `authInstance`).
 - **Server-side session:** resolved via `auth.api.getSession({ headers: await headers() })` in the `(root)` layout and inside server actions.
-- **Route gate:** `proxy.ts` (Next 16's middleware convention) checks the Better Auth session cookie. Public routes (`/`, `/markets`, `/crypto-dashboard`, `/calendar`, `/compare`, `/search`, `/stocks/*`, `/blogs`, `/unsubscribe`, and the legal pages) pass through; other matched routes redirect to `/sign-in` when unauthenticated. The matcher excludes `api`, Next static assets, favicon, and the auth pages.
+- **Route gate:** `proxy.ts` (Next 16's middleware convention) checks the Better Auth session cookie against an explicit **allowlist of protected paths** (`/trade`, `/alerts`, `/settings`) — everything else is public by default and redirects unauthenticated visitors only for those three. This is the inverse of an earlier version that allowlisted public routes and redirected everything else: that shape meant any mistyped URL, dead link, or stale crawler memory 307'd to `/sign-in`, which Google reads as a soft 404 and which was quietly burning crawl budget across the whole site. `ai-analyst` and `watchlist` are deliberately *not* on the protected list — their pages branch on session internally so a signed-out visitor gets real marketing content instead of a redirect. The matcher excludes `api`, Next static assets, the charting library, favicon/manifest/robots/sitemap, and the auth pages. `proxy.ts` also owns host canonicalization (redirecting any non-canonical host to the production domain, exempting preview deployments) and canonical-URL redirects for `/compare` and `/markets`.
 - **Two-layer auth:** middleware provides coarse route protection; server actions independently re-check the session before any mutation (defense in depth — actions never trust the middleware alone).
 - **Custom user fields:** `country`, `investmentGoals`, `riskTolerance`, `preferredIndustry` and `dailyDigestOptOut` are declared as Better Auth `additionalFields` in `lib/better-auth/auth.ts`, which is what allows `signUpEmail` to persist them and the settings page to read them back. All are optional — accounts predating the declaration carry none of them, so every read must tolerate `undefined`. The instance is constructed through a named `createAuth` factory so its type is inferred from those exact options; annotating the cached instance as `ReturnType<typeof betterAuth>` widens the type and `signUpEmail` then rejects the additional fields.
 - **Sign-up specifics:** `signUpWithEmail` gates registration behind an invitation code (`process.env.SHAIN_STUDIO_INVITATION_CODE`) and passes the profile fields through to be persisted alongside the account. It emits an `app/user.created` Inngest event for the welcome-email workflow.
@@ -153,6 +177,34 @@ The app **self-hosts the TradingView Advanced Charts library** (the licensed, se
 - **Effect:** the browser talks only to same-origin `/api/tradingview/*`; provider keys and provider-specific quirks stay server-side.
 
 There are also lighter-weight TradingView **embed widgets** (`components/TradingViewWidget.tsx`, `hooks/useTradingViewWidget.tsx`) used for non-interactive overview strips, separate from the full Advanced Charts integration.
+
+A **synced multi-chart grid** on the dashboard and the **`/compare`** view are both built on this same datafeed rather than a separate charting path.
+
+---
+
+## 7a. Live data streaming (stream-worker)
+
+`services/stream-worker/` is a **standalone Node service, deployed separately** from the Next.js app (Vercel's serverless functions cannot hold a WebSocket open for the app itself to do this in-process).
+
+- **Why it exists:** Finnhub's free tier allows exactly **one WebSocket connection per API key**, undocumented but measured — opening a second silently closes the first. Browsers therefore cannot connect to Finnhub directly (the second visitor would kill the first visitor's socket); one process holds the sockets and re-broadcasts to every browser client over SSE.
+- **Providers:** Finnhub for equities, Binance's public WebSocket for crypto (no key required, and it doesn't consume a Finnhub slot).
+- **Capacity & sharding:** 50 symbols per Finnhub key (key count = shard count; multiple keys raise the ceiling), Binance capped at 1024 streams. Symbols hash to a shard so the same ticker always lands on the same connection and viewers share one upstream subscription. Beyond capacity, the worker reports the symbol as rejected rather than silently dropping it, so the client can label the chart honestly and fall back to polling.
+- **What streams and what doesn't:** price only. The free feed is a single venue — measured volume is 15-40x off the consolidated tape — so streamed volume is never used; `lib/live-bar.ts` carries the polled (Yahoo) volume through untouched. Price agrees with consolidated data to within 0.03%.
+- **Client integration:** `lib/live-ticks.ts` (browser) and `lib/live-price-cache.ts` (server-side fast-path for order fills/alerts, ahead of a Yahoo round trip, always fail-open to Yahoo). Both are **purely additive** — `NEXT_PUBLIC_STREAM_URL` / `STREAM_WORKER_URL` unset means every chart runs on its original poll cycle with no behavior change.
+- **Operational constraint:** exactly one instance may run per set of Finnhub keys — two replicas sharing keys disconnect each other continuously, which reads (from either side) like an ordinary upstream outage rather than a self-inflicted one.
+- **Endpoints:** `GET /stream` (SSE ticks, coalesced per-client every 250ms), `GET /quote` (last-known-price snapshot, filtered to ticks <30s old — the fast-path `lib/live-price-cache.ts` reads), `GET /health`. Full protocol, capacity math, and deploy notes live in [`services/stream-worker/README.md`](../services/stream-worker/README.md).
+
+---
+
+## 7b. Warm bar cache (Turso)
+
+`lib/warm-cache/` fronts a **Turso/libSQL** table (`warm_bars`, one row per curated symbol) holding two years of daily bars, so the history route doesn't have to race Yahoo's ~1.5-2.2s per-ticker latency on every chart open — measured as the dominant cost on a cold four-pane dashboard.
+
+- **Shape:** one row per symbol (~403 rows for the curated universe) rather than one row per bar (~200,000 rows), storing the already-columnar payload the history route returns. This also sidesteps split/dividend restatement bugs: a nightly refresh rewrites the *whole* series, so a restated close is picked up on the next run with no reconciliation logic to get wrong.
+- **Refresh:** the `warm-daily-bars` Inngest function (§10) runs nightly, past every relevant market close, and refetches every curated symbol from Yahoo in chunks. Intraday bars are deliberately **not** cached — today's forming candle already arrives over the live tick stream (§7a), so caching it would only add Yahoo calls without buying anything.
+- **Read path:** `app/api/tradingview/history` checks the warm store first and falls back to a live provider call on a miss or a stale row; `lib/warm-cache/window.ts` (pure, import-free, unit-tested) decides whether a stored row is still fresh enough to answer a given request.
+- **Optional by construction:** `warmStoreEnabled()` gates every read and write on `TURSO_DATABASE_URL` being set. Unset, the app behaves exactly as it did before the cache existed — every request goes straight to the providers. A local file (`TURSO_DATABASE_URL=file:./warm.db`) works for development; `npm run warm:bars` fills it by hand by calling the exact same `refreshBatch` the nightly job calls, rather than a parallel copy of the fetch logic that could drift from it.
+- **Why it doesn't live in stream-worker:** that service is deliberately dependency-free (no `npm install` in its Docker build) to stay simple to deploy; giving it a database client would undo that. Inngest is already the app's scheduler.
 
 ---
 
@@ -223,6 +275,7 @@ Client: `lib/inngest/client.ts` (`new Inngest({ id: 'wows-background-jobs', ai: 
 | `processPriceAlerts` | cron `* * * * *` (every minute) | Sweep every active alert, price each distinct symbol once, claim and email the ones that fire. |
 | `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Nodemailer). |
 | `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users who have not opted out. |
+| `warmDailyBars` | cron `0 23 * * 1-5` (weekdays, past US close), `concurrency: 1` | Refetch daily bars for every curated symbol from Yahoo, in chunks, and rewrite the warm cache (§7b). No-ops if `TURSO_DATABASE_URL` is unset. |
 
 `processPriceAlerts` is separate from `processPaperOrders` rather than folded into it because the two iterate different populations — one walks users holding a position or a resting order, the other walks symbols anyone has an alert on, and most users have one without the other.
 
@@ -253,6 +306,8 @@ Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/node
 
 Better Auth manages its own user/session collections through the MongoDB adapter.
 
+Outside Mongo entirely: the **warm bar cache** (§7b) is a single `warm_bars` table in Turso/libSQL, keyed by symbol — not a Mongoose model, and not user-scoped.
+
 **Two conventions worth knowing before adding a field here.** Mongoose's `maxlength` counts **UTF-16 units**, while every cap in this codebase (`normalizeNote`, `deriveTitle`, `boundMessages`) is expressed in **code points** — so a schema cap must be sized at 2× the pure one, or a legitimately-bounded value full of emoji is rejected as too long. And `deleteAccount` ([lib/actions/profile.actions.ts](lib/actions/profile.actions.ts)) cascades across every collection in this table; a new user-owned collection must be added there or it outlives the account.
 
 ---
@@ -271,34 +326,57 @@ Chat UI → `POST /api/ai-analyst` → **401 unless signed in** → (optional) f
 **Resting limit order fills overnight**
 Inngest cron (every minute) → `processPaperOrders` → for each user with open orders, `evaluateUserOpenOrders` (same pure engine) → fills triggered orders, runs margin, samples equity → next portfolio load reflects it; a dedupe'd fill alert surfaces client-side.
 
----
-
-## 13. Configuration (environment variables)
-
-Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`; `NEXT_PUBLIC_BASE_URL`; Finnhub key + `FINNHUB_BASE_URL`; `GEMINI_API_KEY` (Inngest) and multi-key sets consumed by the AI route (`GOOGLE_API_KEYS`, `GROQ_API_KEYS`); `NODEMAILER_EMAIL` / `NODEMAILER_PASSWORD`; `SHAIN_STUDIO_INVITATION_CODE`. Local dev also runs the Inngest dev server (`npx inngest-cli dev`) alongside `next dev`.
+**Live tick reaches a chart**
+Browser opens an `EventSource` to `stream-worker` (`lib/live-ticks.ts`) → worker's Finnhub/Binance shard emits a trade → batched into a per-client `ticks` frame every 250ms → chart updates the forming bar in place; if the stream is absent, rejected (capacity), or unsupported for that symbol, the chart transparently stays on its normal poll cycle.
 
 ---
 
-## 14. Notable design decisions
+## 13. Content & SEO surface
 
-- **Pure-engine / IO-separation in paper trading** — deterministic math (`engine.ts`) is decoupled from persistence (`order-engine.ts`), so identical logic serves both live server actions and the background cron; the engine is trivially unit-testable.
-- **`userId`-keyed order engine with auth pushed to the edge** — the engine takes a `userId`; only the thin server-action wrappers resolve the session. Keeps core logic testable and reusable by the cron.
+A meaningful fraction of the codebase exists to be found by search engines rather than to run app functionality — a curated, deliberately bounded set of pages built to rank, rather than an unbounded pass-through of whatever a provider will resolve.
+
+- **Curated symbol universe** (`lib/seo/symbol-universe.ts`) — ~500 hand-verified symbols (name, sector, exchange), weighted toward Asia-Pacific coverage. This is what `/stocks/[symbol]` pre-renders, what the sitemap lists, and what `/stocks` groups into a browsable directory. Every other symbol Yahoo/Finnhub can resolve still works at its own URL — there is no allowlist check — it just renders `noindex` and isn't pre-built, since Google treats large volumes of thin, automatically-generated pages as scaled content abuse rather than as a virtue.
+- **Live market-session status** — `lib/exchange-metadata.ts` pairs each exchange's regular-hours session string with its IANA timezone (handling multi-segment sessions like Tokyo's lunch break) so `/stocks` and the symbol pages can show accurate open/closed state per venue, not just per market.
+- **Comparison pages** (`/compare/[pair]`) — canonicalized via `lib/seo/compare-pairs.ts` and `proxy.ts` (alphabetically sorted, lowercase, one canonical slug per pair) so "AAPL vs MSFT" and "MSFT vs AAPL" don't index as duplicate content.
+- **Glossary** (`/glossary`, `/glossary/[term]`) — a term index grouped by category.
+- **Blog** (`/blogs`) — sourced from a headless **Strapi** CMS via `lib/blog.ts` (`NEXT_PUBLIC_STRAPI_API_URL`); absent config degrades the blog routes rather than failing the build.
+- **Marketing feature pages** (`/charts`, `/price-alerts`, `/data-sources`, `/about`) — public, signed-out-facing pages pitching individual features, sharing a `FeaturePage` shell (`components/marketing/`). `/data-sources` is the YMYL trust page: what the data is, how fresh it is, and what it should not be used for.
+- **Structured data & canonicalization** — `lib/seo.ts` is the single source of truth for the site's entity graph (Person/Organization/WebSite/SoftwareApplication JSON-LD) and canonical-URL helpers; the Person/Organization `@id`s deliberately point at the parent `shainwaiyan.com` site so Google reconciles WOWS's founder/publisher with entities it already trusts, rather than minting competing ones. `app/sitemap.ts` and `proxy.ts` both consume it to keep the sitemap, canonical tags, and host redirects in agreement.
+
+---
+
+## 14. Configuration (environment variables)
+
+Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`; `NEXT_PUBLIC_BASE_URL`; Finnhub keys (`NEXT_PUBLIC_FINNHUB_API_KEY`, `FINNHUB_API_KEY`) + `FINNHUB_BASE_URL`; `GEMINI_API_KEY` (Inngest welcome-email job) and multi-key sets consumed by the AI route (`GOOGLE_API_KEYS`, `GROQ_API_KEYS`); `NODEMAILER_EMAIL` / `NODEMAILER_PASSWORD`; `SHAIN_STUDIO_INVITATION_CODE` (gates sign-up while the product is in invite-only preview). Optional and purely additive if unset: `NEXT_PUBLIC_STREAM_URL` / `STREAM_WORKER_URL` (live ticks, §7a), `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` (warm bar cache, §7b), `NEXT_PUBLIC_STRAPI_API_URL` (blog CMS), `PAPER_MARGIN_LIQUIDATION` (must be `enabled` for the cron to actually liquidate, else it logs a dry run). Local dev also runs the Inngest dev server (`npx inngest-cli dev`) alongside `next dev`; the stream-worker (`services/stream-worker`) is a separate process with its own `FINNHUB_STREAM_KEYS`/`ALLOWED_ORIGINS`/`PORT` (see its own README).
+
+---
+
+## 15. Notable design decisions
+
+- **Pure-engine / IO-separation in paper trading and alerts** — deterministic math (`engine.ts`) is decoupled from persistence (`order-engine.ts` / `alert-engine.ts`), so identical logic serves both live server actions and the background cron; the engines are trivially unit-testable.
+- **`userId`-keyed order/alert engines with auth pushed to the edge** — the engines take a `userId`; only the thin server-action wrappers resolve the session. Keeps core logic testable and reusable by the cron.
 - **Server-mediated market data** — all provider calls happen server-side behind a normalization layer (actions + UDF handlers); the browser only sees same-origin endpoints, keeping keys and provider quirks off the client.
 - **Multi-provider AI with key rotation and streaming** — ordered provider fallback (Gemini/Groq) plus multiple keys per provider for resilience and cost control.
 - **Self-hosted UDF datafeed** — implementing the UDF protocol as local Route Handlers lets the licensed Advanced Charts library run against the app's own multi-provider backend.
+- **Live streaming kept out-of-process and strictly additive** — `stream-worker` is a separate deploy specifically because a long-lived socket doesn't fit Vercel's serverless model; every integration point fails open to the existing poll behavior if it's absent, slow, or over capacity.
+- **A cache that costs nothing when disabled** — the warm bar cache (§7b) and the live tick stream (§7a) are both gated behind their own env vars and designed so the app's behavior with them unset is identical to before they existed, rather than a degraded mode that needs its own testing.
 - **Cached singletons** — both the Mongo connection and the Better Auth instance are memoized at module/global scope for serverless/HMR efficiency.
 - **Two-layer auth** — middleware for route protection, plus independent session checks inside every mutating server action.
+- **An explicit allowlist of protected routes, not of public ones** — inverting that list turned every dead link and mistyped URL into a redirect-to-login (a soft 404 to crawlers) instead of a real 404; see §5.
+- **Centralized entity/structured-data graph** — one module (`lib/seo.ts`) owns canonical URLs and JSON-LD so the site can't again accumulate multiple production domains across the root layout, blog, and email templates, as it once did.
 
 ---
 
-## 15. Known limitations (architectural)
+## 16. Known limitations (architectural)
 
 - Paper-trading order processing is **not wrapped in DB transactions/locks**; rapid concurrent orders from the same user could race (acceptable for single-user simulation; would need optimistic locking for high concurrency).
 - Resting-order fills are evaluated on the **~1-minute cron or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
 - The **leaderboard** re-values every account's positions per call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
 - **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, the alert engine and the paper-trading engine. That runner **cannot resolve the `@/` alias**, which is the constraint that decides where new code goes: a pure function belongs in an import-free module (`lib/paper-trading/engine.ts`, `lib/alerts/engine.ts`) or it cannot be tested at all. The DB-operating layers (`order-engine.ts`, `alert-engine.ts`) remain uncovered — there is no integration harness.
 - Market data comes from **free/public provider endpoints** (no order book, no partial fills, no bid/ask beyond fixed slippage). Provider surfaces also shift: Yahoo's batch quote endpoint now requires a crumb, which is why movers are read from the predefined screeners instead.
+- **The live tick feed is a single free-tier venue**, not the consolidated tape — good enough for price (within 0.03%) but never used for volume (off by 15-40x), and coverage is uneven across symbols. It also requires running exactly one `stream-worker` instance per key set; a second replica sharing keys will fight the first.
+- **The warm bar cache only covers the curated symbol set and only daily resolution.** A symbol outside the curated ~500, or an intraday resolution, always goes straight to a live provider — there is no cache miss path that populates itself on demand, only the nightly job.
+- **Vercel's build cache can serve a stale CSS/asset bundle after a large class-rename-style change**, even though the corresponding HTML/JS is current — observed after a bulk CSS refactor where Turbopack's incremental build reused a prior deployment's compiled CSS chunk. The fix is a cache-cleared redeploy; there is currently no automated guard against it recurring.
 - **Price alerts fire on the ~1-minute cron**, so an alert triggers on the first sampled price that satisfies it, not on the exact tick that crossed the level. A symbol that spikes through a threshold and retraces inside a minute may never fire.
 - **Volume-spike alerts fire late in a session, not early.** Today's volume bar is cumulative and partial while the market is open, and it is compared against twenty *complete* days — so the ratio starts near zero and climbs all day. A genuine 3× session will not read as 3× until late in it. Conservative in the right direction (no false alarms on a quiet morning), but it means a threshold chosen from a mid-morning reading will be far too low. A proper fix would compare against the same point in each prior session, which needs intraday history the free endpoint does not cheaply provide.
 - **Alert conditions are evaluated independently per alert**, so a symbol with a price alert and a volume alert costs one quote and one volume-history fetch. The volume fetch (`range=3mo`) is deliberately restricted to symbols that actually have a `volumeSpike` alert and cached for five minutes, so it does not make the every-minute price sweep three times heavier for everyone.
-```

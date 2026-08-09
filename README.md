@@ -1,157 +1,116 @@
 <div align="center">
-  <br />
-    <a href="https://youtu.be/gu4pafNCXng" target="_blank">
-      <img src="public/readme/hero.webp" alt="Project Banner">
-    </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/assets/icons/wows-mark-dark.png">
+    <img src="public/assets/icons/wows-mark-light.png" alt="WOWS" width="360">
+  </picture>
+
+  <h3><i>by Shain Studio</i></h3>
+
+  <p><strong>A trading desk that fits in a browser tab.</strong></p>
+  <p>Licensed real-time charts, an AI market analyst, and a full paper-trading engine — one app, no install.</p>
+
   <br />
 
   <div>
-    <img src="https://img.shields.io/badge/-Next.js-black?style=for-the-badge&logoColor=white&logo=next.js&color=black"/>
-    <img src="https://img.shields.io/badge/-Better Auth-black?style=for-the-badge&logoColor=white&logo=betterauth&color=black"/>
-    <img src="https://img.shields.io/badge/-Shadcn-black?style=for-the-badge&logoColor=white&logo=shadcnui&color=black"/>
-    <img src="https://img.shields.io/badge/-Inngest-black?style=for-the-badge&logoColor=white&logo=inngest&color=black"/><br/>
-    <img src="https://img.shields.io/badge/-MongoDB-black?style=for-the-badge&logoColor=white&logo=mongodb&color=00A35C"/>
-    <img src="https://img.shields.io/badge/-TailwindCSS-black?style=for-the-badge&logoColor=white&logo=tailwindcss&color=38B2AC"/>
+    <img src="https://img.shields.io/badge/-Next.js%2016-black?style=for-the-badge&logoColor=white&logo=next.js&color=black"/>
     <img src="https://img.shields.io/badge/-TypeScript-black?style=for-the-badge&logoColor=white&logo=typescript&color=3178C6"/>
+    <img src="https://img.shields.io/badge/-MongoDB-black?style=for-the-badge&logoColor=white&logo=mongodb&color=00A35C"/>
+    <img src="https://img.shields.io/badge/-TailwindCSS-black?style=for-the-badge&logoColor=white&logo=tailwindcss&color=38B2AC"/><br/>
+    <img src="https://img.shields.io/badge/-Better%20Auth-black?style=for-the-badge&logoColor=white&logo=betterauth&color=black"/>
+    <img src="https://img.shields.io/badge/-Inngest-black?style=for-the-badge&logoColor=white&logo=inngest&color=black"/>
+    <img src="https://img.shields.io/badge/-TradingView-black?style=for-the-badge&logoColor=white&color=131722"/>
+    <img src="https://img.shields.io/badge/-Turso-black?style=for-the-badge&logoColor=white&color=4FF8D2"/>
   </div>
-
-  <br />
-  <img src="public/assets/icons/wolf-logo.svg" alt="WOWS Logo" width="100">
-  <br />
-  <h1><b>WOWS - Wolf of Wall Street</b></h1>
-  <h3><i>by Shain Studio</i></h3>
-
-  <br />
-
-  <p><strong>In the jungle of the financial markets, don't be the sheep. Be the Wolf.</strong></p>
-  <p>WOWS is your new apex predator in the world of stock market analysis—a sophisticated, AI-enhanced command center meticulously engineered by Shain Studio to give you an unparalleled edge.</p>
 </div>
 
 ---
 
-## 📋 <a name="table">Table of Contents</a>
+> **Proprietary software.** WOWS is closed-source, developed and maintained by Shain Studio. This repository is private; it is documented here for the people building it, not as an open template to fork.
 
-1. ✨ [Introduction](#introduction)
-2. ⚙️ [Tech Stack](#tech-stack)
-3. 🔋 [Features](#features)
-4. 🤸 [Quick Start](#quick-start)
-5. 🔗 [Assets](#links)
+## Table of Contents
 
-## <a name="introduction">✨ Introduction</a>
+1. [Overview](#overview)
+2. [Tech stack](#tech-stack)
+3. [Features](#features)
+4. [Local development](#local-development)
+5. [Repository map](#repository-map)
 
-## **Welcome to the Hunt: A New Era of Trading Intelligence**
+## <a name="overview">Overview</a>
 
-The market is a chaotic symphony of data, news, and noise. Most platforms just give you a front-row seat to the confusion. They show you the "what" but leave you to figure out the "why" and, more importantly, the "what's next."
+WOWS is a full-stack market-analysis and paper-trading platform: licensed TradingView charts (not the free embed widget), live streaming quotes, an AI analyst grounded in a user's own watchlist and portfolio, price alerts, and a simulated brokerage with real margin/order logic — all served from one Next.js application.
 
-We knew there had to be a better way.
+It's built to feel like a professional trading terminal without asking anyone to install one. Sign-up is currently invite-only while the product is in preview; market data, charts, and search are open to everyone.
 
-WOWS (Wolf of Wall Street) was born from this conviction. It is not just another stock tracker. It's a purpose-built ecosystem designed for clarity, speed, and intelligence. We've taken a powerful open-source foundation and completely reimagined it, infusing it with next-generation AI and a relentless focus on the user experience.
-
-This is the tool for those who refuse to be passive observers. It's for the decisive, the ambitious, and the hungry. It's for the Wolves.
+For how it's actually built — subsystems, data flow, background jobs, design decisions — see **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**.
 
 ---
 
 ## <a name="tech-stack">⚙️ Tech Stack</a>
 
-- **[Better Auth](https://www.better-auth.com/)** is a framework-agnostic authentication and authorization library for TypeScript. It provides built-in support for email/password login, social sign-on (Google, GitHub, Apple, and more), and multi-factor authentication, simplifying user authentication and account management.
-
-- **[Finnhub](https://finnhub.io/)** is a real-time financial data API that provides stock, forex, and cryptocurrency market data. It offers developers access to fundamental data, economic indicators, and news, making it useful for building trading apps, dashboards, and financial analysis tools.
-
-- **[Inngest](https://jsm.dev/stocks-inngest)** is a platform for event-driven workflows and background jobs. It allows developers to build reliable, scalable automated processes such as real-time alerts, notifications, and AI-powered workflows.
-
-- **[MongoDB](https://www.mongodb.com/)** is a flexible, high-performance NoSQL database. It stores data in JSON-like documents, supports dynamic schemas, and provides robust features for scalability, replication, and querying.
-
-- **[Next.js](https://nextjs.org/docs)** is a powerful React framework for building full-stack web applications. It provides server-side rendering, static site generation, and API routes, allowing developers to create optimized and scalable apps quickly.
-
-- **[Shadcn](https://ui.shadcn.com/docs)** is an open-source library of fully customizable, accessible React components. It helps teams rapidly build consistent, visually appealing UIs while allowing full control over design and layout.
-
-- **[TailwindCSS](https://tailwindcss.com/)** is a utility-first CSS framework that allows developers to build custom, responsive designs quickly without leaving their HTML. It provides pre-defined classes for layout, typography, colors, and more.
-
-- **[TypeScript](https://www.typescriptlang.org/)** is a statically typed superset of JavaScript that improves code quality, tooling, and error detection. It is ideal for building large-scale applications and enhances maintainability.
+- **[Next.js 16](https://nextjs.org/docs)** (App Router, Turbopack) on React 19 — Server Components, Server Actions as the primary write path, and a handful of Route Handlers where a non-Action HTTP surface is required.
+- **[TypeScript](https://www.typescriptlang.org/)** in strict mode across the app.
+- **[MongoDB](https://www.mongodb.com/)** via Mongoose for user data, watchlists, alerts, paper-trading state, and AI conversation history.
+- **[Turso](https://turso.tech/) / libSQL** as a warm cache of daily bars for the curated symbol set, so a chart's opening view doesn't have to wait on a live provider round trip.
+- **[Better Auth](https://www.better-auth.com/)** for email/password auth, sessions, and account lifecycle.
+- **[Inngest](https://www.inngest.com/)** for the cron-driven background work: order fills, margin checks, price-alert sweeps, and transactional/digest email.
+- **TradingView Advanced Charts** — the licensed, self-hosted charting library — fed by a custom UDF datafeed built on top of Finnhub, Yahoo Finance, and secondary providers (Polygon, Binance).
+- **Google Gemini + Groq**, with multi-key rotation and provider failover, powering the AI Analyst and generated email copy.
+- **[TailwindCSS v4](https://tailwindcss.com/)** + shadcn/Radix primitives for UI, on a themeable design-token system (light/dark).
+- **[Nodemailer](https://nodemailer.com/)** for transactional and digest email.
+- A standalone **stream-worker** service (see [`services/stream-worker`](./services/stream-worker)) that holds the Finnhub/Binance WebSocket connections Vercel's serverless functions can't, and re-broadcasts ticks over SSE.
 
 ## <a name="features">🔋 Features</a>
 
----
+#### Market dashboard
+A single view of the market: indices, a live-updating chart, top movers, your watchlist, and the day's headlines.
 
-## **Your Arsenal: The Features That Fuel Your Financial Dominance**
+#### AI Analyst
+A streaming chat analyst (Gemini, failing over to Groq) that can see the asking user's own watchlist, portfolio, and recent news when asked about them — so "should I be worried about this position" is answered against the position that actually exists, not a generic template. Conversations are saved and reloadable.
 
-Every tool in WOWS is a weapon in your trading arsenal, designed to sharpen your instincts and amplify your intelligence.
+#### Advanced charting
+The licensed TradingView Advanced Charts engine, self-hosted — full indicator and drawing-tool support, saved layouts, on any stock or crypto symbol — backed by a live SSE tick stream where available and a poll fallback everywhere else. A synced multi-chart grid and a side-by-side comparison view sit on top of the same datafeed.
 
-#### 🐺 **The Alpha Dashboard: Your Market Command Center**
-This is your central nervous system for the market. With a stunning, intuitive interface, the dashboard provides a high-level overview of your financial world. See your watchlist at a glance, catch the day's biggest headlines, and feel the pulse of the market from one unified screen. It's clean, fast, and built for rapid decision-making.
+#### Paper trading
+A simulated brokerage with a margin account (Reg-T style), market/limit/stop orders, day/GTC time-in-force, realistic commission and slippage, and a background engine that fills resting orders and runs margin checks every minute — whether or not anyone has the tab open.
 
-#### 🧠 **The AI Analyst: Your Unfair Advantage**
-This is your secret weapon. Our proprietary AI Analyst goes beyond the numbers, diving deep into market sentiment, news patterns, and hidden correlations. Ask it about a stock, and it will deliver a comprehensive analysis—not just data, but genuine insight. It’s the closest thing to having a dedicated Wall Street analyst on your team, working 24/7 to find your next opportunity.
+#### Watchlists & price alerts
+Multiple named watchlists, and price/volume alerts that are evaluated in the background and delivered by email, not dependent on a browser session staying open.
 
-#### 📈 **Apex Charting: See the Story Behind the Numbers**
-We've integrated advanced, real-time charting capabilities that allow you to visualize market trends like never before. With a full suite of technical indicators, drawing tools, and multiple chart types (from candlesticks to lines), you can perform deep technical analysis without ever leaving the platform. Identify patterns, spot reversals, and make your move with surgical precision.
+#### Search, directory & comparison
+Cross-provider symbol search, a curated directory browsable by sector and exchange with live market-session status, and a canonical `/compare` view for putting two symbols side by side.
 
-#### 📜 **Dynamic Watchlists: Your Personal Hunting Ground**
-Stop chasing scattered information. Build and curate multiple, dynamic watchlists to track the stocks that matter most to you. Whether you're tracking a specific industry, a portfolio of long-term holds, or potential day trades, our watchlist feature keeps your targets in sight. It’s your personalized, clutter-free view of the market.
-
-#### 🔔 **Predator Alerts: Strike with Perfect Timing**
-Opportunity doesn't wait. Set intelligent, real-time alerts for the market events you care about. Be notified instantly when a stock hits your price target, a volume spike signals a major move, or breaking news hits the wire. WOWS ensures you’re always ready to act, never reacting.
-
-#### 📰 **The News Feed: Stay Ahead of the Pack**
-Information is power. Our curated news feed cuts through the noise, delivering the most relevant financial news directly to you. We aggregate stories from top sources, ensuring you're the first to know about market-moving events, earnings reports, and economic shifts. 
-
----
-## **The Philosophy: Engineered for the Elite**
-
-We didn't just build features; we built an experience. The WOWS philosophy is rooted in three core principles:
-
-1.  **Clarity Over Clutter:** The financial world is complex enough. Your tools shouldn't be. Every screen, button, and chart is designed to be intuitive and clean, providing maximum information with minimum friction.
-
-2.  **Speed as a Weapon:** In trading, seconds matter. The application is built on a high-performance tech stack (Next.js, TypeScript, MongoDB) to ensure a lightning-fast, responsive experience. No lag, no waiting. Just pure performance.
-
-3.  **Intelligence, Not Just Data:** Data is useless without interpretation. Our focus is on providing tools, like the AI Analyst, that transform raw data into actionable intelligence. We help you connect the dots to make smarter, more confident decisions.
+#### News & market calendar
+Aggregated financial news, plus an economic and earnings calendar.
 
 ---
 
-<div align="center">
-  <h3>From the innovators at <strong>Shain Studio</strong>,</h3>
-  <h3>WOWS isn't just an app—it's your ascension to the top of the financial food chain.</h3>
-  <br>
-  <h3><strong>The hunt begins now.</strong></h3>
-</div>
-
-## <a name="quick-start">🤸 Quick Start</a>
-
-Follow these steps to set up the project locally on your machine.
+## <a name="local-development">🤸 Local development</a>
 
 **Prerequisites**
 
-Make sure you have the following installed on your machine:
-
 - [Git](https://git-scm.com/)
 - [Node.js](https://nodejs.org/en)
-- [npm](https://www.npmjs.com/) (Node Package Manager)
+- npm
 
-**Cloning the Repository**
-
-```bash
-git clone https://github.com/Shain-Wai-Yan/WOWS-Stock-Analyzer.git
-cd WOWS-Stock-Analyzer
-```
-
-**Installation**
-
-Install the project dependencies using npm:
+**Install**
 
 ```bash
+git clone <repository-url>
+cd WOWS
 npm install
 ```
 
-**Set Up Environment Variables**
+**Environment variables**
 
-Create a new file named `.env` in the root of your project and add the following content:
+Create a `.env` in the project root:
 
 ```env
-NODE_ENV='development'
+NODE_ENV=development
 NEXT_PUBLIC_BASE_URL=http://localhost:3000
 
-# FINNHUB
-NEXT_PUBLIC_NEXT_PUBLIC_FINNHUB_API_KEY=
+# FINNHUB — search, news, quotes
+NEXT_PUBLIC_FINNHUB_API_KEY=
+FINNHUB_API_KEY=
 FINNHUB_BASE_URL=https://finnhub.io/api/v1
 
 # MONGODB
@@ -161,49 +120,53 @@ MONGODB_URI=
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
 
-# GEMINI
+# Sign-up is invite-gated while the product is in preview
+SHAIN_STUDIO_INVITATION_CODE=
+
+# AI ANALYST — comma-separated keys; either provider list may hold more than one for rotation
+GOOGLE_API_KEYS=
+GROQ_API_KEYS=
+# Used separately by the Inngest welcome-email job
 GEMINI_API_KEY=
 
-#NODEMAILER
+# NODEMAILER
 NODEMAILER_EMAIL=
 NODEMAILER_PASSWORD=
 
+# BLOG CONTENT (optional) — Strapi CMS base URL; blog routes degrade gracefully if unset
+NEXT_PUBLIC_STRAPI_API_URL=
+
 # LIVE TICKS (optional)
-# URL of the stream worker in services/stream-worker, as the BROWSER reaches it.
-# Leave unset and the charts and watchlist run on their poll/page-load behavior
-# exactly as before — the live feed is purely additive.
+# Browser-facing URL of the stream-worker service (see services/stream-worker).
+# Leave unset and every chart runs on its poll/page-load behavior exactly as before.
 NEXT_PUBLIC_STREAM_URL=
-# The same worker, reached from the SERVER (order-engine, alerts) instead of the
-# browser — deliberately not NEXT_PUBLIC_*, since it's never sent to the client.
-# Leave unset and order fills/alerts price purely from Yahoo, exactly as before.
+# Same worker, reached from the server (order engine, alerts) instead of the browser.
 STREAM_WORKER_URL=
 
 # WARM BAR CACHE (optional)
-# A Turso/libSQL database holding two years of daily bars for the curated
-# symbols, refilled nightly by the `warm-daily-bars` Inngest job. With it, a
-# chart's opening view is served in ~20ms instead of the ~2s a Yahoo round trip
-# costs; leave both unset and every request goes straight to the providers,
-# exactly as before — the cache is purely an accelerator.
-# Accepts a local file for development: TURSO_DATABASE_URL=file:./warm.db
+# A Turso/libSQL database holding two years of daily bars for the curated symbol
+# set. Leave unset and every request goes straight to the providers instead —
+# the cache is purely an accelerator. Accepts a local file for development:
+# TURSO_DATABASE_URL=file:./warm.db
 TURSO_DATABASE_URL=
 TURSO_AUTH_TOKEN=
 ```
 
-Replace the placeholder values with your real credentials. You can get these by signing up at: [**MongoDB**](https://www.mongodb.com/products/platform/atlas-database), [**Gemini**](https://aistudio.google.com/prompts/new_chat?utm_source=chatgpt.com), [**Inngest**](https://jsm.dev/stocks-inggest), [**Finnhub**](https://finnhub.io).
+Get credentials from: [MongoDB Atlas](https://www.mongodb.com/products/platform/atlas-database), [Google AI Studio](https://aistudio.google.com/) (Gemini), [Groq](https://console.groq.com/), [Inngest](https://www.inngest.com/), [Finnhub](https://finnhub.io), [Turso](https://turso.tech/).
 
-**Running the Project**
+**Run**
 
 ```bash
 npm run dev
 npx inngest-cli@latest dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser to view the project.
+Open [http://localhost:3000](http://localhost:3000).
 
-## <a name="links">🔗 Assets</a>
+The live-tick stream worker is a separate optional service — see its own setup in [`services/stream-worker/README.md`](./services/stream-worker/README.md). Without it, charts fall back to their normal poll cycle; nothing else depends on it being up.
 
-Assets and snippets used in the project can be found in the **[video kit](https://jsm.dev/stocks-kit)**.
+## <a name="repository-map">🔗 Repository map</a>
 
-<a href="https://jsm.dev/stocks-kit" target="_blank">
-  <img src="public/readme/videokit.webp" alt="Video Kit Banner">
-</a>
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — how the app is actually built: subsystems, data flow, design decisions, known limitations.
+- [`docs/PAPER_TRADING.md`](./docs/PAPER_TRADING.md) — the trading engine's financial math and data model in detail.
+- [`services/stream-worker/`](./services/stream-worker) — the standalone live-tick relay service and its own setup/deploy docs.

@@ -34,6 +34,16 @@ const SITE_URL = CANONICAL_SITE_URL;
 const FROM_ADDRESS = process.env.NODEMAILER_EMAIL || 'wows@shainwaiyan.com';
 
 /**
+ * Served from our own `/public`, not a third-party CDN. The templates used to
+ * hotlink a logo from an ImageKit account (`a6fkjou7d`) that predates this
+ * project and that we don't control — every outbound email was one asset
+ * deletion away from a broken header. `wows-dark-logo.png` is the opaque,
+ * black-backed mark from the branding pass, which sits flush against these
+ * templates' dark background.
+ */
+const LOGO_URL = `${SITE_URL}/assets/icons/wows-dark-logo.png`;
+
+/**
  * Fills `{{placeholder}}` slots.
  *
  * Uses a global replace rather than `String.replace(string, …)`, which swaps
@@ -72,6 +82,7 @@ function footerValues(unsubscribe: { label: string; url: string }) {
         unsubscribeUrl: unsubscribe.url,
         dashboardUrl: SITE_URL,
         year: String(new Date().getFullYear()),
+        logoUrl: LOGO_URL,
     };
 }
 

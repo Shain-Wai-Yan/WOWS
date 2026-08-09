@@ -4,13 +4,12 @@ import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import InputField from '@/components/forms/InputField';
 import FooterLink from '@/components/forms/FooterLink';
-import {signInWithEmail, signUpWithEmail} from "@/lib/actions/auth.actions";
-import {toast} from "sonner";
-import {signInEmail} from "better-auth/api";
-import {useRouter} from "next/navigation";
+import { signInWithEmail } from '@/lib/actions/auth.actions';
+import { toast } from 'sonner';
+import { useRouter } from 'next/navigation';
 
-const SignIn = () => {
-    const router = useRouter()
+const SignInPage = () => {
+    const router = useRouter();
     const {
         register,
         handleSubmit,
@@ -23,32 +22,31 @@ const SignIn = () => {
         mode: 'onBlur',
     });
 
-    const onSubmit = async (data: SignInFormData) => {
+    const authenticate = async (data: SignInFormData) => {
         try {
             const result = await signInWithEmail(data);
-            if(result.success) {
-                router.push('/');
-            } else {
+            if (!result.success) {
                 toast.error(result.error);
+                return;
             }
-        } catch (e) {
-            console.error(e);
+            router.push('/');
+        } catch (err) {
             toast.error('Sign in failed', {
-                description: e instanceof Error ? e.message : 'Failed to sign in.'
-            })
+                description: err instanceof Error ? err.message : 'Something went wrong — try again.',
+            });
         }
-    }
+    };
 
     return (
         <>
             <h1 className="mb-2 text-2xl font-bold text-gray-100 sm:text-3xl">Welcome back</h1>
             <p className="mb-6 text-sm text-gray-400 sm:mb-8 sm:text-base">Track stocks like a pro</p>
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <form onSubmit={handleSubmit(authenticate)} className="space-y-5">
                 <InputField
                     name="email"
                     label="Email"
-                    placeholder="your.email@example.com"
+                    placeholder="you@example.com"
                     register={register}
                     error={errors.email}
                     validation={{ required: 'Email is required', pattern: /^\w+@\w+\.\w+$/ }}
@@ -64,8 +62,8 @@ const SignIn = () => {
                     validation={{ required: 'Password is required', minLength: 8 }}
                 />
 
-                <Button type="submit" disabled={isSubmitting} className="yellow-btn w-full mt-6">
-                    {isSubmitting ? 'Signing In...' : 'Sign In'}
+                <Button type="submit" disabled={isSubmitting} className="auth-submit-btn mt-6 w-full">
+                    {isSubmitting ? 'Signing in…' : 'Sign in'}
                 </Button>
 
                 <FooterLink text="Don't have an account?" linkText="Create an account" href="/sign-up" />
@@ -73,4 +71,5 @@ const SignIn = () => {
         </>
     );
 };
-export default SignIn;
+
+export default SignInPage;

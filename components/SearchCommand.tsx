@@ -110,22 +110,22 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className={`flex cursor-pointer items-center gap-2 transition-colors ${className || 'search-text'}`}
+          className={`flex cursor-pointer items-center gap-2 transition-colors ${className || 'search-trigger-text'}`}
         >
           <SearchIcon className="h-4 w-4 opacity-70" />
           {label}
         </button>
       ) : (
-        <Button onClick={() => setOpen(true)} className="search-btn">
+        <Button onClick={() => setOpen(true)} className="search-trigger-button">
           {label}
         </Button>
       )}
-      <CommandDialog open={open} onOpenChange={setOpen} className="search-dialog">
-        <div className="search-field">
-          <CommandInput value={searchTerm} onValueChange={setSearchTerm} placeholder="Search stocks..." className="search-input" />
-          {loading && <Loader2 className="search-loader" />}
+      <CommandDialog open={open} onOpenChange={setOpen} className="search-panel">
+        <div className="search-panel-field">
+          <CommandInput value={searchTerm} onValueChange={setSearchTerm} placeholder="Search stocks..." className="search-panel-input" />
+          {loading && <Loader2 className="search-panel-spinner" />}
         </div>
-        <CommandList className="search-list">
+        <CommandList className="search-panel-list">
           {loading ? (
             <SkeletonRows />
           ) : (
@@ -133,7 +133,7 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
               {/* Recent searches (only when not actively searching) */}
               {showRecent && (
                 <ul>
-                  <div className="search-count flex items-center justify-between pr-2">
+                  <div className="search-section-heading flex items-center justify-between pr-2">
                     <span className="flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5" /> Recent
                     </span>
@@ -146,15 +146,15 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                     </button>
                   </div>
                   {recent.map((item) => (
-                    <li key={`recent-${item.symbol}`} className="search-item">
+                    <li key={`recent-${item.symbol}`} className="search-result-row">
                       <Link
                         href={`/stocks/${item.symbol}`}
                         onClick={() => handleSelectStock(item)}
-                        className="search-item-link"
+                        className="search-result-link"
                       >
                         <Clock className="h-4 w-4 text-gray-500" />
                         <div className="flex-1 min-w-0">
-                          <div className="search-item-name truncate">{item.name}</div>
+                          <div className="search-result-name truncate">{item.name}</div>
                           <div className="text-sm text-gray-500 truncate">
                             {item.symbol}{item.exchange ? ` | ${item.exchange}` : ''}
                           </div>
@@ -166,12 +166,12 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
               )}
 
               {displayStocks?.length === 0 ? (
-                <div className="search-list-indicator">
+                <div className="search-panel-empty">
                   {isSearchMode ? 'No results found' : 'No stocks available'}
                 </div>
               ) : (
                 <ul>
-                  <div className="search-count">
+                  <div className="search-section-heading">
                     {isSearchMode ? 'Search results' : 'Popular stocks'}
                     {` `}({displayStocks?.length || 0})
                   </div>
@@ -180,7 +180,7 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                     const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
 
                     return (
-                      <li key={uniqueKey} className="search-item flex items-center">
+                      <li key={uniqueKey} className="search-result-row flex items-center">
                         <Link
                           href={`/stocks/${navigationSymbol}`}
                           onClick={() => handleSelectStock({
@@ -188,11 +188,11 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                             name: stock.name,
                             exchange: stock.exchange,
                           })}
-                          className="search-item-link flex-1 min-w-0"
+                          className="search-result-link flex-1 min-w-0"
                         >
                           <TrendingUp className="h-4 w-4 text-gray-500" />
                           <div className="flex-1 min-w-0">
-                            <div className="search-item-name truncate">{stock.name}</div>
+                            <div className="search-result-name truncate">{stock.name}</div>
                             <div className="text-sm text-gray-500 truncate">
                               {stock.symbol} | {stock.exchange} | {stock.type}
                             </div>

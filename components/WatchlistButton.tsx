@@ -94,7 +94,7 @@ const WatchlistButton = ({
   }
 
   return (
-    <button className={`watchlist-btn ${added ? "watchlist-remove" : ""}`} onClick={handleClick} disabled={pending}>
+    <button className={`watchlist-cta ${added ? "watchlist-cta-active" : ""}`} onClick={handleClick} disabled={pending}>
       {pending ? (
         <Spinner className="h-5 w-5 mr-2" />
       ) : showTrashIcon && added ? (

@@ -145,7 +145,7 @@ const AlertDialog = ({
               Notify me when {symbol}
             </Label>
             <Select value={condition} onValueChange={(v) => setCondition(v as AlertCondition)}>
-              <SelectTrigger id="alert-condition" className="select-trigger">
+              <SelectTrigger id="alert-condition" className="field-select-trigger">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="border-hairline bg-surface-2 text-gray-100">

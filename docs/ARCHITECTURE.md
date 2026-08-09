@@ -215,7 +215,7 @@ Two properties worth preserving:
 
 ## 10. Background jobs (Inngest)
 
-Client: `lib/inngest/client.ts` (`new Inngest({ id: 'signalist', ai: { gemini: {...} } })`). Endpoint: `app/api/inngest/route.ts` via `serve()`. Registered functions (`lib/inngest/functions.ts`):
+Client: `lib/inngest/client.ts` (`new Inngest({ id: 'wows-background-jobs', ai: { gemini: {...} } })`). Endpoint: `app/api/inngest/route.ts` via `serve()`. Registered functions (`lib/inngest/functions.ts`):
 
 | Function | Trigger | Work |
 |---|---|---|

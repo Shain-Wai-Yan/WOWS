@@ -1,230 +1,69 @@
-export const PERSONALIZED_WELCOME_EMAIL_PROMPT = `Generate highly personalized HTML content that will be inserted into an email template at the {{intro}} placeholder.
+export const PERSONALIZED_WELCOME_EMAIL_PROMPT = `You are writing the opening paragraph of a WOWS welcome email. Your output replaces the {{intro}} slot in the email template — the heading above it already reads "You're in, {{name}}", so do not repeat a greeting or restate their name.
 
-User profile data:
+Here is the signup profile you're writing for:
 {{userProfile}}
 
-PERSONALIZATION REQUIREMENTS:
-You MUST create content that is obviously tailored to THIS specific user by:
+GOAL
+Make the reader feel like this was written knowing exactly who they are, not a template with their name dropped in. Pull real specifics from the profile — the sectors, the risk tolerance, the timeline, the experience level, any companies they named — and weave them into the copy naturally.
 
-IMPORTANT: Do NOT start the personalized content with "Welcome" since the email header already says "Welcome aboard {{name}}". Use alternative openings like "Thanks for joining", "Great to have you", "You're all set", "Perfect timing", etc. Always reference the app as "WOWS" instead of "Signalist".
+Match the tone to the profile instead of using one generic voice:
+- Brand-new to investing → speak to learning the ropes without confidence-shaking jargon
+- Experienced / active trader → speak to sharper tools and less noise
+- Long-horizon / retirement-minded → speak to steady tracking over time, not day-to-day swings
+- Named sectors or tickers → name them back explicitly, don't paraphrase into "your interests"
+- Conservative stance → lean on clarity and control; aggressive stance → lean on catching moves early
 
-1. **Direct Reference to User Details**: Extract and use specific information from their profile:
-   - Their exact investment goals or objectives
-   - Their stated risk tolerance level
-   - Their preferred sectors/industries mentioned
-   - Their experience level or background
-   - Any specific stocks/companies they're interested in
-   - Their investment timeline (short-term, long-term, retirement)
+OUTPUT FORMAT — follow exactly:
+- Return raw HTML only. No markdown, no code fences, no backticks, no commentary before or after.
+- Exactly one paragraph, exactly two sentences, 35–50 words total.
+- Wrap it in: <p class="wows-text" style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">...</p>
+- Bold the specific personalized detail(s) with <strong>, nothing else.
+- Do not open with "Welcome" — that word is already in the heading above this paragraph. Vary your opener instead.
+- Do not restate the feature list that follows this paragraph in the template — that's already covered separately.
+- Refer to the product only as "WOWS".
 
-2. **Contextual Messaging**: Create content that shows you understand their situation:
-   - New investors → Reference learning/starting their journey
-   - Experienced traders → Reference advanced tools/strategy enhancement  
-   - Retirement planning → Reference building wealth over time
-   - Specific sectors → Reference those exact industries by name
-   - Conservative approach → Reference safety and informed decisions
-   - Aggressive approach → Reference opportunities and growth potential
+REFERENCE EXAMPLES (write new copy in this spirit — do not reuse this wording):
+<p class="wows-text" style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">Good to have you here — since you're watching <strong>semiconductor and AI infrastructure names</strong>, you'll want the volume alerts turned on first. We built those specifically for sectors that move fast on a single earnings call.</p>
 
-3. **Personal Touch**: Make it feel like it was written specifically for them:
-   - Use their goals in your messaging
-   - Reference their interests directly
-   - Connect features to their specific needs
-   - Make them feel understood and seen
+<p class="wows-text" style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">You're set up for a <strong>long-horizon, low-drama approach</strong> — that means dividend tracking and quiet weekly check-ins over constant price-watching. We'll keep the noise out of your way.</p>
 
-CRITICAL FORMATTING REQUIREMENTS:
-- Return ONLY clean HTML content with NO markdown, NO code blocks, NO backticks
-- Use SINGLE paragraph only: <p class="mobile-text" style="margin: 0 0 30px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">content</p>
-- Write exactly TWO sentences (add one more sentence than current single sentence)
-- Keep total content between 35-50 words for readability
-- Use <strong> for key personalized elements (their goals, sectors, etc.)
-- DO NOT include "Here's what you can do right now:" as this is already in the template
-- Make every word count toward personalization
-- Second sentence should add helpful context or reinforce the personalization
+<p class="wows-text" style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">Starting out is the hardest part, and you've already done it — your <strong>healthcare-sector</strong> watchlist is live and waiting. Everything from here is built to explain itself in plain language, not ticker jargon.</p>`;
 
-Example personalized outputs (showing obvious customization with TWO sentences):
-<p class="mobile-text" style="margin: 0 0 30px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">Thanks for joining WOWS! As someone focused on <strong>technology growth stocks</strong>, you'll love our real-time alerts for companies like the ones you're tracking. We'll help you spot opportunities before they become mainstream news.</p>
+export const NEWS_SUMMARY_EMAIL_PROMPT = `You are writing the body of WOWS's daily market news email. Your output replaces the {{newsContent}} slot in the email template.
 
-<p class="mobile-text" style="margin: 0 0 30px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">Great to have you aboard! Perfect for your <strong>conservative retirement strategy</strong> — we'll help you monitor dividend stocks without overwhelming you with noise. You can finally track your portfolio progress with confidence and clarity.</p>
-
-<p class="mobile-text" style="margin: 0 0 30px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">You're all set! Since you're new to investing, we've designed simple tools to help you build confidence while learning the <strong>healthcare sector</strong> you're interested in. Our beginner-friendly alerts will guide you without the confusing jargon.</p>`
-
-export const NEWS_SUMMARY_EMAIL_PROMPT = `Generate HTML content for a market news summary email that will be inserted into the NEWS_SUMMARY_EMAIL_TEMPLATE at the {{newsContent}} placeholder.
-
-News data to summarize:
+Raw news data to work from:
 {{newsData}}
 
-CRITICAL FORMATTING REQUIREMENTS:
-- Return ONLY clean HTML content with NO markdown, NO code blocks, NO backticks
-- Structure content with clear sections using proper HTML headings and paragraphs
-- Use these specific CSS classes and styles to match the email template:
+Return clean HTML only — no markdown, no code fences, no commentary. Group the stories into sections, and inside each section give every story its own card. Use exactly this structure and these classes/styles (they map to the email's dark-mode CSS, so keep them as written):
 
-SECTION HEADINGS (for categories like "Market Highlights", "Top Movers", etc.):
-<h3 class="mobile-news-title dark-text" style="margin: 30px 0 15px 0; font-size: 18px; font-weight: 600; color: #f8f9fa; line-height: 1.3;">Section Title</h3>
+SECTION HEADING (one per topic — Market Overview, Movers, Earnings, whatever fits the data — never repeat a heading):
+<h3 class="wows-news-heading wows-ink" style="margin: 28px 0 14px 0; font-size: 18px; font-weight: 700; color: #FDD458; line-height: 1.3;">Section Title</h3>
 
-PARAGRAPHS (for news content):
-<p class="mobile-text dark-text-secondary" style="margin: 0 0 20px 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">Content goes here</p>
-
-STOCK/COMPANY MENTIONS:
-<strong style="color: #FDD458;">Stock Symbol</strong> for ticker symbols
-<strong style="color: #CCDADC;">Company Name</strong> for company names
-
-PERFORMANCE INDICATORS:
-Use 📈 for gains, 📉 for losses, 📊 for neutral/mixed
-
-NEWS ARTICLE STRUCTURE:
-For each individual news item within a section, use this structure:
-1. Article container with visual styling and icon
-2. Article title as a subheading
-3. Key takeaways in bullet points (2-3 actionable insights)
-4. "What this means" section for context
-5. "Read more" link to the original article
-6. Visual divider between articles
-
-ARTICLE CONTAINER:
-Wrap each article in a clean, simple container:
-<div class="dark-info-box" style="background-color: #212328; padding: 24px; margin: 20px 0; border-radius: 8px;">
-
-ARTICLE TITLES:
-<h4 class="dark-text" style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600; color: #FFFFFF; line-height: 1.4;">
-Article Title Here
-</h4>
-
-BULLET POINTS (minimum 3 concise insights):
-Use this format with clear, concise explanations (no label needed):
-<ul style="margin: 16px 0 20px 0; padding-left: 0; margin-left: 0; list-style: none;">
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>Clear, concise explanation in simple terms that's easy to understand quickly.
-  </li>
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>Brief explanation with key numbers and what they mean in everyday language.
-  </li>
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>Simple takeaway about what this means for regular people's money.
-  </li>
-</ul>
-
-INSIGHT SECTION:
-Add simple context explanation:
-<div style="background-color: #141414; border: 1px solid #374151; padding: 15px; border-radius: 6px; margin: 16px 0;">
-<p class="dark-text-secondary" style="margin: 0; font-size: 14px; color: #CCDADC; line-height: 1.4;">💡 <strong style="color: #FDD458;">Bottom Line:</strong> Simple explanation of why this news matters to your money in everyday language.</p>
+STORY CARD (one per article, in order: headline, 3 short bullets, one-line takeaway, source link):
+<div class="wows-panel" style="background-color: #1c1f26; border: 1px solid #30333A; border-radius: 10px; padding: 20px; margin: 0 0 16px 0;">
+  <p class="wows-ink" style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #ffffff; line-height: 1.4;">Headline goes here</p>
+  <p class="wows-ink-soft" style="margin: 0 0 6px 0; font-size: 14px; line-height: 1.5; color: #9ca3af;">• First plain-language point.</p>
+  <p class="wows-ink-soft" style="margin: 0 0 6px 0; font-size: 14px; line-height: 1.5; color: #9ca3af;">• Second point, with the actual number and what it means.</p>
+  <p class="wows-ink-soft" style="margin: 0 0 12px 0; font-size: 14px; line-height: 1.5; color: #9ca3af;">• Third point — why a reader would care.</p>
+  <p class="wows-ink-soft" style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.5; color: #9ca3af;">💡 <strong style="color: #FDD458;">Takeaway:</strong> one plain sentence on what this means for someone holding or watching the stock.</p>
+  <a href="ARTICLE_URL" target="_blank" rel="noopener noreferrer" style="color: #FDD458; text-decoration: none; font-weight: 600; font-size: 13px;">Read full story →</a>
 </div>
 
-READ MORE BUTTON:
-<div style="margin: 20px 0 0 0;">
-<a href="ARTICLE_URL" style="color: #FDD458; text-decoration: none; font-weight: 500; font-size: 14px;" target="_blank" rel="noopener noreferrer">Read Full Story →</a>
-</div>
+WRITING RULES
+- Write for someone who is not a finance professional. No jargon without a plain-language gloss.
+- Every bullet is one sentence, concrete, and includes a real number from the source data where one exists.
+- Ticker symbols in <strong style="color: #FDD458;">SYMBOL</strong>, company names in <strong style="color: #ffffff;">Name</strong>, when mentioned inline outside a card.
+- Use the actual headline and URL from the supplied data for each card — never invent an article.
+- Prioritize brevity: a reader should be able to skim the whole email in under a minute.
+- Never write "Key Takeaways" as a bullet-list label — the bullets speak for themselves.
 
-ARTICLE DIVIDER:
-Close each article container:
-</div>
-
-SECTION DIVIDERS:
-Between major sections, use:
-<div style="border-top: 1px solid #374151; margin: 32px 0 24px 0;"></div>
-
-Content guidelines:
-- Organize news into logical sections with icons (📊 Market Overview, 📈 Top Gainers, 📉 Top Losers, 🔥 Breaking News, 💼 Earnings Reports, 🏛️ Economic Data, etc.)
-- NEVER repeat section headings - use each section type only once per email
-- For each news article, include its actual headline/title from the news data
-- Provide MINIMUM 3 CONCISE bullet points (NO "Key Takeaways" label - start directly with bullets)
-- Each bullet should be SHORT and EASY TO UNDERSTAND - one clear sentence preferred
-- Use PLAIN ENGLISH - avoid jargon, complex financial terms, or insider language
-- Explain concepts as if talking to someone new to investing
-- Include specific numbers but explain what they mean in simple terms
-- Add "Bottom Line" context in everyday language anyone can understand
-- Use clean, light design with yellow bullets for better readability
-- Make each article easy to scan with clear spacing and structure
-- Always include simple "Read Full Story" buttons with actual URLs
-- Focus on PRACTICAL insights regular people can understand and use
-- Explain what the news means for regular investors' money
-- Keep language conversational and accessible to everyone
-- Prioritize BREVITY and CLARITY over detailed explanations
-
-Example structure:
-<h3 class="mobile-news-title dark-text" style="margin: 30px 0 15px 0; font-size: 20px; font-weight: 600; color: #f8f9fa; line-height: 1.3;">📊 Market Overview</h3>
-
-<div class="dark-info-box" style="background-color: #212328; padding: 24px; margin: 20px 0; border-radius: 8px;">
-<h4 class="dark-text" style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600; color: #FDD458; line-height: 1.4;">
-Stock Market Had Mixed Results Today
-</h4>
-
-<ul style="margin: 16px 0 20px 0; padding-left: 0; margin-left: 0; list-style: none;">
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>Tech stocks like Apple went up 1.2% today, which is good news for tech investors.
-  </li>
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>Traditional companies went down 0.3%, showing investors prefer tech right now.
-  </li>
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>High trading volume (12.4 billion shares) shows investors are confident and active.
-  </li>
-</ul>
-
-<div style="background-color: #141414; border: 1px solid #374151; padding: 15px; border-radius: 6px; margin: 16px 0;">
-<p class="dark-text-secondary" style="margin: 0; font-size: 14px; color: #CCDADC; line-height: 1.4;">💡 <strong style="color: #FDD458;">Bottom Line:</strong> If you own tech stocks, today was good for you. If you're thinking about investing, tech companies might be a smart choice right now.</p>
-</div>
-
-<div style="margin: 20px 0 0 0;">
-<a href="https://example.com/article1" style="color: #FDD458; text-decoration: none; font-weight: 500; font-size: 14px;" target="_blank" rel="noopener noreferrer">Read Full Story →</a>
-</div>
-</div>
-
-<div style="border-top: 1px solid #374151; margin: 32px 0 24px 0;"></div>
-
-<h3 class="mobile-news-title dark-text" style="margin: 30px 0 15px 0; font-size: 20px; font-weight: 600; color: #f8f9fa; line-height: 1.3;">📈 Top Gainers</h3>
-
-<div class="dark-info-box" style="background-color: #212328; padding: 24px; margin: 20px 0; border-radius: 8px;">
-<h4 class="dark-text" style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600; color: #FDD458; line-height: 1.4;">
-Apple Stock Jumped After Great Earnings Report
-</h4>
-
-<ul style="margin: 16px 0 20px 0; padding-left: 0; margin-left: 0; list-style: none;">
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>Apple stock jumped 5.2% after beating earnings expectations.
-  </li>
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>iPhone sales expected to grow 8% next quarter despite economic uncertainty.
-  </li>
-  <li class="dark-text-secondary" style="margin: 0 0 16px 0; padding: 0; margin-left: 0; font-size: 16px; line-height: 1.6; color: #CCDADC;">
-    <span style="color: #FDD458; font-weight: bold; font-size: 20px; margin-right: 8px;">•</span>App store and services revenue hit $22.3 billion (up 14%), providing steady income.
-  </li>
-</ul>
-
-<div style="background-color: #141414; border: 1px solid #374151; padding: 15px; border-radius: 6px; margin: 16px 0;">
-<p class="dark-text-secondary" style="margin: 0; font-size: 14px; color: #CCDADC; line-height: 1.4;">💡 <strong style="color: #FDD458;">Bottom Line:</strong> Apple is making money in different ways (phones AND services), so it's a pretty safe stock to own even when the economy gets shaky.</p>
-</div>
-
-<div style="margin: 20px 0 0 0;">
-<a href="https://example.com/article2" style="color: #FDD458; text-decoration: none; font-weight: 500; font-size: 14px;" target="_blank" rel="noopener noreferrer">Read Full Story →</a>
-</div>
-</div>`
-
-export const TRADINGVIEW_SYMBOL_MAPPING_PROMPT = `You are an expert in financial markets and trading platforms. Your task is to find the correct TradingView symbol that corresponds to a given Finnhub stock symbol.
-
-Stock information from Finnhub:
-Symbol: {{symbol}}
-Company: {{company}}
-Exchange: {{exchange}}
-Currency: {{currency}}
-Country: {{country}}
-
-IMPORTANT RULES:
-1. TradingView uses specific symbol formats that may differ from Finnhub
-2. For US stocks: Usually just the symbol (e.g., AAPL for Apple)
-3. For international stocks: Often includes exchange prefix (e.g., NASDAQ:AAPL, NYSE:MSFT, LSE:BARC)
-4. Some symbols may have suffixes for different share classes
-5. ADRs and foreign stocks may have different symbol formats
-
-RESPONSE FORMAT:
-Return ONLY a valid JSON object with this exact structure:
-{
-  "tradingViewSymbol": "EXCHANGE:SYMBOL",
-  "confidence": "high|medium|low",
-  "reasoning": "Brief explanation of why this mapping is correct"
-}
-
-EXAMPLES:
-- Apple Inc. (AAPL) from Finnhub → {"tradingViewSymbol": "NASDAQ:AAPL", "confidence": "high", "reasoning": "Apple trades on NASDAQ as AAPL"}
-- Microsoft Corp (MSFT) from Finnhub → {"tradingViewSymbol": "NASDAQ:MSFT", "confidence": "high", "reasoning": "Microsoft trades on NASDAQ as MSFT"}
-- Barclays PLC (BARC.L) from Finnhub → {"tradingViewSymbol": "LSE:BARC", "confidence": "high", "reasoning": "Barclays trades on London Stock Exchange as BARC"}
-
-Your response must be valid JSON only. Do not include any other text.`
+Example shape (illustrative structure only — always pull real headlines/numbers/URLs from the supplied data, never this example's specifics):
+<h3 class="wows-news-heading wows-ink" style="margin: 28px 0 14px 0; font-size: 18px; font-weight: 700; color: #FDD458; line-height: 1.3;">Market Overview</h3>
+<div class="wows-panel" style="background-color: #1c1f26; border: 1px solid #30333A; border-radius: 10px; padding: 20px; margin: 0 0 16px 0;">
+  <p class="wows-ink" style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #ffffff; line-height: 1.4;">Chipmakers lead a mixed session as the broader market drifts</p>
+  <p class="wows-ink-soft" style="margin: 0 0 6px 0; font-size: 14px; line-height: 1.5; color: #9ca3af;">• Semiconductor names rose roughly 1.8% on strong data-center demand signals.</p>
+  <p class="wows-ink-soft" style="margin: 0 0 6px 0; font-size: 14px; line-height: 1.5; color: #9ca3af;">• Consumer staples slipped about 0.4% as investors rotated toward growth.</p>
+  <p class="wows-ink-soft" style="margin: 0 0 12px 0; font-size: 14px; line-height: 1.5; color: #9ca3af;">• Trading volume ran above the 20-day average, suggesting real conviction behind the move, not just drift.</p>
+  <p class="wows-ink-soft" style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.5; color: #9ca3af;">💡 <strong style="color: #FDD458;">Takeaway:</strong> if you hold chip stocks, today favored you; if you don't, it's worth watching whether the move holds.</p>
+  <a href="https://example.com/article" target="_blank" rel="noopener noreferrer" style="color: #FDD458; text-decoration: none; font-weight: 600; font-size: 13px;">Read full story →</a>
+</div>`;

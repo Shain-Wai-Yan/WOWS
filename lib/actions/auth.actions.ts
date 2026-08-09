@@ -4,61 +4,53 @@ import {getAuth} from "@/lib/better-auth/auth";
 import {inngest} from "@/lib/inngest/client";
 import {headers} from "next/headers";
 
+type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
+
+async function attempt<T>(label: string, fallbackMessage: string, run: () => Promise<T>): Promise<ActionResult<T>> {
+    try {
+        return { success: true, data: await run() };
+    } catch (e) {
+        console.error(`${label} failed`, e);
+        return { success: false, error: fallbackMessage };
+    }
+}
+
 export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry, invitationCode }: SignUpFormData) => {
     if (invitationCode !== process.env.SHAIN_STUDIO_INVITATION_CODE) {
-        return { success: false, error: 'Invalid invitation code. Please check the code and try again.' };
+        return { success: false, error: 'Invalid invitation code. Please check the code and try again.' } as const;
     }
 
-    try {
+    return attempt('Sign up', 'An error occurred during sign up. Please try again.', async () => {
         const auth = await getAuth();
         // The profile fields are persisted on the user document via the
         // `additionalFields` declared in `lib/better-auth/auth.ts`. They used
         // to travel only on the Inngest event below, which meant the sign-up
         // form collected four answers and stored none of them.
         const response = await auth.api.signUpEmail({
-            body: {
-                email,
-                password,
-                name: fullName,
-                country,
-                investmentGoals,
-                riskTolerance,
-                preferredIndustry,
-            },
-        })
+            body: { email, password, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry },
+        });
 
-        if(response) {
+        if (response) {
             await inngest.send({
                 name: 'app/user.created',
-                data: { email, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry }
-            })
+                data: { email, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry },
+            });
         }
 
-        return { success: true, data: response }
-    } catch (e) {
-        console.log('Sign up failed', e)
-        return { success: false, error: 'An error occurred during sign up. Please try again.' }
-    }
-}
+        return response;
+    });
+};
 
-export const signInWithEmail = async ({ email, password }: SignInFormData) => {
-    try {
+export const signInWithEmail = async ({ email, password }: SignInFormData) =>
+    attempt('Sign in', 'Invalid credentials. Please check your email and password.', async () => {
         const auth = await getAuth();
-        const response = await auth.api.signInEmail({ body: { email, password } })
-
-        return { success: true, data: response }
-    } catch (e) {
-        console.log('Sign in failed', e)
-        return { success: false, error: 'Invalid credentials. Please check your email and password.' }
-    }
-}
+        return auth.api.signInEmail({ body: { email, password } });
+    });
 
 export const signOut = async () => {
-    try {
+    const result = await attempt('Sign out', 'Sign out failed', async () => {
         const auth = await getAuth();
         await auth.api.signOut({ headers: await headers() });
-    } catch (e) {
-        console.log('Sign out failed', e)
-        return { success: false, error: 'Sign out failed' }
-    }
-}
+    });
+    return result.success ? undefined : result;
+};

@@ -200,79 +200,84 @@ export const sendSignUpEmail = inngest.createFunction(
     }
 );
 
+const DAILY_ARTICLE_CAP = 6;
+
+/**
+ * A user's own watchlist first; a quiet inbox falls back to general market
+ * news rather than sending nothing. `getNews([])` inside `fetchUserNews`
+ * already resolves to the general feed for a watchlist-less user, so this
+ * second call only fires when someone IS tracking symbols but nothing on
+ * them cleared `validateArticle` today.
+ */
+async function fetchNewsForUser(user: UserForNewsEmail): Promise<MarketNewsArticle[]> {
+    const symbols = await getWatchlistSymbolsByEmail(user.email);
+    const tracked = (await getNews(symbols)) ?? [];
+    if (tracked.length > 0) return tracked.slice(0, DAILY_ARTICLE_CAP);
+
+    const general = (await getNews()) ?? [];
+    return general.slice(0, DAILY_ARTICLE_CAP);
+}
+
 export const sendDailyNewsSummary = inngest.createFunction(
     { id: 'daily-news-summary' },
     [ { event: 'app/send.daily.news' }, { cron: '0 12 * * *' } ],
     async ({ step }) => {
-        // Step #1: Get all users for news delivery
-        const users = await step.run('get-all-users', getAllUsersForNewsEmail);
-
+        const users = (await step.run('get-all-users', getAllUsersForNewsEmail)) as UserForNewsEmail[];
         if (!users || users.length === 0) return { success: false, message: 'No users found for news email' };
 
-        // Step #2: For each user, get watchlist symbols -> fetch news (fallback to general)
-        const results = await step.run('fetch-user-news', async () => {
-            const perUser: Array<{ user: UserForNewsEmail; articles: MarketNewsArticle[] }> = [];
-            for (const user of users as UserForNewsEmail[]) {
-                try {
-                    const symbols = await getWatchlistSymbolsByEmail(user.email);
-                    let articles = await getNews(symbols);
-                    // Enforce max 6 articles per user
-                    articles = (articles || []).slice(0, 6);
-                    // If still empty, fallback to general
-                    if (!articles || articles.length === 0) {
-                        articles = await getNews();
-                        articles = (articles || []).slice(0, 6);
+        // One step covering every user: a per-user step would multiply the
+        // function's step count by the user base, and Finnhub is already the
+        // slow part of this job — batching the fetch doesn't make it slower.
+        const perUser = await step.run('fetch-user-news', () =>
+            Promise.all(
+                users.map(async (user) => {
+                    try {
+                        return { user, articles: await fetchNewsForUser(user) };
+                    } catch (e) {
+                        console.error('daily-news: error preparing user news', user.email, e);
+                        return { user, articles: [] as MarketNewsArticle[] };
                     }
-                    perUser.push({ user, articles });
-                } catch (e) {
-                    console.error('daily-news: error preparing user news', user.email, e);
-                    perUser.push({ user, articles: [] });
-                }
-            }
-            return perUser;
-        });
+                }),
+            ),
+        );
 
-        // Step #3: (placeholder) Summarize news via AI
-        const userNewsSummaries: { user: UserForNewsEmail; newsContent: string | null }[] = [];
-
-        for (const { user, articles } of results) {
+        const summarizeForUser = async (user: UserForNewsEmail, articles: MarketNewsArticle[]) => {
             try {
                 const prompt = NEWS_SUMMARY_EMAIL_PROMPT.replace('{{newsData}}', JSON.stringify(articles, null, 2));
-
                 const response = await step.ai.infer(`summarize-news-${user.email}`, {
                     model: step.ai.models.gemini({ model: 'gemini-2.5-flash-lite' }),
-                    body: {
-                        contents: [{ role: 'user', parts: [{ text: prompt }] }]
-                    }
+                    body: { contents: [{ role: 'user', parts: [{ text: prompt }] }] },
                 });
-
                 const part = response.candidates?.[0]?.content?.parts?.[0];
-                const newsContent = (part && 'text' in part ? part.text : null) || 'No market news.';
-
-                userNewsSummaries.push({ user, newsContent });
+                return (part && 'text' in part ? part.text : null) ?? 'No market news.';
             } catch (e) {
-                console.error('Failed to summarize news for : ', user.email);
-                userNewsSummaries.push({ user, newsContent: null });
+                console.error('daily-news: summarization failed for', user.email, e);
+                return null;
             }
-        }
+        };
 
-        // Step #4: (placeholder) Send the emails
-        await step.run('send-news-emails', async () => {
-            await Promise.all(
-                userNewsSummaries.map(async ({ user, newsContent }) => {
+        const summaries = await Promise.all(
+            perUser.map(async ({ user, articles }) => ({
+                user,
+                newsContent: await summarizeForUser(user, articles),
+            })),
+        );
+
+        await step.run('send-news-emails', () =>
+            Promise.all(
+                summaries.map(({ user, newsContent }) => {
                     if (!newsContent) return false;
-
                     // `user.id` signs the unsubscribe link, so the footer opts
                     // out this recipient specifically.
-                    return await sendNewsSummaryEmail({
+                    return sendNewsSummaryEmail({
                         email: user.email,
                         date: getFormattedTodayDate(),
                         newsContent,
                         userId: user.id,
                     });
-                })
-            );
-        });
+                }),
+            ),
+        );
 
         return { success: true, message: 'Daily news summary emails sent successfully' };
     }

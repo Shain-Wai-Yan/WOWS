@@ -1,15 +1,21 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
-export function useDebounce(callback: () => void, delay: number) {
-    const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+export function useDebounce(callback: () => void, delayMs: number) {
+    const pendingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+    const cancelPending = useCallback(() => {
+        if (pendingTimer.current !== undefined) {
+            clearTimeout(pendingTimer.current);
+            pendingTimer.current = undefined;
+        }
+    }, []);
+
+    useEffect(() => cancelPending, [cancelPending]);
 
     return useCallback(() => {
-        if(timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-        }
-
-        timeoutRef.current = setTimeout(callback, delay);
-    }, [callback, delay])
+        cancelPending();
+        pendingTimer.current = setTimeout(callback, delayMs);
+    }, [callback, delayMs, cancelPending]);
 }

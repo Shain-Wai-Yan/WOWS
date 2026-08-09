@@ -68,7 +68,7 @@ export const processPaperOrders = inngest.createFunction(
         // TODO: claim positions with a conditional update, then lift this.
         concurrency: { limit: 1 },
     },
-    { cron: '* * * * *' },
+    { cron: '*/3 * * * *' },
     async ({ step }) => {
         const tick = await step.run('load-tick-state', async () => {
             const { userIds, symbols } = await loadActiveTickState();
@@ -114,7 +114,7 @@ export const processPaperOrders = inngest.createFunction(
  */
 export const processPriceAlerts = inngest.createFunction(
     { id: 'process-price-alerts' },
-    { cron: '* * * * *' },
+    { cron: '*/3 * * * *' },
     async ({ step }) => {
         const fired = await step.run('evaluate-active-alerts', () => evaluateActiveAlerts());
 

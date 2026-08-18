@@ -125,7 +125,8 @@ export async function GET(request: Request) {
 
   // Function to try Yahoo
   const tryYahoo = async () => {
-    console.log(`[Symbols] Trying Yahoo for ${ticker}`);
+    const yahooTicker = ticker.endsWith('USDT') ? `${ticker.slice(0, -4)}-USD` : ticker;
+    console.log(`[Symbols] Trying Yahoo for ${yahooTicker} (from ${ticker})`);
     try {
         // v8/chart rather than v10/quoteSummary: the latter now answers 401 without
         // an authenticated crumb, for every symbol. This endpoint also carries the
@@ -134,7 +135,7 @@ export async function GET(request: Request) {
         //
         // The exchange suffix must be preserved here — "SHEL.L" is the London
         // listing, "SHEL" is a different security, and "7203" is not a ticker at all.
-        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`;
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1d&range=5d`;
 
         const res = await fetch(url, {
             headers: { 'User-Agent': 'Mozilla/5.0' },

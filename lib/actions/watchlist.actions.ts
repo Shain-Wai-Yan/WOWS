@@ -7,6 +7,7 @@ import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '@/types/watchlist.types';
 import { getStockQuote } from '@/lib/actions/finnhub.actions';
+import { getCryptoMarketCap } from '@/lib/actions/coingecko.actions';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '@/lib/watchlist/format';
 
 /**
@@ -177,9 +178,11 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
         };
 
         try {
-          const [quote, profile] = await Promise.all([
+          const isCrypto = symbol.endsWith('USDT') || symbol.endsWith('USD');
+
+          const [quote, profile, cryptoMarketData] = await Promise.all([
             getStockQuote(symbol).catch(() => null),
-            FINNHUB_API_KEY
+            FINNHUB_API_KEY && !isCrypto
               ? fetch(
                   `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(symbol)}&token=${FINNHUB_API_KEY}`,
                   { next: { revalidate: 3600 } }
@@ -187,12 +190,20 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
                   .then((r) => (r.ok ? r.json() : null))
                   .catch(() => null)
               : Promise.resolve(null),
+            isCrypto ? getCryptoMarketCap(symbol).catch(() => null) : Promise.resolve(null),
           ]);
 
           const currentPrice = quote?.price ?? 0;
           const changePercent = quote?.changePercent ?? 0;
-          // Finnhub returns market cap in millions.
-          const marketCapMillions = profile?.marketCapitalization ?? 0;
+          
+          let marketCapMillions = 0;
+          if (cryptoMarketData && typeof cryptoMarketData.marketCap === 'number') {
+            marketCapMillions = cryptoMarketData.marketCap / 1_000_000;
+          } else if (profile?.marketCapitalization) {
+            marketCapMillions = profile.marketCapitalization;
+          } else if (quote?.marketCap) {
+            marketCapMillions = quote.marketCap / 1_000_000;
+          }
 
           return {
             ...base,

@@ -7,6 +7,10 @@ import { getMovers, type Mover } from "@/lib/markets/screener";
 import SymbolLogo from "@/components/SymbolLogo";
 import { parseCryptoSymbol } from "@/lib/symbol-logo";
 import { buildMetadata } from "@/lib/seo";
+import { 
+  CRYPTO_HEATMAP_WIDGET_CONFIG, 
+  CRYPTO_TECH_ANALYSIS_WIDGET_CONFIG 
+} from "@/lib/constants";
 
 export const metadata: Metadata = buildMetadata({
   title: "Crypto Market Dashboard",
@@ -134,8 +138,45 @@ const CryptoDashboard = async () => {
         </Panel>
       </div>
 
-      {/* ── Row 2: Screener + top cryptos ── */}
+      {/* ── Row 2: Heatmap + Technical Analysis ── */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
+        
+        <Panel className="widget-frame min-w-0 lg:col-span-2">
+          <PanelHeader
+            title="Crypto Heatmap"
+            subtitle="Market overview visualized by size and performance"
+          />
+          <PanelBody height="lg">
+            <TradingViewWidget
+              scriptUrl={`${scriptUrl}crypto-coins-heatmap.js`}
+              config={CRYPTO_HEATMAP_WIDGET_CONFIG}
+              className="h-full w-full"
+              hideAttribution
+              fallbackLabel="Crypto Heatmap"
+            />
+          </PanelBody>
+        </Panel>
+
+        <Panel>
+          <PanelHeader 
+            title="Bitcoin Technicals" 
+            subtitle="Live buy/sell gauges based on indicators" 
+          />
+          <PanelBody height="lg" className="overflow-hidden">
+            <TradingViewWidget
+              scriptUrl={`${scriptUrl}technical-analysis.js`}
+              config={CRYPTO_TECH_ANALYSIS_WIDGET_CONFIG}
+              className="h-full w-full"
+              hideAttribution
+              fallbackLabel="Bitcoin Technical Analysis"
+            />
+          </PanelBody>
+        </Panel>
+
+      </div>
+
+      {/* ── Row 3: Screener + top cryptos ── */}
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:mt-6 sm:gap-6 lg:grid-cols-3">
 
         <Panel className="widget-frame min-w-0 lg:col-span-2">
           <PanelHeader

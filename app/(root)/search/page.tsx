@@ -82,6 +82,8 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
           <ul className="panel">
             {results.map((stock, index) => {
               const navigationSymbol = toNavigationSymbol(stock);
+              const isCrypto = stock.type === "Crypto";
+              const basePath = isCrypto ? "/crypto" : "/stocks";
 
               return (
                 <li
@@ -89,7 +91,7 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
                   className="group flex items-center gap-2 border-b border-hairline transition-colors last:border-b-0 hover:bg-tint-strong"
                 >
                   <Link
-                    href={`/stocks/${navigationSymbol}`}
+                    href={`${basePath}/${navigationSymbol}`}
                     className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"
                   >
                     <SymbolLogo symbol={navigationSymbol} size="md" />

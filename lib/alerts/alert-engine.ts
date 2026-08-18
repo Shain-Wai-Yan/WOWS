@@ -64,7 +64,7 @@ function toView(doc: any): AlertView {
     symbol: String(doc.symbol),
     company: String(doc.company ?? doc.symbol),
     assetType: doc.assetType === 'crypto' ? 'crypto' : 'stock',
-    condition: doc.condition === 'below' ? 'below' : 'above',
+    condition: normalizeCondition(doc.condition),
     threshold: Number(doc.threshold),
     status: doc.status ?? 'active',
     triggeredPrice: doc.triggeredPrice != null ? Number(doc.triggeredPrice) : undefined,
@@ -277,16 +277,43 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
 }
 
 /**
- * Records that a fired alert's email went out.
- *
- * Guarded on `notifiedAt` being absent so a retried notify step — Inngest will
- * retry a failed step — cannot send the same alert twice.
+ * Leases an alert for a notification attempt. Succeeds only if unclaimed or
+ * the previous lease is stale (crashed mid-send) — bounds how long a failed
+ * attempt blocks a retry without ever marking the alert as delivered.
  */
+export async function leaseAlertForNotification(alertId: string): Promise<boolean> {
+  await connectToDatabase();
+  const staleBefore = new Date(Date.now() - 2 * 60 * 1000); // 2 min lease
+  const res = await PriceAlertModel.updateOne(
+    {
+      _id: alertId,
+      notifiedAt: null,
+      $or: [{ notifyLeaseAt: null }, { notifyLeaseAt: { $lt: staleBefore } }],
+    },
+    { $set: { notifyLeaseAt: new Date() } },
+  );
+  return res.modifiedCount === 1;
+}
+
+/** Marks an alert as actually delivered. Only called after a successful send. */
 export async function markAlertNotified(alertId: string): Promise<void> {
   await connectToDatabase();
-
-  await PriceAlertModel.updateOne(
-    { _id: alertId, notifiedAt: { $exists: false } },
-    { $set: { notifiedAt: new Date() } },
-  );
+  await PriceAlertModel.updateOne({ _id: alertId }, { $set: { notifiedAt: new Date() } });
 }
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- lean() returns loosely typed documents */
+export async function findUnnotifiedTriggeredAlerts(): Promise<TriggeredAlert[]> {
+  await connectToDatabase();
+  const staleBefore = new Date(Date.now() - 2 * 60 * 1000);
+  const docs = await PriceAlertModel.find({
+    status: 'triggered',
+    notifiedAt: null,
+    $or: [{ notifyLeaseAt: null }, { notifyLeaseAt: { $lt: staleBefore } }],
+  }).lean();
+  return docs.map((a: any) => ({
+    id: String(a._id), userId: String(a.userId), symbol: String(a.symbol),
+    company: String(a.company ?? a.symbol), condition: normalizeCondition(a.condition),
+    threshold: Number(a.threshold), price: a.triggeredPrice ?? 0,
+  }));
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */

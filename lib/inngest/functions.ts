@@ -2,7 +2,7 @@ import { inngest } from "@/lib/inngest/client";
 import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "@/lib/inngest/prompts";
 import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "@/lib/nodemailer";
 import { getAllUsersForNewsEmail, getUserContactsByIds } from "@/lib/actions/user.actions";
-import { evaluateActiveAlerts, markAlertNotified } from "@/lib/alerts/alert-engine";
+import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from "@/lib/alerts/alert-engine";
 import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
 import { getFormattedTodayDate } from "@/lib/utils";
@@ -16,6 +16,11 @@ type UserForNewsEmail = { id: string; email: string; name: string };
 
 /** Accounts per Inngest step. Bounds one step's runtime on a serverless host. */
 const SWEEP_CHUNK_SIZE = 25;
+
+const NEWS_FETCH_BATCH = 25;
+const NEWS_AI_BATCH = 10;
+const NEWS_EMAIL_BATCH = 50;
+const ALERT_EMAIL_BATCH = 50;
 
 /**
  * Symbols per Inngest step in the warm-cache refresh.
@@ -113,44 +118,61 @@ export const processPaperOrders = inngest.createFunction(
  * *symbols* under alert, not the number of alerts.
  */
 export const processPriceAlerts = inngest.createFunction(
-    { id: 'process-price-alerts' },
+    {
+        id: 'process-price-alerts',
+        // Same reasoning as process-paper-orders: a slow send could still be
+        // in flight when the next tick fires, and a stale lease shouldn't be
+        // stealable by an overlapping run of this same function.
+        concurrency: { limit: 1 },
+    },
     { cron: '*/3 * * * *' },
     async ({ step }) => {
         const fired = await step.run('evaluate-active-alerts', () => evaluateActiveAlerts());
+        const retrying = await step.run('find-unnotified-alerts', () => findUnnotifiedTriggeredAlerts());
+        const seen = new Set<string>();
+        const allToNotify = [...fired, ...retrying].filter(a => (seen.has(a.id) ? false : (seen.add(a.id), true)));
 
-        if (fired.length === 0) return { triggered: 0, notified: 0 };
+        if (allToNotify.length === 0) return { triggered: fired.length, notified: 0 };
 
         const contacts = await step.run('load-alert-recipients', () =>
-            getUserContactsByIds(fired.map((alert) => alert.userId))
+            getUserContactsByIds(allToNotify.map((alert) => alert.userId))
         );
 
+        const sendable = allToNotify
+            .map(alert => ({ alert, contact: contacts[alert.userId] }))
+            .filter(({ contact }) => contact?.email);
+
         let notified = 0;
+        for (let i = 0; i < sendable.length; i += ALERT_EMAIL_BATCH) {
+            const batch = sendable.slice(i, i + ALERT_EMAIL_BATCH);
+            const result = await step.run(`notify-batch-${i / ALERT_EMAIL_BATCH}`, async () => {
+                let sent = 0;
+                for (const { alert, contact } of batch) {
+                    const leased = await leaseAlertForNotification(alert.id);
+                    if (!leased) continue; // someone else has it, or already delivered
 
-        for (const alert of fired) {
-            const contact = contacts[alert.userId];
-            // The alert already flipped to `triggered` in the sweep, so a user
-            // we cannot reach still sees it in the UI — it just never emails.
-            if (!contact?.email) continue;
-
-            await step.run(`notify-alert-${alert.id}`, async () => {
-                await sendPriceAlertEmail({
-                    email: contact.email,
-                    symbol: alert.symbol,
-                    company: alert.company,
-                    condition: alert.condition,
-                    threshold: alert.threshold,
-                    price: alert.price,
-                    changePercent: alert.changePercent,
-                    volume: alert.volume,
-                    averageVolume: alert.averageVolume,
-                });
-                // Guarded on notifiedAt being unset, so an Inngest retry of
-                // this step cannot send the same alert a second time.
-                await markAlertNotified(alert.id);
-                return { alertId: alert.id };
+                    try {
+                        await sendPriceAlertEmail({
+                            email: contact!.email,
+                            symbol: alert.symbol,
+                            company: alert.company,
+                            condition: alert.condition,
+                            threshold: alert.threshold,
+                            price: alert.price,
+                            changePercent: alert.changePercent,
+                            volume: alert.volume,
+                            averageVolume: alert.averageVolume,
+                        });
+                        await markAlertNotified(alert.id); // only now is it "done"
+                        sent += 1;
+                    } catch (e) {
+                        // Lease expires in 2 min; next tick retries automatically.
+                        console.error(`alert ${alert.id} leased but send failed`, e);
+                    }
+                }
+                return { sent };
             });
-
-            notified += 1;
+            notified += result.sent;
         }
 
         return { triggered: fired.length, notified };
@@ -225,59 +247,78 @@ export const sendDailyNewsSummary = inngest.createFunction(
         const users = (await step.run('get-all-users', getAllUsersForNewsEmail)) as UserForNewsEmail[];
         if (!users || users.length === 0) return { success: false, message: 'No users found for news email' };
 
-        // One step covering every user: a per-user step would multiply the
-        // function's step count by the user base, and Finnhub is already the
-        // slow part of this job — batching the fetch doesn't make it slower.
-        const perUser = await step.run('fetch-user-news', () =>
-            Promise.all(
-                users.map(async (user) => {
+        const withNews: { user: UserForNewsEmail; articles: MarketNewsArticle[] }[] = [];
+        for (let i = 0; i < users.length; i += NEWS_FETCH_BATCH) {
+            const batch = users.slice(i, i + NEWS_FETCH_BATCH);
+            const chunkResult = await step.run(`fetch-news-${i / NEWS_FETCH_BATCH}`, () =>
+                Promise.all(
+                    batch.map(async (user) => {
+                        try {
+                            return { user, articles: await fetchNewsForUser(user) };
+                        } catch (e) {
+                            console.error('daily-news: error preparing user news', user.email, e);
+                            return { user, articles: [] as MarketNewsArticle[] };
+                        }
+                    })
+                )
+            );
+            withNews.push(...chunkResult);
+        }
+
+        const summaries: { user: UserForNewsEmail; newsContent: string | null }[] = [];
+        for (let i = 0; i < withNews.length; i += NEWS_AI_BATCH) {
+            const batch = withNews.slice(i, i + NEWS_AI_BATCH);
+            const batchSummaries = await step.run(`summarize-batch-${i / NEWS_AI_BATCH}`, async () => {
+                const results: { user: UserForNewsEmail; newsContent: string | null }[] = [];
+                for (const { user, articles } of batch) {
                     try {
-                        return { user, articles: await fetchNewsForUser(user) };
+                        const prompt = NEWS_SUMMARY_EMAIL_PROMPT.replace('{{newsData}}', JSON.stringify(articles, null, 2));
+                        const res = await fetch(
+                            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${process.env.GEMINI_API_KEY}`,
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                                }),
+                            },
+                        );
+                        const json = await res.json();
+                        const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+                        results.push({ user, newsContent: text ?? 'No market news.' });
                     } catch (e) {
-                        console.error('daily-news: error preparing user news', user.email, e);
-                        return { user, articles: [] as MarketNewsArticle[] };
+                        console.error('daily-news: summarization failed for', user.email, e);
+                        results.push({ user, newsContent: null });
                     }
-                }),
-            ),
-        );
+                }
+                return results;
+            });
+            summaries.push(...batchSummaries);
+        }
 
-        const summarizeForUser = async (user: UserForNewsEmail, articles: MarketNewsArticle[]) => {
-            try {
-                const prompt = NEWS_SUMMARY_EMAIL_PROMPT.replace('{{newsData}}', JSON.stringify(articles, null, 2));
-                const response = await step.ai.infer(`summarize-news-${user.email}`, {
-                    model: step.ai.models.gemini({ model: 'gemini-2.5-flash-lite' }),
-                    body: { contents: [{ role: 'user', parts: [{ text: prompt }] }] },
-                });
-                const part = response.candidates?.[0]?.content?.parts?.[0];
-                return (part && 'text' in part ? part.text : null) ?? 'No market news.';
-            } catch (e) {
-                console.error('daily-news: summarization failed for', user.email, e);
-                return null;
-            }
-        };
-
-        const summaries = await Promise.all(
-            perUser.map(async ({ user, articles }) => ({
-                user,
-                newsContent: await summarizeForUser(user, articles),
-            })),
-        );
-
-        await step.run('send-news-emails', () =>
-            Promise.all(
-                summaries.map(({ user, newsContent }) => {
-                    if (!newsContent) return false;
-                    // `user.id` signs the unsubscribe link, so the footer opts
-                    // out this recipient specifically.
-                    return sendNewsSummaryEmail({
-                        email: user.email,
-                        date: getFormattedTodayDate(),
-                        newsContent,
-                        userId: user.id,
-                    });
-                }),
-            ),
-        );
+        for (let i = 0; i < summaries.length; i += NEWS_EMAIL_BATCH) {
+            const batch = summaries.slice(i, i + NEWS_EMAIL_BATCH);
+            await step.run(`send-emails-${i / NEWS_EMAIL_BATCH}`, () =>
+                Promise.all(
+                    batch.map(async ({ user, newsContent }) => {
+                        if (!newsContent) return false;
+                        try {
+                            return await sendNewsSummaryEmail({
+                                email: user.email,
+                                date: getFormattedTodayDate(),
+                                newsContent,
+                                userId: user.id,
+                            });
+                        } catch (e) {
+                            // Swallowed on purpose: one bad address must not fail the
+                            // step and replay 49 already-delivered emails on retry.
+                            console.error('daily-news: send failed for', user.email, e);
+                            return false;
+                        }
+                    })
+                )
+            );
+        }
 
         return { success: true, message: 'Daily news summary emails sent successfully' };
     }
@@ -306,7 +347,7 @@ export const sendDailyNewsSummary = inngest.createFunction(
  * scheduler.
  *
  * The step budget is the constraint that shapes the rest. Two existing crons
- * run every minute, which is ~86,000 runs a month against a Hobby tier that
+ * run every 3 minutes, which is ~29,000 runs a month against a Hobby tier that
  * allows on the order of 100,000, so this deliberately runs ~22 times a month
  * and batches symbols rather than fanning out one step per symbol.
  */

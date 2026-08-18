@@ -20,6 +20,7 @@ export interface PriceAlert extends Document {
   /** Price that actually tripped it — kept so the UI can show what happened, not just that it did. */
   triggeredPrice?: number;
   triggeredAt?: Date;
+  notifyLeaseAt?: Date;
   notifiedAt?: Date;
   createdAt: Date;
 }
@@ -35,6 +36,7 @@ const AlertSchema = new Schema<PriceAlert>(
     status: { type: String, enum: ['active', 'triggered', 'cancelled'], default: 'active' },
     triggeredPrice: { type: Number },
     triggeredAt: { type: Date },
+    notifyLeaseAt: { type: Date },
     notifiedAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
   },

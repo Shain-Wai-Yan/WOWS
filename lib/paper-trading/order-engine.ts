@@ -192,7 +192,27 @@ const toTradeDTO = (t: any): TradeDTO => ({
 });
 
 /**
- * Persist one fill: update cash, position (upsert/delete) and append a trade.
+ * The order action to perform atomically alongside the financial writes.
+ *
+ * `update` transitions an existing resting order from `open` to `filled`.
+ * `create` inserts a new already-filled order document (market orders and
+ * margin-call liquidations).
+ */
+type FillOrderAction =
+  | { type: 'update'; orderId: string }
+  | { type: 'create'; order: Record<string, unknown> };
+
+/**
+ * Persist one fill as a single atomic, idempotent financial operation.
+ *
+ * Every read and write that participates in the fill — account cash, position
+ * state, trade record, and order status — runs inside a single MongoDB
+ * transaction.  If any write fails or a concurrent fill claims the same order
+ * first, the entire transaction rolls back and no partial state is persisted.
+ *
+ * The caller's in-memory `account` is intentionally NOT mutated inside the
+ * transaction.  The returned `FillResult` carries the new cash balance; callers
+ * must apply it only after this function returns (i.e. after commit).
  *
  * `note` is the order's thesis, carried onto the execution record. Storing it on
  * the trade rather than joining back to the order at read time keeps History a
@@ -208,39 +228,111 @@ async function executeFill(
   quantity: number,
   fillPrice: number,
   note?: string,
-): Promise<void> {
-  const signedDelta = side === 'buy' ? quantity : -quantity;
-  const posDoc = await PaperPositionModel.findOne({ userId, symbol });
-  const posState: engine.PositionState | null = posDoc
-    ? { symbol, assetType, quantity: posDoc.quantity, avgCost: posDoc.avgCost }
-    : null;
+  orderAction?: FillOrderAction,
+): Promise<engine.FillResult> {
+  const conn = await connectToDatabase();
+  const session = await conn.startSession();
 
-  const result = engine.applyFill(account.cash, posState, symbol, assetType, signedDelta, fillPrice);
+  try {
+    let fillResult!: engine.FillResult;
 
-  account.cash = result.newCash;
-  await PaperAccountModel.updateOne({ userId }, { $set: { cash: result.newCash } });
+    await session.withTransaction(async () => {
+      // ── Reads inside the transaction ────────────────────────────────
+      // Both the account balance and the position are read with the
+      // transaction session.  This prevents two concurrent fills from both
+      // calculating against the same stale state — MongoDB can detect the
+      // write conflict and abort one.
+      const accountDoc = await PaperAccountModel
+        .findOne({ userId }).session(session);
+      if (!accountDoc) throw new Error(`Paper account not found for ${userId}`);
 
-  if (!result.newPosition) {
-    if (posDoc) await PaperPositionModel.deleteOne({ userId, symbol });
-  } else {
-    await PaperPositionModel.updateOne(
-      { userId, symbol },
-      { $set: { assetType, quantity: result.newPosition.quantity, avgCost: result.newPosition.avgCost, updatedAt: new Date() } },
-      { upsert: true },
-    );
+      const posDoc = await PaperPositionModel
+        .findOne({ userId, symbol }).session(session);
+
+      const posState: engine.PositionState | null = posDoc
+        ? { symbol, assetType, quantity: posDoc.quantity, avgCost: posDoc.avgCost }
+        : null;
+
+      // ── Pure calculation ────────────────────────────────────────────
+      const signedDelta = side === 'buy' ? quantity : -quantity;
+      fillResult = engine.applyFill(
+        accountDoc.cash, posState, symbol, assetType, signedDelta, fillPrice,
+      );
+
+      // ── Order action (inside transaction) ───────────────────────────
+      // For resting orders: conditional update with status:'open' guard.
+      // If a concurrent fill already claimed this order, modifiedCount is 0
+      // and we throw — rolling back the entire transaction.  This is the
+      // idempotency barrier that prevents double-fills.
+      if (orderAction?.type === 'update') {
+        const res = await PaperOrderModel.updateOne(
+          { _id: orderAction.orderId, status: 'open' },
+          {
+            $set: {
+              status: 'filled',
+              filledPrice: fillPrice,
+              filledQty: quantity,
+              filledAt: new Date(),
+            },
+          },
+          { session },
+        );
+        if (res.modifiedCount !== 1) {
+          throw new Error(`Order ${orderAction.orderId} is no longer open — aborting fill`);
+        }
+      } else if (orderAction?.type === 'create') {
+        // Market orders and margin-call liquidations: the filled order
+        // document is created inside the same transaction as the financial
+        // writes so there is never a state where cash changed but the order
+        // does not exist.
+        await PaperOrderModel.create([orderAction.order], { session });
+      }
+
+      // ── Financial writes ────────────────────────────────────────────
+      await PaperAccountModel.updateOne(
+        { _id: accountDoc._id },
+        { $set: { cash: fillResult.newCash } },
+        { session },
+      );
+
+      if (!fillResult.newPosition) {
+        if (posDoc) await PaperPositionModel.deleteOne({ _id: posDoc._id }, { session });
+      } else {
+        await PaperPositionModel.updateOne(
+          { userId, symbol },
+          {
+            $set: {
+              assetType,
+              quantity: fillResult.newPosition.quantity,
+              avgCost: fillResult.newPosition.avgCost,
+              updatedAt: new Date(),
+            },
+          },
+          { upsert: true, session },
+        );
+      }
+
+      await PaperTradeModel.create([{
+        userId,
+        symbol,
+        side,
+        quantity,
+        price: fillPrice,
+        commission: engine.COMMISSION,
+        realizedPnl: fillResult.realizedPnl,
+        executedAt: new Date(),
+        note,
+      }], { session });
+    });
+
+    // Only mutate the caller's in-memory state after successful commit.
+    // If the transaction failed, the JS object stays untouched — no stale
+    // cash balance leaking into subsequent operations.
+    account.cash = fillResult.newCash;
+    return fillResult;
+  } finally {
+    await session.endSession();
   }
-
-  await PaperTradeModel.create({
-    userId,
-    symbol,
-    side,
-    quantity,
-    price: fillPrice,
-    commission: engine.COMMISSION,
-    realizedPnl: result.realizedPnl,
-    executedAt: new Date(),
-    note,
-  });
 }
 
 /**
@@ -303,22 +395,17 @@ export async function runMarginCall(
     const side: engine.OrderSide = worst.quantity > 0 ? 'sell' : 'buy';
     const qty = Math.abs(worst.quantity);
     const fillPrice = engine.computeFillPrice(side, 'market', worst.price);
-    await executeFill(userId, account, side, worst.symbol, worst.assetType, qty, fillPrice);
-    await PaperOrderModel.create({
-      userId,
-      symbol: worst.symbol,
-      assetType: worst.assetType,
-      side,
-      type: 'market',
-      quantity: qty,
-      timeInForce: 'gtc',
-      status: 'filled',
-      filledPrice: fillPrice,
-      filledQty: qty,
-      reason: 'Margin call liquidation',
-      createdAt: new Date(),
-      filledAt: new Date(),
-    });
+    await executeFill(userId, account, side, worst.symbol, worst.assetType, qty, fillPrice,
+      undefined, {
+        type: 'create',
+        order: {
+          userId, symbol: worst.symbol, assetType: worst.assetType, side,
+          type: 'market', quantity: qty, timeInForce: 'gtc', status: 'filled',
+          filledPrice: fillPrice, filledQty: qty,
+          reason: 'Margin call liquidation', createdAt: new Date(), filledAt: new Date(),
+        },
+      },
+    );
   }
 
   // A forced sale is the most consequential thing that can happen to an
@@ -382,12 +469,10 @@ export async function evaluateUserOpenOrders(
     // The thesis was written when the order was placed, which for a resting
     // order may have been days ago and on a different device. Carrying it
     // forward is the whole reason it lives on the order document.
-    await executeFill(userId, acct, order.side, order.symbol, order.assetType, order.quantity, fillPrice, order.thesis);
-    order.status = 'filled';
-    order.filledPrice = fillPrice;
-    order.filledQty = order.quantity;
-    order.filledAt = new Date();
-    await order.save();
+    await executeFill(userId, acct, order.side, order.symbol, order.assetType,
+      order.quantity, fillPrice, order.thesis,
+      { type: 'update', orderId: String(order._id) },
+    );
     filled = true;
   }
 
@@ -420,12 +505,16 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
     const afford = engine.canAfford(input.side, quantity, live, val.buyingPower, existing);
     if (!afford.ok) return { ok: false, error: afford.reason! };
     const fillPrice = engine.computeFillPrice(input.side, 'market', live);
-    await executeFill(userId, account, input.side, symbol, input.assetType, quantity, fillPrice, thesis);
-    await PaperOrderModel.create({
-      userId, symbol, assetType: input.assetType, side: input.side, type: 'market', quantity,
-      timeInForce: tif, status: 'filled', filledPrice: fillPrice, filledQty: quantity,
-      thesis, createdAt: new Date(), filledAt: new Date(),
-    });
+    await executeFill(userId, account, input.side, symbol, input.assetType, quantity, fillPrice,
+      thesis, {
+        type: 'create',
+        order: {
+          userId, symbol, assetType: input.assetType, side: input.side, type: 'market',
+          quantity, timeInForce: tif, status: 'filled', filledPrice: fillPrice,
+          filledQty: quantity, thesis, createdAt: new Date(), filledAt: new Date(),
+        },
+      },
+    );
     await recordEquitySnapshot(userId, { force: true });
     await runMarginCall(userId, account);
     return { ok: true };

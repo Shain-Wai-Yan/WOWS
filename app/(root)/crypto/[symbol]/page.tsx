@@ -26,6 +26,7 @@ import {
   normalizeExchange,
 } from "@/lib/exchange-metadata";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
+import { getCryptoMarketCap } from "@/lib/actions/coingecko.actions";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
@@ -76,10 +77,11 @@ export async function generateStaticParams() {
  *  with fewer, right numbers, instead of more, wrong ones — and saves two
  *  upstream requests that could only ever have returned something misleading. */
 async function loadSymbolData(apiSymbol: string) {
-  const [quote] = await Promise.all([
+  const [quote, cryptoMarketData] = await Promise.all([
     getStockQuote(apiSymbol).catch(() => null),
+    getCryptoMarketCap(apiSymbol).catch(() => null),
   ]);
-  return { quote };
+  return { quote, cryptoMarketData };
 }
 
 export async function generateMetadata({ params }: StockDetailsPageProps): Promise<Metadata> {
@@ -180,7 +182,7 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
   const displayTitle = `${base}/${quoteAsset}`;
   const ticker = apiSymbol;
 
-  const { quote } = await loadSymbolData(apiSymbol);
+  const { quote, cryptoMarketData } = await loadSymbolData(apiSymbol);
   const up = (quote?.changePercent ?? 0) >= 0;
 
   const summary = buildSummary({ base, quoteAsset, exchangeCode, quote });
@@ -209,9 +211,9 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
       icon: BarChart3,
       glossarySlug: "volume",
     },
-    quote?.marketCap != null && {
+    cryptoMarketData?.marketCap != null && {
       label: "Market cap",
-      value: `${formatMagnitude(quote.marketCap)} ${quote.currency}`,
+      value: `${formatMagnitude(cryptoMarketData.marketCap)} ${cryptoMarketData.currency}`,
       icon: Globe2,
     },
   ].filter((stat): stat is { label: string; value: string; icon: LucideIcon; glossarySlug?: string } =>

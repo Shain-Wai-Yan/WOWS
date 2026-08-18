@@ -145,23 +145,27 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                       Clear
                     </button>
                   </div>
-                  {recent.map((item) => (
-                    <li key={`recent-${item.symbol}`} className="search-result-row">
-                      <Link
-                        href={`/stocks/${item.symbol}`}
-                        onClick={() => handleSelectStock(item)}
-                        className="search-result-link"
-                      >
-                        <Clock className="h-4 w-4 text-gray-500" />
-                        <div className="flex-1 min-w-0">
-                          <div className="search-result-name truncate">{item.name}</div>
-                          <div className="text-sm text-gray-500 truncate">
-                            {item.symbol}{item.exchange ? ` | ${item.exchange}` : ''}
+                  {recent.map((item) => {
+                    const isCrypto = item.type === 'Crypto';
+                    const basePath = isCrypto ? '/crypto' : '/stocks';
+                    return (
+                      <li key={`recent-${item.symbol}`} className="search-result-row">
+                        <Link
+                          href={`${basePath}/${item.symbol}`}
+                          onClick={() => handleSelectStock(item)}
+                          className="search-result-link"
+                        >
+                          <Clock className="h-4 w-4 text-gray-500" />
+                          <div className="flex-1 min-w-0">
+                            <div className="search-result-name truncate">{item.name}</div>
+                            <div className="text-sm text-gray-500 truncate">
+                              {item.symbol}{item.exchange ? ` | ${item.exchange}` : ''}
+                            </div>
                           </div>
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
 
@@ -178,15 +182,18 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
                   {displayStocks.filter(s => s.symbol).map((stock, index) => {
                     const navigationSymbol = toNavigationSymbol(stock);
                     const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
+                    const isCrypto = stock.type === 'Crypto';
+                    const basePath = isCrypto ? '/crypto' : '/stocks';
 
                     return (
                       <li key={uniqueKey} className="search-result-row flex items-center">
                         <Link
-                          href={`/stocks/${navigationSymbol}`}
+                          href={`${basePath}/${navigationSymbol}`}
                           onClick={() => handleSelectStock({
                             symbol: navigationSymbol,
                             name: stock.name,
                             exchange: stock.exchange,
+                            type: stock.type,
                           })}
                           className="search-result-link flex-1 min-w-0"
                         >

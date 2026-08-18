@@ -204,6 +204,34 @@ export const HEATMAP_WIDGET_CONFIG = {
   height: "100%",
 };
 
+export const CRYPTO_HEATMAP_WIDGET_CONFIG = {
+  dataSource: "Crypto",
+  blockSize: "market_cap_calc",
+  blockColor: "change",
+  locale: "en",
+  symbolUrl: "",
+  colorTheme: "dark",
+  hasTopBar: false,
+  isDataSetEnabled: false,
+  isZoomEnabled: true,
+  hasSymbolTooltip: true,
+  isMonoSize: false,
+  width: "100%",
+  height: "100%",
+};
+
+export const CRYPTO_TECH_ANALYSIS_WIDGET_CONFIG = {
+  interval: "1D",
+  width: "100%",
+  isTransparent: true,
+  height: "100%",
+  symbol: "BINANCE:BTCUSDT",
+  showIntervalTabs: true,
+  displayMode: "single",
+  locale: "en",
+  colorTheme: "dark"
+};
+
 export const TOP_STORIES_WIDGET_CONFIG = {
   displayMode: "regular",
   feedMode: "market",
@@ -568,6 +596,17 @@ export const POPULAR_COINS_MARKET_CONFIG = {
     },
   ],
 };
+
+export const SYMBOL_TIMELINE_WIDGET_CONFIG = (symbol: string) => ({
+  feedMode: "symbol",
+  symbol: symbol,
+  colorTheme: "dark",
+  isTransparent: true,
+  displayMode: "regular",
+  width: "100%",
+  height: "100%",
+  locale: "en",
+});
 
 // lib/constants.ts
 export const BTC_ADVANCED_CONFIG = (range: string, interval: string) => ({

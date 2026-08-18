@@ -191,8 +191,10 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
 
           const currentPrice = quote?.price ?? 0;
           const changePercent = quote?.changePercent ?? 0;
-          // Finnhub returns market cap in millions.
-          const marketCapMillions = profile?.marketCapitalization ?? 0;
+          
+          // Finnhub returns market cap in millions. Yahoo returns absolute dollars.
+          const marketCapMillions = profile?.marketCapitalization 
+            ?? (quote?.marketCap ? quote.marketCap / 1_000_000 : 0);
 
           return {
             ...base,

@@ -17,8 +17,8 @@
  * cbBTC) that no free icon set carries, and they fall through to the monogram.
  */
 
-/** Yahoo's convention for a crypto pair: BASE-QUOTE, e.g. `BTC-USD`, `ETH-EUR`. */
-const CRYPTO_PAIR = /^([A-Z0-9]+)-([A-Z]{3,4})$/;
+/** Yahoo's convention for a crypto pair: BASE-QUOTE, e.g. `BTC-USD`. Or Binance style: `ETHUSDT` */
+const CRYPTO_PAIR = /^([A-Z0-9]+)-(USD|USDT|EUR|GBP)$|^([A-Z0-9]+)(USDT|USD)$/i;
 
 /**
  * Yahoo appends a numeric id to a crypto ticker when two assets claim the same
@@ -39,10 +39,10 @@ export function parseCryptoSymbol(symbol: string): CryptoParts | null {
     const match = CRYPTO_PAIR.exec(symbol.toUpperCase());
     if (!match) return null;
 
-    const base = match[1].replace(COLLISION_ID, '');
+    const base = (match[1] || match[3]).replace(COLLISION_ID, '');
     if (!base) return null;
 
-    return { base, quote: match[2] };
+    return { base, quote: match[2] || match[4] };
 }
 
 /**

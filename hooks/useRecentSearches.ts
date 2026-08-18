@@ -11,6 +11,8 @@ export type RecentSearch = {
   /** Company / display name. */
   name: string;
   exchange?: string;
+  /** The asset type (e.g. 'Crypto') for routing. */
+  type?: string;
 };
 
 function read(): RecentSearch[] {

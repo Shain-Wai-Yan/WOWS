@@ -246,6 +246,42 @@ export const getKeyMetrics = cache(async (symbol: string): Promise<KeyMetrics | 
   }
 });
 
+export interface CryptoSymbol {
+  symbol: string;
+  baseAsset: string;
+  quoteAsset: string;
+  name: string;
+  exchange: string;
+  type: string;
+}
+
+/**
+ * Symbol discovery for crypto assets.
+ * Abstracted so the provider (e.g., Binance.US) can be swapped without touching search UI.
+ */
+const getCryptoSymbols = cache(async (): Promise<CryptoSymbol[]> => {
+  try {
+    const url = 'https://api.binance.us/api/v3/exchangeInfo';
+    // 1-hour cache. We do not hit Binance on every keystroke.
+    const data = await fetchJSON<any>(url, 3600);
+    const symbols = data?.symbols || [];
+
+    return symbols
+      .filter((s: any) => s.status === 'TRADING' && s.quoteAsset === 'USDT')
+      .map((s: any) => ({
+        symbol: s.symbol,
+        baseAsset: s.baseAsset,
+        quoteAsset: s.quoteAsset,
+        name: `${s.baseAsset}/${s.quoteAsset}`,
+        exchange: 'BINANCE',
+        type: 'Crypto',
+      }));
+  } catch (error) {
+    console.error('[getCryptoSymbols] Error fetching crypto catalog:', error);
+    return [];
+  }
+});
+
 export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
   if (!API_KEY) {
     console.error('API key is not configured.');
@@ -332,6 +368,36 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
     console.error('[Search] Finnhub failed:', e);
   }
 
+  // Crypto Catalog
+  try {
+    const cryptoCatalog = await getCryptoSymbols();
+    
+    // Smart match: symbol includes query OR baseAsset includes query
+    const cryptoMatches = cryptoCatalog.filter(c => 
+      c.symbol.includes(trimmedQuery) || 
+      c.baseAsset.includes(trimmedQuery) ||
+      c.name.toUpperCase().includes(trimmedQuery)
+    );
+
+    // Limit to top 5 crypto matches to prevent overwhelming equity results
+    const topCrypto = cryptoMatches.slice(0, 5);
+
+    for (const c of topCrypto) {
+      const key = `${c.exchange}:${c.symbol}`;
+      if (!results.has(key)) {
+        results.set(key, {
+          symbol: c.symbol,
+          name: c.name,
+          exchange: c.exchange,
+          type: c.type,
+          isInWatchlist: false,
+        });
+      }
+    }
+  } catch (e) {
+    console.error('[Search] Crypto catalog failed:', e);
+  }
+
   const sorted = Array.from(results.values()).sort((a, b) => {
     const q = trimmedQuery!;
     if (a.symbol === q && b.symbol !== q) return -1;
@@ -367,6 +433,14 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
     
     if (exchange && exchangeToSuffix[exchange]) {
       yahooSymbol = `${symbol}${exchangeToSuffix[exchange]}`;
+    }
+    
+    // Map Binance-style crypto symbols (ETHUSDT) to Yahoo's format (ETH-USD)
+    if (yahooSymbol.endsWith('USDT')) {
+      const base = yahooSymbol.slice(0, -4).replace(/-$/, '');
+      yahooSymbol = `${base}-USD`;
+    } else if (yahooSymbol.endsWith('USD') && !yahooSymbol.includes('-')) {
+      yahooSymbol = `${yahooSymbol.slice(0, -3)}-USD`;
     }
     
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;

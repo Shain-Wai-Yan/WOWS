@@ -8,6 +8,7 @@ import {
   BarChart3,
   CalendarRange,
   Clock,
+  Globe2,
 } from "lucide-react";
 import { buildMetadata, breadcrumbJsonLd, corporationJsonLd, jsonLdGraph } from "@/lib/seo";
 import {

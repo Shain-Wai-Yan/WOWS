@@ -3,6 +3,7 @@
  * Yahoo v8 quote helper; crypto maps the ticker to Yahoo's `-USD` pair.
  */
 import { getStockQuote } from '@/lib/actions/finnhub.actions';
+import { getAlpacaSnapshots } from '@/lib/actions/alpaca.actions';
 import { getLiveQuotes, resolvePrice } from '@/lib/live-price-cache';
 import { averageVolume } from '@/lib/alerts/engine';
 import type { AssetType } from '@/lib/paper-trading/engine';
@@ -63,24 +64,51 @@ export async function getQuotesForSymbols(
   const unique = new Map<string, AssetType>();
   for (const it of items) if (!unique.has(it.symbol)) unique.set(it.symbol, it.assetType);
 
-  const entries = await Promise.all(
-    Array.from(unique.entries()).map(async ([symbol, assetType]) => {
-      const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
-      try {
-        const quote = await getStockQuote(ticker);
-        const price = quote?.price;
-        if (typeof price === 'number' && price > 0) {
-          return [symbol, { price, changePercent: Number(quote?.changePercent) || 0 }] as const;
-        }
-      } catch {
-        /* skip */
-      }
-      return [symbol, null] as const;
-    }),
-  );
+  const usStocks: string[] = [];
+  const otherSymbols: string[] = [];
+
+  for (const [symbol, assetType] of unique.entries()) {
+    // US stocks are assetType 'stock' with no Yahoo exchange suffix (like .L, .PA)
+    if (assetType === 'stock' && !symbol.includes('.')) {
+      usStocks.push(symbol);
+    } else {
+      otherSymbols.push(symbol);
+    }
+  }
 
   const map: Record<string, SymbolQuote> = {};
-  for (const [symbol, q] of entries) if (q) map[symbol] = q;
+
+  // 1. Bulk fetch US stocks from Alpaca
+  if (usStocks.length > 0) {
+    const alpacaResults = await getAlpacaSnapshots(usStocks);
+    Object.assign(map, alpacaResults);
+
+    // Route Alpaca misses into the Yahoo fallback
+    const missed = usStocks.filter((s) => !alpacaResults[s]);
+    otherSymbols.push(...missed);
+  }
+
+  // 2. Fetch others (crypto, international) via Yahoo fallback
+  if (otherSymbols.length > 0) {
+    const entries = await Promise.all(
+      otherSymbols.map(async (symbol) => {
+        const assetType = unique.get(symbol)!;
+        const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
+        try {
+          const quote = await getStockQuote(ticker);
+          const price = quote?.price;
+          if (typeof price === 'number' && price > 0) {
+            return [symbol, { price, changePercent: Number(quote?.changePercent) || 0 }] as const;
+          }
+        } catch {
+          /* skip */
+        }
+        return [symbol, null] as const;
+      }),
+    );
+    for (const [symbol, q] of entries) if (q) map[symbol] = q;
+  }
+
   return map;
 }
 
@@ -103,26 +131,61 @@ export async function getPricesForSymbols(
   const tickers = Array.from(unique.entries()).map(
     ([symbol, assetType]) => (assetType === 'crypto' ? toYahooCrypto(symbol) : symbol),
   );
+  // Batch check the live-tick cache for everything
   const live = await getLiveQuotes(tickers);
 
-  const entries = await Promise.all(
-    Array.from(unique.entries()).map(async ([symbol, assetType]) => {
-      const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
-      const price = await resolvePrice(ticker, live, async () => {
+  const map: Record<string, number> = {};
+  const missingUsStocks: string[] = [];
+  const missingOthers: string[] = [];
+
+  for (const [symbol, assetType] of unique.entries()) {
+    const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
+    const livePrice = live[ticker]?.price;
+
+    if (typeof livePrice === 'number' && livePrice > 0) {
+      map[symbol] = livePrice;
+    } else {
+      // Cache miss -> fallback needed
+      if (assetType === 'stock' && !symbol.includes('.')) {
+        missingUsStocks.push(symbol);
+      } else {
+        missingOthers.push(symbol);
+      }
+    }
+  }
+
+  // 1. Bulk fetch missing US stocks from Alpaca
+  if (missingUsStocks.length > 0) {
+    const alpacaResults = await getAlpacaSnapshots(missingUsStocks);
+    for (const [symbol, quote] of Object.entries(alpacaResults)) {
+      map[symbol] = quote.price;
+    }
+
+    // Route Alpaca misses into the Yahoo fallback
+    const stillMissing = missingUsStocks.filter((s) => !alpacaResults[s]);
+    missingOthers.push(...stillMissing);
+  }
+
+  // 2. Fetch missing others via Yahoo fallback
+  if (missingOthers.length > 0) {
+    const entries = await Promise.all(
+      missingOthers.map(async (symbol) => {
+        const assetType = unique.get(symbol)!;
+        const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
         try {
           const quote = await getStockQuote(ticker);
           const p = quote?.price;
-          return typeof p === 'number' && p > 0 ? p : null;
+          return [symbol, typeof p === 'number' && p > 0 ? p : null] as const;
         } catch {
-          return null;
+          return [symbol, null] as const;
         }
-      });
-      return [symbol, price] as const;
-    }),
-  );
+      }),
+    );
+    for (const [symbol, price] of entries) {
+      if (price !== null) map[symbol] = price;
+    }
+  }
 
-  const map: Record<string, number> = {};
-  for (const [symbol, price] of entries) if (price != null) map[symbol] = price;
   return map;
 }
 

@@ -1,6 +1,6 @@
 import { inngest } from "@/lib/inngest/client";
 import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "@/lib/inngest/prompts";
-import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "@/lib/nodemailer";
+import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "@/lib/email";
 import { getAllUsersForNewsEmail, getUserContactsByIds } from "@/lib/actions/user.actions";
 import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from "@/lib/alerts/alert-engine";
 import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";

@@ -44,17 +44,6 @@ interface StockDetailsPageProps {
   params: Promise<{ symbol: string }>;
 }
 
-/**
- * Pre-builds only the curated universe (`lib/seo/symbol-universe.ts`).
- *
- * Every other symbol still renders — `dynamicParams` defaults to true, and
- * nothing below gates the page itself — it just isn't built ahead of time and
- * `generateMetadata` marks it `noindex`. See the universe file for why the
- * split exists.
- */
-export async function generateStaticParams() {
-  return SYMBOL_UNIVERSE.map((symbol) => ({ symbol }));
-}
 
 /** Best-effort quote + profile fetch shared by `generateMetadata` and the page
  *  body. Both `getStockQuote` and `getCompanyProfile` already degrade to

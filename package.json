@@ -8,6 +8,7 @@
     "lint": "eslint",
     "start": "next start",
     "worker": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/stream-worker/src/index.ts",
+    "worker:paper": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/paper-trading-worker/src/index.ts",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mts",
     "seo-audit": "node scripts/seo-audit.mjs",
     "warm:bars": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/warm-bars.mjs",

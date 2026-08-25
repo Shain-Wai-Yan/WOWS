@@ -1,13 +1,13 @@
 'use server';
 
-import { getAuth } from '@/lib/better-auth/auth';
+import { getAuth } from '../../lib/better-auth/auth.ts';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import * as orderEngine from '@/lib/paper-trading/order-engine';
-import { getExecutionPrice } from '@/lib/paper-trading/pricing';
-import { toCsv } from '@/lib/csv';
-import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '@/lib/paper-trading/types';
-import type { AssetType } from '@/lib/paper-trading/engine';
+import * as orderEngine from '../../lib/paper-trading/order-engine.ts';
+import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
+import { toCsv } from '../../lib/csv.ts';
+import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
+import type { AssetType } from '../../lib/paper-trading/engine.ts';
 
 async function getUserId(): Promise<string | null> {
   try {

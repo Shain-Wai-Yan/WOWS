@@ -1,4 +1,4 @@
-import { connectToDatabase } from '@/database/mongoose';
+import { connectToDatabase } from '../database/mongoose.ts';
 import type { Filter, Document } from 'mongodb';
 
 /**

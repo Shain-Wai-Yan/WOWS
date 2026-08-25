@@ -9,7 +9,7 @@
  * still answer anonymously and carry the same price fields, so movers come
  * from there rather than from a list of symbols plus a batch quote.
  */
-import { TtlCache } from '@/lib/route-cache';
+import { TtlCache } from '../../lib/route-cache.ts';
 
 export const MOVER_CATEGORIES = ['gainers', 'losers', 'actives', 'crypto'] as const;
 export type MoverCategory = (typeof MOVER_CATEGORIES)[number];

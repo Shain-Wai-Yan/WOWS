@@ -3,7 +3,7 @@
  *
  * Import-free, like `lib/paper-trading/engine.ts` and `lib/alerts/engine.ts`,
  * because `npm test` runs under `node --experimental-strip-types` and that
- * cannot resolve the `@/` alias.
+ * cannot resolve the `../../` alias.
  *
  * `normalizeWatchNote` deliberately duplicates a few lines of `normalizeNote`
  * in the paper-trading engine rather than sharing them. The shared version

@@ -2,11 +2,11 @@
  * Live execution prices for the paper-trading engine. Stocks reuse the existing
  * Yahoo v8 quote helper; crypto maps the ticker to Yahoo's `-USD` pair.
  */
-import { getStockQuote } from '@/lib/actions/finnhub.actions';
-import { getAlpacaSnapshots } from '@/lib/actions/alpaca.actions';
-import { getLiveQuotes, resolvePrice } from '@/lib/live-price-cache';
-import { averageVolume } from '@/lib/alerts/engine';
-import type { AssetType } from '@/lib/paper-trading/engine';
+import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
+import { getAlpacaSnapshots } from '../../lib/actions/alpaca.actions.ts';
+import { getLiveQuotes, resolvePrice } from '../../lib/live-price-cache.ts';
+import { averageVolume } from '../../lib/alerts/engine.ts';
+import type { AssetType } from '../../lib/paper-trading/engine.ts';
 
 /** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BINANCE:BTCUSDT → BTC-USD). */
 function toYahooCrypto(symbol: string): string {

@@ -4,7 +4,7 @@
  * the userId). Shared by the auth'd server actions and the Inngest cron so fills
  * behave identically whether triggered on page load or in the background.
  */
-import { connectToDatabase } from '@/database/mongoose';
+import { connectToDatabase } from '../../database/mongoose.ts';
 import {
   PaperAccountModel,
   PaperPositionModel,
@@ -12,10 +12,12 @@ import {
   PaperTradeModel,
   PaperEquityPointModel,
   type PaperAccount,
-} from '@/database/models/paperTrading.model';
-import * as engine from '@/lib/paper-trading/engine';
-import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '@/lib/paper-trading/pricing';
-import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '@/lib/paper-trading/types';
+} from '../../database/models/paperTrading.model.ts';
+import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
+import * as engine from '../../lib/paper-trading/engine.ts';
+import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
+import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
+import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '../../lib/paper-trading/types.ts';
 
 /** How long dense samples are kept. Long enough for 1D and 1W to be real. */
 const INTRADAY_RETENTION_MS = 7 * 24 * 3600 * 1000;
@@ -517,6 +519,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
     );
     await recordEquitySnapshot(userId, { force: true });
     await runMarginCall(userId, account);
+    await enqueueAccountWork(userId, 'order_placed', 'high', 0);
     return { ok: true };
   }
 
@@ -541,6 +544,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
   // marketable limit order becomes a way to open a position past maintenance
   // and have nobody notice.
   await runMarginCall(userId, account);
+  await enqueueAccountWork(userId, 'order_placed', 'high', 0);
   return { ok: true };
 }
 
@@ -806,6 +810,35 @@ export async function loadActiveTickState(): Promise<{
   return { userIds: [...userIds], symbols: [...symbols.values()] };
 }
 
+export async function loadTickStateForUsers(targetUserIds: string[]): Promise<{
+  symbols: { symbol: string; assetType: engine.AssetType }[];
+}> {
+  await connectToDatabase();
+
+  const [positions, openOrders] = await Promise.all([
+    PaperPositionModel.find({ userId: { $in: targetUserIds } }).select('symbol assetType').lean(),
+    PaperOrderModel.find({ userId: { $in: targetUserIds }, status: 'open' }).select('symbol assetType').lean(),
+  ]);
+
+  const symbols = new Map<string, { symbol: string; assetType: engine.AssetType }>();
+
+  for (const row of [...(positions as any[]), ...(openOrders as any[])]) {
+    const symbol = String(row.symbol);
+    if (!symbols.has(symbol)) symbols.set(symbol, { symbol, assetType: row.assetType });
+  }
+
+  return { symbols: [...symbols.values()] };
+}
+
+export interface SweepAccountResult {
+  userId: string;
+  liquidated: number;
+  hasOrders: boolean;
+  positions: { assetType: string }[];
+  marginRisk: MarginRisk;
+  error?: boolean;
+}
+
 /**
  * Process one chunk of accounts against a tick's price map.
  *
@@ -817,11 +850,12 @@ export async function sweepAccounts(
   userIds: string[],
   prices: Record<string, number>,
   options: { dryRun?: boolean } = {},
-): Promise<{ swept: number; liquidated: number; errors: number }> {
+): Promise<{ swept: number; liquidated: number; errors: number; results: SweepAccountResult[] }> {
   await connectToDatabase();
 
   let liquidated = 0;
   let errors = 0;
+  const results: SweepAccountResult[] = [];
 
   for (const userId of userIds) {
     try {
@@ -830,11 +864,131 @@ export async function sweepAccounts(
       const margin = await runMarginCall(userId, account, { prices, dryRun: options.dryRun });
       liquidated += margin.liquidated;
       await recordEquitySnapshot(userId, { prices });
+      
+      const hasOrders = await PaperOrderModel.exists({ userId, status: 'open' }) !== null;
+      const positions = await loadPositionStates(userId);
+      const val = await currentValuation(userId, account, prices);
+      const marginUsage = val.equity > 0 ? val.maintenanceRequirement / val.equity : 0;
+      const marginRisk: MarginRisk = (val.marginCall || marginUsage >= 0.9) ? 'high' : 'normal';
+
+      results.push({
+        userId,
+        liquidated: margin.liquidated,
+        hasOrders,
+        positions,
+        marginRisk,
+      });
     } catch (error) {
       errors += 1;
       console.error(`[paper-trading] sweep failed for ${userId}`, error);
+      results.push({
+        userId,
+        liquidated: 0,
+        hasOrders: false,
+        positions: [],
+        marginRisk: 'normal',
+        error: true,
+      });
     }
   }
 
-  return { swept: userIds.length, liquidated, errors };
+  return { swept: userIds.length, liquidated, errors, results };
+}
+
+/**
+ * Puts an account into the work queue atomically.
+ * Called immediately after a user places an order or when the session watcher wakes an account.
+ */
+export async function enqueueAccountWork(
+  userId: string,
+  reason: string,
+  priority: 'high' | 'normal' = 'normal',
+  delayMs = 0,
+): Promise<void> {
+  await connectToDatabase();
+  const nextCheckAt = new Date(Date.now() + delayMs);
+
+  // 1. Atomically try to set pendingWork while claimed.
+  //    If modifiedCount > 0, the document is claimed — worker owns the transition.
+  const pending = await PaperWorkModel.updateOne(
+    { userId, status: 'claimed' },
+    {
+      $set: {
+        pendingWork: true,
+        priority,
+        reason,
+        updatedAt: new Date(),
+      },
+    },
+  );
+
+  if (pending.modifiedCount > 0) {
+    // Worker will see pendingWork after it marks DONE and re-queue immediately.
+    // Do NOT touch needsWork — account is actively being processed.
+    return;
+  }
+
+  // 2. Not claimed — safe to set ready.
+  //    The filter { status: { $ne: 'claimed' } } makes this atomic:
+  //    if the worker claims between step 1 and step 2, this update finds nothing
+  //    (status is now 'claimed'), and the worker's existing claim is safe.
+  await PaperWorkModel.updateOne(
+    { userId, status: { $ne: 'claimed' } },
+    {
+      $set: {
+        status: 'ready',
+        priority,
+        reason,
+        nextCheckAt,
+        pendingWork: false,
+        updatedAt: new Date(),
+      },
+      $setOnInsert: { userId, attempts: 0 },
+    },
+    { upsert: true },
+  );
+
+  await PaperAccountModel.updateOne({ userId }, { $set: { needsWork: true } });
+}
+
+/**
+ * Calculates the next schedule time for a swept account and places it in the right queue state.
+ */
+export async function recalcAndSchedule(
+  userId: string,
+  positions: { assetType: string }[],
+  hasOrders: boolean,
+  marginRisk: MarginRisk,
+): Promise<void> {
+  const delayMs = nextCheckDelay(hasOrders, positions, marginRisk);
+
+  if (delayMs === null) {
+    // Market closed, no orders → account goes idle until session watcher wakes it
+    await PaperAccountModel.updateOne({ userId }, { $set: { needsWork: false } });
+    await PaperWorkModel.updateOne(
+      { userId },
+      {
+        $set: {
+          status: 'done',
+          pendingWork: false,
+          updatedAt: new Date(),
+        },
+      },
+    );
+    return;
+  }
+
+  // Re-queue with correct delay
+  await PaperWorkModel.updateOne(
+    { userId },
+    {
+      $set: {
+        status: 'ready',
+        nextCheckAt: new Date(Date.now() + delayMs),
+        pendingWork: false,
+        attempts: 0,
+        updatedAt: new Date(),
+      },
+    },
+  );
 }

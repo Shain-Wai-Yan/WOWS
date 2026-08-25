@@ -1,10 +1,10 @@
 'use server';
 
 import { headers } from 'next/headers';
-import { getAuth } from '@/lib/better-auth/auth';
-import { connectToDatabase } from '@/database/mongoose';
-import { ConversationModel, type ConversationMessage } from '@/database/models/conversation.model';
-import { boundMessages, deriveTitle, type StoredMessage } from '@/lib/conversations/format';
+import { getAuth } from '../../lib/better-auth/auth.ts';
+import { connectToDatabase } from '../../database/mongoose.ts';
+import { ConversationModel, type ConversationMessage } from '../../database/models/conversation.model.ts';
+import { boundMessages, deriveTitle, type StoredMessage } from '../../lib/conversations/format.ts';
 
 /**
  * Session-resolving wrappers for AI Analyst chat history.

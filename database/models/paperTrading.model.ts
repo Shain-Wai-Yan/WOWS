@@ -1,6 +1,7 @@
-import { Schema, model, models, type Document, type Model } from 'mongoose';
-import { TRADE_NOTE_MAX_LENGTH } from '@/lib/paper-trading/engine';
-import type { AssetType, OrderSide, OrderType, TimeInForce } from '@/lib/paper-trading/engine';
+import mongoose, { type Document, type Model } from 'mongoose';
+const { Schema, model, models } = mongoose;
+import { TRADE_NOTE_MAX_LENGTH } from '../../lib/paper-trading/engine.ts';
+import type { AssetType, OrderSide, OrderType, TimeInForce } from '../../lib/paper-trading/engine.ts';
 
 /**
  * The note cap expressed in UTF-16 units, which is the unit Mongoose's
@@ -24,15 +25,24 @@ export interface PaperAccount extends Document {
   startingCash: number;
   resetCount: number;
   createdAt: Date;
+  /**
+   * Convenience/diagnostic flag — kept in sync with PaperWork.status by the
+   * worker and enqueueAccountWork(). The authoritative source of whether an
+   * account has pending work is PaperWork.status + nextCheckAt. This field
+   * exists for observability (MongoDB Compass, admin queries) and is never used
+   * by the worker to make routing decisions.
+   */
+  needsWork: boolean;
 }
 
 const PaperAccountSchema = new Schema<PaperAccount>(
   {
-    userId: { type: String, required: true, unique: true, index: true },
-    cash: { type: Number, required: true },
+    userId:       { type: String, required: true, unique: true, index: true },
+    cash:         { type: Number, required: true },
     startingCash: { type: Number, required: true },
-    resetCount: { type: Number, default: 0 },
-    createdAt: { type: Date, default: Date.now },
+    resetCount:   { type: Number, default: 0 },
+    createdAt:    { type: Date, default: Date.now },
+    needsWork:    { type: Boolean, default: false, index: true },
   },
   { timestamps: false }
 );

@@ -1,9 +1,10 @@
-import { Schema, model, models, type Document, type Model } from 'mongoose';
+import mongoose, { type Document, type Model } from 'mongoose';
+const { Schema, model, models } = mongoose;
 import {
   DEFAULT_LIST_NAME,
   LIST_NAME_MAX_LENGTH,
   WATCH_NOTE_MAX_LENGTH,
-} from '@/lib/watchlist/format';
+} from '../../lib/watchlist/format.ts';
 
 export interface WatchlistItem extends Document {
   userId: string;

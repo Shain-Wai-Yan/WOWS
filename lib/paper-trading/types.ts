@@ -7,12 +7,12 @@ import type {
   TradeStats,
   EquityPoint,
   DrawdownResult,
-} from '@/lib/paper-trading/engine';
+} from '../../lib/paper-trading/engine.ts';
 
 // Defined in `engine.ts` because the pure drawdown/sampling functions operate on
 // it and that module cannot import from here. Re-exported so every existing
-// consumer of `@/lib/paper-trading/types` is unaffected.
-export type { EquityPoint, DrawdownResult } from '@/lib/paper-trading/engine';
+// consumer of `../../lib/paper-trading/types` is unaffected.
+export type { EquityPoint, DrawdownResult } from '../../lib/paper-trading/engine.ts';
 
 export type ActionResult<T = void> =
   | { success: true; data: T }

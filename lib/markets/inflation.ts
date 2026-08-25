@@ -34,8 +34,8 @@
  * The colour scale and the year picker live in `inflation-scale.ts` — pure and
  * unit-tested, the same split as the alerts and paper-trading engines.
  */
-import { pickYear, ratesForYear } from '@/lib/markets/inflation-scale';
-import { INFLATION_SNAPSHOT } from '@/lib/markets/inflation-snapshot';
+import { pickYear, ratesForYear } from '../../lib/markets/inflation-scale.ts';
+import { INFLATION_SNAPSHOT } from '../../lib/markets/inflation-snapshot.ts';
 
 export interface InflationSnapshot {
     /** ISO alpha-3 → annual percent change. Economies with no figure are absent. */

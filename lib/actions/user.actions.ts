@@ -1,7 +1,7 @@
 'use server';
 
-import {connectToDatabase} from "@/database/mongoose";
-import {userIdFilter} from "@/lib/user-store";
+import {connectToDatabase} from "../../database/mongoose.ts";
+import {userIdFilter} from "../../lib/user-store.ts";
 
 /**
  * Resolves user ids to name and email in one query.

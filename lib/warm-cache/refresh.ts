@@ -1,4 +1,4 @@
-// Relative, not the `@/` alias, and deliberately so: it keeps this whole
+// Relative, not the `../../` alias, and deliberately so: it keeps this whole
 // subtree loadable by plain Node, which is what lets `scripts/warm-bars.mjs`
 // fill the store through the same code path the nightly job uses rather than
 // through a second copy of it that could drift. Same reasoning as the note in

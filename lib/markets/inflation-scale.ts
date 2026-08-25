@@ -3,7 +3,7 @@
  *
  * Deliberately import-free, like `lib/paper-trading/engine.ts` and
  * `lib/alerts/engine.ts`: Node's strip-only TypeScript runner has no idea what
- * the `@/` alias means, so anything a test needs to load directly has to stand
+ * the `../../` alias means, so anything a test needs to load directly has to stand
  * on its own. The fetching and caching live next door in `inflation.ts`.
  */
 

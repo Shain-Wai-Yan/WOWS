@@ -1,16 +1,16 @@
-import { inngest } from "@/lib/inngest/client";
-import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "@/lib/inngest/prompts";
-import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "@/lib/email";
-import { getAllUsersForNewsEmail, getUserContactsByIds } from "@/lib/actions/user.actions";
-import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from "@/lib/alerts/alert-engine";
-import { getWatchlistSymbolsByEmail } from "@/lib/actions/watchlist.actions";
-import { getNews } from "@/lib/actions/finnhub.actions";
-import { getFormattedTodayDate } from "@/lib/utils";
-import { loadActiveTickState, sweepAccounts, pruneIntradayEquityPoints } from "@/lib/paper-trading/order-engine";
-import { getPricesForSymbols } from "@/lib/paper-trading/pricing";
-import { SYMBOL_UNIVERSE } from "@/lib/seo/symbol-universe";
-import { refreshBatch } from "@/lib/warm-cache/refresh";
-import { warmStoreEnabled } from "@/lib/warm-cache/store";
+import { inngest } from "../../lib/inngest/client.ts";
+import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "../../lib/inngest/prompts.ts";
+import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "../email/index.ts";
+import { getAllUsersForNewsEmail, getUserContactsByIds } from "../../lib/actions/user.actions.ts";
+import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from "../../lib/alerts/alert-engine.ts";
+import { getWatchlistSymbolsByEmail } from "../../lib/actions/watchlist.actions.ts";
+import { getNews } from "../../lib/actions/finnhub.actions.ts";
+import { getFormattedTodayDate } from "../../lib/utils.ts";
+import { loadActiveTickState, sweepAccounts, pruneIntradayEquityPoints } from "../../lib/paper-trading/order-engine.ts";
+import { getPricesForSymbols } from "../../lib/paper-trading/pricing.ts";
+import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";
+import { refreshBatch } from "../../lib/warm-cache/refresh.ts";
+import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
@@ -75,18 +75,20 @@ export const processPaperOrders = inngest.createFunction(
     },
     { cron: '*/3 * * * *' },
     async ({ step }) => {
-        const tick = await step.run('load-tick-state', async () => {
+        const tick = await step.run('load-tick-and-prune', async () => {
+            const pruned = await pruneIntradayEquityPoints();
             const { userIds, symbols } = await loadActiveTickState();
             return {
                 userIds,
                 symbolCount: symbols.length,
                 prices: symbols.length > 0 ? await getPricesForSymbols(symbols) : {},
+                pruned
             };
         });
 
-        if (tick.userIds.length === 0) return { swept: 0, symbols: 0 };
-
         const dryRun = !liquidationEnabled();
+        if (tick.userIds.length === 0) return { swept: 0, symbols: 0, pruned: tick.pruned, dryRun };
+
         let liquidated = 0;
         let errors = 0;
 
@@ -99,9 +101,7 @@ export const processPaperOrders = inngest.createFunction(
             errors += result.errors;
         }
 
-        const pruned = await step.run('prune-intraday-equity', () => pruneIntradayEquityPoints());
-
-        return { swept: tick.userIds.length, symbols: tick.symbolCount, liquidated, errors, pruned, dryRun };
+        return { swept: tick.userIds.length, symbols: tick.symbolCount, liquidated, errors, pruned: tick.pruned, dryRun };
     }
 );
 
@@ -127,8 +127,13 @@ export const processPriceAlerts = inngest.createFunction(
     },
     { cron: '*/3 * * * *' },
     async ({ step }) => {
-        const fired = await step.run('evaluate-active-alerts', () => evaluateActiveAlerts());
-        const retrying = await step.run('find-unnotified-alerts', () => findUnnotifiedTriggeredAlerts());
+        const { fired, retrying } = await step.run('evaluate-and-find-alerts', async () => {
+            return {
+                fired: await evaluateActiveAlerts(),
+                retrying: await findUnnotifiedTriggeredAlerts()
+            };
+        });
+        
         const seen = new Set<string>();
         const allToNotify = [...fired, ...retrying].filter(a => (seen.has(a.id) ? false : (seen.add(a.id), true)));
 
@@ -269,8 +274,7 @@ export const sendDailyNewsSummary = inngest.createFunction(
         for (let i = 0; i < withNews.length; i += NEWS_AI_BATCH) {
             const batch = withNews.slice(i, i + NEWS_AI_BATCH);
             const batchSummaries = await step.run(`summarize-batch-${i / NEWS_AI_BATCH}`, async () => {
-                const results: { user: UserForNewsEmail; newsContent: string | null }[] = [];
-                for (const { user, articles } of batch) {
+                return await Promise.all(batch.map(async ({ user, articles }) => {
                     try {
                         const prompt = NEWS_SUMMARY_EMAIL_PROMPT.replace('{{newsData}}', JSON.stringify(articles, null, 2));
                         const res = await fetch(
@@ -283,15 +287,19 @@ export const sendDailyNewsSummary = inngest.createFunction(
                                 }),
                             },
                         );
+                        
+                        if (!res.ok) {
+                            throw new Error(`Gemini API error: ${res.status} ${res.statusText}`);
+                        }
+
                         const json = await res.json();
                         const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
-                        results.push({ user, newsContent: text ?? 'No market news.' });
+                        return { user, newsContent: text ?? 'No market news.' };
                     } catch (e) {
                         console.error('daily-news: summarization failed for', user.email, e);
-                        results.push({ user, newsContent: null });
+                        return { user, newsContent: null };
                     }
-                }
-                return results;
+                }));
             });
             summaries.push(...batchSummaries);
         }

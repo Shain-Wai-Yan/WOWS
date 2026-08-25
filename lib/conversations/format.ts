@@ -3,7 +3,7 @@
  * stored.
  *
  * Import-free so `npm test` can reach it — the runner is
- * `node --experimental-strip-types`, which cannot resolve the `@/` alias. Same
+ * `node --experimental-strip-types`, which cannot resolve the `../../` alias. Same
  * constraint that shapes `lib/paper-trading/engine.ts` and `lib/csv.ts`.
  */
 

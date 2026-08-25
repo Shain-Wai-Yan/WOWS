@@ -7,12 +7,12 @@
     "dev": "next dev --turbopack",
     "lint": "eslint",
     "start": "next start",
-    "worker": "npm start --prefix services/stream-worker",
+    "worker": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/stream-worker/src/index.ts",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mts",
-    "test:db": "node scripts/test-db.mjs",
     "seo-audit": "node scripts/seo-audit.mjs",
     "warm:bars": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/warm-bars.mjs",
-    "verify-symbols": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verify-symbols.mjs"
+    "verify-symbols": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verify-symbols.mjs",
+    "test:worker": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/test-paper-worker.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.10",
@@ -114,5 +114,8 @@
     "undici": "^7.19.1",
     "tar": "^7.5.4",
     "esbuild": "^0.27.2"
+  },
+  "imports": {
+    "@/*": "./*"
   }
 }

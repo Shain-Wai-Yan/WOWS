@@ -2,19 +2,19 @@
 
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { getAuth } from '@/lib/better-auth/auth';
-import { connectToDatabase } from '@/database/mongoose';
-import { Watchlist } from '@/database/models/watchlist.model';
-import { PriceAlertModel } from '@/database/models/alert.model';
-import { ConversationModel } from '@/database/models/conversation.model';
+import { getAuth } from '../../lib/better-auth/auth.ts';
+import { connectToDatabase } from '../../database/mongoose.ts';
+import { Watchlist } from '../../database/models/watchlist.model.ts';
+import { PriceAlertModel } from '../../database/models/alert.model.ts';
+import { ConversationModel } from '../../database/models/conversation.model.ts';
 import {
   PaperAccountModel,
   PaperPositionModel,
   PaperOrderModel,
   PaperTradeModel,
   PaperEquityPointModel,
-} from '@/database/models/paperTrading.model';
-import { setDailyDigestOptOut, userIdFilter } from '@/lib/user-store';
+} from '../../database/models/paperTrading.model.ts';
+import { setDailyDigestOptOut, userIdFilter } from '../../lib/user-store.ts';
 
 /**
  * Account-level reads and writes for the settings page.

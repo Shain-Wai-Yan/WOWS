@@ -1,8 +1,8 @@
 'use server';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { cache } from 'react';
-import { POPULAR_STOCK_SYMBOLS } from '@/lib/constants';
-import { getCompanyProfile } from './finnhub.actions';
+import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
+import { getCompanyProfile } from './finnhub.actions.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';

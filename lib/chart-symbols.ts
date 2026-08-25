@@ -14,7 +14,7 @@
  */
 
 // Relative and extensioned, like `lib/udf-datafeed.ts` and `lib/live-ticks.ts`:
-// the test runner loads these modules directly and does not resolve the `@/`
+// the test runner loads these modules directly and does not resolve the `../`
 // alias.
 import { parseCryptoSymbol } from './symbol-logo.ts';
 

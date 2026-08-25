@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Better Auth plugin/config objects are loosely typed */
 import { betterAuth } from "better-auth";
 import { mongodbAdapter} from "better-auth/adapters/mongodb";
-import { connectToDatabase} from "@/database/mongoose";
+import { connectToDatabase} from "../../database/mongoose.ts";
 import { nextCookies} from "better-auth/next-js";
 
 /**

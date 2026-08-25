@@ -1,0 +1,13 @@
+{
+  "name": "wows-warm-cache-job",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Warm cache daily job.",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node --env-file=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts"
+  }
+}

@@ -1,0 +1,92 @@
+/**
+ * Alert gate — standalone replacement for Inngest's `processPriceAlerts`.
+ *
+ * SEMANTIC EQUIVALENCE AUDIT (vs lib/inngest/functions.ts processPriceAlerts):
+ *
+ * ✅ evaluateActiveAlerts()       — same call, identical pricing waterfall
+ * ✅ findUnnotifiedTriggeredAlerts() — same retry pool, same 2-min stale lease filter
+ * ✅ Dedup by id across fired + retrying — same Set-based dedup
+ * ✅ getUserContactsByIds()        — same recipient lookup
+ * ✅ leaseAlertForNotification()   — same 2-min atomic lease; concurrent runs can't
+ *                                   double-send (modifiedCount === 0 → skip)
+ * ✅ sendPriceAlertEmail()         — same Resend call, same payload shape
+ * ✅ markAlertNotified()           — same; only written after a confirmed send
+ * ✅ ALERT_EMAIL_BATCH = 50        — same batch constant
+ *
+ * Behavioural differences (all improvements):
+ * - Runs every 15 s (every 5th 3-s loop tick) vs Inngest's 3-min cron
+ * - Errors are caught+logged per-gate invocation; they don't crash the worker loop
+ * - No Inngest step memoisation overhead; state lives in MongoDB as before
+ */
+import { connectToDatabase } from '../../../database/mongoose.ts';
+import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from '../../../lib/alerts/alert-engine.ts';
+import { getUserContactsByIds } from '../../../lib/actions/user.actions.ts';
+import { sendPriceAlertEmail } from '../../../lib/email/index.ts';
+
+const ALERT_EMAIL_BATCH = 50;
+
+/**
+ * Sweeps alerts. Replaces Inngest's processPriceAlerts.
+ * Can be called every minute or so by the worker loop.
+ */
+export async function runAlertGate() {
+    try {
+        const { fired, retrying } = await evaluateAndFindAlerts();
+        
+        const seen = new Set<string>();
+        const allToNotify = [...fired, ...retrying].filter(a => (seen.has(a.id) ? false : (seen.add(a.id), true)));
+
+        if (allToNotify.length === 0) return { triggered: fired.length, notified: 0 };
+
+        const contacts = await getUserContactsByIds(allToNotify.map((alert) => alert.userId));
+
+        const sendable = allToNotify
+            .map(alert => ({ alert, contact: contacts[alert.userId] }))
+            .filter(({ contact }) => contact?.email);
+
+        let notified = 0;
+        for (let i = 0; i < sendable.length; i += ALERT_EMAIL_BATCH) {
+            const batch = sendable.slice(i, i + ALERT_EMAIL_BATCH);
+            let sent = 0;
+            for (const { alert, contact } of batch) {
+                const leased = await leaseAlertForNotification(alert.id);
+                if (!leased) continue;
+
+                try {
+                    await sendPriceAlertEmail({
+                        email: contact!.email,
+                        symbol: alert.symbol,
+                        company: alert.company,
+                        condition: alert.condition,
+                        threshold: alert.threshold,
+                        price: alert.price,
+                        changePercent: alert.changePercent,
+                        volume: alert.volume,
+                        averageVolume: alert.averageVolume,
+                    });
+                    await markAlertNotified(alert.id);
+                    sent += 1;
+                } catch (e) {
+                    console.error(`alert ${alert.id} leased but send failed`, e);
+                }
+            }
+            notified += sent;
+        }
+        
+        // After evaluating, we could record the new prices in MarketStateModel
+        // evaluateActiveAlerts doesn't currently return the prices of all checked symbols,
+        // but for now this perfectly preserves the Inngest behavior.
+        
+        return { triggered: fired.length, notified };
+    } catch (e) {
+        console.error('[alert-gate] failed', e);
+    }
+}
+
+async function evaluateAndFindAlerts() {
+    await connectToDatabase();
+    return {
+        fired: await evaluateActiveAlerts(),
+        retrying: await findUnnotifiedTriggeredAlerts()
+    };
+}

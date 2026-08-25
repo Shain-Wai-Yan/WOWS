@@ -1,8 +1,7 @@
 'use server';
 
-import {getAuth} from "@/lib/better-auth/auth";
-import {inngest} from "@/lib/inngest/client";
-import {headers} from "next/headers";
+import { getAuth } from "../../lib/better-auth/auth.ts";
+import { headers } from "next/headers";
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 
@@ -12,6 +11,42 @@ async function attempt<T>(label: string, fallbackMessage: string, run: () => Pro
     } catch (e) {
         console.error(`${label} failed`, e);
         return { success: false, error: fallbackMessage };
+    }
+}
+
+/**
+ * Fire-and-forget POST to the standalone paper-trading-worker's /trigger/signup
+ * endpoint, which runs runWelcomeEmail (Gemini summary → Resend).
+ *
+ * Welcome email is best-effort: a network hiccup or a cold-starting worker
+ * must never block or fail the sign-up response. We log the error and move on.
+ *
+ * Set PAPER_WORKER_URL to the worker's base URL (e.g. https://worker.example.com).
+ * Leave it unset in local dev to skip the email silently.
+ */
+async function triggerWelcomeEmail(payload: {
+    email: string; name: string; country: string;
+    investmentGoals: string; riskTolerance: string; preferredIndustry: string;
+}) {
+    const workerUrl = process.env.PAPER_WORKER_URL;
+    if (!workerUrl) return; // not configured — skip silently in local dev
+
+    try {
+        const res = await fetch(`${workerUrl}/trigger/signup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            // Don't hang the signup response — worker responds 202 Accepted
+            // almost instantly and then handles Gemini in the background.
+            signal: AbortSignal.timeout(5_000),
+        });
+        if (!res.ok) {
+            console.error(`[signup-email] worker responded ${res.status}`);
+        }
+    } catch (e) {
+        // Worker is unreachable (cold start, deploy gap). Email is skipped for
+        // this signup. Not an error the user should see.
+        console.error('[signup-email] worker unreachable, welcome email skipped', e);
     }
 }
 
@@ -31,10 +66,9 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
         });
 
         if (response) {
-            await inngest.send({
-                name: 'app/user.created',
-                data: { email, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry },
-            });
+            // Detached — never awaited on the sign-up critical path.
+            triggerWelcomeEmail({ email, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry })
+                .catch(() => { /* already logged inside triggerWelcomeEmail */ });
         }
 
         return response;

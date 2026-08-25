@@ -1,5 +1,5 @@
 import { headers } from 'next/headers';
-import { getAuth } from '@/lib/better-auth/auth';
+import { getAuth } from '../../lib/better-auth/auth.ts';
 
 /**
  * The signed-in user's id, or null.

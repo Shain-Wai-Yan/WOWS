@@ -1,14 +1,14 @@
 'use server';
 
-import { connectToDatabase } from '@/database/mongoose';
-import { Watchlist } from '@/database/models/watchlist.model';
-import { getAuth } from '@/lib/better-auth/auth';
+import { connectToDatabase } from '../../database/mongoose.ts';
+import { Watchlist } from '../../database/models/watchlist.model.ts';
+import { getAuth } from '../../lib/better-auth/auth.ts';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import type { StockWithData } from '@/types/watchlist.types';
-import { getStockQuote } from '@/lib/actions/finnhub.actions';
-import { getCryptoMarketCap } from '@/lib/actions/coingecko.actions';
-import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '@/lib/watchlist/format';
+import type { StockWithData } from '../../types/watchlist.types.ts';
+import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
+import { getCryptoMarketCap } from '../../lib/actions/coingecko.actions.ts';
+import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
 
 /**
  * Returns the watchlist symbols for the currently authenticated user.

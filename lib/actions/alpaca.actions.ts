@@ -1,97 +1,17 @@
 'use server';
 
-import { SymbolQuote } from '@/lib/paper-trading/pricing';
-
-const ALPACA_BASE_URL = 'https://data.alpaca.markets/v2';
-const API_KEY = process.env.ALPACA_API_KEY ?? '';
-const API_SECRET = process.env.ALPACA_API_SECRET ?? '';
-
-const CHUNK_SIZE = 100;
-
-interface AlpacaSnapshot {
-  latestTrade?: {
-    p: number; // price
-    t: string; // timestamp
-  };
-  prevDailyBar?: {
-    c: number; // close
-  };
-}
-
-interface AlpacaSnapshotsResponse {
-  [symbol: string]: AlpacaSnapshot;
-}
+import type { SymbolQuote } from '../../lib/paper-trading/pricing.ts';
+import { getAlpacaSnapshotsPure } from '../../lib/providers/alpaca.ts';
 
 /**
  * Normalizes, deduplicates, and chunks requests to Alpaca's snapshot API.
  * Returns a map of prices and daily percent changes.
+ *
+ * This is the Next.js Server Action wrapper.
  */
 export async function getAlpacaSnapshots(
   symbols: string[]
 ): Promise<Record<string, SymbolQuote>> {
-  if (!API_KEY || !API_SECRET) {
-    console.error('Alpaca API keys are not configured');
-    return {};
-  }
-
-  // Normalize and deduplicate
-  const uniqueSymbols = Array.from(
-    new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))
-  );
-
-  if (uniqueSymbols.length === 0) return {};
-
-  const headers = {
-    'APCA-API-KEY-ID': API_KEY,
-    'APCA-API-SECRET-KEY': API_SECRET,
-    Accept: 'application/json',
-  };
-
-  const results: Record<string, SymbolQuote> = {};
-
-  // Chunk requests to avoid URL length limits / undocumented symbol caps
-  for (let i = 0; i < uniqueSymbols.length; i += CHUNK_SIZE) {
-    const chunk = uniqueSymbols.slice(i, i + CHUNK_SIZE);
-    const url = `${ALPACA_BASE_URL}/stocks/snapshots?symbols=${encodeURIComponent(
-      chunk.join(',')
-    )}`;
-
-    try {
-      const res = await fetch(url, { 
-        headers, 
-        cache: 'no-store',
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!res.ok) {
-        console.error(`[Alpaca] Failed to fetch snapshots: ${res.status}`);
-        continue;
-      }
-
-      const data: AlpacaSnapshotsResponse = await res.json();
-      
-      for (const symbol of chunk) {
-        const snapshot = data[symbol];
-        if (!snapshot) continue;
-
-        const latestPrice = snapshot.latestTrade?.p;
-        const prevClose = snapshot.prevDailyBar?.c;
-
-        if (typeof latestPrice === 'number' && latestPrice > 0) {
-          let changePercent = 0;
-          if (typeof prevClose === 'number' && prevClose > 0) {
-            changePercent = ((latestPrice - prevClose) / prevClose) * 100;
-          }
-
-          results[symbol] = {
-            price: latestPrice,
-            changePercent,
-          };
-        }
-      }
-    } catch (err) {
-      console.error(`[Alpaca] Error fetching snapshot chunk`, err);
-    }
-  }
-
-  return results;
+  return getAlpacaSnapshotsPure(symbols);
 }
+

@@ -5,10 +5,10 @@ import {
     STOCK_ALERT_UPPER_EMAIL_TEMPLATE,
     STOCK_ALERT_LOWER_EMAIL_TEMPLATE,
     VOLUME_ALERT_EMAIL_TEMPLATE,
-} from "@/lib/email/templates";
-import { createUnsubscribeToken } from "@/lib/unsubscribe-token";
-import { SITE_URL as CANONICAL_SITE_URL } from "@/lib/seo";
-import type { AlertCondition } from "@/database/models/alert.model";
+} from "../../lib/email/templates.ts";
+import { createUnsubscribeToken } from "../../lib/unsubscribe-token.ts";
+import { SITE_URL as CANONICAL_SITE_URL } from "../../lib/seo.ts";
+import type { AlertCondition } from "../../database/models/alert.model.ts";
 
 const resend = new Resend(process.env.RESEND_API_KEY!);
 

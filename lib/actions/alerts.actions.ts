@@ -2,10 +2,10 @@
 
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { getAuth } from '@/lib/better-auth/auth';
-import * as alertEngine from '@/lib/alerts/alert-engine';
-import { getExecutionPrice } from '@/lib/paper-trading/pricing';
-import type { AlertCondition } from '@/database/models/alert.model';
+import { getAuth } from '../../lib/better-auth/auth.ts';
+import * as alertEngine from '../../lib/alerts/alert-engine.ts';
+import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
+import type { AlertCondition } from '../../database/models/alert.model.ts';
 
 /**
  * Session-resolving wrappers over the alert engine.

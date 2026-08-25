@@ -6,10 +6,10 @@
  * id in, exactly like `lib/paper-trading/order-engine.ts`. That is what lets
  * the Inngest cron call the same code with no request to authenticate.
  */
-import { connectToDatabase } from '@/database/mongoose';
-import { PriceAlertModel, type AlertCondition } from '@/database/models/alert.model';
-import { getQuotesForSymbols, getVolumeStats, type VolumeStats } from '@/lib/paper-trading/pricing';
-import * as engine from '@/lib/alerts/engine';
+import { connectToDatabase } from '../../database/mongoose.ts';
+import { PriceAlertModel, type AlertCondition } from '../../database/models/alert.model.ts';
+import { getQuotesForSymbols, getVolumeStats, type VolumeStats } from '../../lib/paper-trading/pricing.ts';
+import * as engine from '../../lib/alerts/engine.ts';
 
 const CONDITIONS: readonly AlertCondition[] = ['above', 'below', 'percentChange', 'volumeSpike'];
 

@@ -2,7 +2,7 @@
  * A minimal RFC 4180 CSV writer.
  *
  * Import-free on purpose. `npm test` runs under `node --experimental-strip-types`,
- * which cannot resolve the `@/` alias, so anything with an aliased import is
+ * which cannot resolve the `../` alias, so anything with an aliased import is
  * untestable — and quoting rules are exactly the kind of thing that should be
  * pinned by tests rather than eyeballed. Same reasoning as
  * `lib/paper-trading/engine.ts`.

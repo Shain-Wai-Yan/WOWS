@@ -1,5 +1,6 @@
-import { Schema, model, models, type Document, type Model } from 'mongoose';
-import { MAX_STORED_THOUGHT, TITLE_MAX_LENGTH } from '@/lib/conversations/format';
+import mongoose, { type Document, type Model } from 'mongoose';
+const { Schema, model, models } = mongoose;
+import { MAX_STORED_THOUGHT, TITLE_MAX_LENGTH } from '../../lib/conversations/format.ts';
 
 /**
  * Both caps are doubled here because Mongoose's `maxlength` counts UTF-16

@@ -72,7 +72,7 @@ export async function getLiveQuotes(symbols: string[]): Promise<Record<string, L
  * Pulled out as a pure function, with `fallback` passed in rather than called
  * directly, specifically so it is testable on its own. `pricing.ts` transitively
  * imports `lib/actions/finnhub.actions.ts`, which depends on `react` and other
- * `@/`-aliased modules the Node test runner used by `npm test` cannot resolve
+ * `../`-aliased modules the Node test runner used by `npm test` cannot resolve
  * without a bundler — this codebase's existing pattern (see lib/udf-datafeed.ts,
  * lib/live-ticks.ts) is to keep the part worth testing free of that dependency
  * rather than to force the whole call chain through it.

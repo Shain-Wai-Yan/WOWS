@@ -1,13 +1,10 @@
 import { inngest } from "../../lib/inngest/client.ts";
 import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "../../lib/inngest/prompts.ts";
-import { sendNewsSummaryEmail, sendWelcomeEmail, sendPriceAlertEmail } from "../email/index.ts";
-import { getAllUsersForNewsEmail, getUserContactsByIds } from "../../lib/actions/user.actions.ts";
-import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from "../../lib/alerts/alert-engine.ts";
+import { sendNewsSummaryEmail, sendWelcomeEmail } from "../email/index.ts";
+import { getAllUsersForNewsEmail } from "../../lib/actions/user.actions.ts";
 import { getWatchlistSymbolsByEmail } from "../../lib/actions/watchlist.actions.ts";
 import { getNews } from "../../lib/actions/finnhub.actions.ts";
 import { getFormattedTodayDate } from "../../lib/utils.ts";
-import { loadActiveTickState, sweepAccounts, pruneIntradayEquityPoints } from "../../lib/paper-trading/order-engine.ts";
-import { getPricesForSymbols } from "../../lib/paper-trading/pricing.ts";
 import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";
 import { refreshBatch } from "../../lib/warm-cache/refresh.ts";
 import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
@@ -63,126 +60,7 @@ const liquidationEnabled = () => process.env.PAPER_MARGIN_LIQUIDATION === 'enabl
  * that a retried step reuses the memoized map rather than re-pricing against a
  * market that has moved.
  */
-export const processPaperOrders = inngest.createFunction(
-    {
-        id: 'process-paper-orders',
-        // Liquidation is read-then-write with no claim on the position, unlike
-        // the alert sweep's conditional update. Two overlapping runs could sell
-        // the same position twice. This is the cheap mitigation; a conditional
-        // update on the position document is the real fix.
-        // TODO: claim positions with a conditional update, then lift this.
-        concurrency: { limit: 1 },
-    },
-    { cron: '*/3 * * * *' },
-    async ({ step }) => {
-        const tick = await step.run('load-tick-and-prune', async () => {
-            const pruned = await pruneIntradayEquityPoints();
-            const { userIds, symbols } = await loadActiveTickState();
-            return {
-                userIds,
-                symbolCount: symbols.length,
-                prices: symbols.length > 0 ? await getPricesForSymbols(symbols) : {},
-                pruned
-            };
-        });
 
-        const dryRun = !liquidationEnabled();
-        if (tick.userIds.length === 0) return { swept: 0, symbols: 0, pruned: tick.pruned, dryRun };
-
-        let liquidated = 0;
-        let errors = 0;
-
-        for (let i = 0; i < tick.userIds.length; i += SWEEP_CHUNK_SIZE) {
-            const chunk = tick.userIds.slice(i, i + SWEEP_CHUNK_SIZE);
-            const result = await step.run(`sweep-${i / SWEEP_CHUNK_SIZE}`, () =>
-                sweepAccounts(chunk, tick.prices, { dryRun }),
-            );
-            liquidated += result.liquidated;
-            errors += result.errors;
-        }
-
-        return { swept: tick.userIds.length, symbols: tick.symbolCount, liquidated, errors, pruned: tick.pruned, dryRun };
-    }
-);
-
-/**
- * Price alerts: sweep every active alert each minute and email the ones that fire.
- *
- * Runs as its own function rather than inside `processPaperOrders` because the
- * two have different populations — that one iterates users holding open orders,
- * this one iterates symbols anyone is watching, and most users have one without
- * the other.
- *
- * The sweep itself prices each distinct symbol once for all users watching it
- * (see `lib/alerts/engine.ts`), so the upstream cost scales with the number of
- * *symbols* under alert, not the number of alerts.
- */
-export const processPriceAlerts = inngest.createFunction(
-    {
-        id: 'process-price-alerts',
-        // Same reasoning as process-paper-orders: a slow send could still be
-        // in flight when the next tick fires, and a stale lease shouldn't be
-        // stealable by an overlapping run of this same function.
-        concurrency: { limit: 1 },
-    },
-    { cron: '*/3 * * * *' },
-    async ({ step }) => {
-        const { fired, retrying } = await step.run('evaluate-and-find-alerts', async () => {
-            return {
-                fired: await evaluateActiveAlerts(),
-                retrying: await findUnnotifiedTriggeredAlerts()
-            };
-        });
-        
-        const seen = new Set<string>();
-        const allToNotify = [...fired, ...retrying].filter(a => (seen.has(a.id) ? false : (seen.add(a.id), true)));
-
-        if (allToNotify.length === 0) return { triggered: fired.length, notified: 0 };
-
-        const contacts = await step.run('load-alert-recipients', () =>
-            getUserContactsByIds(allToNotify.map((alert) => alert.userId))
-        );
-
-        const sendable = allToNotify
-            .map(alert => ({ alert, contact: contacts[alert.userId] }))
-            .filter(({ contact }) => contact?.email);
-
-        let notified = 0;
-        for (let i = 0; i < sendable.length; i += ALERT_EMAIL_BATCH) {
-            const batch = sendable.slice(i, i + ALERT_EMAIL_BATCH);
-            const result = await step.run(`notify-batch-${i / ALERT_EMAIL_BATCH}`, async () => {
-                let sent = 0;
-                for (const { alert, contact } of batch) {
-                    const leased = await leaseAlertForNotification(alert.id);
-                    if (!leased) continue; // someone else has it, or already delivered
-
-                    try {
-                        await sendPriceAlertEmail({
-                            email: contact!.email,
-                            symbol: alert.symbol,
-                            company: alert.company,
-                            condition: alert.condition,
-                            threshold: alert.threshold,
-                            price: alert.price,
-                            changePercent: alert.changePercent,
-                            volume: alert.volume,
-                            averageVolume: alert.averageVolume,
-                        });
-                        await markAlertNotified(alert.id); // only now is it "done"
-                        sent += 1;
-                    } catch (e) {
-                        // Lease expires in 2 min; next tick retries automatically.
-                        console.error(`alert ${alert.id} leased but send failed`, e);
-                    }
-                }
-                return { sent };
-            });
-            notified += result.sent;
-        }
-
-        return { triggered: fired.length, notified };
-    }
-);
 
 export const sendSignUpEmail = inngest.createFunction(
     { id: 'sign-up-email' },

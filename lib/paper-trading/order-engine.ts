@@ -836,6 +836,8 @@ export interface SweepAccountResult {
   hasOrders: boolean;
   positions: { assetType: string }[];
   marginRisk: MarginRisk;
+  /** Total return percent vs starting cash, for leaderboard updates. */
+  totalReturnPercent: number;
   error?: boolean;
 }
 
@@ -877,6 +879,7 @@ export async function sweepAccounts(
         hasOrders,
         positions,
         marginRisk,
+        totalReturnPercent: val.totalReturnPercent,
       });
     } catch (error) {
       errors += 1;
@@ -887,6 +890,7 @@ export async function sweepAccounts(
         hasOrders: false,
         positions: [],
         marginRisk: 'normal',
+        totalReturnPercent: 0,
         error: true,
       });
     }

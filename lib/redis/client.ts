@@ -1,0 +1,30 @@
+/**
+ * Upstash Redis client — shared singleton for the entire project.
+ *
+ * Deliberately fail-open: when UPSTASH_REDIS_REST_URL or
+ * UPSTASH_REDIS_REST_TOKEN are unset (local dev without Redis configured,
+ * CI, staging), getRedis() returns null and every caller treats that as
+ * "Redis unavailable — skip the Redis path". The system degrades to its
+ * pre-Redis behaviour, never hard-crashes.
+ *
+ * Both the Next.js app (Vercel) and the Node.js workers (Northflank) import
+ * this file. @upstash/redis uses HTTP REST under the hood, so it works
+ * identically in serverless functions (no TCP socket held open) and in
+ * long-running Node processes.
+ */
+import { Redis } from '@upstash/redis';
+
+let _redis: Redis | null = null;
+
+export function getRedis(): Redis | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!url || !token) return null;
+
+  if (!_redis) {
+    _redis = new Redis({ url, token });
+  }
+
+  return _redis;
+}

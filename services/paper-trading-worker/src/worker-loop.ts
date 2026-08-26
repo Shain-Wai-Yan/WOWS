@@ -9,6 +9,7 @@ import {
 } from '../../../lib/paper-trading/order-engine.ts';
 import { getPricesForSymbols } from '../../../lib/paper-trading/pricing.ts';
 import { runAlertGate } from './alert-gate.ts';
+import { updateLeaderboardScore } from '../../../lib/redis/leaderboard.ts';
 
 const WORKER_ID = randomUUID();
 const BATCH_SIZE = 25;
@@ -140,11 +141,13 @@ export async function completeWork(workerId: string, results: any[]) {
                             updatedAt: new Date()
                         },
                         $inc: { attempts: 1 }
-                    }
+                    },
                 );
             } else {
-                // Normal path — schedule next check
+                // Normal path — schedule next check and refresh leaderboard score.
                 await recalcAndSchedule(userId, res.positions, res.hasOrders, res.marginRisk);
+                // Fire-and-forget — a Redis hiccup must never fail the sweep path.
+                updateLeaderboardScore(userId, res.totalReturnPercent).catch(() => {});
             }
         }
     }

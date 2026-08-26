@@ -10,6 +10,7 @@ import { connectToDatabase } from '../../database/mongoose.ts';
 import { PriceAlertModel, type AlertCondition } from '../../database/models/alert.model.ts';
 import { getQuotesForSymbols, getVolumeStats, type VolumeStats } from '../../lib/paper-trading/pricing.ts';
 import * as engine from '../../lib/alerts/engine.ts';
+import { addAlertSymbol, removeAlertSymbol, getAlertSymbols } from '../../lib/redis/alert-symbols.ts';
 
 const CONDITIONS: readonly AlertCondition[] = ['above', 'below', 'percentChange', 'volumeSpike'];
 
@@ -144,17 +145,35 @@ export async function createAlertForUser(
     createdAt: new Date(),
   });
 
+  // Keep the Redis symbol index up to date. Fire-and-forget — a Redis hiccup
+  // must never fail a user's alert creation.
+  addAlertSymbol(symbol).catch(() => {});
+
   return { success: true, alert: toView(doc.toObject()) };
 }
 
 export async function deleteAlertForUser(userId: string, alertId: string): Promise<AlertResult> {
   await connectToDatabase();
 
+  // Fetch the symbol before deleting so we can clean up the Redis index.
+  const toDelete = await PriceAlertModel.findOne({ _id: alertId, userId }).select('symbol').lean();
+
   // Scoped by userId as well as id, so a guessed id from another account
   // deletes nothing.
   const result = await PriceAlertModel.deleteOne({ _id: alertId, userId });
 
   if (result.deletedCount === 0) return { success: false, error: 'Alert not found.' };
+
+  // Remove from the Redis symbol index only if no other active alerts still
+  // exist for this symbol. Fire-and-forget — a Redis hiccup must not fail
+  // the deletion response.
+  if (toDelete) {
+    const symbol = String((toDelete as any).symbol);
+    PriceAlertModel.countDocuments({ symbol, status: 'active' })
+      .then((remaining) => { if (remaining === 0) return removeAlertSymbol(symbol); })
+      .catch(() => {});
+  }
+
   return { success: true };
 }
 
@@ -167,12 +186,19 @@ export async function reactivateAlertForUser(userId: string, alertId: string): P
     return { success: false, error: 'You are at the active alert limit.' };
   }
 
+  // Fetch the symbol so we can re-add it to the Redis index after reactivation.
+  const doc = await PriceAlertModel.findOne({ _id: alertId, userId }).select('symbol').lean();
+
   const result = await PriceAlertModel.updateOne(
     { _id: alertId, userId },
     { $set: { status: 'active' }, $unset: { triggeredAt: '', triggeredPrice: '', notifiedAt: '' } },
   );
 
   if (result.matchedCount === 0) return { success: false, error: 'Alert not found.' };
+
+  // Re-add to the Redis index. Fire-and-forget.
+  if (doc) addAlertSymbol(String((doc as any).symbol)).catch(() => {});
+
   return { success: true };
 }
 
@@ -208,10 +234,19 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
     })),
   );
 
-  const symbolInputs = Array.from(grouped.entries()).map(([symbol, alerts]) => ({
-    symbol,
-    assetType: alerts[0].assetType,
-  }));
+  // Use the Redis symbol index to build the pricing input when available.
+  // If the index is empty (Redis unconfigured, first run, or drift), fall
+  // back to deriving the list from the full alert documents just fetched.
+  const redisSymbols = await getAlertSymbols();
+  const symbolInputs =
+    redisSymbols.length > 0
+      ? redisSymbols
+          .filter((s) => grouped.has(s)) // only symbols we actually have alerts for
+          .map((symbol) => ({ symbol, assetType: grouped.get(symbol)![0].assetType }))
+      : Array.from(grouped.entries()).map(([symbol, alerts]) => ({
+          symbol,
+          assetType: alerts[0].assetType,
+        }));
 
   // Quotes carry price *and* today's move, so one batch serves three of the
   // four conditions. Volume history is a heavier, separate request, so only the

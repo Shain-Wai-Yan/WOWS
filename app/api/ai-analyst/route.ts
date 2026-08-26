@@ -7,6 +7,8 @@ import { connectToDatabase } from '@/database/mongoose';
 import { PaperAccountModel, PaperPositionModel } from '@/database/models/paperTrading.model';
 import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
 import { valuePortfolio, type PositionState } from '@/lib/paper-trading/engine';
+import { isAiRateLimited } from '@/lib/redis/rate-limit';
+import { getCachedAiResponse, setCachedAiResponse } from '@/lib/redis/ai-cache';
 
 export const maxDuration = 60;
 
@@ -96,6 +98,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Sign in to use the AI analyst.' }, { status: 401 });
   }
 
+  // Rate limit: 10 AI requests per user per 60 seconds. Fail-open when Redis
+  // is unavailable — the request proceeds normally without a Redis connection.
+  if (await isAiRateLimited(userId)) {
+    return NextResponse.json(
+      { error: 'You\'re sending requests too fast. Please wait a moment before trying again.' },
+      { status: 429 },
+    );
+  }
+
   try {
     const { messages, model, includeContext }: AnalystRequest = await req.json();
 
@@ -150,7 +161,32 @@ const contextualMessages = [
 ];
     
     const isGeminiPrimary = model.startsWith('gemini');
-    
+
+    // AI response cache — context-free questions only. Portfolio-context
+    // responses are user-specific and time-sensitive; never cache those.
+    const lastUserMessage = messages.filter(m => m.role === 'user').at(-1)?.content ?? '';
+    if (!includeContext && lastUserMessage) {
+      const cached = await getCachedAiResponse(model, lastUserMessage);
+      if (cached) {
+        // Stream the cached response so the frontend sees the same streaming
+        // experience rather than a jarring instant full-text flash.
+        const encoder = new TextEncoder();
+        const cachedStream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode(cached));
+            controller.close();
+          },
+        });
+        return new Response(cachedStream, {
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            'X-LLM-Provider': 'cache',
+          },
+        });
+      }
+    }
+
     const providerQueue = isGeminiPrimary 
       ? [{ name: 'gemini', keys: getKeys('GOOGLE_API_KEYS') }, { name: 'groq', keys: getKeys('GROQ_API_KEYS') }]
       : [{ name: 'groq', keys: getKeys('GROQ_API_KEYS') }, { name: 'gemini', keys: getKeys('GOOGLE_API_KEYS') }];
@@ -231,6 +267,11 @@ const contextualMessages = [
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
+    // Accumulate the full response text so we can write it to the AI cache
+    // after streaming completes (context-free questions only).
+    let accumulatedResponse = '';
+    const shouldCache = !includeContext && !!lastUserMessage;
+
     const stream = new ReadableStream({
       async start(controller) {
         const reader = finalResponse!.body?.getReader();
@@ -258,50 +299,59 @@ const contextualMessages = [
                   else if (buffer[i] === '}') braceCount--;
                   if (braceCount === 0) { end = i; break; }
                 }
-                
+
                 if (end !== -1) {
                   const jsonStr = buffer.substring(start, end + 1);
                   try {
                     const json = JSON.parse(jsonStr);
                     const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-                    if (text) controller.enqueue(encoder.encode(text));
+                    if (text) {
+                      controller.enqueue(encoder.encode(text));
+                      if (shouldCache) accumulatedResponse += text;
+                    }
                   } catch (e) { /* Partial or malformed JSON */ }
                   buffer = buffer.substring(end + 1);
                   start = buffer.indexOf('{');
                 } else break;
               }
             } else {
-  // GROQ SSE Parser for Reasoning Models
-  const lines = buffer.split('\n');
-  buffer = lines.pop() || '';
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('data: ')) {
-      try {
-        const json = JSON.parse(trimmed.slice(6));
-        const delta = json.choices?.[0]?.delta;
+              // GROQ SSE Parser for Reasoning Models
+              const lines = buffer.split('\n');
+              buffer = lines.pop() || '';
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('data: ')) {
+                  try {
+                    const json = JSON.parse(trimmed.slice(6));
+                    const delta = json.choices?.[0]?.delta;
 
-        // 1. Capture "Thinking/Searching" tokens
-        if (delta?.reasoning) {
-  // Wrap reasoning in custom tags for the frontend to handle
-  controller.enqueue(encoder.encode(`\n[THOUGHT]${delta.reasoning}[/THOUGHT]\n`));
-}
+                    // 1. Capture "Thinking/Searching" tokens
+                    if (delta?.reasoning) {
+                      // Wrap reasoning in custom tags for the frontend to handle
+                      controller.enqueue(encoder.encode(`\n[THOUGHT]${delta.reasoning}[/THOUGHT]\n`));
+                    }
 
-        // 2. Capture the actual "Answer" tokens
-        if (delta?.content) {
-          controller.enqueue(encoder.encode(delta.content));
-        }
-      } catch (e) {
-        // Handle potential malformed JSON chunks gracefully
-      }
-    }
-  }
-}
+                    // 2. Capture the actual "Answer" tokens
+                    if (delta?.content) {
+                      controller.enqueue(encoder.encode(delta.content));
+                      if (shouldCache) accumulatedResponse += delta.content;
+                    }
+                  } catch (e) {
+                    // Handle potential malformed JSON chunks gracefully
+                  }
+                }
+              }
+            }
           }
         } catch (err) {
           controller.error(err);
         } finally {
           controller.close();
+          // Write the completed response to Redis cache. Fire-and-forget:
+          // a Redis failure here must never affect the streaming response.
+          if (shouldCache && accumulatedResponse) {
+            setCachedAiResponse(model, lastUserMessage, accumulatedResponse).catch(() => {});
+          }
         }
       },
     });

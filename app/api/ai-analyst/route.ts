@@ -112,6 +112,13 @@ export async function POST(req: NextRequest) {
 
     let contextString = '';
     if (includeContext) {
+      // Pre-warm the connection before parallel context fetches. Without this,
+      // getWatchlistItems() and buildPortfolioContext() both call connectToDatabase()
+      // concurrently on a cold start, racing to set cached.promise — the singleton
+      // handles it correctly but wastes one connection attempt. One warm call here
+      // means both reuse the already-established connection for free.
+      await connectToDatabase().catch(() => {});
+
       // Each source is caught on its own: a Finnhub hiccup should cost the
       // answer its news, not its portfolio. The whole block was previously one
       // try/catch, so the first failure discarded everything after it.

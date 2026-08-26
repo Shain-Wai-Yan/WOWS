@@ -644,7 +644,7 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
     PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: -1 }).lean(),
     PaperTradeModel.find({ userId }).sort({ executedAt: -1 }).limit(50).lean(),
     PaperTradeModel.find({ userId }).select('realizedPnl commission').lean(),
-    PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).select('equity timestamp').lean(),
+    PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).limit(MAX_INTRADAY_POINTS).select('equity timestamp').lean(),
     PaperOrderModel.find({ userId, status: 'filled', type: { $in: ['limit', 'stop'] }, filledAt: { $gte: since24h } })
       .sort({ filledAt: -1 }).lean(),
     previousDailyClose(userId, now),
@@ -697,6 +697,49 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
 
 export async function getLeaderboard(currentUserId: string | null): Promise<LeaderboardEntry[]> {
   const mongoose = await connectToDatabase();
+
+  // ── Fast path: Redis Sorted Set is kept warm by the worker after every sweep ──
+  // This avoids re-fetching every account, every position, and calling Yahoo/Alpaca
+  // on every page load. Falls back to the full MongoDB valuation only when cold.
+  const { getTopLeaderboard: redisLeaderboard } = await import('../redis/leaderboard.ts');
+  const redisRows = await redisLeaderboard(50);
+
+  if (redisRows.length > 0) {
+    // Resolve display names for the returned userIds — one targeted query, not a full scan.
+    const nameById = new Map<string, string>();
+    try {
+      const db = mongoose.connection.db;
+      if (db) {
+        const userIds = redisRows.map((r) => r.userId);
+        const users = await db
+          .collection('user')
+          // Better Auth stores the user id in the `id` string field, not in `_id`.
+          // Querying `_id` with string[] triggers a TypeScript overload error because
+          // the driver expects ObjectId[]. Query only on `id` which is always a string.
+          .find({ id: { $in: userIds } } as any, { projection: { name: 1, id: 1 } })
+          .toArray();
+        for (const u of users) {
+          const name = (u as any).name || 'Trader';
+          if ((u as any).id) nameById.set(String((u as any).id), name);
+          if (u._id) nameById.set(String(u._id), name);
+        }
+      }
+    } catch {
+      /* names are best-effort */
+    }
+
+    return redisRows.map((r, i) => ({
+      rank: i + 1,
+      name: nameById.get(r.userId) || 'Trader',
+      // equity is not stored in Redis (only return %) — omit it for now; the
+      // leaderboard UI uses totalReturnPercent as the primary sort key.
+      equity: 0,
+      totalReturnPercent: r.score,
+      isCurrentUser: currentUserId != null && r.userId === currentUserId,
+    }));
+  }
+
+  // ── Cold path: Redis is empty (first run or cache miss) — full MongoDB valuation ──
   const [accounts, allPositions] = await Promise.all([
     PaperAccountModel.find().lean(),
     PaperPositionModel.find().lean(),
@@ -750,6 +793,7 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     isCurrentUser: currentUserId != null && r.userId === currentUserId,
   }));
 }
+
 
 /**
  * Value the account and append an equity-curve point.
@@ -865,11 +909,15 @@ export async function sweepAccounts(
       await evaluateUserOpenOrders(userId, account, prices);
       const margin = await runMarginCall(userId, account, { prices, dryRun: options.dryRun });
       liquidated += margin.liquidated;
-      await recordEquitySnapshot(userId, { prices });
-      
-      const hasOrders = await PaperOrderModel.exists({ userId, status: 'open' }) !== null;
+
+      // Load positions once and reuse below — avoids the 3 separate
+      // loadPositionStates() calls that existed before (inside
+      // recordEquitySnapshot, currentValuation, and the result push).
       const positions = await loadPositionStates(userId);
-      const val = await currentValuation(userId, account, prices);
+      const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
+      await recordEquityPoint(userId, val.equity, account.cash);
+
+      const hasOrders = await PaperOrderModel.exists({ userId, status: 'open' }) !== null;
       const marginUsage = val.equity > 0 ? val.maintenanceRequirement / val.equity : 0;
       const marginRisk: MarginRisk = (val.marginCall || marginUsage >= 0.9) ? 'high' : 'normal';
 
@@ -951,8 +999,9 @@ export async function enqueueAccountWork(
     },
     { upsert: true },
   );
-
-  await PaperAccountModel.updateOne({ userId }, { $set: { needsWork: true } });
+  // PaperAccount.needsWork is a diagnostic field only — PaperWork.status is
+  // the authoritative routing signal used by the worker. Removed the redundant
+  // updateOne here to save one DB write per order placement.
 }
 
 /**

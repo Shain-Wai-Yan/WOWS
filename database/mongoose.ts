@@ -28,13 +28,24 @@ export const connectToDatabase = async () => {
     if(!cached.promise) {
         cached.promise = mongoose.connect(MONGODB_URI, { 
             bufferCommands: false,
-            serverSelectionTimeoutMS: 5000, // Fail fast during build
+            // 10 s gives Atlas M0 time to wake from its idle sleep.
+            // The previous 5 s was set for build-time fail-fast and is too
+            // tight for production cold-start round trips to Atlas free tier.
+            serverSelectionTimeoutMS: 10_000,
+            // Cap the connection pool so many concurrent Vercel Lambda
+            // cold-starts don’t exhaust Atlas M0’s 500-connection limit.
+            maxPoolSize: 10,
         });
     }
 
     try {
         cached.conn = await cached.promise;
-        console.log(`Connected to database ${process.env.NODE_ENV}`);
+        // Suppress in production — each Vercel Lambda logs this on its own
+        // cold start, which is noisy and looks like repeated reconnects in
+        // log aggregators. Development keeps it for quick local feedback.
+        if (process.env.NODE_ENV !== 'production') {
+            console.log(`Connected to database ${process.env.NODE_ENV}`);
+        }
     } catch (err) {
         cached.promise = null;
         console.error('MongoDB connection error:', err);

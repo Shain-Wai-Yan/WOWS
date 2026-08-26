@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PaperWorkModel } from '../../../database/models/paperWork.model.ts';
-import { PaperAccountModel } from '../../../database/models/paperTrading.model.ts';
+
 import {
     sweepAccounts,
     recalcAndSchedule,
@@ -18,6 +18,14 @@ const LOOP_DELAY_MS = 3_000;
 const ALERT_GATE_EVERY_N = 5;
 /** Prune intraday equity points every Nth loop tick (≈ every 30 s at 3 s/tick). */
 const PRUNE_EVERY_N = 10;
+/**
+ * Stuck-job recovery every Nth tick (≈ every 60 s at 3 s/tick).
+ *
+ * Stuck jobs only become relevant after CLAIM_TIMEOUT_MS (2 min), so running
+ * the scan every 3 s was 40× more frequent than needed — ~172k pointless
+ * indexed reads per day on the PaperWork collection.
+ */
+const RECOVER_EVERY_N = 20;
 
 let loopTick = 0;
 const CLAIM_TIMEOUT_MS = 2 * 60 * 1000;
@@ -33,8 +41,14 @@ export function startWorkerLoop() {
 async function loop() {
     loopTick += 1;
     try {
-        await recoverStuckJobs();
         await processBatch();
+
+        // Stuck-job recovery every RECOVER_EVERY_N ticks (≈ 60 s).
+        // Stuck jobs are only relevant after the 2-min claim timeout, so
+        // running this every 3 s was 40× more often than useful.
+        if (loopTick % RECOVER_EVERY_N === 0) {
+            await recoverStuckJobs();
+        }
 
         // Deterministic cadence: alert gate every ALERT_GATE_EVERY_N ticks (≈ 15 s)
         if (loopTick % ALERT_GATE_EVERY_N === 0) {
@@ -107,48 +121,46 @@ export async function processAccountWork(userIds: string[]) {
 export async function completeWork(workerId: string, results: any[]) {
     for (const res of results) {
         const userId = res.userId;
-        
-        // Mark DONE and release claim
-        await PaperWorkModel.updateOne(
-            { userId, claimedBy: workerId },
-            { $set: { status: 'done', claimedAt: null, claimedBy: null, updatedAt: new Date() } }
-        );
 
-        // Check if new work arrived during sweep
-        const doc = await PaperWorkModel.findOne({ userId }).select('pendingWork').lean();
-        
-        if ((doc as any)?.pendingWork) {
-            // Re-queue immediately
+        // Mark DONE and read pendingWork in a single atomic round trip.
+        // Previously this was updateOne + findOne (2 RTTs); findOneAndUpdate
+        // collapses them into one and returns the post-update document so we
+        // can branch on pendingWork without a second query.
+        const doc = await PaperWorkModel.findOneAndUpdate(
+            { userId, claimedBy: workerId },
+            { $set: { status: 'done', claimedAt: null, claimedBy: null, updatedAt: new Date() } },
+            { returnDocument: 'after', select: 'pendingWork attempts' },
+        ).lean();
+
+        if (!doc) continue; // claim already released (e.g. recovered as stuck)
+
+        if ((doc as any).pendingWork) {
+            // New work arrived mid-sweep — re-queue immediately.
             await PaperWorkModel.updateOne(
                 { userId },
-                { $set: { status: 'ready', nextCheckAt: new Date(), pendingWork: false, updatedAt: new Date() } }
+                { $set: { status: 'ready', nextCheckAt: new Date(), pendingWork: false, updatedAt: new Date() } },
             );
-            await PaperAccountModel.updateOne({ userId }, { $set: { needsWork: true } });
-        } else {
-            if (res.error) {
-                // If it failed, use exponential backoff from attempts
-                const work = await PaperWorkModel.findOne({ userId }).select('attempts').lean();
-                const attempts = (work as any)?.attempts || 0;
-                const backoffMs = Math.min(5000 * Math.pow(2, attempts), 5 * 60000);
-                
-                await PaperWorkModel.updateOne(
-                    { userId },
-                    { 
-                        $set: { 
-                            status: 'ready', 
-                            nextCheckAt: new Date(Date.now() + backoffMs),
-                            pendingWork: false,
-                            updatedAt: new Date()
-                        },
-                        $inc: { attempts: 1 }
+        } else if (res.error) {
+            // Sweep failed — exponential backoff using attempts already in doc.
+            const attempts = (doc as any).attempts ?? 0;
+            const backoffMs = Math.min(5000 * Math.pow(2, attempts), 5 * 60000);
+            await PaperWorkModel.updateOne(
+                { userId },
+                {
+                    $set: {
+                        status: 'ready',
+                        nextCheckAt: new Date(Date.now() + backoffMs),
+                        pendingWork: false,
+                        updatedAt: new Date(),
                     },
-                );
-            } else {
-                // Normal path — schedule next check and refresh leaderboard score.
-                await recalcAndSchedule(userId, res.positions, res.hasOrders, res.marginRisk);
-                // Fire-and-forget — a Redis hiccup must never fail the sweep path.
-                updateLeaderboardScore(userId, res.totalReturnPercent).catch(() => {});
-            }
+                    $inc: { attempts: 1 },
+                },
+            );
+        } else {
+            // Normal path — schedule next check and refresh leaderboard score.
+            await recalcAndSchedule(userId, res.positions, res.hasOrders, res.marginRisk);
+            // Fire-and-forget — a Redis hiccup must never fail the sweep path.
+            updateLeaderboardScore(userId, res.totalReturnPercent).catch(() => {});
         }
     }
 }

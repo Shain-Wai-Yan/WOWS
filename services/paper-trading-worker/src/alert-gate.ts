@@ -22,6 +22,8 @@ import { connectToDatabase } from '../../../database/mongoose.ts';
 import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from '../../../lib/alerts/alert-engine.ts';
 import { getUserContactsByIds } from '../../../lib/actions/user.actions.ts';
 import { sendPriceAlertEmail } from '../../../lib/email/index.ts';
+import { getAlertSymbols } from '../../../lib/redis/alert-symbols.ts';
+import { PriceAlertModel } from '../../../database/models/alert.model.ts';
 
 const ALERT_EMAIL_BATCH = 50;
 
@@ -31,6 +33,16 @@ const ALERT_EMAIL_BATCH = 50;
  */
 export async function runAlertGate() {
     try {
+        // ── Fast short-circuit: skip the entire price-fetch pipeline when there
+        // are no active alerts. Uses the Redis symbol index as a near-instant
+        // first check; falls back to a MongoDB count when Redis is cold.
+        const activeSymbols = await getAlertSymbols();
+        if (activeSymbols.length === 0) {
+            await connectToDatabase();
+            const anyActive = await PriceAlertModel.exists({ status: 'active' });
+            if (!anyActive) return;
+        }
+
         const { fired, retrying } = await evaluateAndFindAlerts();
         
         const seen = new Set<string>();
@@ -73,10 +85,6 @@ export async function runAlertGate() {
             notified += sent;
         }
         
-        // After evaluating, we could record the new prices in MarketStateModel
-        // evaluateActiveAlerts doesn't currently return the prices of all checked symbols,
-        // but for now this perfectly preserves the Inngest behavior.
-        
         return { triggered: fired.length, notified };
     } catch (e) {
         console.error('[alert-gate] failed', e);
@@ -90,3 +98,4 @@ async function evaluateAndFindAlerts() {
         retrying: await findUnnotifiedTriggeredAlerts()
     };
 }
+

@@ -710,17 +710,23 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     try {
       const db = mongoose.connection.db;
       if (db) {
-        const userIds = redisRows.map((r) => r.userId);
+        // Better Auth uses MongoDB's native ObjectId for `_id` in the user collection.
+        // Convert the string userIds from Redis back to ObjectIds.
+        const objectIds = redisRows.map((r) => {
+          try {
+            return new mongoose.Types.ObjectId(r.userId);
+          } catch {
+            return null;
+          }
+        }).filter(Boolean);
+
         const users = await db
           .collection('user')
-          // Better Auth stores the user id in the `id` string field, not in `_id`.
-          // Querying `_id` with string[] triggers a TypeScript overload error because
-          // the driver expects ObjectId[]. Query only on `id` which is always a string.
-          .find({ id: { $in: userIds } } as any, { projection: { name: 1, id: 1 } })
+          .find({ _id: { $in: objectIds } } as any, { projection: { name: 1 } })
           .toArray();
+
         for (const u of users) {
           const name = (u as any).name || 'Trader';
-          if ((u as any).id) nameById.set(String((u as any).id), name);
           if (u._id) nameById.set(String(u._id), name);
         }
       }
@@ -731,9 +737,7 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     return redisRows.map((r, i) => ({
       rank: i + 1,
       name: nameById.get(r.userId) || 'Trader',
-      // equity is not stored in Redis (only return %) — omit it for now; the
-      // leaderboard UI uses totalReturnPercent as the primary sort key.
-      equity: 0,
+      equity: engine.STARTING_CASH * (1 + (r.score / 100)),
       totalReturnPercent: r.score,
       isCurrentUser: currentUserId != null && r.userId === currentUserId,
     }));

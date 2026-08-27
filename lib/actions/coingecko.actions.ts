@@ -46,8 +46,8 @@ interface CoinGeckoSearchItem {
 export const resolveCoinId = cache(async (symbol: string): Promise<string | null> => {
   if (!symbol) return null;
 
-  // Extract base asset (e.g., ETH from ETHUSDT)
-  let baseAsset = symbol.toUpperCase();
+  // Extract base asset (e.g., ETH from ETHUSDT or BINANCE:ETHUSDT)
+  let baseAsset = symbol.toUpperCase().replace(/^(BINANCE|BITSTAMP|COINBASE|KRAKEN|CRYPTO):/, '');
   if (baseAsset.endsWith('USDT')) baseAsset = baseAsset.slice(0, -4).replace(/-$/, '');
   else if (baseAsset.endsWith('USD')) baseAsset = baseAsset.slice(0, -3).replace(/-$/, '');
 

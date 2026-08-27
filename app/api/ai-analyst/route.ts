@@ -44,7 +44,7 @@ const usd = (n: number) =>
  * `'model'`, so the system message becomes a pseudo-model turn rather than a
  * `systemInstruction`. Everything added here grows that turn.
  */
-async function buildPortfolioContext(userId: string): Promise<string> {
+async function buildPortfolioContext(userId: string, clientAnalytics?: any): Promise<string> {
   await connectToDatabase();
 
   const [account, positionDocs] = await Promise.all([
@@ -83,7 +83,27 @@ async function buildPortfolioContext(userId: string): Promise<string> {
       `${usd(p.marketValue)} (${p.portfolioWeight.toFixed(1)}% of book), ` +
       `unrealized ${p.unrealizedPnl >= 0 ? '+' : ''}${usd(p.unrealizedPnl)} ` +
       `(${p.unrealizedPnlPercent >= 0 ? '+' : ''}${p.unrealizedPnlPercent.toFixed(1)}%)\n`;
+
+    if (clientAnalytics && clientAnalytics.positions && clientAnalytics.positions[p.symbol]) {
+      const a = clientAnalytics.positions[p.symbol];
+      if (a.technicals) {
+        block += `   Technicals: Trend=${a.technicals.trend || 'N/A'}, RSI=${a.technicals.rsi14?.toFixed(1) || 'N/A'}, MACD=${a.technicals.macd?.value?.toFixed(2) || 'N/A'}\n`;
+      }
+      if (a.risk) {
+        block += `   Risk: Beta=${a.risk.beta?.value?.toFixed(2) || 'N/A'}, VaR(95%)=${usd(a.risk.positionVaR95?.value || 0)}\n`;
+      }
+      if (a.fundamentals) {
+        block += `   Fundamentals: P/E=${a.fundamentals.peRatio?.toFixed(1) || 'N/A'}, Yield=${(a.fundamentals.dividendYield || 0).toFixed(2)}%\n`;
+      }
+    }
   }
+
+  if (clientAnalytics && clientAnalytics.portfolioRisk) {
+    block += `\n### Overall Portfolio Risk Analysis:\n`;
+    block += `- Portfolio VaR(95%): ${usd(clientAnalytics.portfolioRisk.portfolioVaR95?.value || 0)}\n`;
+    block += `- Sharpe Ratio: ${clientAnalytics.portfolioRisk.portfolioSharpe?.value?.toFixed(2) || 'N/A'}\n`;
+  }
+
 
   return block;
 }
@@ -108,7 +128,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { messages, model, includeContext }: AnalystRequest = await req.json();
+    const payload = await req.json();
+    (req as any).clientAnalytics = payload.clientAnalytics;
+    const { messages, model, includeContext }: AnalystRequest = payload;
 
     let contextString = '';
     if (includeContext) {
@@ -125,7 +147,7 @@ export async function POST(req: NextRequest) {
       const [watchlist, news, portfolio] = await Promise.all([
         getWatchlistItems().catch(() => []),
         getNews([]).catch(() => []),
-        buildPortfolioContext(userId).catch((err) => {
+        buildPortfolioContext(userId, (req as any).clientAnalytics).catch((err) => {
           console.error('[ai-analyst] portfolio context failed:', err);
           return '';
         }),

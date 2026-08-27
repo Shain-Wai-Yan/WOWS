@@ -261,6 +261,16 @@ const AIAnalyst = () => {
 
   // ── Stream helper (shared by send + regenerate) ──
   const streamResponse = useCallback(async (msgs: Message[]) => {
+    let clientAnalytics = null;
+    if (useContext && typeof window !== 'undefined') {
+      try {
+        const cached = window.localStorage.getItem('portfolio_analytics_cache');
+        if (cached) clientAnalytics = JSON.parse(cached);
+      } catch (e) {
+        console.warn('Failed to read portfolio analytics from cache', e);
+      }
+    }
+
     const response = await fetch('/api/ai-analyst', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -268,6 +278,7 @@ const AIAnalyst = () => {
         messages: msgs.map(m => ({ role: m.role, content: m.content })),
         model: selectedModel,
         includeContext: useContext,
+        clientAnalytics
       }),
     });
     if (!response.ok) {

@@ -196,7 +196,7 @@ export const getCompanyProfile = cache(async (symbol: string): Promise<CompanyPr
       currency: profile.currency,
       industry: profile.finnhubIndustry,
       ipo: profile.ipo,
-      marketCapitalization: profile.marketCapitalization,
+      marketCapitalization: profile.marketCapitalization ? profile.marketCapitalization * 1000000 : undefined,
       shareOutstanding: profile.shareOutstanding,
       weburl: profile.weburl,
       logo: profile.logo,

@@ -1,96 +1,598 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
-import type { EquityPoint } from "@/lib/paper-trading/types";
-import { fmtUSD } from "@/components/trade/format";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  createChart,
+  AreaSeries,
+  LineStyle,
+  ColorType,
+  type IChartApi,
+  type ISeriesApi,
+  type UTCTimestamp,
+  type Time,
+  type IPriceLine,
+  createSeriesMarkers,
+  type ISeriesMarkersPluginApi,
+  HistogramSeries,
+  LineSeries,
+} from "lightweight-charts";
+import type { EquityPoint, TradeDTO } from "@/lib/paper-trading/types";
+import { fmtUSD, fmtPct, pnlColor } from "@/components/trade/format";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
-import { chartPalette } from "@/lib/widget-theme";
+import { TrendingUp, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 const RANGES = [
-  { key: "1D", ms: 24 * 3600 * 1000 },
-  { key: "1W", ms: 7 * 24 * 3600 * 1000 },
-  { key: "1M", ms: 30 * 24 * 3600 * 1000 },
-  { key: "All", ms: Infinity },
+  { key: "1D", label: "1D", ms: 24 * 3600 * 1000 },
+  { key: "1W", label: "1W", ms: 7 * 24 * 3600 * 1000 },
+  { key: "1M", label: "1M", ms: 30 * 24 * 3600 * 1000 },
+  { key: "3M", label: "3M", ms: 90 * 24 * 3600 * 1000 },
+  { key: "1Y", label: "1Y", ms: 365 * 24 * 3600 * 1000 },
+  { key: "ALL", label: "ALL", ms: Infinity },
 ] as const;
 
-export default function EquityCurve({ points, startingCash }: { points: EquityPoint[]; startingCash: number }) {
-  const [range, setRange] = useState<(typeof RANGES)[number]["key"]>("All");
-  // recharts writes these onto SVG attributes, so they can't come from CSS.
-  // Dark until resolved: it matches the surface the chart renders on first paint.
-  const c = chartPalette(useResolvedTheme() ?? "dark");
+type RangeKey = (typeof RANGES)[number]["key"];
 
-  const data = useMemo(() => {
-    const cutoff = Date.now() - (RANGES.find((r) => r.key === range)?.ms ?? Infinity);
-    return points.filter((p) => p.t >= cutoff);
-  }, [points, range]);
+interface EquityCurveProps {
+  points: EquityPoint[];
+  startingCash: number;
+  trades?: TradeDTO[];
+  onOpenTicket?: () => void;
+}
 
-  const last = points[points.length - 1]?.equity ?? startingCash;
-  const up = last >= startingCash;
-  const stroke = up ? c.up : c.down;
+export default function EquityCurve({
+  points,
+  startingCash,
+  trades = [],
+  onOpenTicket,
+}: EquityCurveProps) {
+  const [range, setRange] = useState<RangeKey>("ALL");
+  const [showTradeMarkers, setShowTradeMarkers] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Area"> | null>(null);
+  const smaSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const peakSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const baselineRef = useRef<IPriceLine | null>(null);
+
+  const theme = useResolvedTheme() ?? "dark";
+  const isDark = theme === "dark";
+
+  // Prepare ALL data points for the chart once (no filtering by range)
+  const allFormattedPoints = useMemo(() => {
+    if (!points || points.length === 0) return [];
+    
+    // Deduplicate timestamps & ensure ascending order (in seconds for lightweight-charts)
+    const map = new Map<number, number>();
+    for (const p of points) {
+      const sec = Math.floor(p.t / 1000);
+      map.set(sec, p.equity);
+    }
+
+    const sortedSeconds = Array.from(map.keys()).sort((a, b) => a - b);
+    let formatted = sortedSeconds.map((time) => ({
+      time: time as UTCTimestamp,
+      value: map.get(time)!,
+    }));
+
+    // lightweight-charts needs at least 2 points to draw a line. If all points
+    // happened in the exact same second, we get 1 point and the chart is blank.
+    if (formatted.length === 1) {
+      formatted = [
+        { time: (formatted[0].time - 60) as UTCTimestamp, value: startingCash },
+        formatted[0]
+      ];
+    }
+    
+    return formatted;
+  }, [points, startingCash]);
+
+  const lastPoint = points[points.length - 1];
+  const currentEquity = lastPoint?.equity ?? startingCash;
+  const currentPnl = currentEquity - startingCash;
+  const currentReturnPct = startingCash > 0 ? (currentPnl / startingCash) * 100 : 0;
+  const isProfitable = currentEquity >= startingCash;
+
+  const [hoverState, setHoverState] = useState<{
+    equity: number;
+    pnl: number;
+    returnPct: number;
+    tradePnl?: number;
+    matchingTrades?: TradeDTO[];
+    time: string;
+  } | null>(null);
+
+  const tradesRef = useRef(trades);
+  useEffect(() => {
+    tradesRef.current = trades;
+  }, [trades]);
+
+  // Initialize and mount chart
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const bg = "transparent";
+    const textColor = isDark ? "#71717A" : "#71717A"; 
+    const gridColor = isDark ? "#1E2028" : "#E4E4E7"; 
+    const crosshairColor = isDark ? "#52525B" : "#A1A1AA";
+    const lineColor = isProfitable ? "#10B981" : "#F43F5E"; 
+    const topColor = isProfitable ? "rgba(16, 185, 129, 0.28)" : "rgba(244, 63, 94, 0.28)";
+    const bottomColor = isProfitable ? "rgba(16, 185, 129, 0.0)" : "rgba(244, 63, 94, 0.0)";
+
+    const chart = createChart(containerRef.current, {
+      width: containerRef.current.clientWidth,
+      height: 400,
+      layout: {
+        background: { type: ColorType.Solid, color: bg },
+        textColor: textColor,
+        fontSize: 11,
+        fontFamily: "var(--font-geist-mono), monospace",
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { color: gridColor, style: LineStyle.Dotted },
+        horzLines: { color: gridColor, style: LineStyle.Dotted },
+      },
+      crosshair: {
+        mode: 1, // CrosshairMode.Magnet
+        vertLine: {
+          color: crosshairColor,
+          width: 1,
+          style: LineStyle.Dashed,
+          labelBackgroundColor: isDark ? "#27272A" : "#E4E4E7",
+        },
+        horzLine: {
+          color: crosshairColor,
+          width: 1,
+          style: LineStyle.Dashed,
+          labelBackgroundColor: isDark ? "#27272A" : "#E4E4E7",
+        },
+      },
+      rightPriceScale: {
+        borderColor: gridColor,
+        scaleMargins: { top: 0.15, bottom: 0.15 },
+        borderVisible: false,
+      },
+      timeScale: {
+        borderColor: gridColor,
+        borderVisible: false,
+        timeVisible: true,
+        secondsVisible: false,
+      },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+      kineticScroll: { touch: true, mouse: true },
+    });
+
+    const series = chart.addSeries(AreaSeries, {
+      lineColor: lineColor,
+      topColor: topColor,
+      bottomColor: bottomColor,
+      lineWidth: 2,
+      priceFormat: {
+        type: "custom",
+        formatter: (price: number) => fmtUSD(price),
+      },
+      crosshairMarkerVisible: true,
+      crosshairMarkerRadius: 4,
+      crosshairMarkerBorderColor: lineColor,
+      crosshairMarkerBackgroundColor: isDark ? "#09090B" : "#FFFFFF",
+    });
+
+    const histogramSeries = chart.addSeries(HistogramSeries, {
+      priceScaleId: "histogram",
+      priceFormat: {
+        type: "custom",
+        formatter: (price: number) => fmtUSD(price),
+      },
+    });
+
+    // Strategy Report Histogram Overlay (for individual trade PnL)
+    chart.priceScale("histogram").applyOptions({
+      scaleMargins: {
+        top: 0.75, // Keeps it strictly in the bottom 25% of the chart
+        bottom: 0,
+      },
+      borderVisible: false,
+    });
+
+    const smaSeries = chart.addSeries(LineSeries, {
+      color: "rgba(234, 179, 8, 0.7)", // yellow-500
+      lineWidth: 1,
+      lineStyle: LineStyle.Solid,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
+
+    const peakSeries = chart.addSeries(LineSeries, {
+      color: isDark ? "rgba(244, 63, 94, 0.5)" : "rgba(244, 63, 94, 0.5)", // rose-500
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
+
+    if (startingCash > 0) {
+      baselineRef.current = series.createPriceLine({
+        price: startingCash,
+        color: isDark ? "rgba(113, 113, 122, 0.4)" : "rgba(161, 161, 170, 0.4)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "Baseline",
+      });
+    }
+
+    chart.subscribeCrosshairMove((param) => {
+      if (
+        !param.time ||
+        param.point === undefined ||
+        param.point.x < 0 ||
+        param.point.x > containerRef.current!.clientWidth ||
+        param.point.y < 0 ||
+        param.point.y > containerRef.current!.clientHeight
+      ) {
+        setHoverState(null);
+        return;
+      }
+
+      // Check main Area series
+      const dataPoint = param.seriesData.get(series) as { value?: number } | undefined;
+      // Also check histogram series if needed
+      const histPoint = param.seriesData.get(histogramSeries) as { value?: number } | undefined;
+
+      if (dataPoint && typeof dataPoint.value === "number") {
+        const val = dataPoint.value;
+        const pnl = val - startingCash;
+        const returnPct = startingCash > 0 ? (pnl / startingCash) * 100 : 0;
+        const dateObj = new Date((param.time as number) * 1000);
+        
+        let tradePnl = 0;
+        if (histPoint && typeof histPoint.value === "number") {
+          tradePnl = histPoint.value;
+        }
+
+        const matchingTrades = tradesRef.current.filter(
+          (t) => Math.floor(new Date(t.executedAt).getTime() / 1000) === (param.time as number)
+        );
+
+        setHoverState({
+          equity: val,
+          pnl,
+          returnPct,
+          tradePnl,
+          matchingTrades,
+          time: dateObj.toLocaleString("en-US", {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        });
+      }
+    });
+
+    chartRef.current = chart;
+    seriesRef.current = series;
+    smaSeriesRef.current = smaSeries;
+    peakSeriesRef.current = peakSeries;
+    // We will attach the histogram series to a new ref
+    // Wait, let's create a ref for it at the top of the component.
+    (containerRef as any).histogramSeries = histogramSeries;
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      if (entries[0] && chartRef.current) {
+        chartRef.current.applyOptions({
+          width: entries[0].contentRect.width,
+          height: entries[0].contentRect.height,
+        });
+      }
+    });
+    resizeObserver.observe(containerRef.current);
+
+    return () => {
+      resizeObserver.disconnect();
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      smaSeriesRef.current = null;
+      peakSeriesRef.current = null;
+      markersPluginRef.current = null;
+    };
+  }, []); // Initialize ONLY ONCE
+
+  // Apply theme and profitability styles dynamically without destroying chart
+  useEffect(() => {
+    if (!chartRef.current || !seriesRef.current) return;
+
+    const bg = "transparent";
+    const textColor = isDark ? "#71717A" : "#71717A"; 
+    const gridColor = isDark ? "#1E2028" : "#E4E4E7"; 
+    const crosshairColor = isDark ? "#52525B" : "#A1A1AA";
+    const lineColor = isProfitable ? "#10B981" : "#F43F5E"; 
+    const topColor = isProfitable ? "rgba(16, 185, 129, 0.28)" : "rgba(244, 63, 94, 0.28)";
+    const bottomColor = isProfitable ? "rgba(16, 185, 129, 0.0)" : "rgba(244, 63, 94, 0.0)";
+
+    chartRef.current.applyOptions({
+      layout: {
+        background: { type: ColorType.Solid, color: bg },
+        textColor: textColor,
+      },
+      grid: {
+        vertLines: { color: gridColor },
+        horzLines: { color: gridColor },
+      },
+      crosshair: {
+        vertLine: { color: crosshairColor, labelBackgroundColor: isDark ? "#27272A" : "#E4E4E7" },
+        horzLine: { color: crosshairColor, labelBackgroundColor: isDark ? "#27272A" : "#E4E4E7" },
+      },
+      rightPriceScale: { borderColor: gridColor },
+      timeScale: { borderColor: gridColor },
+    });
+
+    seriesRef.current.applyOptions({
+      lineColor: lineColor,
+      topColor: topColor,
+      bottomColor: bottomColor,
+      crosshairMarkerBackgroundColor: isDark ? "#09090B" : "#FFFFFF",
+    });
+
+    if (baselineRef.current) {
+      baselineRef.current.applyOptions({
+        price: startingCash,
+        color: isDark ? "rgba(113, 113, 122, 0.4)" : "rgba(161, 161, 170, 0.4)",
+      });
+    }
+  }, [isDark, isProfitable, startingCash]);
+
+  // Handle data updates
+  useEffect(() => {
+    if (!seriesRef.current || !chartRef.current) return;
+    const histogramSeries = (containerRef as any).histogramSeries;
+
+    if (allFormattedPoints.length > 0) {
+      seriesRef.current.setData(allFormattedPoints);
+
+      // Calculate SMA (20-period)
+      const smaData: any[] = [];
+      const PERIOD = 20;
+      for (let i = 0; i < allFormattedPoints.length; i++) {
+        // If not enough data points, we can compute a shorter average or skip
+        const lookback = Math.min(i + 1, PERIOD);
+        let sum = 0;
+        for (let j = 0; j < lookback; j++) sum += allFormattedPoints[i - j].value;
+        smaData.push({ time: allFormattedPoints[i].time, value: sum / lookback });
+      }
+      smaSeriesRef.current?.setData(smaData);
+
+      // Calculate High Water Mark (Peak Equity)
+      let maxPeak = startingCash;
+      const peakData = allFormattedPoints.map((pt) => {
+        if (pt.value > maxPeak) maxPeak = pt.value;
+        return { time: pt.time, value: maxPeak };
+      });
+      peakSeriesRef.current?.setData(peakData);
+
+      if (trades && trades.length > 0) {
+        const minTimeSec = allFormattedPoints[0].time as number;
+        const maxTimeSec = allFormattedPoints[allFormattedPoints.length - 1].time as number;
+
+        // Prepare Histogram Data for Realized P&L
+        const histData = trades
+          .filter(t => t.realizedPnl != null)
+          .map(t => {
+            const timeSec = Math.floor(new Date(t.executedAt).getTime() / 1000);
+            if (timeSec < minTimeSec || timeSec > maxTimeSec) return null;
+            const pnl = t.realizedPnl!;
+            return {
+              time: timeSec as UTCTimestamp,
+              value: pnl,
+              color: pnl >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)",
+            };
+          })
+          .filter(Boolean) as any[];
+
+        if (histData.length > 0 && histogramSeries) {
+          // Deduplicate multiple trades on the same exact second by summing them
+          const map = new Map<number, { value: number, color: string }>();
+          for (const d of histData) {
+            const time = d.time as number;
+            if (map.has(time)) {
+              const prev = map.get(time)!;
+              const newVal = prev.value + d.value;
+              map.set(time, { value: newVal, color: newVal >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)" });
+            } else {
+              map.set(time, d);
+            }
+          }
+          const finalHistData = Array.from(map.keys()).sort((a,b)=>a-b).map(k => ({
+            time: k as UTCTimestamp,
+            value: map.get(k)!.value,
+            color: map.get(k)!.color,
+          }));
+          histogramSeries.setData(finalHistData);
+        }
+
+        const markers = trades
+          .map((t) => {
+            const timeSec = Math.floor(new Date(t.executedAt).getTime() / 1000);
+            if (timeSec < minTimeSec || timeSec > maxTimeSec) return null;
+
+            const isBuy = t.side === "buy";
+            return {
+              time: timeSec as UTCTimestamp,
+              position: (isBuy ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
+              color: isBuy ? "#10B981" : "#F43F5E",
+              shape: (isBuy ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
+              text: `${t.side.toUpperCase()} ${t.symbol}`,
+              size: 1,
+            };
+          })
+          .filter(Boolean) as any[];
+
+        if (showTradeMarkers && markers.length > 0) {
+          markers.sort((a, b) => (a.time as number) - (b.time as number));
+          if (!markersPluginRef.current) {
+            markersPluginRef.current = createSeriesMarkers(seriesRef.current, markers);
+          } else {
+            markersPluginRef.current.setMarkers(markers);
+          }
+        } else if (markersPluginRef.current) {
+          markersPluginRef.current.setMarkers([]);
+        }
+      }
+    }
+  }, [allFormattedPoints, trades, showTradeMarkers]);
+
+  // Handle zooming when the time range selector is clicked
+  useEffect(() => {
+    if (!chartRef.current || allFormattedPoints.length === 0) return;
+    
+    // Defer the fitContent or setVisibleRange slightly to ensure the chart has layout and data
+    const timeout = setTimeout(() => {
+      if (!chartRef.current) return;
+      try {
+        if (range === "ALL") {
+          chartRef.current.timeScale().fitContent();
+          return;
+        }
+
+        const rangeConfig = RANGES.find((r) => r.key === range);
+        if (!rangeConfig) return;
+
+        // We want to zoom to the last X milliseconds of data
+        const latestTimeMs = (allFormattedPoints[allFormattedPoints.length - 1].time as number) * 1000;
+        const cutoffSec = Math.floor((latestTimeMs - rangeConfig.ms) / 1000);
+        const toSec = Math.floor(latestTimeMs / 1000);
+
+        chartRef.current.timeScale().setVisibleRange({
+          from: cutoffSec as UTCTimestamp,
+          to: toSec as UTCTimestamp,
+        });
+      } catch (err) {
+        console.warn("Failed to set visible range:", err);
+      }
+    }, 50);
+
+    return () => clearTimeout(timeout);
+  }, [range, allFormattedPoints]);
+
+  const displayEquity = hoverState ? hoverState.equity : currentEquity;
+  const displayPnl = hoverState ? hoverState.pnl : currentPnl;
+  const displayReturnPct = hoverState ? hoverState.returnPct : currentReturnPct;
 
   return (
-    <div className="rounded-2xl border border-hairline bg-surface-1 p-4 shadow-elev-1">
-      <div className="flex items-center justify-between mb-3">
+    <div className="rounded-xl border border-hairline bg-surface-1 p-4 shadow-sm">
+      {/* 
+        This style block completely hides the TradingView watermark <a> tag 
+        that lightweight-charts automatically injects into the container.
+      */}
+      <style>{`
+        .tv-lightweight-charts a {
+          display: none !important;
+          opacity: 0 !important;
+          pointer-events: none !important;
+        }
+        .tv-lightweight-charts table {
+          border-collapse: collapse;
+        }
+      `}</style>
+      
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-3">
         <div>
-          <h3 className="text-sm font-semibold text-zinc-300">Account Value</h3>
-          <p className="text-2xl font-bold text-gray-100 font-mono">{fmtUSD(last)}</p>
-        </div>
-        <div className="flex gap-1 rounded-lg bg-tint-strong p-1">
-          {RANGES.map((r) => (
-            <button
-              key={r.key}
-              onClick={() => setRange(r.key)}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${range === r.key ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`}
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Account Equity
+            </span>
+            {hoverState ? (
+              <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                {hoverState.time}
+              </span>
+            ) : (
+              <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
+                LIVE
+              </span>
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+            <span className="font-mono text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+              {fmtUSD(displayEquity)}
+            </span>
+            <div
+              className={`inline-flex items-center gap-1 font-mono text-xs font-semibold sm:text-sm ${pnlColor(
+                displayPnl
+              )}`}
             >
-              {r.key}
-            </button>
-          ))}
+              <span>{displayPnl >= 0 ? `+${fmtUSD(displayPnl)}` : `-${fmtUSD(Math.abs(displayPnl))}`}</span>
+              <span>({fmtPct(displayReturnPct)})</span>
+            </div>
+            {hoverState?.matchingTrades && hoverState.matchingTrades.length > 0 && (
+              <div className="ml-2 flex items-center gap-2 border-l border-hairline pl-3">
+                {hoverState.matchingTrades.map((t, i) => (
+                  <span key={i} className={`text-[11px] font-bold ${t.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {t.side.toUpperCase()} {t.symbol} 
+                    {t.realizedPnl != null ? ` (${t.realizedPnl >= 0 ? '+' : ''}${fmtUSD(t.realizedPnl)})` : ''}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setShowTradeMarkers(!showTradeMarkers)}
+            className={`rounded px-2.5 py-1 text-xs font-semibold transition-all border ${
+              showTradeMarkers
+                ? "bg-surface-3 text-gray-100 border-hairline-strong shadow-sm"
+                : "text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-surface-2/50"
+            }`}
+          >
+            {showTradeMarkers ? "Hide Markers" : "Show Markers"}
+          </button>
+
+          <div className="flex items-center rounded-lg border border-hairline-strong bg-surface-2 p-0.5">
+            {RANGES.map((r) => (
+              <button
+                key={r.key}
+                onClick={() => setRange(r.key)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition-all ${
+                  range === r.key
+                    ? "bg-surface-3 text-gray-100 shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {data.length < 2 ? (
-        <div className="h-[240px] flex items-center justify-center text-sm text-zinc-500">
-          Make a trade to start your performance curve.
+      {points.length < 2 ? (
+        <div className="flex h-[400px] flex-col items-center justify-center rounded-lg border border-dashed border-hairline bg-surface-2/40 px-4 text-center">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-surface-3 text-zinc-400">
+            <TrendingUp className="h-5 w-5 text-accent-ink" />
+          </div>
+          <h4 className="text-sm font-semibold text-gray-200">No Performance Data Yet</h4>
+          <p className="mt-1 max-w-xs text-xs text-zinc-400">
+            Your simulated $100,000 portfolio is ready. Place your first paper trade to start plotting your performance curve.
+          </p>
+          {onOpenTicket && (
+            <Button
+              onClick={onOpenTicket}
+              size="sm"
+              className="mt-3 h-8 bg-yellow-500 text-xs font-bold text-ink hover:bg-yellow-400"
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" /> Place First Trade
+            </Button>
+          )}
         </div>
       ) : (
-        <ResponsiveContainer width="100%" height={240}>
-          <AreaChart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={stroke} stopOpacity={0.35} />
-                <stop offset="100%" stopColor={stroke} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <XAxis
-              dataKey="t"
-              type="number"
-              domain={["dataMin", "dataMax"]}
-              tickFormatter={(t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-              tick={{ fill: c.axisText, fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              minTickGap={40}
-            />
-            <YAxis
-              domain={["auto", "auto"]}
-              tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
-              tick={{ fill: c.axisText, fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              width={48}
-            />
-            <ReferenceLine y={startingCash} stroke={c.refLine} strokeDasharray="4 4" />
-            <Tooltip
-              contentStyle={{ background: c.tooltipBg, border: `1px solid ${c.tooltipBorder}`, borderRadius: 8, fontSize: 12 }}
-              labelStyle={{ color: c.tooltipLabel }}
-              itemStyle={{ color: c.tooltipItem }}
-              labelFormatter={(t) => new Date(t as number).toLocaleString()}
-              formatter={(value) => [fmtUSD(Number(value)), "Equity"]}
-            />
-            <Area type="monotone" dataKey="equity" stroke={stroke} strokeWidth={2} fill="url(#equityFill)" />
-          </AreaChart>
-        </ResponsiveContainer>
+        <div ref={containerRef} className="tv-lightweight-charts relative w-full h-[400px]" />
       )}
     </div>
   );

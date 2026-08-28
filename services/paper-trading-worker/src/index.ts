@@ -5,8 +5,18 @@ import { startWorkerLoop } from './worker-loop.ts';
 // @ts-ignore: IDE TS Server may not respect allowImportingTsExtensions in nested projects
 import { startSessionWatcher } from './session-watcher.ts';
 import { runWelcomeEmail } from '../../../lib/background/welcome-email.ts';
+import { timingSafeEqual } from 'node:crypto';
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
+const WEBHOOK_SECRET = process.env.PAPER_WORKER_WEBHOOK_SECRET || '';
+const MAX_WEBHOOK_BODY_BYTES = 32 * 1024;
+
+function validWebhookSecret(value: string | undefined): boolean {
+    if (!WEBHOOK_SECRET || !value) return false;
+    const provided = Buffer.from(value);
+    const expected = Buffer.from(WEBHOOK_SECRET);
+    return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
 
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
@@ -18,14 +28,34 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     }
 
     if (req.method === 'POST' && url.pathname === '/trigger/signup') {
+        if (!validWebhookSecret(req.headers['x-paper-worker-secret'] as string | undefined)) {
+            res.writeHead(401);
+            res.end(JSON.stringify({ error: 'Unauthorized' }));
+            return;
+        }
         let body = '';
-        req.on('data', chunk => body += chunk);
+        let bodyBytes = 0;
+        let tooLarge = false;
+        req.on('data', chunk => {
+            bodyBytes += Buffer.byteLength(chunk);
+            if (bodyBytes > MAX_WEBHOOK_BODY_BYTES) {
+                tooLarge = true;
+                if (!res.writableEnded) {
+                    res.writeHead(413);
+                    res.end('Request too large');
+                }
+                req.destroy();
+                return;
+            }
+            body += chunk;
+        });
         req.on('end', async () => {
             try {
+                if (tooLarge) return;
                 const data = JSON.parse(body);
                 const { email, name, country, investmentGoals, riskTolerance, preferredIndustry } = data;
                 
-                if (!email || !name) {
+                if (typeof email !== 'string' || typeof name !== 'string' || !email.trim() || !name.trim()) {
                     res.writeHead(400);
                     res.end(JSON.stringify({ error: 'Missing required fields' }));
                     return;
@@ -39,8 +69,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
                     .catch(e => console.error('[signup-email] failed', e));
 
             } catch (e) {
-                res.writeHead(500);
-                res.end('Internal Server Error');
+                if (!res.writableEnded) {
+                    res.writeHead(400);
+                    res.end('Invalid request');
+                }
             }
         });
         return;

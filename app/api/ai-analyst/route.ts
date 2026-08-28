@@ -9,19 +9,24 @@ import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
 import { valuePortfolio, type PositionState } from '@/lib/paper-trading/engine';
 import { isAiRateLimited } from '@/lib/redis/rate-limit';
 import { getCachedAiResponse, setCachedAiResponse } from '@/lib/redis/ai-cache';
+import { z } from 'zod';
 
 export const maxDuration = 60;
 
-interface Message {
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-}
-
-interface AnalystRequest {
-  messages: Message[];
-  model: string;
-  includeContext?: boolean;
-}
+const analystRequestSchema = z.object({
+  messages: z.array(z.object({
+    role: z.enum(['user', 'assistant']),
+    content: z.string().trim().min(1).max(12_000),
+  })).min(1).max(40),
+  model: z.enum(['gemini-lite', 'gemini-flash', 'gemini-pro', 'groq', 'gemini', 'gemini-2.5-flash-lite']),
+  includeContext: z.boolean().optional().default(false),
+  clientAnalytics: z.unknown().optional(),
+}).superRefine((value, ctx) => {
+  const total = value.messages.reduce((sum, message) => sum + message.content.length, 0);
+  if (total > 100_000) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Conversation is too large', path: ['messages'] });
+  }
+});
 
 const getKeys = (envVar: string) => (process.env[envVar] || '').split(',').map(k => k.trim()).filter(Boolean);
 
@@ -129,8 +134,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const payload = await req.json();
-    (req as any).clientAnalytics = payload.clientAnalytics;
-    const { messages, model, includeContext }: AnalystRequest = payload;
+    const parsed = analystRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid analyst request' }, { status: 400 });
+    }
+    const { messages, model, includeContext, clientAnalytics } = parsed.data;
 
     let contextString = '';
     if (includeContext) {
@@ -147,7 +155,7 @@ export async function POST(req: NextRequest) {
       const [watchlist, news, portfolio] = await Promise.all([
         getWatchlistItems().catch(() => []),
         getNews([]).catch(() => []),
-        buildPortfolioContext(userId, (req as any).clientAnalytics).catch((err) => {
+        buildPortfolioContext(userId, clientAnalytics).catch((err) => {
           console.error('[ai-analyst] portfolio context failed:', err);
           return '';
         }),
@@ -186,16 +194,20 @@ const systemContent = contextString
 
 const contextualMessages = [
   { role: 'system' as any, content: systemContent },
-  ...messages.filter(msg => msg.role !== 'system')
+  ...messages
 ];
     
     const isGeminiPrimary = model.startsWith('gemini');
 
     // AI response cache — context-free questions only. Portfolio-context
     // responses are user-specific and time-sensitive; never cache those.
-    const lastUserMessage = messages.filter(m => m.role === 'user').at(-1)?.content ?? '';
-    if (!includeContext && lastUserMessage) {
-      const cached = await getCachedAiResponse(model, lastUserMessage);
+    // Only cache genuinely standalone questions. A multi-turn conversation can
+    // contain user-specific context even when portfolio context is disabled.
+    const cacheableConversation = !includeContext && messages.length === 1 && messages[0].role === 'user'
+      ? JSON.stringify(messages)
+      : '';
+    if (cacheableConversation) {
+      const cached = await getCachedAiResponse(model, cacheableConversation);
       if (cached) {
         // Stream the cached response so the frontend sees the same streaming
         // experience rather than a jarring instant full-text flash.
@@ -299,7 +311,7 @@ const contextualMessages = [
     // Accumulate the full response text so we can write it to the AI cache
     // after streaming completes (context-free questions only).
     let accumulatedResponse = '';
-    const shouldCache = !includeContext && !!lastUserMessage;
+    const shouldCache = Boolean(cacheableConversation);
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -379,7 +391,7 @@ const contextualMessages = [
           // Write the completed response to Redis cache. Fire-and-forget:
           // a Redis failure here must never affect the streaming response.
           if (shouldCache && accumulatedResponse) {
-            setCachedAiResponse(model, lastUserMessage, accumulatedResponse).catch(() => {});
+            setCachedAiResponse(model, cacheableConversation, accumulatedResponse).catch(() => {});
           }
         }
       },

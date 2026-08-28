@@ -34,7 +34,10 @@ async function triggerWelcomeEmail(payload: {
     try {
         const res = await fetch(`${workerUrl}/trigger/signup`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Paper-Worker-Secret': process.env.PAPER_WORKER_WEBHOOK_SECRET || '',
+            },
             body: JSON.stringify(payload),
             // Don't hang the signup response — worker responds 202 Accepted
             // almost instantly and then handles Gemini in the background.

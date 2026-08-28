@@ -7,9 +7,9 @@
  * NVDA's business model" are identical across every user and session, so
  * caching them saves Gemini/Groq API spend and latency.
  *
- * Cache key: SHA-256 hash of "{model}:{lastUserMessage}". The last user
- * message is used rather than the full conversation history — context-free
- * calls typically ask standalone questions.
+ * Cache key: SHA-256 hash of "{model}:{normalized standalone conversation}".
+ * The caller only supplies a conversation here when it contains one standalone
+ * user message, preventing one user's prior context from being reused.
  *
  * TTL: 5 minutes. Short enough that stale analysis doesn't persist; long
  * enough to absorb a burst of the same popular question.
@@ -24,9 +24,9 @@ const TTL_SECONDS = 300; // 5 minutes
 const MIN_RESPONSE_LENGTH = 50; // don't cache error stubs
 const MAX_RESPONSE_LENGTH = 15_000; // don't burn memory on huge essays
 
-function buildKey(model: string, userMessage: string): string {
+function buildKey(model: string, conversation: string): string {
   const hash = createHash('sha256')
-    .update(`${model}:${userMessage}`)
+    .update(`${model}:${conversation}`)
     .digest('hex')
     .slice(0, 24); // 24 hex chars = 96 bits, plenty of collision resistance
   return `ai:cache:${hash}`;
@@ -38,11 +38,11 @@ function buildKey(model: string, userMessage: string): string {
  */
 export async function getCachedAiResponse(
   model: string,
-  userMessage: string,
+  conversation: string,
 ): Promise<string | null> {
   const redis = getRedis();
   if (!redis) return null;
-  return redis.get<string>(buildKey(model, userMessage)).catch(() => null);
+  return redis.get<string>(buildKey(model, conversation)).catch(() => null);
 }
 
 /**
@@ -52,13 +52,13 @@ export async function getCachedAiResponse(
  */
 export async function setCachedAiResponse(
   model: string,
-  userMessage: string,
+  conversation: string,
   response: string,
 ): Promise<void> {
   const redis = getRedis();
   if (!redis) return;
   if (response.length < MIN_RESPONSE_LENGTH || response.length > MAX_RESPONSE_LENGTH) return;
   await redis
-    .set(buildKey(model, userMessage), response, { ex: TTL_SECONDS })
+    .set(buildKey(model, conversation), response, { ex: TTL_SECONDS })
     .catch(() => {});
 }

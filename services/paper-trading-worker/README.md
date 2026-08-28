@@ -48,6 +48,7 @@ To run this worker in production, the container MUST have these injected:
 *   `ALPACA_API_KEY` / `ALPACA_API_SECRET` (Required by shared pricing libs)
 *   `FINNHUB_API_KEY` (Required by shared pricing libs)
 *   `STREAM_WORKER_URL` *(Optional, but highly recommended for fast-path pricing)*
+*   `PAPER_WORKER_WEBHOOK_SECRET` (Required; shared secret for `/trigger/signup`, and must match the Vercel environment)
 
 ## 6. Deployment Instructions (Docker)
 

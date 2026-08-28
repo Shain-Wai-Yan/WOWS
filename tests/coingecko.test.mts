@@ -1,6 +1,6 @@
-import { test, describe, mock } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCoinId, getCryptoMarketCap } from '../lib/actions/coingecko.actions.ts';
+import { resolveCoinId } from '../lib/actions/coingecko.actions.ts';
 
 describe('CoinGecko Actions', () => {
   test('resolveCoinId maps statically known symbols without searching', async () => {

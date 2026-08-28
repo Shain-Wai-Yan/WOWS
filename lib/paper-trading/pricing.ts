@@ -116,8 +116,8 @@ export async function getQuotesForSymbols(
  * Batch live prices for many positions/orders. Dedupes by symbol and returns a
  * map keyed by the *original* stored symbol so it lines up with positions.
  *
- * This is the order-engine cron's own call (`processPaperOrders`, every
- * minute) — the whole reason `getLiveQuotes` batches by design rather than
+ * This is the paper worker's own call (about every 3 seconds) — the whole reason
+ * `getLiveQuotes` batches by design rather than
  * being called once per symbol here: the live-cache check for every distinct
  * symbol in the sweep costs exactly one request to the worker, not one per
  * symbol, however many positions are open across however many accounts.

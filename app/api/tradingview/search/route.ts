@@ -115,7 +115,11 @@ function deduplicateAndRank(results: SearchResult[], query: string): SearchResul
 
   return Array.from(seen.values())
     .sort((a, b) => (b.score || 0) - (a.score || 0))
-    .map(({ score, ...rest }) => rest);
+    .map((result) => {
+      const cleaned = { ...result };
+      delete cleaned.score;
+      return cleaned;
+    });
 }
 
 async function fetchFinnhubResults(query: string, finnhubKey: string): Promise<SearchResult[]> {

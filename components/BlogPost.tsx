@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, Calendar, Clock, User } from 'lucide-react';
 import type { BlogPost as BlogPostData } from '@/lib/blog';
 import { PERSON, blogPostingJsonLd, breadcrumbJsonLd, jsonLdGraph } from '@/lib/seo';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 
 /**
  * A blog article.
@@ -130,7 +131,7 @@ export default function BlogPost({ post, previous, next }: BlogPostProps) {
               classes stamped onto each node at runtime — see the note there. */}
           <div
             className="article-body mb-12"
-            dangerouslySetInnerHTML={{ __html: post.content }}
+        dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.content) }}
           />
 
           {post.tags && post.tags.length > 0 && (

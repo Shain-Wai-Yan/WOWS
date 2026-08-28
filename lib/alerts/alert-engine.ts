@@ -4,7 +4,7 @@
  * Keyed by `userId` with no session handling anywhere in this file — the thin
  * wrappers in `lib/actions/alerts.actions.ts` resolve the session and pass the
  * id in, exactly like `lib/paper-trading/order-engine.ts`. That is what lets
- * the Inngest cron call the same code with no request to authenticate.
+ * the standalone worker call the same code with no request to authenticate.
  */
 import { connectToDatabase } from '../../database/mongoose.ts';
 import { PriceAlertModel, type AlertCondition } from '../../database/models/alert.model.ts';
@@ -13,6 +13,7 @@ import * as engine from '../../lib/alerts/engine.ts';
 import { addAlertSymbol, removeAlertSymbol, getAlertSymbols } from '../../lib/redis/alert-symbols.ts';
 
 const CONDITIONS: readonly AlertCondition[] = ['above', 'below', 'percentChange', 'volumeSpike'];
+type AlertSymbolDocument = { symbol?: unknown };
 
 /**
  * Narrow a stored condition to the union.
@@ -101,6 +102,12 @@ export async function createAlertForUser(
   const parsedSymbol = engine.parseSymbol(input.symbol);
   if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
   const symbol = parsedSymbol.value;
+  if (input.assetType !== undefined && input.assetType !== 'stock' && input.assetType !== 'crypto') {
+    return { success: false, error: 'Choose a valid asset type.' };
+  }
+  if (typeof input.company !== 'string' || input.company.trim().length === 0) {
+    return { success: false, error: 'A company name is required.' };
+  }
 
   // Condition first, then threshold — the bounds depend on it, and validating
   // "3" as a price before knowing it is a volume multiple gets both wrong.
@@ -137,12 +144,17 @@ export async function createAlertForUser(
     symbol,
     // Free text, unlike the symbol, so it is only bounded — the mailer escapes
     // it before it reaches an email template.
-    company: String(input.company ?? '').trim().slice(0, 120) || symbol,
+    company: input.company.trim().slice(0, 120),
     assetType: input.assetType ?? 'stock',
     condition: input.condition,
     threshold: parsed.value,
     status: 'active',
     createdAt: new Date(),
+  }).catch((error: unknown) => {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      throw new Error('DUPLICATE_ACTIVE_ALERT');
+    }
+    throw error;
   });
 
   // Keep the Redis symbol index up to date. Fire-and-forget — a Redis hiccup
@@ -168,7 +180,7 @@ export async function deleteAlertForUser(userId: string, alertId: string): Promi
   // exist for this symbol. Fire-and-forget — a Redis hiccup must not fail
   // the deletion response.
   if (toDelete) {
-    const symbol = String((toDelete as any).symbol);
+    const symbol = String((toDelete as AlertSymbolDocument).symbol);
     PriceAlertModel.countDocuments({ symbol, status: 'active' })
       .then((remaining) => { if (remaining === 0) return removeAlertSymbol(symbol); })
       .catch(() => {});
@@ -190,14 +202,14 @@ export async function reactivateAlertForUser(userId: string, alertId: string): P
   const doc = await PriceAlertModel.findOne({ _id: alertId, userId }).select('symbol').lean();
 
   const result = await PriceAlertModel.updateOne(
-    { _id: alertId, userId },
+    { _id: alertId, userId, status: { $in: ['triggered', 'cancelled'] } },
     { $set: { status: 'active' }, $unset: { triggeredAt: '', triggeredPrice: '', notifiedAt: '' } },
   );
 
   if (result.matchedCount === 0) return { success: false, error: 'Alert not found.' };
 
   // Re-add to the Redis index. Fire-and-forget.
-  if (doc) addAlertSymbol(String((doc as any).symbol)).catch(() => {});
+  if (doc) addAlertSymbol(String((doc as AlertSymbolDocument).symbol)).catch(() => {});
 
   return { success: true };
 }

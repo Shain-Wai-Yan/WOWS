@@ -9,7 +9,10 @@ import type { StockWithData } from '../../types/watchlist.types.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getCryptoMarketCap } from '../../lib/actions/coingecko.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
+import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
+
+const MAX_WATCHLIST_ITEMS = 100;
 
 /**
  * Returns the watchlist symbols for the currently authenticated user.
@@ -32,7 +35,7 @@ export async function getWatchlistSymbols(): Promise<string[]> {
   }
 }
 
-export async function addToWatchlist(symbol: string, company: string) {
+export async function addToWatchlist(symbol: unknown, company: unknown) {
   try {
     const auth = await getAuth();
     const session = await auth.api.getSession({ headers: await headers() });
@@ -41,17 +44,29 @@ export async function addToWatchlist(symbol: string, company: string) {
       return { success: false, error: 'Not authenticated' };
     }
 
+    const parsedSymbol = parseSymbol(symbol);
+    if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
+    if (typeof company !== 'string' || company.trim().length === 0) {
+      return { success: false, error: 'Company name is required' };
+    }
+    const normalizedCompany = company.trim().slice(0, 120);
+
     await connectToDatabase();
+
+    const count = await Watchlist.countDocuments({ userId: session.user.id });
+    if (count >= MAX_WATCHLIST_ITEMS) {
+      return { success: false, error: `You can track up to ${MAX_WATCHLIST_ITEMS} symbols.` };
+    }
     
     await Watchlist.create({
       userId: session.user.id,
-      symbol: symbol.toUpperCase(),
-      company,
+      symbol: parsedSymbol.value,
+      company: normalizedCompany,
       addedAt: new Date(),
     });
 
     revalidatePath('/');
-    revalidatePath(`/stocks/${symbol}`);
+    revalidatePath(`/stocks/${parsedSymbol.value}`);
     await invalidateAiContextCache(session.user.id);
     
     return { success: true };
@@ -74,15 +89,18 @@ export async function removeFromWatchlist(symbol: string) {
       return { success: false, error: 'Not authenticated' };
     }
 
+    const parsedSymbol = parseSymbol(symbol);
+    if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
+
     await connectToDatabase();
     
     await Watchlist.deleteOne({
       userId: session.user.id,
-      symbol: symbol.toUpperCase(),
+      symbol: parsedSymbol.value,
     });
 
     revalidatePath('/');
-    revalidatePath(`/stocks/${symbol}`);
+    revalidatePath(`/stocks/${parsedSymbol.value}`);
     await invalidateAiContextCache(session.user.id);
     
     return { success: true };
@@ -104,9 +122,12 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
 
     await connectToDatabase();
     
+    const parsedSymbol = parseSymbol(symbol);
+    if ('error' in parsedSymbol) return false;
+
     const item = await Watchlist.findOne({
       userId: session.user.id,
-      symbol: symbol.toUpperCase(), // Now it is safe to call
+      symbol: parsedSymbol.value,
     });
 
     return !!item;
@@ -127,7 +148,7 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
 
     const items = await Watchlist.find({
       userId: session.user.id,
-    }).lean();
+    }).sort({ addedAt: -1 }).limit(MAX_WATCHLIST_ITEMS).lean();
 
     if (items.length === 0) return [];
 
@@ -217,21 +238,30 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
  */
 export async function updateWatchlistItem(
   symbol: string,
-  patch: { targetPrice?: string | number | null; note?: string | null; listName?: string | null },
+  patch: unknown,
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const auth = await getAuth();
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session?.user) return { success: false, error: 'Not authenticated' };
 
-    const normalized = String(symbol ?? '').trim().toUpperCase();
-    if (!normalized) return { success: false, error: 'Symbol required' };
+    const parsedSymbol = parseSymbol(symbol);
+    if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
+    const normalized = parsedSymbol.value;
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      return { success: false, error: 'Watchlist details are required' };
+    }
+    const fields = patch as {
+      targetPrice?: string | number | null;
+      note?: string | null;
+      listName?: string | null;
+    };
 
     const set: Record<string, unknown> = {};
     const unset: Record<string, ''> = {};
 
-    if ('targetPrice' in patch) {
-      const parsed = parseTargetPrice(patch.targetPrice);
+    if ('targetPrice' in fields) {
+      const parsed = parseTargetPrice(fields.targetPrice);
       if ('error' in parsed) return { success: false, error: parsed.error };
       // Absence is what "no target" means everywhere that reads it, so clearing
       // unsets the field rather than storing a sentinel zero.
@@ -239,14 +269,14 @@ export async function updateWatchlistItem(
       else set.targetPrice = parsed.value;
     }
 
-    if ('note' in patch) {
-      const note = normalizeWatchNote(patch.note);
+    if ('note' in fields) {
+      const note = normalizeWatchNote(fields.note);
       if (note === undefined) unset.note = '';
       else set.note = note;
     }
 
     // `listName` has no cleared state — it always resolves to the default.
-    if ('listName' in patch) set.listName = normalizeListName(patch.listName);
+    if ('listName' in fields) set.listName = normalizeListName(fields.listName);
 
     if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
       return { success: true };

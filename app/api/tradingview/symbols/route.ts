@@ -81,7 +81,7 @@ export async function GET(request: Request) {
                 const data = await res.json();
                 if (data && data.ticker) return data;
             }
-        } catch (e) {}
+        } catch {}
         return null;
     });
 
@@ -114,7 +114,7 @@ export async function GET(request: Request) {
                 currency_code: data.currency,
             };
         }
-    } catch (e) {}
+    } catch {}
     return null;
   };
 

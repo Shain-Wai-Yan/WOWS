@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { fmtUSD, fmtPct, fmtQty, pnlColor } from "@/components/trade/format";
 import AllocationDonut from "@/components/trade/AllocationDonut";
 import SymbolIcon from "@/components/trade/SymbolIcon";
@@ -11,12 +11,14 @@ import type { PortfolioSnapshot } from "@/lib/paper-trading/types";
 import type { ValuedPosition } from "@/lib/paper-trading/engine";
 import type { PortfolioAnalytics } from "@/lib/analytics/types";
 
+export type HoldingsTab = "position" | "price" | "performance" | "financials" | "risk" | "technicals";
+
 interface PortfolioSidebarProps {
   snap: PortfolioSnapshot;
   v: PortfolioSnapshot["valuation"];
   sortedPositions: ValuedPosition[];
-  activeHoldingsTab: "position" | "price" | "performance" | "financials" | "risk" | "technicals";
-  setActiveHoldingsTab: (tab: "position" | "price" | "performance" | "financials" | "risk" | "technicals") => void;
+  activeHoldingsTab: HoldingsTab;
+  setActiveHoldingsTab: (tab: HoldingsTab) => void;
   openTicket: (symbol?: string, assetType?: "stock" | "crypto") => void;
   cancel: (id: string) => void;
   totalGainDollar: number;
@@ -141,7 +143,7 @@ export default function PortfolioSidebar({
                       <TooltipContent side="bottom" className="w-64 p-3 bg-surface-2 border-hairline-strong shadow-lg">
                         <p className="font-semibold text-[13px] mb-1">Portfolio VaR (95%)</p>
                         <p className="text-xs text-zinc-400 leading-relaxed mb-2">
-                          Uses today's portfolio weights applied to historical asset returns. This is an approximation and does not reconstruct past holdings.
+                          Uses today&apos;s portfolio weights applied to historical asset returns. This is an approximation and does not reconstruct past holdings.
                         </p>
                         {analytics?.portfolioRisk?.portfolioVaR95?.meta && (
                           <p className="text-[10px] text-zinc-500 border-t border-border/50 pt-2">
@@ -328,7 +330,7 @@ export default function PortfolioSidebar({
                             <TooltipContent side="bottom" className="w-64 p-3 bg-surface-2 border-hairline-strong shadow-lg">
                               <p className="font-semibold text-[13px] mb-1">Beta (vs {risk?.beta?.meta?.benchmark ?? 'Benchmark'})</p>
                               <p className="text-xs text-zinc-400 leading-relaxed">
-                                Estimates how strongly this asset's returns move relative to the {risk?.beta?.meta?.benchmark ?? 'benchmark'}. &gt;1 means more volatile than the market.
+                                Estimates how strongly this asset&apos;s returns move relative to the {risk?.beta?.meta?.benchmark ?? 'benchmark'}. &gt;1 means more volatile than the market.
                               </p>
                               {risk?.beta?.meta && (
                                 <p className="text-[10px] text-zinc-500 mt-2 border-t border-border/50 pt-2">{risk.beta.meta.observations} matched daily returns.</p>
@@ -375,7 +377,7 @@ export default function PortfolioSidebar({
                               <p className="text-xs text-zinc-400 leading-relaxed mt-1">
                                 {tech?.rsi14 && tech.rsi14 > 70 ? 'Overbought zone. Indicates strong recent upward momentum, but does not guarantee a reversal.' : tech?.rsi14 && tech.rsi14 < 30 ? 'Oversold zone. Indicates strong recent downward momentum.' : 'Neutral zone.'}
                               </p>
-                              <p className="text-[10px] text-zinc-500 mt-2 border-t border-border/50 pt-2">Method: Wilder's smoothing over 14 daily candles.</p>
+                              <p className="text-[10px] text-zinc-500 mt-2 border-t border-border/50 pt-2">Method: Wilder&apos;s smoothing over 14 daily candles.</p>
                             </TooltipContent>
                           </Tooltip>
                         </td>

@@ -2,6 +2,8 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
+import type { PlaceOrderInput } from '../lib/paper-trading/types.ts';
+import type { CompletedWorkResult } from '../services/paper-trading-worker/src/worker-loop.ts';
 
 // Guard production
 const MONGODB_TEST_URI = process.env.MONGODB_TEST_URI;
@@ -147,7 +149,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             assert.strictEqual(work!.pendingWork, true, 'pendingWork flag must be flipped');
             
             // Mock empty process result
-            await completeWork(workerId, [{ userId, positions: [], hasOrders: false, marginRisk: 'normal' } as any]);
+            await completeWork(workerId, [{ userId, positions: [], hasOrders: false, marginRisk: 'normal' } satisfies CompletedWorkResult]);
 
             work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.status, 'ready', 'Work should be re-queued immediately');
@@ -217,14 +219,14 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             // Idle account
             await enqueueAccountWork(userId, 'idle');
             await claimWork(workerId, 1);
-            await completeWork(workerId, [{ userId, positions: [], hasOrders: false, marginRisk: 'normal' } as any]);
+            await completeWork(workerId, [{ userId, positions: [], hasOrders: false, marginRisk: 'normal' } satisfies CompletedWorkResult]);
             let work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.status, 'done', 'Idle account should be done');
 
             // Active position
             await enqueueAccountWork(userId, 'position');
             await claimWork(workerId, 1);
-            await completeWork(workerId, [{ userId, positions: [{ assetType: 'crypto' }], hasOrders: false, marginRisk: 'normal' } as any]);
+            await completeWork(workerId, [{ userId, positions: [{ assetType: 'crypto' }], hasOrders: false, marginRisk: 'normal' } satisfies CompletedWorkResult]);
             work = await PaperWorkModel.findOne({ userId });
             // Allow 500ms tolerance: nextCheckAt is written then immediately read after a Mongo round-trip
             assert.ok(work!.nextCheckAt.getTime() >= Date.now() - 500, 'Must be future (\u00b1500ms)');
@@ -233,7 +235,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             // Active limit order
             await enqueueAccountWork(userId, 'order');
             await claimWork(workerId, 1);
-            await completeWork(workerId, [{ userId, positions: [], hasOrders: true, marginRisk: 'normal' } as any]);
+            await completeWork(workerId, [{ userId, positions: [], hasOrders: true, marginRisk: 'normal' } satisfies CompletedWorkResult]);
             work = await PaperWorkModel.findOne({ userId });
             // Allow 500ms tolerance: nextCheckAt is written then immediately read after a Mongo round-trip
             assert.ok(work!.nextCheckAt.getTime() >= Date.now() - 500, 'Must be future (\u00b1500ms)');
@@ -252,7 +254,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             
             // We simulate processAccountWork failing by throwing an error or yielding an error result
             // Since processAccountWork catches some errors and returns { error: true } in the sweep output:
-            await completeWork(workerId, [{ userId, error: true } as any]);
+            await completeWork(workerId, [{ userId, error: true } satisfies CompletedWorkResult]);
 
             let work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.status, 'ready');
@@ -260,7 +262,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             assert.ok(work!.nextCheckAt.getTime() >= Date.now(), 'Backoff should be at least 5000ms');
 
             await PaperWorkModel.updateOne({ userId }, { status: 'claimed', claimedBy: workerId, claimedAt: new Date() });
-            await completeWork(workerId, [{ userId, error: true } as any]);
+            await completeWork(workerId, [{ userId, error: true } satisfies CompletedWorkResult]);
             work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.attempts, 2);
             assert.ok(work!.nextCheckAt.getTime() >= Date.now(), 'Backoff should double to ~10000ms');
@@ -334,7 +336,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             const claimed = await claimWork(workerId2, 10);
             assert.ok(claimed.includes(userId));
 
-            await completeWork(workerId2, [{ userId, positions: [], hasOrders: false, marginRisk: 'normal' } as any]);
+            await completeWork(workerId2, [{ userId, positions: [], hasOrders: false, marginRisk: 'normal' } satisfies CompletedWorkResult]);
             work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.status, 'done');
         } finally {
@@ -367,7 +369,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
             const workOther2 = await PaperWorkModel.findOne({ userId: others[1] });
             assert.strictEqual(workOther2!.status, 'ready');
 
-            await completeWork(workerId, [{ userId: claimedId, positions: [], hasOrders: false, marginRisk: 'normal' } as any]);
+            await completeWork(workerId, [{ userId: claimedId, positions: [], hasOrders: false, marginRisk: 'normal' } satisfies CompletedWorkResult]);
 
             const workClaimedDone = await PaperWorkModel.findOne({ userId: claimedId });
             assert.strictEqual(workClaimedDone!.claimedBy, null);
@@ -391,7 +393,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
                 timeInForce: 'day' as const,
                 limitPrice: 160.00
             };
-            await placeOrderForUser(userId, req as any);
+            await placeOrderForUser(userId, req satisfies PlaceOrderInput);
 
             let work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.status, 'ready');

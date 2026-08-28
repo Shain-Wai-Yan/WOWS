@@ -6,7 +6,7 @@ A reference description of how the application is built: stack, structure, subsy
 
 ## 1. Overview
 
-WOWS is a full-stack **Next.js 16 (App Router)** application written in **TypeScript (strict)**. It is server-rendered with React Server Components, uses **Server Actions** as its primary write path, and exposes a set of **Route Handlers** (`app/api/*`) for the browser-side charting library and other client fetches. Persistence is **MongoDB via Mongoose**; auth is **Better Auth**; scheduled/background work runs on **Inngest**; transactional email uses **Nodemailer**.
+WOWS is a full-stack **Next.js 16 (App Router)** application written in **TypeScript (strict)**. It is server-rendered with React Server Components, uses **Server Actions** as its primary write path, and exposes a set of **Route Handlers** (`app/api/*`) for the browser-side charting library and other client fetches. Persistence is **MongoDB via Mongoose**; auth is **Better Auth**; durable lifecycle/cache jobs run on **Inngest**; high-frequency paper trading and alerts run in a standalone worker; transactional email uses **Resend**.
 
 The app is organized around a handful of largely independent subsystems that share the same auth, database, and market-data plumbing:
 
@@ -16,9 +16,9 @@ The app is organized around a handful of largely independent subsystems that sha
 - **Warm bar cache** — a **Turso/libSQL** store of daily bars for the curated symbol set, refreshed nightly, so a chart's opening view is served without racing a live provider.
 - **AI Analyst** — a streaming chat endpoint with multi-provider model failover and portfolio/news context injection.
 - **Paper trading** — a layered, deterministic trading engine with its own persistence and a background fill/margin worker.
-- **Price alerts** — a layered engine (mirroring paper trading's shape) evaluated on the same per-minute cron.
+- **Price alerts** — a layered engine (mirroring paper trading's shape) evaluated by the always-on paper worker about every 15 seconds.
 - **Content & SEO surface** — a curated symbol directory, glossary, blog (headless CMS), and a centralized structured-data/canonicalization layer, built for organic search rather than app functionality per se.
-- **Background jobs** — Inngest functions for order processing, alert sweeps, bar warming, and lifecycle email.
+- **Background jobs** — the paper worker handles order processing and alert sweeps; Inngest handles bar warming and lifecycle/digest email.
 
 ---
 
@@ -33,7 +33,7 @@ The app is organized around a handful of largely independent subsystems that sha
 | Database | MongoDB + Mongoose (ODM) |
 | Warm bar cache | Turso (libSQL), one row per symbol, refreshed nightly |
 | Background jobs / cron | Inngest |
-| Email | Nodemailer |
+| Email | Resend |
 | Charting | Self-hosted TradingView Advanced Charts library + custom UDF datafeed |
 | Live ticks | Standalone Node "stream-worker" service (Finnhub + Binance WebSockets), fanned out over SSE |
 | Market data | Finnhub + Yahoo Finance endpoints (multi-provider abstraction); Polygon/Binance resolution maps in the datafeed |
@@ -97,7 +97,7 @@ lib/
   seo.ts                  # structured-data (Person/Organization/WebSite) + canonical-URL helpers
   inngest/                # client, functions, prompts
   better-auth/auth.ts     # getAuth() singleton
-  nodemailer/             # transport + templates
+  email/                  # Resend transport + templates
   blog.ts                 # Strapi CMS client
   exchange-metadata.ts    # per-exchange session hours + timezones, live market-status
   live-ticks.ts  live-price-cache.ts  # stream-worker client + fast-path quote cache
@@ -236,7 +236,7 @@ A self-contained simulated brokerage. The defining design choice is a **pure, I/
 | Server actions | `lib/actions/paperTrading.actions.ts` | Thin `'use server'` wrappers that resolve the session, then call the order engine with the resolved `userId`. |
 | Client state | `components/PaperTradingProvider.tsx` | React context: snapshot, optimistic updates, toasts, fill alerts, global order ticket. |
 | UI | `app/(root)/trade/*`, `components/trade/*` | Dashboard, equity curve, allocation donut, stats, order ticket, tables. |
-| Background | `lib/inngest/functions.ts` (`processPaperOrders`) | Per-minute cron: fills resting orders, runs margin checks, samples equity. |
+| Background | `services/paper-trading-worker/src/worker-loop.ts` | Always-on loop: fills resting orders, runs margin checks, samples equity, and recovers stuck work. |
 
 **Model:** margin account (Reg-T style, 50% initial / 25% maintenance), average-cost basis, signed fractional quantities (negative = short), simulated `$1` commission and `5 bps` slippage, `$100,000` starting cash. Order types: market / limit / stop; TIF: day / GTC.
 
@@ -248,7 +248,7 @@ A self-contained simulated brokerage. The defining design choice is a **pure, I/
 
 ## 9a. Price-alert subsystem
 
-Deliberately layered the same way as paper trading, for the same reason: the identical decision has to run from the every-minute cron and from any on-demand path.
+Deliberately layered the same way as paper trading, for the same reason: the identical decision has to run from the always-on worker and from any on-demand path.
 
 | Layer | File | Responsibility |
 |---|---|---|
@@ -256,7 +256,7 @@ Deliberately layered the same way as paper trading, for the same reason: the ide
 | Persistence | `lib/alerts/alert-engine.ts` | `userId`-keyed CRUD plus `evaluateActiveAlerts()`. **No auth** — callers pass `userId`. |
 | Server actions | `lib/actions/alerts.actions.ts` | Thin `'use server'` wrappers that resolve the session, then delegate. |
 | UI | `app/(root)/alerts/`, `components/alerts/` | List, create dialog, delete/re-arm; `AlertButton` on the stock detail page. |
-| Background | `processPriceAlerts` in `lib/inngest/functions.ts` | Sweep, notify, mark delivered. |
+| Background | `runAlertGate` in `services/paper-trading-worker/src/alert-gate.ts` | Sweep, claim, notify, mark delivered. |
 
 Two properties worth preserving:
 
@@ -271,17 +271,17 @@ Client: `lib/inngest/client.ts` (`new Inngest({ id: 'wows-background-jobs', ai: 
 
 | Function | Trigger | Work |
 |---|---|---|
-| `processPaperOrders` | cron `* * * * *` (every minute), `concurrency: 1` | Load tick state + prices once, sweep every user **holding a position or a resting order** in chunks of 25 (evaluate resting orders, run the margin check, sample equity), then prune expired intraday equity points. |
-| `processPriceAlerts` | cron `* * * * *` (every minute) | Sweep every active alert, price each distinct symbol once, claim and email the ones that fire. |
-| `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Nodemailer). |
+| `paper-trading-worker` | always-on 3-second loop | Claims durable user work, sweeps orders/positions, runs margin checks, samples equity, and recovers stuck claims. |
+| `paper-trading-worker` alert gate | every ~15 seconds | Sweeps active alerts, prices each distinct symbol once, claims and emails the ones that fire. |
+| `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Resend). |
 | `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users who have not opted out. |
 | `warmDailyBars` | cron `0 23 * * 1-5` (weekdays, past US close), `concurrency: 1` | Refetch daily bars for every curated symbol from Yahoo, in chunks, and rewrite the warm cache (§7b). No-ops if `TURSO_DATABASE_URL` is unset. |
 
-`processPriceAlerts` is separate from `processPaperOrders` rather than folded into it because the two iterate different populations — one walks users holding a position or a resting order, the other walks symbols anyone has an alert on, and most users have one without the other.
+`runAlertGate` is separate from the paper-account sweep rather than folded into it because the two iterate different populations — one walks users holding a position or a resting order, the other walks symbols anyone has an alert on, and most users have one without the other.
 
-`processPaperOrders` sets `concurrency: { limit: 1 }` where `processPriceAlerts` does not: alerts claim each row with a conditional `findOneAndUpdate`, so an overlapping run re-sends nothing, whereas margin liquidation is read-then-write with no claim and overlapping runs could double-liquidate. Liquidation is additionally gated behind `PAPER_MARGIN_LIQUIDATION=enabled`; unset, it logs what it would sell and writes nothing.
+The alert gate claims each row with a conditional `findOneAndUpdate`, so an overlapping run re-sends nothing. Margin liquidation also acquires a short, expiring account lease, so a second worker skips an account already being liquidated and a crashed worker can be recovered after the lease expires.
 
-Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/nodemailer/`. Every template's footer is filled by the sender with an unsubscribe label and URL: the daily digest passes a signed opt-out link, transactional mail passes a link to the relevant management page.
+Prompts live in `lib/inngest/prompts.ts`; email transport/templates in `lib/email/`. Every template's footer is filled by the sender with an unsubscribe label and URL: the daily digest passes a signed opt-out link, transactional mail passes a link to the relevant management page.
 
 ---
 
@@ -324,7 +324,7 @@ Order ticket (client, in `PaperTradingProvider`) → `placeOrder` server action 
 Chat UI → `POST /api/ai-analyst` → **401 unless signed in** → (optional) fetch portfolio + watchlist + news in parallel → prepend system context → stream from Gemini, falling back to Groq on failure → tokens streamed to the client.
 
 **Resting limit order fills overnight**
-Inngest cron (every minute) → `processPaperOrders` → for each user with open orders, `evaluateUserOpenOrders` (same pure engine) → fills triggered orders, runs margin, samples equity → next portfolio load reflects it; a dedupe'd fill alert surfaces client-side.
+Worker loop (every 3 seconds) → durable account claims → `evaluateUserOpenOrders` (same pure engine) → fills triggered orders, runs margin, samples equity → next portfolio load reflects it; a dedupe'd fill alert surfaces client-side.
 
 **Live tick reaches a chart**
 Browser opens an `EventSource` to `stream-worker` (`lib/live-ticks.ts`) → worker's Finnhub/Binance shard emits a trade → batched into a per-client `ticks` frame every 250ms → chart updates the forming bar in place; if the stream is absent, rejected (capacity), or unsupported for that symbol, the chart transparently stays on its normal poll cycle.
@@ -347,7 +347,7 @@ A meaningful fraction of the codebase exists to be found by search engines rathe
 
 ## 14. Configuration (environment variables)
 
-Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`; `NEXT_PUBLIC_BASE_URL`; Finnhub keys (`NEXT_PUBLIC_FINNHUB_API_KEY`, `FINNHUB_API_KEY`) + `FINNHUB_BASE_URL`; `GEMINI_API_KEY` (Inngest welcome-email job) and multi-key sets consumed by the AI route (`GOOGLE_API_KEYS`, `GROQ_API_KEYS`); `NODEMAILER_EMAIL` / `NODEMAILER_PASSWORD`; `SHAIN_STUDIO_INVITATION_CODE` (gates sign-up while the product is in invite-only preview). Optional and purely additive if unset: `NEXT_PUBLIC_STREAM_URL` / `STREAM_WORKER_URL` (live ticks, §7a), `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` (warm bar cache, §7b), `NEXT_PUBLIC_STRAPI_API_URL` (blog CMS), `PAPER_MARGIN_LIQUIDATION` (must be `enabled` for the cron to actually liquidate, else it logs a dry run). Local dev also runs the Inngest dev server (`npx inngest-cli dev`) alongside `next dev`; the stream-worker (`services/stream-worker`) is a separate process with its own `FINNHUB_STREAM_KEYS`/`ALLOWED_ORIGINS`/`PORT` (see its own README).
+Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`; `NEXT_PUBLIC_BASE_URL`; Finnhub keys (`NEXT_PUBLIC_FINNHUB_API_KEY`, `FINNHUB_API_KEY`) + `FINNHUB_BASE_URL`; `GEMINI_API_KEY` and multi-key sets consumed by the AI route (`GOOGLE_API_KEYS`, `GROQ_API_KEYS`); `RESEND_API_KEY`; `SHAIN_STUDIO_INVITATION_CODE` (gates sign-up while the product is in invite-only preview). Optional and purely additive if unset: `NEXT_PUBLIC_STREAM_URL` / `STREAM_WORKER_URL` (live ticks, §7a), `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` (warm bar cache, §7b), `NEXT_PUBLIC_STRAPI_API_URL` (blog CMS). Local dev also runs the Inngest dev server (`npx inngest-cli dev`) alongside `next dev`; the paper-trading worker and stream-worker are separate processes with their own service READMEs.
 
 ---
 
@@ -370,13 +370,13 @@ Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `
 ## 16. Known limitations (architectural)
 
 - Paper-trading order processing is **not wrapped in DB transactions/locks**; rapid concurrent orders from the same user could race (acceptable for single-user simulation; would need optimistic locking for high concurrency).
-- Resting-order fills are evaluated on the **~1-minute cron or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
+- Resting-order fills are evaluated on the **~3-second worker loop or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
 - The **leaderboard** re-values every account's positions per call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
 - **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, the alert engine and the paper-trading engine. That runner **cannot resolve the `@/` alias**, which is the constraint that decides where new code goes: a pure function belongs in an import-free module (`lib/paper-trading/engine.ts`, `lib/alerts/engine.ts`) or it cannot be tested at all. The DB-operating layers (`order-engine.ts`, `alert-engine.ts`) remain uncovered — there is no integration harness.
 - Market data comes from **free/public provider endpoints** (no order book, no partial fills, no bid/ask beyond fixed slippage). Provider surfaces also shift: Yahoo's batch quote endpoint now requires a crumb, which is why movers are read from the predefined screeners instead.
 - **The live tick feed is a single free-tier venue**, not the consolidated tape — good enough for price (within 0.03%) but never used for volume (off by 15-40x), and coverage is uneven across symbols. It also requires running exactly one `stream-worker` instance per key set; a second replica sharing keys will fight the first.
 - **The warm bar cache only covers the curated symbol set and only daily resolution.** A symbol outside the curated ~500, or an intraday resolution, always goes straight to a live provider — there is no cache miss path that populates itself on demand, only the nightly job.
 - **Vercel's build cache can serve a stale CSS/asset bundle after a large class-rename-style change**, even though the corresponding HTML/JS is current — observed after a bulk CSS refactor where Turbopack's incremental build reused a prior deployment's compiled CSS chunk. The fix is a cache-cleared redeploy; there is currently no automated guard against it recurring.
-- **Price alerts fire on the ~1-minute cron**, so an alert triggers on the first sampled price that satisfies it, not on the exact tick that crossed the level. A symbol that spikes through a threshold and retraces inside a minute may never fire.
+- **Price alerts fire on the ~15-second worker gate**, so an alert triggers on the first sampled price that satisfies it, not on the exact tick that crossed the level. A symbol that spikes through a threshold and retraces inside the sampling window may never fire.
 - **Volume-spike alerts fire late in a session, not early.** Today's volume bar is cumulative and partial while the market is open, and it is compared against twenty *complete* days — so the ratio starts near zero and climbs all day. A genuine 3× session will not read as 3× until late in it. Conservative in the right direction (no false alarms on a quiet morning), but it means a threshold chosen from a mid-morning reading will be far too low. A proper fix would compare against the same point in each prior session, which needs intraday history the free endpoint does not cheaply provide.
 - **Alert conditions are evaluated independently per alert**, so a symbol with a price alert and a volume alert costs one quote and one volume-history fetch. The volume fetch (`range=3mo`) is deliberately restricted to symbols that actually have a `volumeSpike` alert and cached for five minutes, so it does not make the every-minute price sweep three times heavier for everyone.

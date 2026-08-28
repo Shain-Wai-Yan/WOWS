@@ -7,7 +7,7 @@ export default function SymbolIcon({ symbol, type = 'stock' }: { symbol: string,
   const [error, setError] = React.useState(false);
 
   const getLogoUrl = () => {
-    let cleanSymbol = symbol.toUpperCase();
+    const cleanSymbol = symbol.toUpperCase();
     
     // For crypto, try to strip USDT, USD, BUSD etc to get the base asset
     if (type === 'crypto' || ['BTC', 'ETH', 'SOL', 'USDT'].some(s => cleanSymbol.includes(s))) {
@@ -24,6 +24,10 @@ export default function SymbolIcon({ symbol, type = 'stock' }: { symbol: string,
 
   if (!error) {
     return (
+      // These logo CDNs are intentionally runtime-selected; adding every
+      // possible exchange/CDN hostname to next/image would make this small
+      // fallback less reliable. The browser image is also only 18px.
+      /* eslint-disable-next-line @next/next/no-img-element */
       <img 
         src={getLogoUrl()} 
         alt={symbol} 

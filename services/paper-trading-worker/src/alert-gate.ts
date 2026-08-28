@@ -1,7 +1,7 @@
 /**
- * Alert gate — standalone replacement for Inngest's `processPriceAlerts`.
+ * Alert gate — standalone worker implementation for background price alerts.
  *
- * SEMANTIC EQUIVALENCE AUDIT (vs lib/inngest/functions.ts processPriceAlerts):
+ * SEMANTIC EQUIVALENCE AUDIT (against the former Inngest implementation):
  *
  * ✅ evaluateActiveAlerts()       — same call, identical pricing waterfall
  * ✅ findUnnotifiedTriggeredAlerts() — same retry pool, same 2-min stale lease filter
@@ -28,8 +28,8 @@ import { PriceAlertModel } from '../../../database/models/alert.model.ts';
 const ALERT_EMAIL_BATCH = 50;
 
 /**
- * Sweeps alerts. Replaces Inngest's processPriceAlerts.
- * Can be called every minute or so by the worker loop.
+ * Sweeps alerts.
+ * Called about every 15 seconds by the worker loop.
  */
 export async function runAlertGate() {
     try {

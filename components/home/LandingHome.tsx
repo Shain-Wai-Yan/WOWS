@@ -74,7 +74,7 @@ const FEATURES: Feature[] = [
     icon: Bell,
     title: "Levels that watch themselves",
     body:
-      "Set a price above or below the market and the email arrives when it trades through. Checked every minute in the background — tab open or not, laptop shut or not.",
+      "Set a price above or below the market and the email arrives when it trades through. Checked about every 15 seconds in the background — tab open or not, laptop shut or not.",
     href: "/price-alerts",
   },
   {

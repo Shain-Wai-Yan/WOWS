@@ -141,6 +141,8 @@ export interface PortfolioValuation {
   marginCall: boolean;
   totalUnrealizedPnl: number;
   totalReturnPercent: number;
+  /** Symbols valued using avgCost because no current quote was available. */
+  missingPrices: string[];
   positions: ValuedPosition[];
 }
 
@@ -155,9 +157,16 @@ export function valuePortfolio(
   let longMarketValue = 0;
   let shortMarketValue = 0;
   let totalUnrealizedPnl = 0;
+  const missingPrices: string[] = [];
 
   const raw = positions.map((p) => {
-    const price = prices[p.symbol] ?? p.avgCost;
+    const suppliedPrice = prices[p.symbol];
+    const hasUsablePrice =
+      typeof suppliedPrice === 'number' && Number.isFinite(suppliedPrice) && suppliedPrice > 0;
+    const price = hasUsablePrice ? suppliedPrice : p.avgCost;
+    if (!hasUsablePrice) {
+      missingPrices.push(p.symbol);
+    }
     const marketValue = p.quantity * price; // signed
     const unrealizedPnl = (price - p.avgCost) * p.quantity; // sign-aware
     const costBasis = Math.abs(p.quantity) * p.avgCost;
@@ -201,6 +210,7 @@ export function valuePortfolio(
     marginCall,
     totalUnrealizedPnl: round2(totalUnrealizedPnl),
     totalReturnPercent: round2(totalReturnPercent),
+    missingPrices: [...new Set(missingPrices)],
     positions: valued,
   };
 }

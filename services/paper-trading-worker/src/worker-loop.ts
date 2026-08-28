@@ -10,6 +10,7 @@ import {
 import { getPricesForSymbols } from '../../../lib/paper-trading/pricing.ts';
 import { runAlertGate } from './alert-gate.ts';
 import { updateLeaderboardScore } from '../../../lib/redis/leaderboard.ts';
+import type { MarginRisk } from '../../../lib/paper-trading/work-schedule.ts';
 
 const WORKER_ID = randomUUID();
 const BATCH_SIZE = 25;
@@ -31,6 +32,42 @@ let loopTick = 0;
 const CLAIM_TIMEOUT_MS = 2 * 60 * 1000;
 
 let workerLoopStarted = false;
+let lastLoopStartedAt: Date | null = null;
+let lastLoopCompletedAt: Date | null = null;
+let lastLoopErrorAt: Date | null = null;
+let lastLoopError: string | null = null;
+
+export interface WorkerLoopHealth {
+    started: boolean;
+    tick: number;
+    lastLoopStartedAt: string | null;
+    lastLoopCompletedAt: string | null;
+    lastLoopErrorAt: string | null;
+    lastLoopError: string | null;
+    healthy: boolean;
+}
+
+export function getWorkerLoopHealth(): WorkerLoopHealth {
+    const healthy = lastLoopCompletedAt !== null && Date.now() - lastLoopCompletedAt.getTime() < LOOP_DELAY_MS * 5;
+    return {
+        started: workerLoopStarted,
+        tick: loopTick,
+        lastLoopStartedAt: lastLoopStartedAt?.toISOString() ?? null,
+        lastLoopCompletedAt: lastLoopCompletedAt?.toISOString() ?? null,
+        lastLoopErrorAt: lastLoopErrorAt?.toISOString() ?? null,
+        lastLoopError,
+        healthy,
+    };
+}
+
+export interface CompletedWorkResult {
+    userId: string;
+    positions?: { assetType: string }[];
+    hasOrders?: boolean;
+    marginRisk?: MarginRisk;
+    totalReturnPercent?: number;
+    error?: boolean;
+}
 
 export function startWorkerLoop() {
     if (workerLoopStarted) return;
@@ -40,6 +77,7 @@ export function startWorkerLoop() {
 
 async function loop() {
     loopTick += 1;
+    lastLoopStartedAt = new Date();
     try {
         await processBatch();
 
@@ -59,7 +97,11 @@ async function loop() {
         if (loopTick % PRUNE_EVERY_N === 0) {
             await pruneIntradayEquityPoints().catch(e => console.error('[worker-loop] Prune failed', e));
         }
+        lastLoopCompletedAt = new Date();
+        lastLoopError = null;
     } catch (e) {
+        lastLoopErrorAt = new Date();
+        lastLoopError = e instanceof Error ? e.message : String(e);
         console.error('[worker-loop] iteration failed', e);
     } finally {
         setTimeout(loop, LOOP_DELAY_MS);
@@ -78,7 +120,7 @@ export async function claimWork(workerId: string, limit: number): Promise<string
     .lean();
 
     if (toClaim.length === 0) return [];
-    const idsToClaim = (toClaim as any[]).map(d => d._id);
+    const idsToClaim = toClaim.map(d => d._id);
 
     // Atomic claim
     const claimResult = await PaperWorkModel.updateMany(
@@ -102,7 +144,7 @@ export async function claimWork(workerId: string, limit: number): Promise<string
         status: 'claimed'
     }).select('userId').lean();
     
-    return (claimedDocs as any[]).map(d => d.userId);
+    return claimedDocs.map(d => d.userId);
 }
 
 export async function processAccountWork(userIds: string[]) {
@@ -118,7 +160,7 @@ export async function processAccountWork(userIds: string[]) {
     return resultsResponse.results;
 }
 
-export async function completeWork(workerId: string, results: any[]) {
+export async function completeWork(workerId: string, results: CompletedWorkResult[]) {
     for (const res of results) {
         const userId = res.userId;
 
@@ -134,7 +176,7 @@ export async function completeWork(workerId: string, results: any[]) {
 
         if (!doc) continue; // claim already released (e.g. recovered as stuck)
 
-        if ((doc as any).pendingWork) {
+        if (doc.pendingWork) {
             // New work arrived mid-sweep — re-queue immediately.
             await PaperWorkModel.updateOne(
                 { userId },
@@ -142,7 +184,7 @@ export async function completeWork(workerId: string, results: any[]) {
             );
         } else if (res.error) {
             // Sweep failed — exponential backoff using attempts already in doc.
-            const attempts = (doc as any).attempts ?? 0;
+            const attempts = doc.attempts ?? 0;
             const backoffMs = Math.min(5000 * Math.pow(2, attempts), 5 * 60000);
             await PaperWorkModel.updateOne(
                 { userId },
@@ -158,9 +200,14 @@ export async function completeWork(workerId: string, results: any[]) {
             );
         } else {
             // Normal path — schedule next check and refresh leaderboard score.
-            await recalcAndSchedule(userId, res.positions, res.hasOrders, res.marginRisk);
+            await recalcAndSchedule(
+                userId,
+                res.positions ?? [],
+                res.hasOrders ?? false,
+                res.marginRisk ?? 'normal',
+            );
             // Fire-and-forget — a Redis hiccup must never fail the sweep path.
-            updateLeaderboardScore(userId, res.totalReturnPercent).catch(() => {});
+            updateLeaderboardScore(userId, res.totalReturnPercent ?? 0).catch(() => {});
         }
     }
 }
@@ -178,7 +225,7 @@ export async function recoverStuckJobs(timeoutMs: number = CLAIM_TIMEOUT_MS) {
         claimedAt: { $lt: new Date(Date.now() - timeoutMs) },
     }).lean();
 
-    for (const job of stuck as any[]) {
+    for (const job of stuck) {
         const backoffMs = Math.min(5_000 * Math.pow(2, job.attempts ?? 0), 5 * 60_000);
         await PaperWorkModel.updateOne(
             { _id: job._id },

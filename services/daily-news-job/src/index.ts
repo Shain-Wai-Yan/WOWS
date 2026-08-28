@@ -2,6 +2,10 @@ import { connectToDatabase } from '../../../database/mongoose.ts';
 import { runDailyNews } from '../../../lib/background/news.ts';
 
 async function main() {
+    if (process.env.ENABLE_STANDALONE_JOBS !== 'true') {
+        console.log('[daily-news-job] skipped: Inngest is the canonical scheduler; set ENABLE_STANDALONE_JOBS=true only for a standalone deployment');
+        return;
+    }
     console.log('[daily-news-job] starting...');
     await connectToDatabase();
     const result = await runDailyNews();

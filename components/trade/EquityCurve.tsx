@@ -15,6 +15,9 @@ import {
   type ISeriesMarkersPluginApi,
   HistogramSeries,
   LineSeries,
+  type HistogramData,
+  type LineData,
+  type SeriesMarker,
 } from "lightweight-charts";
 import type { EquityPoint, TradeDTO } from "@/lib/paper-trading/types";
 import { fmtUSD, fmtPct, pnlColor } from "@/components/trade/format";
@@ -53,6 +56,7 @@ export default function EquityCurve({
   const seriesRef = useRef<ISeriesApi<"Area"> | null>(null);
   const smaSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const peakSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const histogramSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const baselineRef = useRef<IPriceLine | null>(null);
 
@@ -240,9 +244,9 @@ export default function EquityCurve({
       }
 
       // Check main Area series
-      const dataPoint = param.seriesData.get(series) as { value?: number } | undefined;
+      const dataPoint = param.seriesData.get(series) as LineData<Time> | undefined;
       // Also check histogram series if needed
-      const histPoint = param.seriesData.get(histogramSeries) as { value?: number } | undefined;
+      const histPoint = param.seriesData.get(histogramSeries) as HistogramData<Time> | undefined;
 
       if (dataPoint && typeof dataPoint.value === "number") {
         const val = dataPoint.value;
@@ -279,9 +283,7 @@ export default function EquityCurve({
     seriesRef.current = series;
     smaSeriesRef.current = smaSeries;
     peakSeriesRef.current = peakSeries;
-    // We will attach the histogram series to a new ref
-    // Wait, let's create a ref for it at the top of the component.
-    (containerRef as any).histogramSeries = histogramSeries;
+    histogramSeriesRef.current = histogramSeries;
 
     const resizeObserver = new ResizeObserver((entries) => {
       if (entries[0] && chartRef.current) {
@@ -300,9 +302,10 @@ export default function EquityCurve({
       seriesRef.current = null;
       smaSeriesRef.current = null;
       peakSeriesRef.current = null;
+      histogramSeriesRef.current = null;
       markersPluginRef.current = null;
     };
-  }, []); // Initialize ONLY ONCE
+  }, [isDark, isProfitable, startingCash]);
 
   // Apply theme and profitability styles dynamically without destroying chart
   useEffect(() => {
@@ -351,13 +354,13 @@ export default function EquityCurve({
   // Handle data updates
   useEffect(() => {
     if (!seriesRef.current || !chartRef.current) return;
-    const histogramSeries = (containerRef as any).histogramSeries;
+    const histogramSeries = histogramSeriesRef.current;
 
     if (allFormattedPoints.length > 0) {
       seriesRef.current.setData(allFormattedPoints);
 
       // Calculate SMA (20-period)
-      const smaData: any[] = [];
+      const smaData: LineData<UTCTimestamp>[] = [];
       const PERIOD = 20;
       for (let i = 0; i < allFormattedPoints.length; i++) {
         // If not enough data points, we can compute a shorter average or skip
@@ -381,19 +384,17 @@ export default function EquityCurve({
         const maxTimeSec = allFormattedPoints[allFormattedPoints.length - 1].time as number;
 
         // Prepare Histogram Data for Realized P&L
-        const histData = trades
-          .filter(t => t.realizedPnl != null)
-          .map(t => {
+        const histData = trades.flatMap((t) => {
+          if (t.realizedPnl == null) return [];
             const timeSec = Math.floor(new Date(t.executedAt).getTime() / 1000);
-            if (timeSec < minTimeSec || timeSec > maxTimeSec) return null;
+            if (timeSec < minTimeSec || timeSec > maxTimeSec) return [];
             const pnl = t.realizedPnl!;
-            return {
+            return [{
               time: timeSec as UTCTimestamp,
               value: pnl,
               color: pnl >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)",
-            };
-          })
-          .filter(Boolean) as any[];
+            }];
+          });
 
         if (histData.length > 0 && histogramSeries) {
           // Deduplicate multiple trades on the same exact second by summing them
@@ -416,22 +417,20 @@ export default function EquityCurve({
           histogramSeries.setData(finalHistData);
         }
 
-        const markers = trades
-          .map((t) => {
+        const markers = trades.flatMap((t): SeriesMarker<UTCTimestamp>[] => {
             const timeSec = Math.floor(new Date(t.executedAt).getTime() / 1000);
-            if (timeSec < minTimeSec || timeSec > maxTimeSec) return null;
+            if (timeSec < minTimeSec || timeSec > maxTimeSec) return [];
 
             const isBuy = t.side === "buy";
-            return {
+            return [{
               time: timeSec as UTCTimestamp,
               position: (isBuy ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
               color: isBuy ? "#10B981" : "#F43F5E",
               shape: (isBuy ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
               text: `${t.side.toUpperCase()} ${t.symbol}`,
               size: 1,
-            };
-          })
-          .filter(Boolean) as any[];
+            }];
+          });
 
         if (showTradeMarkers && markers.length > 0) {
           markers.sort((a, b) => (a.time as number) - (b.time as number));
@@ -445,7 +444,7 @@ export default function EquityCurve({
         }
       }
     }
-  }, [allFormattedPoints, trades, showTradeMarkers]);
+  }, [allFormattedPoints, startingCash, trades, showTradeMarkers]);
 
   // Handle zooming when the time range selector is clicked
   useEffect(() => {

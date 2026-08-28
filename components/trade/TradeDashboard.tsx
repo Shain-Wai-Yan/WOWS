@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,38 +18,20 @@ import {
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import type { PortfolioSnapshot, LeaderboardEntry } from "@/lib/paper-trading/types";
 import type { ValuedPosition } from "@/lib/paper-trading/engine";
-import { fmtUSD, fmtPct, fmtQty, pnlColor } from "@/components/trade/format";
+import { fmtUSD, fmtPct, pnlColor } from "@/components/trade/format";
 import EquityCurve from "@/components/trade/EquityCurve";
 import PerformanceStats from "@/components/trade/PerformanceStats";
 import { usePositionAnalytics } from "@/lib/analytics/usePositionAnalytics";
-import TradeNote from "@/components/trade/TradeNote";
-import SymbolIcon from "@/components/trade/SymbolIcon";
-import ExportTradesButton from "@/components/trade/ExportTradesButton";
-import { Table, Td, PriceFlashCell, EmptyState } from "@/components/trade/TableComponents";
-import PortfolioSidebar from "@/components/trade/PortfolioSidebar";
+import { Table, Td, EmptyState } from "@/components/trade/TableComponents";
+import PortfolioSidebar, { type HoldingsTab } from "@/components/trade/PortfolioSidebar";
 import TradeHistoryTable from "@/components/trade/TradeHistoryTable";
-import { exportTrades } from "@/lib/actions/paperTrading.actions";
-import { UTF8_BOM } from "@/lib/csv";
-import { toast } from "sonner";
 import {
   Plus,
   RotateCcw,
   TrendingUp,
   AlertTriangle,
   Trophy,
-  ArrowUp,
-  ArrowDown,
-  NotebookPen,
-  Download,
-  Loader2,
-  Wallet,
-  ShieldCheck,
 } from "lucide-react";
-
-
-type SortKey = "symbol" | "dayChangePercent" | "unrealizedPnl" | "portfolioWeight" | "marketValue";
-
-const HISTORY_PAGE_SIZE = 50;
 
 export default function TradeDashboard({
   initialSnapshot,
@@ -59,14 +40,10 @@ export default function TradeDashboard({
   initialSnapshot: PortfolioSnapshot;
   initialLeaderboard: LeaderboardEntry[];
 }) {
-  const { snapshot, seed, openTicket, cancel, reset, annotate, submitOrder, isPending } =
-    usePaperTrading();
-  const [sortKey, setSortKey] = useState<SortKey>("portfolioWeight");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const { snapshot, seed, openTicket, cancel, reset } = usePaperTrading();
   const [resetOpen, setResetOpen] = useState(false);
-  const [editingNote, setEditingNote] = useState<string | null>(null);
   const [activeReportTab, setActiveReportTab] = useState<"metrics" | "list_of_trades">("metrics");
-  const [activeHoldingsTab, setActiveHoldingsTab] = useState<"position" | "price" | "performance" | "financials" | "risk" | "technicals">("position");
+  const [activeHoldingsTab, setActiveHoldingsTab] = useState<HoldingsTab>("position");
 
   useEffect(() => {
     seed(initialSnapshot);
@@ -77,15 +54,11 @@ export default function TradeDashboard({
 
   const sortedPositions = useMemo(() => {
     const rows: ValuedPosition[] = [...(v?.positions ?? [])];
-    rows.sort((a, b) => {
-      const dir = sortDir === "asc" ? 1 : -1;
-      if (sortKey === "symbol") return a.symbol.localeCompare(b.symbol) * dir;
-      return ((a[sortKey] as number) - (b[sortKey] as number)) * dir;
-    });
+    rows.sort((a, b) => b.portfolioWeight - a.portfolioWeight);
     return rows;
-  }, [v?.positions, sortKey, sortDir]);
+  }, [v?.positions]);
 
-  const { analytics, loading: analyticsLoading } = usePositionAnalytics(sortedPositions);
+  const { analytics } = usePositionAnalytics(sortedPositions);
 
   if (!snap.authenticated) {
     return (
@@ -104,40 +77,8 @@ export default function TradeDashboard({
     );
   }
 
-  const closePosition = (symbol: string, assetType: "stock" | "crypto", quantity: number) =>
-    submitOrder({
-      symbol,
-      assetType,
-      side: quantity > 0 ? "sell" : "buy",
-      type: "market",
-      quantity: Math.abs(quantity),
-    });
-
-  const capacity = v ? 2 * v.equity : 0;
-  const bpUsedPct =
-    capacity > 0 ? Math.min(100, Math.round((v!.grossExposure / capacity) * 100)) : 0;
-
   const totalGainDollar = v ? v.equity - v.startingCash : 0;
   const totalReturnPct = v?.totalReturnPercent ?? 0;
-
-  const toggleSort = (k: SortKey) => {
-    if (sortKey === k) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSortKey(k);
-      setSortDir("desc");
-    }
-  };
-
-  const SortHead = ({ k, children }: { k: SortKey; children: React.ReactNode }) => (
-    <button
-      onClick={() => toggleSort(k)}
-      className="inline-flex items-center gap-1 font-semibold text-zinc-400 transition-colors hover:text-gray-100"
-    >
-      {children}
-      {sortKey === k &&
-        (sortDir === "asc" ? <ArrowUp className="h-3 w-3 text-accent-ink" /> : <ArrowDown className="h-3 w-3 text-accent-ink" />)}
-    </button>
-  );
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -194,6 +135,12 @@ export default function TradeDashboard({
             </div>
           )}
 
+          {v?.missingPrices.length ? (
+            <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200">
+              Live quotes are unavailable for {v.missingPrices.join(", ")}; those positions are shown at cost basis until pricing recovers.
+            </div>
+          ) : null}
+
           {activeReportTab === "metrics" ? (
             <>
               {/* Flat Metric Ribbon (TradingView Style) */}
@@ -223,8 +170,8 @@ export default function TradeDashboard({
             snap={snap}
             v={v!}
             sortedPositions={sortedPositions}
-            activeHoldingsTab={activeHoldingsTab as any}
-            setActiveHoldingsTab={setActiveHoldingsTab as any}
+            activeHoldingsTab={activeHoldingsTab}
+            setActiveHoldingsTab={setActiveHoldingsTab}
             openTicket={openTicket}
             cancel={cancel}
             totalGainDollar={totalGainDollar}
@@ -307,4 +254,3 @@ export default function TradeDashboard({
     </TooltipProvider>
   );
 }
-

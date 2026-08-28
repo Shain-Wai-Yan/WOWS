@@ -7,6 +7,7 @@ import {
     VOLUME_ALERT_EMAIL_TEMPLATE,
 } from "../../lib/email/templates.ts";
 import { createUnsubscribeToken } from "../../lib/unsubscribe-token.ts";
+import { sanitizeHtml } from "../sanitize-html.ts";
 import { SITE_URL as CANONICAL_SITE_URL } from "../../lib/seo.ts";
 import type { AlertCondition } from "../../database/models/alert.model.ts";
 
@@ -71,7 +72,7 @@ export function unsubscribeUrlFor(userId: string): string {
 export const sendWelcomeEmail = async ({ email, name, intro, userId }: { email: string; name: string; intro: string; userId?: string }) => {
     const htmlTemplate = fillTemplate(WELCOME_EMAIL_TEMPLATE, {
         name: escapeHtml(name),
-        intro,
+        intro: sanitizeHtml(intro),
         ...footerValues({
             label: 'Email preferences',
             url: userId ? unsubscribeUrlFor(userId) : `${SITE_URL}/settings`,
@@ -88,6 +89,7 @@ export const sendWelcomeEmail = async ({ email, name, intro, userId }: { email: 
 
     if (error) {
         console.error('Error sending welcome email:', error);
+        throw error;
     }
 }
 
@@ -96,7 +98,7 @@ export const sendNewsSummaryEmail = async (
 ): Promise<void> => {
     const htmlTemplate = fillTemplate(NEWS_SUMMARY_EMAIL_TEMPLATE, {
         date,
-        newsContent,
+        newsContent: sanitizeHtml(newsContent),
         ...footerValues({
             label: 'Unsubscribe',
             url: userId ? unsubscribeUrlFor(userId) : `${SITE_URL}/settings`,
@@ -113,6 +115,7 @@ export const sendNewsSummaryEmail = async (
 
     if (error) {
         console.error('Error sending news email:', error);
+        throw error;
     }
 };
 
@@ -175,7 +178,10 @@ export const sendPriceAlertEmail = async ({
                 priceColor: move >= 0 ? '#22c55e' : '#ef4444',
             }),
         });
-        if (error) console.error('Error sending volume alert:', error);
+        if (error) {
+            console.error('Error sending volume alert:', error);
+            throw error;
+        }
         return;
     }
 
@@ -192,7 +198,10 @@ export const sendPriceAlertEmail = async ({
             text,
             html: fillTemplate(template, { ...common, targetPrice: `${signedPercent} move` }),
         });
-        if (error) console.error('Error sending percent change alert:', error);
+        if (error) {
+            console.error('Error sending percent change alert:', error);
+            throw error;
+        }
         return;
     }
 
@@ -206,5 +215,8 @@ export const sendPriceAlertEmail = async ({
         text: `${symbol} is trading at ${money(price)}, which ${direction} your alert level of ${money(threshold)}.`,
         html: fillTemplate(template, { ...common, targetPrice: money(threshold) }),
     });
-    if (error) console.error('Error sending price alert:', error);
+    if (error) {
+        console.error('Error sending price alert:', error);
+        throw error;
+    }
 };

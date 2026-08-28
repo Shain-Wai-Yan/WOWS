@@ -11,13 +11,9 @@ import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
-/** Accounts per Inngest step. Bounds one step's runtime on a serverless host. */
-const SWEEP_CHUNK_SIZE = 25;
-
 const NEWS_FETCH_BATCH = 25;
 const NEWS_AI_BATCH = 10;
 const NEWS_EMAIL_BATCH = 50;
-const ALERT_EMAIL_BATCH = 50;
 
 /**
  * Symbols per Inngest step in the warm-cache refresh.
@@ -29,25 +25,8 @@ const ALERT_EMAIL_BATCH = 50;
 const WARM_CHUNK_SIZE = 25;
 
 /**
- * Margin liquidation writes only when this is explicitly enabled.
- *
- * `runMarginCall` has been unreachable from the cron for its whole life — it sat
- * behind an early return for "no resting orders" — so accounts have been sitting
- * over maintenance with nothing enforcing it. Enabling enforcement and
- * liquidating them in the same release would fire a burst of forced sales on
- * accounts that have been in breach for weeks, with no warning.
- *
- * So the first deploy runs with this unset: the sweep decides, logs what it
- * would sell, and writes nothing. Read the count, then set
- * `PAPER_MARGIN_LIQUIDATION=enabled`.
- *
- * This gates the cron only. Liquidation on the order-placement path is
- * unchanged — that user is present and acting, and it has always worked.
- */
-const liquidationEnabled = () => process.env.PAPER_MARGIN_LIQUIDATION === 'enabled';
-
-/**
- * Every minute: fill resting orders, enforce maintenance margin, sample equity.
+ * Paper trading and alerts are owned by the always-on paper worker. Inngest
+ * owns lifecycle email, daily news, and the warm bar cache.
  *
  * The population is every account with a position or a resting order, not just
  * those with resting orders — see `loadActiveTickState` for why that
@@ -160,6 +139,7 @@ export const sendDailyNewsSummary = inngest.createFunction(
                             {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
+                                signal: AbortSignal.timeout(15_000),
                                 body: JSON.stringify({
                                     contents: [{ role: 'user', parts: [{ text: prompt }] }],
                                 }),

@@ -116,6 +116,10 @@ export default function NewsSection({ articles }: NewsSectionProps) {
               
               {article.image && (
                 <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-surface-2">
+                  {/* News images come from arbitrary publisher CDNs; using a
+                      native image avoids maintaining an unsafe allowlist of
+                      every possible source hostname. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={article.image}
                     alt=""

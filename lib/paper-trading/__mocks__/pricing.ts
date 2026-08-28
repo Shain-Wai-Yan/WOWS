@@ -1,4 +1,5 @@
 export async function getExecutionPrice(symbol: string, assetType: string) {
+    void assetType;
     if (symbol === 'AAPL') return 150.00;
     return 100.00;
 }

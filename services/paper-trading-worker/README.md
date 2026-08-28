@@ -12,15 +12,15 @@ This worker runs a continuous internal event loop to process tasks asynchronousl
 2. **Price Alert Engine (`alert-gate.ts`)**
    - Sweeps the database every **15 seconds** for active price/volume alerts.
    - Identifies triggered conditions and fires off Resend emails to users instantly.
-3. **Welcome Emails (`index.ts` & `welcome-email.ts`)**
-   - Exposes an internal HTTP `POST /trigger/signup` endpoint.
-   - Receives signups from the Vercel frontend, returns a `202 Accepted` instantly to unblock the user's browser, and then calls Gemini to generate a personalized email via Resend in the background.
+3. **Legacy welcome-email webhook (`index.ts` & `welcome-email.ts`)**
+   - Retains an internal `POST /trigger/signup` endpoint for manual/legacy deployments.
+   - The canonical signup path now emits `app/user.created` to Inngest, so a frontend signup does not depend on this worker's public URL.
 
 ## 2. Why this exists as a separate service
 
 Previously, these tasks were handled by **Inngest** scheduled cron jobs running on Vercel's serverless infrastructure. That architecture had major flaws for a trading app:
 
-*   **Latency:** The fastest an Inngest cron can run is every 3 minutes. For paper trades, users would place a market order and stare at a pending screen for 3 minutes while the market moved drastically against them. This worker brings latency down to 3 seconds.
+*   **Latency:** A high-frequency serverless cron is a poor fit for paper trading. This worker brings resting-order and margin-check cadence down to about 3 seconds, with alerts gated at about 15 seconds.
 *   **Timeouts & Costs:** Sweeping thousands of accounts and alerts takes time. Vercel Hobby tier aggressively terminates functions after 10-60 seconds. Furthermore, Inngest charges per invocation step. A 3-second loop on serverless would cost thousands of dollars a month. 
 *   **The Fix:** By moving this to a standalone micro-container (e.g., Northflank), the process can run an infinite `while(true)` loop holding a persistent MongoDB connection for a flat monthly rate of a few dollars.
 
@@ -33,7 +33,7 @@ Because this worker needs to evaluate prices every 3 seconds, blindly hitting Ya
 
 ## 4. Architecture / Code Flow
 
-*   **`src/index.ts`:** Entrypoint. Initializes the database connection and spins up a tiny HTTP server on Port 8787 to listen for `/health` checks and `/trigger/signup` webhooks.
+*   **`src/index.ts`:** Entrypoint. Initializes the database connection and spins up a tiny HTTP server on Port 8787 for `/health` and the legacy `/trigger/signup` webhook.
 *   **`src/worker-loop.ts`:** The heartbeat of the worker. Uses `setTimeout` to safely iterate a loop every 3 seconds without overflowing the call stack.
 *   **`src/session-watcher.ts`:** Monitors market hours. Wakes up the worker to begin processing orders at the market open and pauses processing when markets are closed to save CPU/Database I/O.
 *   **Shared Code:** The worker heavily imports from `../../../lib/` and `../../../database/`. It deliberately reuses the exact same Mongoose models and execution logic as the Next.js frontend to guarantee consistency.
@@ -48,7 +48,7 @@ To run this worker in production, the container MUST have these injected:
 *   `ALPACA_API_KEY` / `ALPACA_API_SECRET` (Required by shared pricing libs)
 *   `FINNHUB_API_KEY` (Required by shared pricing libs)
 *   `STREAM_WORKER_URL` *(Optional, but highly recommended for fast-path pricing)*
-*   `PAPER_WORKER_WEBHOOK_SECRET` (Required; shared secret for `/trigger/signup`, and must match the Vercel environment)
+*   `PAPER_WORKER_WEBHOOK_SECRET` (Only required if the legacy `/trigger/signup` webhook is enabled)
 
 ## 6. Deployment Instructions (Docker)
 
@@ -58,4 +58,4 @@ Because this worker imports files from the repository root (e.g., `lib` and `dat
 **Build Context:** `.` (The repository root)
 
 **Vercel Configuration:**
-Once deployed, the public URL of this worker MUST be added to Vercel's environment variables as `PAPER_WORKER_URL=https://<your-worker-url>`. (Ensure there is **no trailing slash**). Vercel uses this to send the `/trigger/signup` webhook.
+The frontend does not require a public worker URL for signup emails; it emits the `app/user.created` event to Inngest. Keep the legacy webhook private or remove it once any old deployment no longer uses it.

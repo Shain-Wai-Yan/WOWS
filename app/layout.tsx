@@ -1,6 +1,6 @@
 import React from "react"
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Toaster } from "@/components/ui/sonner"
@@ -9,15 +9,9 @@ import StructuredData from "@/components/StructuredData";
 import ThemeProvider from "@/components/ThemeProvider";
 import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL, TITLE_SUFFIX, PARENT_SITE_URL, PERSON } from "@/lib/seo";
 
-const geistSans = Geist({
+const geistSans = localFont({
+  src: "../assets/fonts/Geist-SemiBold.ttf",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
   display: "swap",
 });
 
@@ -127,7 +121,7 @@ export default function RootLayout({
         <StructuredData />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} min-h-dvh antialiased`}
+        className={`${geistSans.variable} min-h-dvh antialiased`}
       >
         <ThemeProvider
           attribute="class"

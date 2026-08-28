@@ -163,7 +163,7 @@ const CopyButton = ({ text }: { text: string }) => {
 // ─────────────────────────────────────────
 const MD_COMPONENTS: Components = {
   p:          ({ children }) => <p className="text-gray-100 leading-7 mb-3">{children}</p>,
-  a:          ({ children, ...p }) => <a {...p} target="_blank" className="text-blue-400 hover:text-blue-300 underline transition">{children}</a>,
+  a:          ({ children, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline transition">{children}</a>,
   strong:     ({ children }) => <strong className="font-bold text-gray-100">{children}</strong>,
   em:         ({ children }) => <em className="italic text-gray-200">{children}</em>,
   h1:         ({ children }) => <h1 className="text-xl font-bold text-gray-100 mt-4 mb-2">{children}</h1>,

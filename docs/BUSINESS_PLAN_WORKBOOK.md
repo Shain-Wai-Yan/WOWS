@@ -37,7 +37,7 @@ Read the legend, then work top to bottom. Every section is a plan component. Fil
 - **Officially licensed, self-hosted TradingView Advanced Charts** engine (`charting_library.standalone.js`) served from your own subdomain, fed by a **complete custom UDF datafeed backend** you built (`/api/tradingview/config, symbols, history, search, quote, time`). This is the *approved, application-gated* professional charting library — the same class of engine used across major financial websites — **not** the free public embed widget anyone can copy-paste.
 - Live market data via **Finnhub**; independent live pricing path (Yahoo v8) powering the trading engine.
 - **Multi-model AI** with automatic failover (**Gemini** primary → **Groq / gpt-oss-120b** fallback), streaming responses — resilient to any single provider's outage or rate limit.
-- Auth & accounts via **Better Auth**; data in **MongoDB**; background jobs & cron via **Inngest**; transactional/lifecycle email via **Nodemailer**.
+- Auth & accounts via **Better Auth**; data in **MongoDB**; durable lifecycle/cache jobs via **Inngest**; high-frequency paper trading and alerts via a standalone worker; transactional/lifecycle email via **Resend**.
 
 **Maturity level (state this honestly — judges respect it):**
 > "WOWS is **build-complete and pre-launch**: a production-grade platform with all seven core modules working end-to-end, deliberately built in stealth as a solo project and **never publicly launched, advertised, or opened to users**. It is **pre-revenue, pre-user, pre-scale** — what's de-risked is *execution* (the product exists and works); what's ahead is *commercialization and go-to-market* (launch, billing, real-time-data tier, test suite, load-hardening), not core invention."

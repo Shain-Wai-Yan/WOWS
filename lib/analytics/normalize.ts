@@ -1,17 +1,29 @@
 import { OHLCV } from './types';
 
-export function normalizeBars(data: any): OHLCV[] {
+interface UdfPayload {
+  s?: unknown;
+  t?: unknown;
+  o?: unknown;
+  h?: unknown;
+  l?: unknown;
+  c?: unknown;
+  v?: unknown;
+}
+
+export function normalizeBars(data: unknown): OHLCV[] {
+  if (!data || typeof data !== 'object') return [];
+  const payload = data as UdfPayload;
   // Validate TradingView UDF payload
-  if (!data || data.s !== 'ok' || !Array.isArray(data.t) || !Array.isArray(data.c)) {
+  if (payload.s !== 'ok' || !Array.isArray(payload.t) || !Array.isArray(payload.c)) {
     return [];
   }
 
-  const length = data.t.length;
+  const length = payload.t.length;
   if (
-    !Array.isArray(data.o) || data.o.length !== length ||
-    !Array.isArray(data.h) || data.h.length !== length ||
-    !Array.isArray(data.l) || data.l.length !== length ||
-    !Array.isArray(data.v) || data.v.length !== length
+    !Array.isArray(payload.o) || payload.o.length !== length ||
+    !Array.isArray(payload.h) || payload.h.length !== length ||
+    !Array.isArray(payload.l) || payload.l.length !== length ||
+    !Array.isArray(payload.v) || payload.v.length !== length
   ) {
     return [];
   }
@@ -20,12 +32,12 @@ export function normalizeBars(data: any): OHLCV[] {
   const seenTimes = new Set<number>();
 
   for (let i = 0; i < length; i++) {
-    const t = data.t[i];
-    const o = data.o[i];
-    const h = data.h[i];
-    const l = data.l[i];
-    const c = data.c[i];
-    const v = data.v[i];
+    const t = payload.t[i];
+    const o = payload.o[i];
+    const h = payload.h[i];
+    const l = payload.l[i];
+    const c = payload.c[i];
+    const v = payload.v[i];
 
     if (
       !Number.isFinite(t) ||
@@ -51,7 +63,6 @@ export function normalizeBars(data: any): OHLCV[] {
   // Assuming 1D resolution. We can check if the last candle is from today.
   if (bars.length > 0) {
     const lastBar = bars[bars.length - 1];
-    const now = Math.floor(Date.now() / 1000);
     // If the bar time is within the last 24 hours, it might be incomplete.
     // TradingView 1D bars usually have the time set to 00:00 UTC of that day.
     // To be safe for educational stability, we drop the last candle if it's the current day.

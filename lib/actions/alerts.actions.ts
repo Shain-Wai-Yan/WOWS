@@ -7,12 +7,14 @@ import * as alertEngine from '../../lib/alerts/alert-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import type { AlertCondition } from '../../database/models/alert.model.ts';
 
+const CREATE_ALERT_CONDITIONS = ['above', 'below', 'percentChange', 'volumeSpike'] as const;
+
 /**
  * Session-resolving wrappers over the alert engine.
  *
  * Deliberately thin — all the logic lives in `lib/alerts/`, which takes a
  * `userId` and knows nothing about requests. Same split as
- * `lib/actions/paperTrading.actions.ts`, and it is what lets the Inngest cron
+ * `lib/actions/paperTrading.actions.ts`, and it is what lets the standalone worker
  * reuse the engine without a session to resolve.
  */
 
@@ -48,10 +50,30 @@ export async function createAlert(input: {
   if (!userId) return { success: false, error: 'Sign in to use price alerts.' };
 
   try {
-    const result = await alertEngine.createAlertForUser(userId, input);
+    if (!input || typeof input !== 'object') {
+      return { success: false, error: 'Alert details are required.' };
+    }
+    if (typeof input.symbol !== 'string' || typeof input.company !== 'string') {
+      return { success: false, error: 'A symbol and company are required.' };
+    }
+    if (!CREATE_ALERT_CONDITIONS.includes(input.condition)) {
+      return { success: false, error: 'Choose a valid alert condition.' };
+    }
+    if (input.assetType !== undefined && input.assetType !== 'stock' && input.assetType !== 'crypto') {
+      return { success: false, error: 'Choose a valid asset type.' };
+    }
+
+    const result = await alertEngine.createAlertForUser(userId, {
+      ...input,
+      company: input.company.slice(0, 120),
+      condition: input.condition,
+    });
     if (result.success) revalidatePath('/alerts');
     return result;
   } catch (err) {
+    if (err instanceof Error && err.message === 'DUPLICATE_ACTIVE_ALERT') {
+      return { success: false, error: 'You already have that exact alert.' };
+    }
     console.error('createAlert error:', err);
     return { success: false, error: 'Could not create the alert. Please try again.' };
   }

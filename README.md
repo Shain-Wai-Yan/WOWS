@@ -52,11 +52,11 @@ For how it's actually built — subsystems, data flow, background jobs, design d
 - **[MongoDB](https://www.mongodb.com/)** via Mongoose for user data, watchlists, alerts, paper-trading state, and AI conversation history.
 - **[Turso](https://turso.tech/) / libSQL** as a warm cache of daily bars for the curated symbol set, so a chart's opening view doesn't have to wait on a live provider round trip.
 - **[Better Auth](https://www.better-auth.com/)** for email/password auth, sessions, and account lifecycle.
-- **[Inngest](https://www.inngest.com/)** for the cron-driven background work: order fills, margin checks, price-alert sweeps, and transactional/digest email.
+- **[Inngest](https://www.inngest.com/)** for durable lifecycle/digest email and nightly cache warming. The always-on paper worker owns order fills, margin checks, and price-alert sweeps.
 - **TradingView Advanced Charts** — the licensed, self-hosted charting library — fed by a custom UDF datafeed built on top of Finnhub, Yahoo Finance, and secondary providers (Polygon, Binance).
 - **Google Gemini + Groq**, with multi-key rotation and provider failover, powering the AI Analyst and generated email copy.
 - **[TailwindCSS v4](https://tailwindcss.com/)** + shadcn/Radix primitives for UI, on a themeable design-token system (light/dark).
-- **[Nodemailer](https://nodemailer.com/)** for transactional and digest email.
+- **[Resend](https://resend.com/)** for transactional, alert, and digest email.
 - A standalone **stream-worker** service (see [`services/stream-worker`](./services/stream-worker)) that holds the Finnhub/Binance WebSocket connections Vercel's serverless functions can't, and re-broadcasts ticks over SSE.
 
 ## <a name="features">🔋 Features</a>
@@ -71,7 +71,7 @@ A streaming chat analyst (Gemini, failing over to Groq) that can see the asking 
 The licensed TradingView Advanced Charts engine, self-hosted — full indicator and drawing-tool support, saved layouts, on any stock or crypto symbol — backed by a live SSE tick stream where available and a poll fallback everywhere else. A synced multi-chart grid and a side-by-side comparison view sit on top of the same datafeed.
 
 #### Paper trading
-A simulated brokerage with a margin account (Reg-T style), market/limit/stop orders, day/GTC time-in-force, realistic commission and slippage, and a background engine that fills resting orders and runs margin checks every minute — whether or not anyone has the tab open.
+A simulated brokerage with a margin account (Reg-T style), market/limit/stop orders, day/GTC time-in-force, realistic commission and slippage, and an always-on background engine that fills resting orders and runs margin checks every few seconds — whether or not anyone has the tab open.
 
 #### Watchlists & price alerts
 Multiple named watchlists, and price/volume alerts that are evaluated in the background and delivered by email, not dependent on a browser session staying open.

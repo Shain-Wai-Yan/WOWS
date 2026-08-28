@@ -1,8 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connectToDatabase } from '../../../database/mongoose.ts';
-// @ts-ignore: IDE TS Server may not respect allowImportingTsExtensions in nested projects
-import { startWorkerLoop } from './worker-loop.ts';
-// @ts-ignore: IDE TS Server may not respect allowImportingTsExtensions in nested projects
+import { getWorkerLoopHealth, startWorkerLoop } from './worker-loop.ts';
 import { startSessionWatcher } from './session-watcher.ts';
 import { runWelcomeEmail } from '../../../lib/background/welcome-email.ts';
 import { timingSafeEqual } from 'node:crypto';
@@ -22,8 +20,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
 
     if (req.method === 'GET' && url.pathname === '/health') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ status: 'ok', time: new Date().toISOString() }));
+        const worker = getWorkerLoopHealth();
+        res.writeHead(worker.healthy ? 200 : 503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: worker.healthy ? 'ok' : 'degraded', time: new Date().toISOString(), worker }));
         return;
     }
 
@@ -68,7 +67,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
                 runWelcomeEmail(email, name, country, investmentGoals, riskTolerance, preferredIndustry)
                     .catch(e => console.error('[signup-email] failed', e));
 
-            } catch (e) {
+    } catch {
                 if (!res.writableEnded) {
                     res.writeHead(400);
                     res.end('Invalid request');

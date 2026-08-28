@@ -8,6 +8,13 @@ import useResolvedTheme from "@/hooks/useResolvedTheme";
 import { chartPalette } from "@/lib/widget-theme";
 import { PieChart as PieIcon } from "lucide-react";
 
+type AllocationSlice = {
+  name: string;
+  value: number;
+  assetType: ValuedPosition["assetType"] | "cash";
+  qty: number;
+};
+
 export default function AllocationDonut({
   positions,
   cash,
@@ -20,7 +27,7 @@ export default function AllocationDonut({
   const CASH_COLOR = c.cash;
 
   const { data, total, holdingsCount } = useMemo(() => {
-    const slices = positions
+    const slices: AllocationSlice[] = positions
       .map((p) => ({
         name: p.symbol,
         value: Math.abs(p.marketValue),
@@ -32,7 +39,7 @@ export default function AllocationDonut({
 
     const activeHoldings = slices.length;
     if (cash > 0) {
-      slices.push({ name: "Cash", value: cash, assetType: "cash" as any, qty: 1 });
+      slices.push({ name: "Cash", value: cash, assetType: "cash", qty: 1 });
     }
     const sum = slices.reduce((s, d) => s + d.value, 0);
     return { data: slices, total: sum, holdingsCount: activeHoldings };

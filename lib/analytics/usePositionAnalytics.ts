@@ -69,7 +69,7 @@ export function usePositionAnalytics(positions: ValuedPosition[]) {
     return () => {
       isMounted = false;
     };
-  }, [portfolioSignature]);
+  }, [portfolioSignature, positions]);
 
   return { analytics, loading };
 }

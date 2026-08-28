@@ -50,6 +50,12 @@ AlertSchema.index({ userId: 1, status: 1 });
 // order because the sweep filters on status first and only then cares which
 // symbols it has to price.
 AlertSchema.index({ status: 1, symbol: 1 });
+// A retry or double-submit must not create two active notifications for the
+// same rule. Historical triggered/cancelled alerts remain allowed.
+AlertSchema.index(
+  { userId: 1, symbol: 1, condition: 1, threshold: 1 },
+  { unique: true, partialFilterExpression: { status: 'active' } },
+);
 
 export const PriceAlertModel: Model<PriceAlert> =
   (models?.PriceAlert as Model<PriceAlert>) || model<PriceAlert>('PriceAlert', AlertSchema);

@@ -34,11 +34,11 @@ It is a **simulation** — no real money, no real broker, no real order routing.
 | Server actions | `lib/actions/paperTrading.actions.ts` | Thin **session-gated** wrappers (`'use server'`). |
 | Client state | `components/PaperTradingProvider.tsx` | React context: snapshot, optimistic actions, toasts, fill alerts, global order ticket. |
 | UI | `app/(root)/trade/*`, `components/trade/*` | Dashboard, charts, ticket, tables. |
-| Background jobs | `lib/inngest/functions.ts`, `app/api/inngest/route.ts` | Cron that fills resting orders & runs margin checks. |
+| Background jobs | `services/paper-trading-worker/src/worker-loop.ts` | Always-on durable worker that fills resting orders, runs margin checks and samples equity. |
 | Shared types | `lib/paper-trading/types.ts` | Serializable DTOs shared client/server. |
 
 **Design note:** the order engine is pure-by-userId and shared by both the server actions
-(on-demand, while a user is active) and the Inngest cron (background), so order fills behave
+(on-demand, while a user is active) and the always-on worker (background), so order fills behave
 identically regardless of trigger.
 
 ---
@@ -160,22 +160,21 @@ answer.
 1. **Place** (`placeOrderForUser`): validate symbol/quantity → fetch live price → value account for buying power → `canAfford` check.
    - **Market** → `computeFillPrice` → `executeFill` (updates cash, upserts/deletes position, appends a `PaperTrade`) → margin-call check → order saved as `filled`.
    - **Limit/Stop** → saved `open`; immediately re-evaluated in case already marketable.
-2. **Rest & trigger** (`evaluateUserOpenOrders`): runs on portfolio load (active user) and every minute via the Inngest cron. For each open order: expire `day` orders from prior days; if `shouldFill`, re-value for buying power, fill or `reject`. The order's `thesis` is carried onto the resulting `PaperTrade`. **Does not run the margin call** — it used to, as its last line, behind an early return for "no open orders", which meant a leveraged buy-and-hold account was never checked at all.
+2. **Rest & trigger** (`evaluateUserOpenOrders`): runs on portfolio load (active user) and about every 3 seconds through the paper worker. For each open order: expire `day` orders from prior days; if `shouldFill`, re-value for buying power, fill or `reject`. The order's `thesis` is carried onto the resulting `PaperTrade`. **Does not run the margin call** — it used to, as its last line, behind an early return for "no open orders", which meant a leveraged buy-and-hold account was never checked at all.
 3. **Liquidation** (`runMarginCall`): auto-closes losers if maintenance is breached; records the liquidation as a filled order with `reason: 'Margin call liquidation'`. Every caller invokes it explicitly and unconditionally.
 4. **History**: every fill appends a `PaperTrade` (commission, realized P&L, and the thesis if one was written).
 
 ---
 
-## 7. Background Job (Inngest)
+## 7. Background Worker
 
-`processPaperOrders` — cron `* * * * *` (every minute), `concurrency: { limit: 1 }`.
-Registered in `app/api/inngest/route.ts`. (Requires the Inngest dev server locally;
-resting orders also fill on portfolio load without it.)
+`services/paper-trading-worker` — an always-on Node process with a 3-second loop and
+durable `PaperWork` claims. (Requires the worker process in deployed environments;
+resting orders also fill on portfolio load while a user is active.)
 
-One `step.run` loads the tick state and prices, then accounts are swept in **chunks of 25**,
-then intraday equity points past retention are pruned in a single global delete. Step count
-is `ceil(N/25)+2` rather than `N+1`, and because Inngest memoizes steps, a retry reuses the
-same prices and the same `now`.
+Each tick loads prices once for the claimed accounts, sweeps them in bounded batches, and
+prunes intraday equity points on a slower cadence. Work is claimed per user so a restart
+can recover stuck claims after the timeout.
 
 **Population** is every user with a position *or* a resting order — the set whose equity can
 move, whose orders can fill, or who can be margin-called. It was previously users with
@@ -183,15 +182,9 @@ resting orders only, which is what made margin calls unreachable for buy-and-hol
 Not every account either: `/trade` creates one for every visitor, and an account holding
 nothing cannot change between ticks.
 
-**Liquidation is gated behind `PAPER_MARGIN_LIQUIDATION=enabled`.** Unset, the sweep runs in
-dry-run: it decides what it would sell and logs `[margin-call:dry-run]`, writing nothing.
-Accounts have been invisibly protected by the bug above, possibly for weeks, so enforcing
-and liquidating in the same release would fire a burst of forced sales with no warning.
-Review one cycle of logs before flipping it.
-
-`concurrency: { limit: 1 }` because margin liquidation is read-then-write with no claim on
-the position document — unlike the alerts cron, which uses a conditional `findOneAndUpdate`.
-Overlapping runs could otherwise double-liquidate. A proper claim is the real fix.
+The worker performs live margin liquidation. Each liquidation pass acquires a short,
+expiring lease on the account, so another worker skips an account already being processed
+and a crashed worker becomes recoverable after the lease expires.
 
 ---
 

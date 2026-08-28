@@ -25,6 +25,9 @@ export interface PaperAccount extends Document {
   startingCash: number;
   resetCount: number;
   createdAt: Date;
+  /** Short lease preventing two workers from liquidating the same account. */
+  marginCallLeaseId?: string;
+  marginCallLeaseUntil?: Date;
   /**
    * Convenience/diagnostic flag — kept in sync with PaperWork.status by the
    * worker and enqueueAccountWork(). The authoritative source of whether an
@@ -42,6 +45,8 @@ const PaperAccountSchema = new Schema<PaperAccount>(
     startingCash: { type: Number, required: true },
     resetCount:   { type: Number, default: 0 },
     createdAt:    { type: Date, default: Date.now },
+    marginCallLeaseId: { type: String },
+    marginCallLeaseUntil: { type: Date, index: true },
     needsWork:    { type: Boolean, default: false, index: true },
   },
   { timestamps: false }

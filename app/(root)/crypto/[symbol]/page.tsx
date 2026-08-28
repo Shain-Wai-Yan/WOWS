@@ -14,16 +14,10 @@ import { buildMetadata, breadcrumbJsonLd, corporationJsonLd, jsonLdGraph } from 
 import {
   exchangeCodeFor,
   exchangeDisplayName,
-  formatForTVWidgets,
-  tickerFor,
 } from "@/lib/seo/symbol-format";
-import { isCuratedSymbol, SYMBOL_UNIVERSE } from "@/lib/seo/symbol-universe";
+import { isCuratedSymbol } from "@/lib/seo/symbol-universe";
 import {
-  exchangeSessions,
-  parseSession,
-  exchangeTimezones,
   getMarketStatus,
-  normalizeExchange,
 } from "@/lib/exchange-metadata";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
 import { getCryptoMarketCap } from "@/lib/actions/coingecko.actions";

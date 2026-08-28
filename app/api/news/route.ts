@@ -1,13 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub news JSON */
 import { NextRequest, NextResponse } from 'next/server';
+import { parseSymbol } from '@/lib/alerts/engine';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
+const NEWS_CATEGORIES = new Set(['general', 'forex', 'crypto', 'merger']);
 
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const category = searchParams.get('category') || 'general';
-    const symbol = searchParams.get('symbol');
+    const requestedCategory = searchParams.get('category') || 'general';
+    const category = requestedCategory.trim().toLowerCase();
+    const rawSymbol = searchParams.get('symbol');
+    const parsedSymbol = rawSymbol ? parseSymbol(rawSymbol) : null;
+
+    if (!NEWS_CATEGORIES.has(category) || (parsedSymbol && 'error' in parsedSymbol)) {
+      return NextResponse.json({ error: 'Invalid news query' }, { status: 400 });
+    }
+    const symbol = parsedSymbol && 'value' in parsedSymbol ? parsedSymbol.value : null;
     
     // Never fall back to a NEXT_PUBLIC variable here: anything with that
     // prefix is bundled into browser code and would expose the Finnhub key.

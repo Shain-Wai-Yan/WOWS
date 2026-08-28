@@ -4,6 +4,16 @@ import { calculateDailyReturns, joinReturns } from '../lib/analytics/returns';
 import { calculatePositionVaR95, calculateBeta } from '../lib/analytics/risk';
 import { normalizeBars } from '../lib/analytics/normalize';
 import { generatePortfolioAnalytics } from '../lib/analytics/portfolio';
+import type { OHLCV } from '../lib/analytics/types';
+
+const bar = (close: number, time = 0): OHLCV => ({
+  time,
+  open: close,
+  high: close,
+  low: close,
+  close,
+  volume: 0,
+});
 
 describe('Analytics Math & Edge Cases', () => {
 
@@ -39,9 +49,9 @@ describe('Analytics Math & Edge Cases', () => {
       // Ret1 = 110/100 - 1 = 0.10
       // Ret2 = 104.5/110 - 1 = -0.05
       const bars = [
-        { time: 1, close: 100 } as any,
-        { time: 2, close: 110 } as any,
-        { time: 3, close: 104.5 } as any,
+        bar(100, 1),
+        bar(110, 2),
+        bar(104.5, 3),
       ];
       const result = calculateDailyReturns(bars);
       expect(result.returns.length).toBe(2);
@@ -54,25 +64,25 @@ describe('Analytics Math & Edge Cases', () => {
   describe('Technicals', () => {
     it('SMA calculates known values', () => {
       // Known closes: 10, 20, 30, 40, 50. SMA5 should be 30.
-      const bars = [10, 20, 30, 40, 50].map((c, i) => ({ time: i, close: c } as any));
+      const bars = [10, 20, 30, 40, 50].map((c, i) => bar(c, i));
       expect(calculateSMA(bars, 5)).toBe(30);
     });
 
     it('SMA handles insufficient data', () => {
-      const bars = [{ close: 1 } as any];
+      const bars = [bar(1)];
       expect(calculateSMA(bars, 2)).toBeNull();
     });
 
     it('RSI handles flat series', () => {
-      const bars = new Array(15).fill(0).map(() => ({ close: 100 } as any));
+      const bars = new Array(15).fill(0).map((_, i) => bar(100, i));
       expect(calculateRSI(bars, 14)).toBe(50);
     });
 
     it('MACD handles warm-up correctly', () => {
-      const bars = new Array(34).fill(0).map(() => ({ close: 100 } as any));
+      const bars = new Array(34).fill(0).map((_, i) => bar(100, i));
       expect(calculateMACD(bars)).toBeNull(); // Requires at least 35 bars
       
-      const bars35 = new Array(35).fill(0).map(() => ({ close: 100 } as any));
+      const bars35 = new Array(35).fill(0).map((_, i) => bar(100, i));
       const macd = calculateMACD(bars35);
       expect(macd).not.toBeNull();
       expect(macd?.histogram).toBe(0); // Flat series = 0

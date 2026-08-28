@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { ExternalLink, Clock, TrendingUp } from "lucide-react";
-import Image from "next/image";
 
 interface NewsArticle {
   id: string | number;
@@ -97,6 +96,10 @@ export default function StockNews({ articles, symbol }: StockNewsProps) {
                       {/* Article Image */}
                       {hasImage && (
                         <div className="relative h-20 w-28 shrink-0 rounded-lg overflow-hidden bg-zinc-700/30">
+                          {/* News images come from arbitrary publisher CDNs;
+                              keep this as a native image instead of opening
+                              an unbounded next/image remote allowlist. */}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={article.image || "/placeholder.svg"}
                             alt={article.headline}

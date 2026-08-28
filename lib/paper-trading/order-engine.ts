@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- maps loosely-typed Mongoose lean() docs */
 /**
  * Database-operating order engine. Pure-by-userId (no auth here — callers supply
- * the userId). Shared by the auth'd server actions and the Inngest cron so fills
+ * the userId). Shared by the auth'd server actions and the always-on paper worker so fills
  * behave identically whether triggered on page load or in the background.
  */
 import { connectToDatabase } from '../../database/mongoose.ts';
@@ -15,6 +15,7 @@ import {
 } from '../../database/models/paperTrading.model.ts';
 import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
+import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
 import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
 import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '../../lib/paper-trading/types.ts';
@@ -27,6 +28,8 @@ const INTRADAY_RETENTION_MS = 7 * 24 * 3600 * 1000;
  * something is writing far more often than it should.
  */
 const MAX_INTRADAY_POINTS = 5000;
+/** A crashed worker cannot hold this lease forever. */
+const MARGIN_CALL_LEASE_MS = 2 * 60 * 1000;
 
 /** How many points the chart receives, whatever the stored history looks like. */
 const CHART_POINTS = 600;
@@ -133,14 +136,25 @@ type EngineResult = { ok: true } | { ok: false; error: string };
 async function getOrCreateAccount(userId: string): Promise<PaperAccount> {
   let account = await PaperAccountModel.findOne({ userId });
   if (!account) {
-    account = await PaperAccountModel.create({
-      userId,
-      cash: engine.STARTING_CASH,
-      startingCash: engine.STARTING_CASH,
-      resetCount: 0,
-      createdAt: new Date(),
-    });
-    await recordEquityPoint(userId, engine.STARTING_CASH, engine.STARTING_CASH);
+    try {
+      account = await PaperAccountModel.create({
+        userId,
+        cash: engine.STARTING_CASH,
+        startingCash: engine.STARTING_CASH,
+        resetCount: 0,
+        createdAt: new Date(),
+      });
+      await recordEquityPoint(userId, engine.STARTING_CASH, engine.STARTING_CASH);
+    } catch (error: unknown) {
+      // Two first-touch requests can race. The unique userId index is the
+      // arbiter; recover the winner instead of surfacing a transient duplicate
+      // key error to the user.
+      if (!(error && typeof error === 'object' && 'code' in error && error.code === 11000)) {
+        throw error;
+      }
+      account = await PaperAccountModel.findOne({ userId });
+      if (!account) throw error;
+    }
   }
   return account;
 }
@@ -375,46 +389,80 @@ export async function runMarginCall(
   account: PaperAccount,
   options: MarginCallOptions = {},
 ): Promise<{ liquidated: number }> {
+  const leaseId = `${userId}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const leaseUntil = new Date(Date.now() + MARGIN_CALL_LEASE_MS);
+  const leasedAccount = await PaperAccountModel.findOneAndUpdate(
+    {
+      _id: account._id,
+      $or: [
+        { marginCallLeaseUntil: { $exists: false } },
+        { marginCallLeaseUntil: null },
+        { marginCallLeaseUntil: { $lte: new Date() } },
+      ],
+    },
+    { $set: { marginCallLeaseId: leaseId, marginCallLeaseUntil: leaseUntil } },
+    { returnDocument: 'after' },
+  );
+  if (!leasedAccount) return { liquidated: 0 };
+
+  // Use the freshly read cash value if another operation committed immediately
+  // before the lease was acquired. The same document is updated by executeFill
+  // below, so its in-memory cash remains current for the rest of this call.
+  account.cash = leasedAccount.cash;
   let liquidated = 0;
 
-  for (let guard = 0; guard < 50; guard++) {
-    const val = await currentValuation(userId, account, options.prices);
-    if (!val.marginCall || val.positions.length === 0) break;
+  try {
+    for (let guard = 0; guard < 50; guard++) {
+      const val = await currentValuation(userId, account, options.prices);
+      if (val.missingPrices.length > 0) {
+        // Never force-liquidate from a valuation that is using cost basis as a
+        // quote fallback. Wait for a real quote instead of making a false
+        // margin decision.
+        console.warn(`[margin-call] skipped ${userId}; missing prices for ${val.missingPrices.join(', ')}`);
+        break;
+      }
+      if (!val.marginCall || val.positions.length === 0) break;
 
-    if (options.dryRun) {
-      console.warn(
-        `[margin-call:dry-run] ${userId} equity ${val.equity} < maintenance ${val.maintenanceRequirement} ` +
-          `on ${val.positions.length} position(s) — would liquidate`,
+      if (options.dryRun) {
+        console.warn(
+          `[margin-call:dry-run] ${userId} equity ${val.equity} < maintenance ${val.maintenanceRequirement} ` +
+            `on ${val.positions.length} position(s) — would liquidate`,
+        );
+        return { liquidated: 0 };
+      }
+
+      liquidated += 1;
+
+      // Liquidate the largest unrealized loser first.
+      const worst = [...val.positions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
+      if (!worst) break;
+      const side: engine.OrderSide = worst.quantity > 0 ? 'sell' : 'buy';
+      const qty = Math.abs(worst.quantity);
+      const fillPrice = engine.computeFillPrice(side, 'market', worst.price);
+      await executeFill(userId, account, side, worst.symbol, worst.assetType, qty, fillPrice,
+        undefined, {
+          type: 'create',
+          order: {
+            userId, symbol: worst.symbol, assetType: worst.assetType, side,
+            type: 'market', quantity: qty, timeInForce: 'gtc', status: 'filled',
+            filledPrice: fillPrice, filledQty: qty,
+            reason: 'Margin call liquidation', createdAt: new Date(), filledAt: new Date(),
+          },
+        },
       );
-      return { liquidated: 0 };
     }
 
-    liquidated += 1;
+    // A forced sale is the most consequential thing that can happen to an
+    // account. It belongs on the curve even if the last sample was seconds ago.
+    if (liquidated > 0) await recordEquitySnapshot(userId, { force: true, prices: options.prices });
 
-    // Liquidate the largest unrealized loser first.
-    const worst = [...val.positions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
-    if (!worst) break;
-    const side: engine.OrderSide = worst.quantity > 0 ? 'sell' : 'buy';
-    const qty = Math.abs(worst.quantity);
-    const fillPrice = engine.computeFillPrice(side, 'market', worst.price);
-    await executeFill(userId, account, side, worst.symbol, worst.assetType, qty, fillPrice,
-      undefined, {
-        type: 'create',
-        order: {
-          userId, symbol: worst.symbol, assetType: worst.assetType, side,
-          type: 'market', quantity: qty, timeInForce: 'gtc', status: 'filled',
-          filledPrice: fillPrice, filledQty: qty,
-          reason: 'Margin call liquidation', createdAt: new Date(), filledAt: new Date(),
-        },
-      },
+    return { liquidated };
+  } finally {
+    await PaperAccountModel.updateOne(
+      { _id: account._id, marginCallLeaseId: leaseId },
+      { $unset: { marginCallLeaseId: '', marginCallLeaseUntil: '' } },
     );
   }
-
-  // A forced sale is the most consequential thing that can happen to an
-  // account. It belongs on the curve even if the last sample was seconds ago.
-  if (liquidated > 0) await recordEquitySnapshot(userId, { force: true, prices: options.prices });
-
-  return { liquidated };
 }
 
 // ── Evaluate resting limit/stop orders ───────────────────────────────────────
@@ -485,33 +533,52 @@ export async function evaluateUserOpenOrders(
 
 // ── Public operations (called by server actions / inngest) ───────────────────
 export async function placeOrderForUser(userId: string, input: PlaceOrderInput): Promise<EngineResult> {
-  await connectToDatabase();
-  const account = await getOrCreateAccount(userId);
+  if (!input || typeof input !== 'object') return { ok: false, error: 'Order details required' };
+  const raw = input as Partial<PlaceOrderInput>;
+  const parsedSymbol = parseSymbol(raw.symbol);
+  if ('error' in parsedSymbol) return { ok: false, error: parsedSymbol.error };
+  if (raw.assetType !== 'stock' && raw.assetType !== 'crypto') return { ok: false, error: 'Asset type required' };
+  if (raw.side !== 'buy' && raw.side !== 'sell') return { ok: false, error: 'Order side required' };
+  if (raw.type !== 'market' && raw.type !== 'limit' && raw.type !== 'stop') return { ok: false, error: 'Order type required' };
+  if (raw.timeInForce !== undefined && raw.timeInForce !== 'day' && raw.timeInForce !== 'gtc') {
+    return { ok: false, error: 'Invalid time in force' };
+  }
 
-  const symbol = input.symbol?.toUpperCase().trim();
-  const quantity = Number(input.quantity);
-  if (!symbol) return { ok: false, error: 'Symbol required' };
-  if (!(quantity > 0)) return { ok: false, error: 'Quantity must be positive' };
+  const symbol = parsedSymbol.value;
+  const assetType = raw.assetType;
+  const side = raw.side;
+  const orderType = raw.type;
+  const quantity = Number(raw.quantity);
+  if (!Number.isFinite(quantity) || !(quantity > 0) || quantity > 1_000_000_000) {
+    return { ok: false, error: 'Quantity must be a positive finite number.' };
+  }
 
-  const tif = input.timeInForce ?? 'gtc';
+  const tif = raw.timeInForce ?? 'gtc';
   // Normalized here, not at the action boundary: the engine is also reachable
   // from the cron and from tests, and the length cap has to hold on every path.
-  const thesis = engine.normalizeNote(input.thesis);
-  const live = await getExecutionPrice(symbol, input.assetType);
-  if (live == null) return { ok: false, error: `No live price for ${symbol}` };
+  const thesis = engine.normalizeNote(raw.thesis);
+  await connectToDatabase();
+  const account = await getOrCreateAccount(userId);
+  const live = await getExecutionPrice(symbol, assetType);
+  if (live == null || !Number.isFinite(live) || live <= 0) {
+    return { ok: false, error: `No live price for ${symbol}` };
+  }
 
   const val = await currentValuation(userId, account);
+  if (val.missingPrices.length > 0) {
+    return { ok: false, error: 'A current price is unavailable for one of your positions. Try again shortly.' };
+  }
   const existing = val.positions.find((p) => p.symbol === symbol)?.quantity ?? 0;
 
-  if (input.type === 'market') {
-    const afford = engine.canAfford(input.side, quantity, live, val.buyingPower, existing);
+  if (orderType === 'market') {
+    const fillPrice = engine.computeFillPrice(side, 'market', live);
+    const afford = engine.canAfford(side, quantity, fillPrice, val.buyingPower, existing);
     if (!afford.ok) return { ok: false, error: afford.reason! };
-    const fillPrice = engine.computeFillPrice(input.side, 'market', live);
-    await executeFill(userId, account, input.side, symbol, input.assetType, quantity, fillPrice,
+    await executeFill(userId, account, side, symbol, assetType, quantity, fillPrice,
       thesis, {
         type: 'create',
         order: {
-          userId, symbol, assetType: input.assetType, side: input.side, type: 'market',
+          userId, symbol, assetType, side, type: 'market',
           quantity, timeInForce: tif, status: 'filled', filledPrice: fillPrice,
           filledQty: quantity, thesis, createdAt: new Date(), filledAt: new Date(),
         },
@@ -524,16 +591,26 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
   }
 
   // limit / stop
-  if (input.type === 'limit' && !(Number(input.limitPrice) > 0)) return { ok: false, error: 'Limit price required' };
-  if (input.type === 'stop' && !(Number(input.stopPrice) > 0)) return { ok: false, error: 'Stop price required' };
+  const limitPrice = raw.limitPrice == null ? undefined : Number(raw.limitPrice);
+  const stopPrice = raw.stopPrice == null ? undefined : Number(raw.stopPrice);
+  if (orderType === 'limit') {
+    if (limitPrice == null || !Number.isFinite(limitPrice) || !(limitPrice > 0) || limitPrice > 1e12) {
+      return { ok: false, error: 'Limit price required' };
+    }
+  }
+  if (orderType === 'stop') {
+    if (stopPrice == null || !Number.isFinite(stopPrice) || !(stopPrice > 0) || stopPrice > 1e12) {
+      return { ok: false, error: 'Stop price required' };
+    }
+  }
 
-  const refPrice = input.limitPrice ?? input.stopPrice ?? live;
-  const afford = engine.canAfford(input.side, quantity, refPrice, val.buyingPower, existing);
+  const refPrice = limitPrice ?? stopPrice ?? live;
+  const afford = engine.canAfford(side, quantity, refPrice, val.buyingPower, existing);
   if (!afford.ok) return { ok: false, error: afford.reason! };
 
   await PaperOrderModel.create({
-    userId, symbol, assetType: input.assetType, side: input.side, type: input.type, quantity,
-    limitPrice: input.limitPrice, stopPrice: input.stopPrice, timeInForce: tif, status: 'open',
+    userId, symbol, assetType, side, type: orderType, quantity,
+    limitPrice, stopPrice, timeInForce: tif, status: 'open',
     thesis, createdAt: new Date(),
   });
 
@@ -640,17 +717,27 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
 
   const now = Date.now();
   const since24h = new Date(now - 24 * 3600 * 1000);
-  const [openOrders, recentTrades, allTrades, points, recentlyFilled, previousClose] = await Promise.all([
+  const [openOrders, recentTrades, allTrades, dailyPoints, intradayPoints, recentlyFilled, previousClose] = await Promise.all([
     PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: -1 }).lean(),
     PaperTradeModel.find({ userId }).sort({ executedAt: -1 }).limit(50).lean(),
     PaperTradeModel.find({ userId }).select('realizedPnl commission').lean(),
-    PaperEquityPointModel.find({ userId }).sort({ timestamp: 1 }).limit(MAX_INTRADAY_POINTS).select('equity timestamp').lean(),
+    // Daily history is kept indefinitely. Intraday history is intentionally
+    // bounded by the retention/pruning job and queried separately so a large
+    // daily history cannot evict recent chart data.
+    PaperEquityPointModel.find({ userId, kind: 'daily' }).sort({ timestamp: 1 }).select('equity timestamp').lean(),
+    PaperEquityPointModel.find({
+      userId,
+      kind: 'intraday',
+      timestamp: { $gte: new Date(now - INTRADAY_RETENTION_MS) },
+    }).sort({ timestamp: 1 }).limit(MAX_INTRADAY_POINTS).select('equity timestamp').lean(),
     PaperOrderModel.find({ userId, status: 'filled', type: { $in: ['limit', 'stop'] }, filledAt: { $gte: since24h } })
       .sort({ filledAt: -1 }).lean(),
     previousDailyClose(userId, now),
   ]);
 
-  const series: EquityPoint[] = (points as any[]).map((p) => ({ t: new Date(p.timestamp).getTime(), equity: p.equity }));
+  const series: EquityPoint[] = [...dailyPoints, ...intradayPoints]
+    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+    .map((p: any) => ({ t: new Date(p.timestamp).getTime(), equity: p.equity }));
 
   const stats = engine.computeStats(
     (allTrades as any[]).map((t) => ({ realizedPnl: t.realizedPnl || 0, commission: t.commission || 0 })),
@@ -828,7 +915,7 @@ export async function recordEquitySnapshot(
  * whose equity can move, whose orders can fill, or who can be margin-called.
  * Not every account: `/trade` creates one for every visitor, and an account
  * holding nothing has equity equal to its cash and cannot change between ticks,
- * so sampling it every minute is pure waste.
+ * so sampling it on every worker tick is pure waste.
  *
  * This replaces `userIdsWithOpenOrders`, which enumerated resting orders only.
  * That was the root of the margin bug: a leveraged buy-and-hold account has no

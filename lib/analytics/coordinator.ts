@@ -1,4 +1,4 @@
-import { OHLCV, PositionAnalytics, PortfolioAnalytics, AnalyticsMeta } from './types';
+import { OHLCV, PositionAnalytics, PortfolioAnalytics } from './types';
 import { FundamentalsProvider } from './fundamentals';
 import { generateTechnicals } from './technicals';
 import { calculateVolatility, calculatePositionVaR95, calculateBeta } from './risk';

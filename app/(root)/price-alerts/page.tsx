@@ -7,13 +7,13 @@ import { breadcrumbJsonLd, buildMetadata, jsonLdGraph } from "@/lib/seo";
 export const metadata: Metadata = buildMetadata({
   title: "Free Stock & Crypto Price Alerts",
   description:
-    "Set a price above or below the market and get an email the moment it trades through — checked every minute in the background, tab open or not.",
+    "Set a price above or below the market and get an email the moment it trades through — checked about every 15 seconds in the background, tab open or not.",
   path: "/price-alerts",
 });
 
 const CAPABILITIES = [
   "Set an above or below trigger on any stock or crypto symbol",
-  "Checked every minute in the background — no tab needs to stay open",
+  "Checked about every 15 seconds in the background — no tab needs to stay open",
   "Email delivery the moment the level trades through",
   "Reactivate a triggered alert instantly instead of recreating it",
   "No limit on watchlist size feeding into how many symbols you can alert on",
@@ -38,7 +38,7 @@ export default function PriceAlertsPage() {
         icon={Bell}
         eyebrow="Price Alerts"
         title="Levels that watch themselves"
-        subtitle="Set a price above or below the market and the email arrives when it trades through. Checked every minute in the background — tab open or not, laptop shut or not."
+        subtitle="Set a price above or below the market and the email arrives when it trades through. Checked about every 15 seconds in the background — tab open or not, laptop shut or not."
         secondaryHref="/alerts"
         secondaryLabel="Set an alert"
       />

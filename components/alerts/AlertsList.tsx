@@ -29,7 +29,7 @@ const EmptyState = () => (
     <h2 className="mb-1.5 text-lg font-semibold text-gray-100">No alerts yet</h2>
     <p className="max-w-sm text-sm leading-relaxed text-gray-400">
       Open any stock page and use “Set alert” to be emailed when it crosses a price you
-      care about. Alerts are checked every minute, whether or not you have the tab open.
+      care about. Alerts are checked about every 15 seconds, whether or not you have the tab open.
     </p>
     <Button
       asChild

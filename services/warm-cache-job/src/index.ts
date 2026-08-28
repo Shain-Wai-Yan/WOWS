@@ -5,6 +5,10 @@ import { SYMBOL_UNIVERSE } from '../../../lib/seo/symbol-universe.ts';
 const WARM_CHUNK_SIZE = 25;
 
 async function main() {
+    if (process.env.ENABLE_STANDALONE_JOBS !== 'true') {
+        console.log('[warm-cache-job] skipped: Inngest is the canonical scheduler; set ENABLE_STANDALONE_JOBS=true only for a standalone deployment');
+        return;
+    }
     console.log('[warm-cache-job] starting...');
     if (!warmStoreEnabled()) {
         console.log('[warm-cache-job] skipped: warm store not configured');

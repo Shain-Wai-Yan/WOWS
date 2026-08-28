@@ -14,7 +14,17 @@ import {
   PaperTradeModel,
   PaperEquityPointModel,
 } from '../../database/models/paperTrading.model.ts';
+import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import { setDailyDigestOptOut, userIdFilter } from '../../lib/user-store.ts';
+import { z } from 'zod';
+
+const ProfileSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  country: z.string().max(100),
+  investmentGoals: z.string().max(500),
+  riskTolerance: z.string().max(200),
+  preferredIndustry: z.string().max(200),
+});
 
 /**
  * Account-level reads and writes for the settings page.
@@ -66,13 +76,7 @@ export async function getProfile(): Promise<UserProfile | null> {
   }
 }
 
-export async function updateProfile(input: {
-  name: string;
-  country: string;
-  investmentGoals: string;
-  riskTolerance: string;
-  preferredIndustry: string;
-}): Promise<ActionResult> {
+export async function updateProfile(input: unknown): Promise<ActionResult> {
   try {
     const auth = await getAuth();
     const requestHeaders = await headers();
@@ -80,17 +84,17 @@ export async function updateProfile(input: {
 
     if (!session?.user) return { success: false, error: 'Not authenticated' };
 
-    const name = input.name?.trim();
-    if (!name) return { success: false, error: 'Name cannot be empty' };
+    const parsed = ProfileSchema.safeParse(input);
+    if (!parsed.success) return { success: false, error: 'Please check your profile details.' };
 
     await auth.api.updateUser({
       headers: requestHeaders,
       body: {
-        name,
-        country: input.country,
-        investmentGoals: input.investmentGoals,
-        riskTolerance: input.riskTolerance,
-        preferredIndustry: input.preferredIndustry,
+        name: parsed.data.name,
+        country: parsed.data.country,
+        investmentGoals: parsed.data.investmentGoals,
+        riskTolerance: parsed.data.riskTolerance,
+        preferredIndustry: parsed.data.preferredIndustry,
       },
     });
 
@@ -165,8 +169,8 @@ export async function changePassword(input: {
  * The cascade is the point. Better Auth only knows about its own user, session
  * and account documents — every collection this app added is keyed by `userId`
  * and would otherwise be orphaned. Orphaned paper-trading rows are not merely
- * untidy: `processPaperOrders` runs every minute over users with open orders
- * and would keep processing a deleted account forever.
+ * untidy: the always-on paper worker processes users with open orders or
+ * positions and would keep processing a deleted account forever.
  */
 export async function deleteAccount(): Promise<ActionResult> {
   try {
@@ -192,6 +196,7 @@ export async function deleteAccount(): Promise<ActionResult> {
       PaperOrderModel.deleteMany({ userId }),
       PaperTradeModel.deleteMany({ userId }),
       PaperEquityPointModel.deleteMany({ userId }),
+      PaperWorkModel.deleteMany({ userId }),
       // Saved AI conversations. Transcripts of what someone asked about their
       // own finances are the most personal thing this app stores, so leaving
       // them behind after a delete-my-account would be the worst omission on

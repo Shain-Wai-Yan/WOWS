@@ -1,5 +1,3 @@
-'use server';
-
 import {connectToDatabase} from "../../database/mongoose.ts";
 import {userIdFilter} from "../../lib/user-store.ts";
 

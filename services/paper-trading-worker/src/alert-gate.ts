@@ -20,7 +20,7 @@
  */
 import { connectToDatabase } from '../../../database/mongoose.ts';
 import { evaluateActiveAlerts, leaseAlertForNotification, markAlertNotified, findUnnotifiedTriggeredAlerts } from '../../../lib/alerts/alert-engine.ts';
-import { getUserContactsByIds } from '../../../lib/actions/user.actions.ts';
+import { getUserContactsByIds } from '../../../lib/internal/user-data.ts';
 import { sendPriceAlertEmail } from '../../../lib/email/index.ts';
 import { getAlertSymbols } from '../../../lib/redis/alert-symbols.ts';
 import { PriceAlertModel } from '../../../database/models/alert.model.ts';
@@ -98,4 +98,3 @@ async function evaluateAndFindAlerts() {
         retrying: await findUnnotifiedTriggeredAlerts()
     };
 }
-

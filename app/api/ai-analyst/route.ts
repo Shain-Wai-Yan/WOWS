@@ -12,6 +12,7 @@ import { getCachedAiResponse, setCachedAiResponse } from '@/lib/redis/ai-cache';
 import { z } from 'zod';
 
 export const maxDuration = 60;
+const MAX_REQUEST_BYTES = 256 * 1024;
 
 const analystRequestSchema = z.object({
   messages: z.array(z.object({
@@ -133,7 +134,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const contentLength = Number(req.headers.get('content-length') ?? 0);
+    if (contentLength > MAX_REQUEST_BYTES) {
+      return NextResponse.json({ error: 'Request too large' }, { status: 413 });
+    }
     const payload = await req.json();
+    if (JSON.stringify(payload).length > MAX_REQUEST_BYTES) {
+      return NextResponse.json({ error: 'Request too large' }, { status: 413 });
+    }
     const parsed = analystRequestSchema.safeParse(payload);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid analyst request' }, { status: 400 });

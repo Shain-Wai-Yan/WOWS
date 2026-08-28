@@ -1,8 +1,8 @@
 import { inngest } from "../../lib/inngest/client.ts";
 import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "../../lib/inngest/prompts.ts";
 import { sendNewsSummaryEmail, sendWelcomeEmail } from "../email/index.ts";
-import { getAllUsersForNewsEmail } from "../../lib/actions/user.actions.ts";
-import { getWatchlistSymbolsByEmail } from "../../lib/actions/watchlist.actions.ts";
+import { getAllUsersForNewsEmail } from "../../lib/internal/user-data.ts";
+import { getWatchlistSymbolsByEmail } from "../../lib/internal/watchlist-data.ts";
 import { getNews } from "../../lib/actions/finnhub.actions.ts";
 import { getFormattedTodayDate } from "../../lib/utils.ts";
 import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";

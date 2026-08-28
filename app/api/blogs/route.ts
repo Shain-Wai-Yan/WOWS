@@ -10,8 +10,12 @@ import { listPosts } from '@/lib/blog';
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const page = Number(searchParams.get('page')) || 1;
-  const pageSize = Number(searchParams.get('pageSize')) || 100;
+  const requestedPage = Number(searchParams.get('page'));
+  const requestedPageSize = Number(searchParams.get('pageSize'));
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const pageSize = Number.isInteger(requestedPageSize) && requestedPageSize > 0
+    ? Math.min(requestedPageSize, 100)
+    : 100;
 
   const result = await listPosts(page, pageSize);
 

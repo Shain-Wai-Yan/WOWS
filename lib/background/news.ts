@@ -1,5 +1,5 @@
-import { getAllUsersForNewsEmail } from '../actions/user.actions.ts';
-import { getWatchlistSymbolsByEmail } from '../actions/watchlist.actions.ts';
+import { getAllUsersForNewsEmail } from '../internal/user-data.ts';
+import { getWatchlistSymbolsByEmail } from '../internal/watchlist-data.ts';
 import { getNews } from '../actions/finnhub.actions.ts';
 import { sendNewsSummaryEmail } from '../email/index.ts';
 import { NEWS_SUMMARY_EMAIL_PROMPT } from './prompts.ts';

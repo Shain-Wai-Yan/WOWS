@@ -173,6 +173,16 @@ const MD_COMPONENTS: Components = {
   blockquote: ({ children }) => <blockquote className="border-l-4 border-yellow-500/50 pl-4 py-2 my-3 italic text-gray-300 bg-gray-900/30 rounded">{children}</blockquote>,
 };
 
+const USER_MD_COMPONENTS: Components = {
+  ...MD_COMPONENTS,
+  p:      ({ children }) => <p className="mb-0 text-gray-900 leading-7">{children}</p>,
+  strong: ({ children }) => <strong className="font-bold text-gray-900">{children}</strong>,
+  em:     ({ children }) => <em className="italic text-gray-900">{children}</em>,
+  li:     ({ children }) => <li className="text-gray-900">{children}</li>,
+  ul:     ({ children }) => <ul className="my-1 ml-5 list-disc space-y-1 text-gray-900">{children}</ul>,
+  ol:     ({ children }) => <ol className="my-1 ml-5 list-decimal space-y-1 text-gray-900">{children}</ol>,
+};
+
 // ─────────────────────────────────────────
 // Main AIAnalyst Component
 // ─────────────────────────────────────────
@@ -843,16 +853,18 @@ const AIAnalyst = () => {
                         <Bot className="h-4 w-4 text-accent-ink" />
                       </div>
                     )}
-                    <div className={`group relative max-w-[92%] px-4 py-3.5 sm:max-w-2xl ${
+                    <div className={`group relative max-w-[92%] sm:max-w-2xl ${
                       message.role === 'user'
-                        ? 'rounded-2xl rounded-br-md bg-yellow-500 font-medium text-gray-900 shadow-elev-1'
-                        : 'rounded-2xl rounded-bl-md border border-line/70 bg-gray-800/90 text-gray-100 shadow-elev-1'
+                        ? 'rounded-2xl rounded-br-md bg-yellow-500 px-4 py-3 font-medium text-gray-900 shadow-elev-1'
+                        : 'rounded-2xl rounded-bl-md border border-line/70 bg-gray-800/90 px-4 py-3.5 text-gray-100 shadow-elev-1'
                     }`}>
 
-                      <div className={`mb-2 flex items-center justify-between gap-4 text-[10px] font-semibold uppercase tracking-[0.14em] ${message.role === 'user' ? 'text-gray-900/60' : 'text-gray-500'}`}>
-                        <span>{message.role === 'user' ? 'You' : 'Market analyst'}</span>
-                        {message.role === 'assistant' && mainContent && <CopyButton text={mainContent} />}
-                      </div>
+                      {message.role === 'assistant' && (
+                        <div className="mb-2 flex items-center justify-between gap-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-500">
+                          <span>Market analyst</span>
+                          {mainContent && <CopyButton text={mainContent} />}
+                        </div>
+                      )}
 
                       {/* Thought block */}
                       {message.role === 'assistant' && thoughtContent && (
@@ -860,8 +872,8 @@ const AIAnalyst = () => {
                       )}
 
                       {/* Main content */}
-                      <div className="prose prose-invert max-w-none text-sm break-words leading-relaxed">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>
+                      <div className={`prose prose-invert max-w-none break-words text-sm leading-relaxed ${message.role === 'user' ? 'text-right' : ''}`}>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={message.role === 'user' ? USER_MD_COMPONENTS : MD_COMPONENTS}>
                           {mainContent || (message.isStreaming ? 'Generating response…' : '')}
                         </ReactMarkdown>
                       </div>

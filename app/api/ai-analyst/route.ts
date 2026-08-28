@@ -181,7 +181,14 @@ export async function POST(req: NextRequest) {
       if (news.length > 0) {
         contextString += '\n\n### Recent Market News:\n';
         news.slice(0, 5).forEach(article => {
-          contextString += `- **${article.headline}** (${article.source})\n`;
+          const published = article.datetime
+            ? new Date(article.datetime * 1000).toISOString().slice(0, 10)
+            : 'Date unavailable';
+          contextString +=
+            `\n#### ${article.headline}\n` +
+            `Summary: ${article.summary || 'No summary available'}\n` +
+            `Source: ${article.source || 'Unknown source'} · Published: ${published}\n` +
+            `Link: ${article.url || 'Unavailable'}\n`;
         });
       }
     }
@@ -194,7 +201,8 @@ export async function POST(req: NextRequest) {
 // about the reasoning, which is the part that transfers.
 const baseSystemPrompt =
   "You are a professional financial analyst for WOWS (Wolves of Wall Street). Provide concise, actionable insights. " +
-  "Any portfolio shown to you is a simulated paper-trading account, not real money — discuss it as practice, and never present your analysis as personalised financial advice.";
+  "Any portfolio shown to you is a simulated paper-trading account, not real money — discuss it as practice, and never present your analysis as personalised financial advice. " +
+  "Use the supplied news summaries as factual context, mention the source when discussing a story, and do not invent details that are not present in the supplied context.";
 
 const systemContent = contextString 
   ? `${baseSystemPrompt} Here is the current market context:\n${contextString}`

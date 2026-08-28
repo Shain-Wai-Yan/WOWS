@@ -1,5 +1,3 @@
-'use server';
-
 import type { SymbolQuote } from '../../lib/paper-trading/pricing.ts';
 import { getAlpacaSnapshotsPure } from '../../lib/providers/alpaca.ts';
 
@@ -14,4 +12,3 @@ export async function getAlpacaSnapshots(
 ): Promise<Record<string, SymbolQuote>> {
   return getAlpacaSnapshotsPure(symbols);
 }
-

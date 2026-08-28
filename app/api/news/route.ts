@@ -9,7 +9,9 @@ export async function GET(request: NextRequest) {
     const category = searchParams.get('category') || 'general';
     const symbol = searchParams.get('symbol');
     
-    const token = process.env.FINNHUB_API_KEY || process.env.NEXT_PUBLIC_FINNHUB_API_KEY;
+    // Never fall back to a NEXT_PUBLIC variable here: anything with that
+    // prefix is bundled into browser code and would expose the Finnhub key.
+    const token = process.env.FINNHUB_API_KEY;
     
     if (!token) {
       return NextResponse.json(

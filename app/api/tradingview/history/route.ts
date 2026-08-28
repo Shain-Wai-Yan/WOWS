@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from external market-data APIs */
 import { NextResponse } from 'next/server';
-import { chunkSpans, isOneMinute, MAX_PARALLEL_CHUNKS } from '@/lib/history-chunks';
+import { chunkSpans, isOneMinute, MAX_PARALLEL_CHUNKS, parseHistoryWindow } from '@/lib/history-chunks';
 import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
 import { WARM_RESOLUTION } from '@/lib/warm-cache/refresh';
 import { readSeries } from '@/lib/warm-cache/store';
@@ -405,13 +405,17 @@ async function fetchFromPolygon(
 export async function GET(request: Request): Promise<NextResponse<HistoryResponse>> {
   const { searchParams } = new URL(request.url);
   const symbol = searchParams.get('symbol')?.toUpperCase() || '';
-  const resolution = searchParams.get('resolution') || 'D';
-  const from = parseInt(searchParams.get('from') || '0', 10);
-  const to = parseInt(searchParams.get('to') || String(Math.floor(Date.now() / 1000)), 10);
+  const window = parseHistoryWindow({
+    resolution: searchParams.get('resolution'),
+    from: searchParams.get('from'),
+    to: searchParams.get('to'),
+  });
 
-  if (!symbol || from >= to) {
+  if (!symbol || 'error' in window) {
     return NextResponse.json({ s: 'error', errmsg: 'Invalid parameters' }, { status: 400 });
   }
+
+  const { resolution, from, to } = window.value;
 
   // Check cache
   const cacheKey = getCacheKey(symbol, resolution, from, to);

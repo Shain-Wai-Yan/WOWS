@@ -5,7 +5,14 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chunkSpans, isOneMinute, YAHOO_1M_MAX_SPAN, MAX_PARALLEL_CHUNKS } from '../lib/history-chunks.ts';
+import {
+  chunkSpans,
+  isOneMinute,
+  YAHOO_1M_MAX_SPAN,
+  MAX_PARALLEL_CHUNKS,
+  MAX_HISTORY_CHUNKS,
+  parseHistoryWindow,
+} from '../lib/history-chunks.ts';
 
 const DAY = 86_400;
 
@@ -83,5 +90,49 @@ describe('chunkSpans', () => {
     // past four in flight Yahoo's queuing cancels out the parallelism.
     const spans = chunkSpans(0, 30 * DAY);
     assert.ok(spans.length > MAX_PARALLEL_CHUNKS);
+  });
+
+  test('refuses an over-large range before allocating a span per interval', () => {
+    assert.throws(
+      () => chunkSpans(0, (MAX_HISTORY_CHUNKS + 1) * YAHOO_1M_MAX_SPAN),
+      RangeError,
+    );
+  });
+});
+
+describe('parseHistoryWindow', () => {
+  const NOW = 1_800_000_000;
+
+  test('accepts a bounded one-minute window', () => {
+    assert.deepEqual(
+      parseHistoryWindow({ from: String(NOW - 30 * DAY), to: String(NOW), resolution: '1' }, NOW),
+      { value: { from: NOW - 30 * DAY, to: NOW, resolution: '1' } },
+    );
+  });
+
+  test('rejects malformed, negative, future, and inverted timestamps', () => {
+    for (const input of [
+      { from: '123oops', to: String(NOW), resolution: 'D' },
+      { from: '-1', to: String(NOW), resolution: 'D' },
+      { from: String(NOW - DAY), to: String(NOW + 301), resolution: 'D' },
+      { from: String(NOW), to: String(NOW - DAY), resolution: 'D' },
+    ]) {
+      assert.ok('error' in parseHistoryWindow(input, NOW));
+    }
+  });
+
+  test('enforces the shorter window for one-minute history', () => {
+    const result = parseHistoryWindow(
+      { from: String(NOW - 31 * DAY), to: String(NOW), resolution: '1' },
+      NOW,
+    );
+    assert.deepEqual(result, { error: 'Requested range is too large for this resolution' });
+  });
+
+  test('rejects unsupported resolutions instead of choosing an unbounded fallback', () => {
+    assert.deepEqual(
+      parseHistoryWindow({ from: String(NOW - DAY), to: String(NOW), resolution: '2' }, NOW),
+      { error: 'Unsupported resolution' },
+    );
   });
 });

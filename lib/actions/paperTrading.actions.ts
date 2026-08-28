@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import * as orderEngine from '../../lib/paper-trading/order-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import { toCsv } from '../../lib/csv.ts';
+import { parseSymbol } from '../../lib/alerts/engine.ts';
 import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
 
@@ -150,8 +151,15 @@ export async function exportTrades(): Promise<ActionResult<{ csv: string; filena
 }
 
 export async function getLivePrice(symbol: string, assetType: AssetType): Promise<number | null> {
+  const userId = await getUserId();
+  if (!userId) return null;
+
+  const parsedSymbol = parseSymbol(symbol);
+  if ('error' in parsedSymbol) return null;
+  if (assetType !== 'stock' && assetType !== 'crypto') return null;
+
   try {
-    return await getExecutionPrice(symbol, assetType);
+    return await getExecutionPrice(parsedSymbol.value, assetType);
   } catch {
     return null;
   }

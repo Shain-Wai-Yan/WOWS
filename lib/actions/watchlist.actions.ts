@@ -9,6 +9,7 @@ import type { StockWithData } from '../../types/watchlist.types.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getCryptoMarketCap } from '../../lib/actions/coingecko.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
+import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 
 /**
  * Returns the watchlist symbols for the currently authenticated user.
@@ -51,6 +52,7 @@ export async function addToWatchlist(symbol: string, company: string) {
 
     revalidatePath('/');
     revalidatePath(`/stocks/${symbol}`);
+    await invalidateAiContextCache(session.user.id);
     
     return { success: true };
   } catch (err) {
@@ -81,6 +83,7 @@ export async function removeFromWatchlist(symbol: string) {
 
     revalidatePath('/');
     revalidatePath(`/stocks/${symbol}`);
+    await invalidateAiContextCache(session.user.id);
     
     return { success: true };
   } catch (err) {
@@ -260,6 +263,7 @@ export async function updateWatchlistItem(
     if (result.matchedCount === 0) return { success: false, error: 'Not in your watchlist' };
 
     revalidatePath('/watchlist');
+    await invalidateAiContextCache(session.user.id);
     return { success: true };
   } catch (err) {
     console.error('updateWatchlistItem error:', err);

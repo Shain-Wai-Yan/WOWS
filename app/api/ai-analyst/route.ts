@@ -9,18 +9,46 @@ import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
 import { valuePortfolio, type PositionState } from '@/lib/paper-trading/engine';
 import { isAiRateLimited } from '@/lib/redis/rate-limit';
 import { getCachedAiResponse, setCachedAiResponse } from '@/lib/redis/ai-cache';
+import {
+  contextPlanHasContext,
+  resolveContextPlan,
+  type AnalystContextMode,
+} from '@/lib/ai-analyst/context-intent';
+import { getCachedAiContext, setCachedAiContext } from '@/lib/redis/ai-context-cache';
+import {
+  acquireAiCircuit,
+  recordAiAttempt,
+  recordAiFailure,
+  recordAiSuccess,
+  type AiProvider,
+} from '@/lib/redis/ai-resilience';
 import { z } from 'zod';
 
 export const maxDuration = 60;
 const MAX_REQUEST_BYTES = 256 * 1024;
+const PROVIDER_TIMEOUT_MS = 25_000;
+const PROVIDER_BACKOFF_BASE_MS = 250;
+const PROVIDER_BACKOFF_MAX_MS = 2_000;
+const MAX_RETRY_AFTER_MS = 15 * 60_000;
 
 const analystRequestSchema = z.object({
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']),
     content: z.string().trim().min(1).max(12_000),
   })).min(1).max(40),
-  model: z.enum(['gemini-lite', 'gemini-flash', 'gemini-pro', 'groq', 'gemini', 'gemini-2.5-flash-lite']),
-  includeContext: z.boolean().optional().default(false),
+  model: z.enum([
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'groq',
+    // Keep older client values valid while existing tabs refresh to the new selector.
+    'gemini-lite',
+    'gemini-flash',
+    'gemini-pro',
+    'gemini',
+    'gemini-2.5-flash-lite',
+  ]),
+  includeContext: z.boolean().optional(),
+  contextMode: z.enum(['auto', 'on', 'off']).optional(),
   clientAnalytics: z.unknown().optional(),
 }).superRefine((value, ctx) => {
   const total = value.messages.reduce((sum, message) => sum + message.content.length, 0);
@@ -28,6 +56,51 @@ const analystRequestSchema = z.object({
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Conversation is too large', path: ['messages'] });
   }
 });
+
+const GOOGLE_MODEL_ALIASES: Record<string, string> = {
+  'gemini-lite': 'gemini-2.5-flash-lite',
+  'gemini-flash': 'gemini-3.5-flash-lite',
+  'gemini-pro': 'gemini-3-flash-preview',
+  gemini: 'gemini-2.5-flash-lite',
+};
+
+function resolveGoogleModelId(model: string): string {
+  return GOOGLE_MODEL_ALIASES[model] || model;
+}
+
+function parseRetryAfterMs(response: Response): number {
+  const value = response.headers.get('retry-after');
+  if (!value) return 0;
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(MAX_RETRY_AFTER_MS, seconds * 1000);
+  }
+
+  const retryAt = Date.parse(value);
+  if (Number.isNaN(retryAt)) return 0;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, retryAt - Date.now()));
+}
+
+function isRetryableProviderStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+function isCredentialProviderStatus(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+function backoffMs(attempt: number): number {
+  const exponential = Math.min(
+    PROVIDER_BACKOFF_MAX_MS,
+    PROVIDER_BACKOFF_BASE_MS * 2 ** Math.max(0, attempt),
+  );
+  return exponential + Math.floor(Math.random() * 150);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 const getKeys = (envVar: string) => (process.env[envVar] || '').split(',').map(k => k.trim()).filter(Boolean);
 
@@ -46,11 +119,10 @@ const usd = (n: number) =>
  * hold Tesla" into "you already have 35% of your book in Tesla", which is the
  * only version of the answer worth reading.
  *
- * Kept tight because of the Gemini branch below: it maps every non-user role to
- * `'model'`, so the system message becomes a pseudo-model turn rather than a
- * `systemInstruction`. Everything added here grows that turn.
+ * Kept tight because this block is included in every context-enabled request.
+ * It should contain decision-useful portfolio facts, not a duplicate transcript.
  */
-async function buildPortfolioContext(userId: string, clientAnalytics?: any): Promise<string> {
+async function buildPortfolioContext(userId: string): Promise<string> {
   await connectToDatabase();
 
   const [account, positionDocs] = await Promise.all([
@@ -90,28 +162,41 @@ async function buildPortfolioContext(userId: string, clientAnalytics?: any): Pro
       `unrealized ${p.unrealizedPnl >= 0 ? '+' : ''}${usd(p.unrealizedPnl)} ` +
       `(${p.unrealizedPnlPercent >= 0 ? '+' : ''}${p.unrealizedPnlPercent.toFixed(1)}%)\n`;
 
-    if (clientAnalytics && clientAnalytics.positions && clientAnalytics.positions[p.symbol]) {
-      const a = clientAnalytics.positions[p.symbol];
-      if (a.technicals) {
-        block += `   Technicals: Trend=${a.technicals.trend || 'N/A'}, RSI=${a.technicals.rsi14?.toFixed(1) || 'N/A'}, MACD=${a.technicals.macd?.value?.toFixed(2) || 'N/A'}\n`;
-      }
-      if (a.risk) {
-        block += `   Risk: Beta=${a.risk.beta?.value?.toFixed(2) || 'N/A'}, VaR(95%)=${usd(a.risk.positionVaR95?.value || 0)}\n`;
-      }
-      if (a.fundamentals) {
-        block += `   Fundamentals: P/E=${a.fundamentals.peRatio?.toFixed(1) || 'N/A'}, Yield=${(a.fundamentals.dividendYield || 0).toFixed(2)}%\n`;
-      }
-    }
-  }
-
-  if (clientAnalytics && clientAnalytics.portfolioRisk) {
-    block += `\n### Overall Portfolio Risk Analysis:\n`;
-    block += `- Portfolio VaR(95%): ${usd(clientAnalytics.portfolioRisk.portfolioVaR95?.value || 0)}\n`;
-    block += `- Sharpe Ratio: ${clientAnalytics.portfolioRisk.portfolioSharpe?.value?.toFixed(2) || 'N/A'}\n`;
   }
 
 
   return block;
+}
+
+/** Client-side analytics are appended after the server snapshot is cached. */
+function buildClientAnalyticsContext(clientAnalytics: any): string {
+  if (!clientAnalytics) return '';
+
+  let block = '';
+  if (clientAnalytics.positions) {
+    for (const [symbol, a] of Object.entries<any>(clientAnalytics.positions)) {
+      if (!a) continue;
+      const details: string[] = [];
+      if (a.technicals) {
+        details.push(`Technicals: Trend=${a.technicals.trend || 'N/A'}, RSI=${a.technicals.rsi14?.toFixed(1) || 'N/A'}, MACD=${a.technicals.macd?.value?.toFixed(2) || 'N/A'}`);
+      }
+      if (a.risk) {
+        details.push(`Risk: Beta=${a.risk.beta?.value?.toFixed(2) || 'N/A'}, VaR(95%)=${usd(a.risk.positionVaR95?.value || 0)}`);
+      }
+      if (a.fundamentals) {
+        details.push(`Fundamentals: P/E=${a.fundamentals.peRatio?.toFixed(1) || 'N/A'}, Yield=${(a.fundamentals.dividendYield || 0).toFixed(2)}%`);
+      }
+      if (details.length > 0) block += `\n- ${symbol}: ${details.join(' · ')}\n`;
+    }
+  }
+
+  if (clientAnalytics.portfolioRisk) {
+    block += '\n### Overall Portfolio Risk Analysis:\n';
+    block += `- Portfolio VaR(95%): ${usd(clientAnalytics.portfolioRisk.portfolioVaR95?.value || 0)}\n`;
+    block += `- Sharpe Ratio: ${clientAnalytics.portfolioRisk.portfolioSharpe?.value?.toFixed(2) || 'N/A'}\n`;
+  }
+
+  return block ? `\n### Client Portfolio Analytics:\n${block}` : '';
 }
 
 export async function POST(req: NextRequest) {
@@ -146,80 +231,95 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid analyst request' }, { status: 400 });
     }
-    const { messages, model, includeContext, clientAnalytics } = parsed.data;
+    const { messages, model, includeContext, contextMode: requestedMode, clientAnalytics } = parsed.data;
+
+    // `includeContext` is the legacy boolean used by older browser tabs. A
+    // missing value means the new Auto mode; explicit true/false preserves the
+    // old forced-on/forced-off behavior during the transition.
+    const contextMode: AnalystContextMode = requestedMode
+      ?? (includeContext === true ? 'on' : includeContext === false ? 'off' : 'auto');
+    const latestUserMessage = [...messages].reverse().find(message => message.role === 'user')?.content || '';
+    const contextPlan = resolveContextPlan(latestUserMessage, contextMode);
 
     let contextString = '';
-    if (includeContext) {
-      // Pre-warm the connection before parallel context fetches. Without this,
-      // getWatchlistItems() and buildPortfolioContext() both call connectToDatabase()
-      // concurrently on a cold start, racing to set cached.promise — the singleton
-      // handles it correctly but wastes one connection attempt. One warm call here
-      // means both reuse the already-established connection for free.
-      await connectToDatabase().catch(() => {});
+    let contextCacheHit = false;
+    if (contextPlanHasContext(contextPlan)) {
+      const cachedContext = await getCachedAiContext(userId, contextPlan);
+      if (cachedContext) {
+        contextString = cachedContext;
+        contextCacheHit = true;
+      } else {
+        // Only warm MongoDB when the selected sources need it. News-only and
+        // context-free questions should not pay a database connection cost.
+        if (contextPlan.includeWatchlist || contextPlan.includePortfolio) {
+          await connectToDatabase().catch(() => {});
+        }
 
-      // Each source is caught on its own: a Finnhub hiccup should cost the
-      // answer its news, not its portfolio. The whole block was previously one
-      // try/catch, so the first failure discarded everything after it.
-      const [watchlist, news, portfolio] = await Promise.all([
-        getWatchlistItems().catch(() => []),
-        getNews([]).catch(() => []),
-        buildPortfolioContext(userId, clientAnalytics).catch((err) => {
-          console.error('[ai-analyst] portfolio context failed:', err);
-          return '';
-        }),
-      ]);
+        const [watchlist, news, portfolio] = await Promise.all([
+          contextPlan.includeWatchlist ? getWatchlistItems().catch(() => []) : Promise.resolve([]),
+          contextPlan.includeNews ? getNews(contextPlan.newsSymbols).catch(() => []) : Promise.resolve([]),
+          contextPlan.includePortfolio
+            ? buildPortfolioContext(userId).catch((err) => {
+              console.error('[ai-analyst] portfolio context failed:', err);
+              return '';
+            })
+            : Promise.resolve(''),
+        ]);
 
-      contextString += portfolio;
+        contextString += portfolio;
 
-      if (watchlist.length > 0) {
-        contextString += '\n\n### User Watchlist:\n';
-        watchlist.forEach(item => {
-          contextString += `- ${item.symbol} (${item.company}): ${item.priceFormatted} ${item.changeFormatted}\n`;
-        });
+        if (watchlist.length > 0) {
+          contextString += '\n\n### User Watchlist:\n';
+          watchlist.forEach(item => {
+            contextString += `- ${item.symbol} (${item.company}): ${item.priceFormatted} ${item.changeFormatted}\n`;
+          });
+        }
+
+        if (news.length > 0) {
+          contextString += '\n\n### Recent Market News:\n';
+          news.slice(0, 5).forEach(article => {
+            const published = article.datetime
+              ? new Date(article.datetime * 1000).toISOString().slice(0, 10)
+              : 'Date unavailable';
+            contextString +=
+              `\n#### ${article.headline}\n` +
+              `Summary: ${article.summary || 'No summary available'}\n` +
+              `Source: ${article.source || 'Unknown source'} · Published: ${published}\n` +
+              `Link: ${article.url || 'Unavailable'}\n`;
+          });
+        }
+
+        if (contextString) void setCachedAiContext(userId, contextPlan, contextString);
       }
 
-      if (news.length > 0) {
-        contextString += '\n\n### Recent Market News:\n';
-        news.slice(0, 5).forEach(article => {
-          const published = article.datetime
-            ? new Date(article.datetime * 1000).toISOString().slice(0, 10)
-            : 'Date unavailable';
-          contextString +=
-            `\n#### ${article.headline}\n` +
-            `Summary: ${article.summary || 'No summary available'}\n` +
-            `Source: ${article.source || 'Unknown source'} · Published: ${published}\n` +
-            `Link: ${article.url || 'Unavailable'}\n`;
-        });
+      if (contextPlan.includePortfolio) {
+        contextString += buildClientAnalyticsContext(clientAnalytics);
       }
     }
 
-    // Create system message with context at the beginning (prevents context ghosting)
-    // NEW CODE - PASTE THIS
-// The portfolio clause is new alongside the portfolio context block. Without it
-// the model reads a holdings list and answers as if real money were at stake;
-// naming it a practice account keeps the framing honest and keeps the answers
-// about the reasoning, which is the part that transfers.
-const baseSystemPrompt =
-  "You are a professional financial analyst for WOWS (Wolves of Wall Street). Provide concise, actionable insights. " +
-  "Any portfolio shown to you is a simulated paper-trading account, not real money — discuss it as practice, and never present your analysis as personalised financial advice. " +
-  "Use the supplied news summaries as factual context, mention the source when discussing a story, and do not invent details that are not present in the supplied context.";
+    // Keep the system prompt separate for Google models and prepend it as a
+    // system message for Groq's OpenAI-compatible endpoint.
+    const baseSystemPrompt =
+      "You are a professional financial analyst for WOWS (Wolves of Wall Street). Provide concise, actionable insights. " +
+      "Any portfolio shown to you is a simulated paper-trading account, not real money — discuss it as practice, and never present your analysis as personalised financial advice. " +
+      "Use the supplied news summaries as factual context, mention the source when discussing a story, and do not invent details that are not present in the supplied context.";
 
-const systemContent = contextString 
-  ? `${baseSystemPrompt} Here is the current market context:\n${contextString}`
-  : baseSystemPrompt;
+    const systemContent = contextString
+      ? `${baseSystemPrompt} Here is the current ${contextPlan.scope} context:\n${contextString}`
+      : baseSystemPrompt;
 
-const contextualMessages = [
-  { role: 'system' as any, content: systemContent },
-  ...messages
-];
-    
-    const isGeminiPrimary = model.startsWith('gemini');
+    const contextualMessages = [
+      { role: 'system' as any, content: systemContent },
+      ...messages,
+    ];
+
+    const isGoogleModel = model !== 'groq';
 
     // AI response cache — context-free questions only. Portfolio-context
     // responses are user-specific and time-sensitive; never cache those.
     // Only cache genuinely standalone questions. A multi-turn conversation can
     // contain user-specific context even when portfolio context is disabled.
-    const cacheableConversation = !includeContext && messages.length === 1 && messages[0].role === 'user'
+    const cacheableConversation = !contextPlanHasContext(contextPlan) && messages.length === 1 && messages[0].role === 'user'
       ? JSON.stringify(messages)
       : '';
     if (cacheableConversation) {
@@ -239,41 +339,66 @@ const contextualMessages = [
             'Content-Type': 'text/plain; charset=utf-8',
             'Cache-Control': 'no-cache',
             'X-LLM-Provider': 'cache',
+            'X-AI-Context-Scope': 'none',
+            'X-AI-Context-Cached': 'false',
+            'X-AI-Response-Cached': 'true',
           },
         });
       }
     }
 
-    const providerQueue = isGeminiPrimary 
+    const providerQueue: Array<{ name: AiProvider; keys: string[] }> = isGoogleModel
       ? [{ name: 'gemini', keys: getKeys('GOOGLE_API_KEYS') }, { name: 'groq', keys: getKeys('GROQ_API_KEYS') }]
       : [{ name: 'groq', keys: getKeys('GROQ_API_KEYS') }, { name: 'gemini', keys: getKeys('GOOGLE_API_KEYS') }];
 
     let finalResponse: Response | null = null;
-    let activeType: 'gemini' | 'groq' = 'gemini';
+    let activeType: AiProvider = 'gemini';
+    let activeModelId = '';
+    let maxRetryAfterMs = 0;
+    let attemptedProvider = false;
+    let sawProviderRateLimit = false;
 
     providerLoop: for (const provider of providerQueue) {
       for (let i = 0; i < provider.keys.length; i++) {
         const apiKey = provider.keys[i];
-        
-        // ❗ 2️⃣ ABORT CONTROLLER (Hardened Timeout)
+
+        const providerModel = provider.name === 'gemini' ? resolveGoogleModelId(model) : 'openai/gpt-oss-120b';
+        const circuit = await acquireAiCircuit(provider.name, providerModel, apiKey);
+        if (!circuit.allowed) {
+          maxRetryAfterMs = Math.max(maxRetryAfterMs, circuit.retryAfterMs || 0);
+          console.warn(`[WOWS] ${provider.name} model ${providerModel} circuit open; skipping key #${i + 1}.`);
+          continue;
+        }
+
+        attemptedProvider = true;
+        void recordAiAttempt(provider.name, providerModel, apiKey);
+
         const abortController = new AbortController();
-        const timeoutId = setTimeout(() => abortController.abort(), 25000);
+        const timeoutId = setTimeout(() => abortController.abort(), PROVIDER_TIMEOUT_MS);
 
         let apiUrl = '';
         let requestBody: any = {};
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
         if (provider.name === 'gemini') {
-          const googleModelId = model.includes('pro') ? 'gemini-3-flash-preview' : 'gemini-2.5-flash-lite';
+          const googleModelId = resolveGoogleModelId(model);
+          const isModernGoogleModel = googleModelId.startsWith('gemini-3.');
           apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${googleModelId}:streamGenerateContent?key=${apiKey}`;
           requestBody = {
-            contents: contextualMessages.map(msg => ({
+            systemInstruction: {
+              parts: [{ text: systemContent }],
+            },
+            contents: messages.map(msg => ({
               role: msg.role === 'user' ? 'user' : 'model',
               parts: [{ text: msg.content }]
             })),
             generationConfig: {
-              temperature: 0.7,
-              ...(googleModelId.includes('gemini-3') ? { thinkingConfig: { thinkingLevel: "MEDIUM" } } : {})
+              // Gemini 3 recommends the model defaults instead of temperature.
+              // Gemini 3 models use their thinking-level setting instead of
+              // the deprecated sampling parameters.
+              ...(isModernGoogleModel
+                ? { thinkingConfig: { thinkingLevel: 'minimal' } }
+                : { temperature: 0.7 })
             }
           };
         } else {
@@ -307,19 +432,59 @@ const contextualMessages = [
 
           if (res.ok) {
             finalResponse = res;
-            activeType = provider.name as 'gemini' | 'groq';
+            activeType = provider.name;
+            activeModelId = providerModel;
+            void recordAiSuccess(provider.name, providerModel, apiKey);
             break providerLoop;
           }
-          
-          if (res.status === 429 || res.status >= 500) continue; 
+
+          const retryAfterMs = parseRetryAfterMs(res);
+          maxRetryAfterMs = Math.max(maxRetryAfterMs, retryAfterMs);
+          if (res.status === 429) sawProviderRateLimit = true;
+
+          if (isRetryableProviderStatus(res.status) || isCredentialProviderStatus(res.status)) {
+            void recordAiFailure(provider.name, providerModel, apiKey, res.status, retryAfterMs);
+          }
+
+          if (isRetryableProviderStatus(res.status) || isCredentialProviderStatus(res.status)) {
+            await sleep(backoffMs(i));
+            continue;
+          }
+
+          // A malformed request or unknown model will fail identically for
+          // every key, so move to the next provider instead of burning keys.
+          break;
         } catch (e: any) {
-          if (e.name === 'AbortError') console.warn(`[WOWS] ${provider.name} Key #${i+1} timed out.`);
-          continue; 
+          clearTimeout(timeoutId);
+          void recordAiFailure(provider.name, providerModel, apiKey, 'network');
+          if (e.name === 'AbortError') console.warn(`[WOWS] ${provider.name} Key #${i + 1} timed out.`);
+          await sleep(backoffMs(i));
+          continue;
         }
       }
     }
 
-    if (!finalResponse) throw new Error("All keys exhausted.");
+    if (!finalResponse) {
+      const retryAfterSeconds = maxRetryAfterMs > 0
+        ? Math.max(1, Math.ceil(maxRetryAfterMs / 1000))
+        : 10;
+      const rateLimited = sawProviderRateLimit || maxRetryAfterMs > 0;
+      return NextResponse.json(
+        {
+          error: rateLimited
+            ? 'AI providers are temporarily rate limited. Please try again shortly.'
+            : attemptedProvider
+              ? 'The AI analyst is temporarily unavailable. Please try again shortly.'
+              : 'No AI provider is currently available. Please try again shortly.',
+          code: rateLimited ? 'AI_RATE_LIMITED' : 'AI_UNAVAILABLE',
+          retryAfterSeconds,
+        },
+        {
+          status: rateLimited ? 429 : 503,
+          headers: { 'Retry-After': String(retryAfterSeconds) },
+        },
+      );
+    }
 
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
@@ -361,10 +526,16 @@ const contextualMessages = [
                   const jsonStr = buffer.substring(start, end + 1);
                   try {
                     const json = JSON.parse(jsonStr);
-                    const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-                    if (text) {
-                      controller.enqueue(encoder.encode(text));
-                      if (shouldCache) accumulatedResponse += text;
+                    const parts = json.candidates?.[0]?.content?.parts ?? [];
+                    for (const part of parts) {
+                      if (!part?.text) continue;
+                      const text = String(part.text);
+                      if (part.thought) {
+                        controller.enqueue(encoder.encode(`\n[THOUGHT]${text}[/THOUGHT]\n`));
+                      } else {
+                        controller.enqueue(encoder.encode(text));
+                        if (shouldCache) accumulatedResponse += text;
+                      }
                     }
                   } catch (e) { /* Partial or malformed JSON */ }
                   buffer = buffer.substring(end + 1);
@@ -418,6 +589,10 @@ const contextualMessages = [
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-cache',
         'X-LLM-Provider': activeType, // ◾ UX transparency header
+        'X-AI-Model': activeModelId,
+        'X-AI-Context-Scope': contextPlan.scope,
+        'X-AI-Context-Cached': String(contextCacheHit),
+        'X-AI-Response-Cached': 'false',
       },
     });
 

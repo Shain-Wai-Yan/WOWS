@@ -15,6 +15,7 @@ import {
   deleteConversation,
   type ConversationSummary,
 } from '@/lib/actions/conversations.actions';
+import { resolveContextPlan, type AnalystContextMode } from '@/lib/ai-analyst/context-intent';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from 'sonner';
 import {
@@ -28,9 +29,9 @@ import {
 // Constants
 // ─────────────────────────────────────────
 const MODELS = [
-  { id: 'gemini-lite',  name: 'Gemini 2.5 Lite', color: 'text-green-400'  },
-  { id: 'gemini-pro',   name: 'Gemini 3 Flash',   color: 'text-blue-400'   },
-  { id: 'groq',         name: 'GPT OSS 120b',      color: 'text-orange-400' },
+  { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', color: 'text-blue-400' },
+  { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', color: 'text-teal-400' },
+  { id: 'groq',                  name: 'GPT OSS 120B',          color: 'text-orange-400' },
 ];
 
 /**
@@ -50,6 +51,12 @@ const PROMPT_CHIPS = [
   "Gold vs USD outlook",
   "Best tech stocks right now?",
 ];
+
+const CONTEXT_MODE_LABELS: Record<AnalystContextMode, string> = {
+  auto: 'Auto',
+  on: 'On',
+  off: 'Off',
+};
 
 // ─────────────────────────────────────────
 // Types
@@ -194,7 +201,8 @@ const AIAnalyst = () => {
   const [watchlist,      setWatchlist     ] = useState<WatchlistItem[]>([]);
   const [news,           setNews          ] = useState<NewsArticle[]>([]);
   const [contextLoading, setContextLoading] = useState(true);
-  const [useContext,     setUseContext    ] = useState(true);
+  const [contextMode,    setContextMode   ] = useState<AnalystContextMode>('auto');
+  const [analysisStatus, setAnalysisStatus] = useState<'idle' | 'preparing-context' | 'analyzing' | 'writing'>('idle');
   const [sidebarOpen,    setSidebarOpen   ] = useState(false); // mobile sidebar toggle
   const [conversations,  setConversations ] = useState<ConversationSummary[]>([]);
   const [activeId,       setActiveId      ] = useState<string | null>(null);
@@ -286,8 +294,13 @@ const AIAnalyst = () => {
 
   // ── Stream helper (shared by send + regenerate) ──
   const streamResponse = useCallback(async (msgs: Message[]) => {
+    const latestQuestion = [...msgs].reverse().find(message => message.role === 'user')?.content || '';
+    const contextPlan = resolveContextPlan(latestQuestion, contextMode);
+    const contextRequired = contextPlan.scope !== 'none';
+    setAnalysisStatus(contextRequired ? 'preparing-context' : 'analyzing');
+
     let clientAnalytics = null;
-    if (useContext && typeof window !== 'undefined') {
+    if (contextPlan.includePortfolio && typeof window !== 'undefined') {
       try {
         const cached = window.localStorage.getItem('portfolio_analytics_cache');
         if (cached) clientAnalytics = JSON.parse(cached);
@@ -307,7 +320,7 @@ const AIAnalyst = () => {
         body: JSON.stringify({
           messages: msgs.map(m => ({ role: m.role, content: m.content })),
           model: selectedModel,
-          includeContext: useContext,
+          contextMode,
           clientAnalytics
         }),
       });
@@ -323,10 +336,13 @@ const AIAnalyst = () => {
       if (response.status === 401) {
         toast.error('Your session has expired. Sign in again to keep chatting.');
       } else {
-        toast.error('The analyst is unavailable right now. Please try again.');
+        const details = await response.json().catch(() => null) as { error?: string; retryAfterSeconds?: number } | null;
+        toast.error(details?.error || 'The analyst is unavailable right now. Please try again.');
       }
       throw new Error(`API error ${response.status}`);
     }
+
+    setAnalysisStatus('analyzing');
 
     const assistantMsg: Message = {
       id: Date.now().toString(),
@@ -344,6 +360,7 @@ const AIAnalyst = () => {
     }
     const decoder = new TextDecoder();
     let fullContent = '', fullThought = '', buffer = '';
+    let hasWrittenResponse = false;
 
     let stopped = false;
     try {
@@ -363,6 +380,11 @@ const AIAnalyst = () => {
 
         fullContent += buffer;
         buffer = '';
+
+        if (!hasWrittenResponse && fullContent.trim()) {
+          hasWrittenResponse = true;
+          setAnalysisStatus('writing');
+        }
 
         setMessages(prev => {
           const u = [...prev];
@@ -393,7 +415,7 @@ const AIAnalyst = () => {
     // reads it afterwards depends on that quirk holding — and persistence is
     // the one caller that must not.
     return { content: fullContent, thought: fullThought, stopped };
-  }, [selectedModel, useContext]);
+  }, [contextMode, selectedModel]);
 
   // ── Persist a completed turn ──
   // Fire-and-forget: a failed save must not cost the user the answer they are
@@ -433,6 +455,7 @@ const AIAnalyst = () => {
       }
     } finally {
       setIsLoading(false);
+      setAnalysisStatus('idle');
       inputRef.current?.focus();
     }
   };
@@ -462,7 +485,10 @@ const AIAnalyst = () => {
         setMessages(keep);
       }
     }
-    finally { setIsLoading(false); }
+    finally {
+      setIsLoading(false);
+      setAnalysisStatus('idle');
+    }
   };
 
   // ── New chat ──
@@ -538,7 +564,11 @@ const AIAnalyst = () => {
           </div>
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-gray-500">
-          {useContext ? `${contextCount} signals available for your next question.` : 'Context is off for the next answer.'}
+          {contextMode === 'off'
+            ? 'Context is off for the next answer.'
+            : contextMode === 'auto'
+              ? `${contextCount} signals available when relevant.`
+              : `${contextCount} signals available for the next answer.`}
         </p>
         {/* close button — mobile only */}
         <button
@@ -721,17 +751,27 @@ const AIAnalyst = () => {
 
           {/* Right: controls */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Use Context toggle */}
-            <label className="hidden cursor-pointer select-none items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-gray-400 transition hover:bg-gray-700/50 hover:text-gray-200 sm:flex">
-              <input
-                type="checkbox"
-                checked={useContext}
-                onChange={e => setUseContext(e.target.checked)}
-                disabled={isLoading}
-                className="w-3.5 h-3.5 rounded border-gray-600 bg-gray-700 cursor-pointer accent-yellow-500"
-              />
-              <span className={useContext ? 'text-gray-300' : 'text-gray-500'}>Context</span>
-            </label>
+            {/* Context mode: Auto keeps general questions fast while still
+                bringing in relevant market data when the question needs it. */}
+            <Select
+              value={contextMode}
+              onValueChange={value => setContextMode(value as AnalystContextMode)}
+              disabled={isLoading}
+            >
+              <SelectTrigger
+                aria-label="Context mode"
+                className="h-9 w-[76px] border-line-strong bg-gray-700 text-xs text-gray-300 sm:w-[108px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="border-gray-600 bg-gray-800">
+                {(Object.keys(CONTEXT_MODE_LABELS) as AnalystContextMode[]).map(mode => (
+                  <SelectItem key={mode} value={mode} className="cursor-pointer text-xs">
+                    Context: {CONTEXT_MODE_LABELS[mode]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             {/* Model selector */}
             <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoading}>
@@ -890,7 +930,13 @@ const AIAnalyst = () => {
                   </div>
                   <div className="flex items-center gap-3 rounded-2xl rounded-bl-md border border-line/70 bg-gray-800/90 px-4 py-3.5 shadow-elev-1">
                     <Spinner className="h-4 w-4 text-accent-ink" />
-                    <span className="text-xs text-gray-400">Reviewing the market context…</span>
+                    <span className="text-xs text-gray-400">
+                      {analysisStatus === 'preparing-context'
+                        ? 'Preparing relevant context…'
+                        : analysisStatus === 'writing'
+                          ? 'Writing response…'
+                          : 'Analyzing…'}
+                    </span>
                   </div>
                 </div>
               )}
@@ -938,17 +984,6 @@ const AIAnalyst = () => {
                   >
                     <Eye className="w-3 h-3" />Context
                   </button>
-                  {/* Mobile context toggle */}
-                  <label className="sm:hidden flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer ml-2 select-none">
-                    <input
-                      type="checkbox"
-                      checked={useContext}
-                      onChange={e => setUseContext(e.target.checked)}
-                      disabled={isLoading}
-                      className="w-3.5 h-3.5 rounded border-gray-600 bg-gray-700 cursor-pointer accent-yellow-500"
-                    />
-                    Use context
-                  </label>
                 </div>
               )}
 
@@ -985,7 +1020,7 @@ const AIAnalyst = () => {
 
               <p className="text-center text-[10px] text-gray-500">
                 <span className="hidden sm:inline">Press </span><kbd className="rounded bg-gray-700 px-1 py-0.5 text-[9px] text-gray-400">Enter</kbd><span className="hidden sm:inline"> to send · </span><span className="sm:hidden"> send · </span><kbd className="rounded bg-gray-700 px-1 py-0.5 text-[9px] text-gray-400">Shift+Enter</kbd> for new line
-                <span className="ml-2 text-gray-600">{useContext ? 'Context on' : 'Context off'} · Informational only</span>
+                <span className="ml-2 text-gray-600">Context {CONTEXT_MODE_LABELS[contextMode].toLowerCase()} · Informational only</span>
               </p>
             </div>
           </div>

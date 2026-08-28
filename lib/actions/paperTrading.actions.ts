@@ -9,6 +9,7 @@ import { toCsv } from '../../lib/csv.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
+import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -60,6 +61,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<P
     const res = await orderEngine.placeOrderForUser(userId, input);
     if (!res.ok) return { success: false, error: res.error };
     revalidatePath('/trade');
+    await invalidateAiContextCache(userId);
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
     console.error('placeOrder error:', err);
@@ -74,6 +76,7 @@ export async function cancelOrder(orderId: string): Promise<ActionResult<Portfol
     const res = await orderEngine.cancelOrderForUser(userId, orderId);
     if (!res.ok) return { success: false, error: res.error };
     revalidatePath('/trade');
+    await invalidateAiContextCache(userId);
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
     console.error('cancelOrder error:', err);
@@ -113,6 +116,7 @@ export async function resetAccount(): Promise<ActionResult<PortfolioSnapshot>> {
   try {
     await orderEngine.resetAccountForUser(userId);
     revalidatePath('/trade');
+    await invalidateAiContextCache(userId);
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
     console.error('resetAccount error:', err);

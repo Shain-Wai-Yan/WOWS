@@ -59,6 +59,7 @@ declare global {
     type SearchCommandProps = {
         renderAs?: 'button' | 'text' | 'icon';
         label?: string;
+        showShortcut?: boolean;
         initialStocks: StockWithWatchlistStatus[];
         className?: string;
     };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Menu } from "lucide-react";
+import { Menu, PanelTop } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import NavItems from "./NavItems";
 import Link from "next/link";
@@ -19,30 +19,36 @@ export function MobileNav({ initialStocks }: { initialStocks: StockWithWatchlist
         <button
           type="button"
           aria-label="Open menu"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100 lg:hidden"
+          className="flex h-9 w-9 items-center justify-center rounded-xl border border-hairline bg-surface-2/50 text-gray-400 transition-colors hover:border-hairline-strong hover:bg-tint-strong hover:text-gray-100 lg:hidden"
         >
           <Menu className="h-5 w-5" />
         </button>
       </SheetTrigger>
       <SheetContent
         side="left"
-        className="flex w-[min(20rem,85vw)] flex-col gap-0 border-r border-hairline bg-gray-900 px-0 pt-safe lg:hidden"
+        className="flex w-[min(22rem,88vw)] flex-col gap-0 border-r border-hairline bg-surface-0 px-0 pt-safe shadow-elev-overlay lg:hidden"
       >
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <SheetDescription className="sr-only">Navigate around the WOWS Stock Analyzer app.</SheetDescription>
 
-        <Link
-          href="/"
-          onClick={() => setOpen(false)}
-          className="mx-4 mb-2 mt-5 flex items-center gap-2.5"
-        >
-          <Logo className="h-6" />
-          <span className="text-xl font-bold tracking-tight text-gray-100">WOWS</span>
-        </Link>
+        <div className="border-b border-hairline px-5 pb-5 pt-5">
+          <Link
+            href="/"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5"
+          >
+            <Logo className="h-6" />
+            <span className="text-xl font-bold tracking-tight text-gray-100">WOWS</span>
+          </Link>
+          <div className="mt-4 flex items-center gap-2 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-gray-500">
+            <span className="flex h-5 w-5 items-center justify-center rounded-md bg-brand-400/15 text-accent-ink">
+              <PanelTop className="h-3 w-3" aria-hidden="true" />
+            </span>
+            Market terminal
+          </div>
+        </div>
 
-        <p className="mx-4 mb-4 text-xs text-gray-500">Market terminal</p>
-
-        <nav className="flex-1 overflow-y-auto px-2 pb-6" aria-label="Main">
+        <nav className="flex-1 overflow-y-auto px-3 pb-6 pt-4" aria-label="Main">
           <NavItems
             initialStocks={initialStocks}
             orientation="vertical"

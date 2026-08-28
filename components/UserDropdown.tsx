@@ -10,11 +10,13 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Bell, LineChart, LogOut, Settings, Star, type LucideIcon } from "lucide-react";
 import { signOut } from "@/lib/actions/auth.actions";
 import { ACCOUNT_NAV_ITEMS } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 // User is a global ambient type (see types/global.d.ts)
 
 /**
@@ -36,6 +38,7 @@ const ACCOUNT_ICONS: Record<string, LucideIcon> = {
  */
 const UserDropdown = ({ user }: { user: User | null }) => {
     const router = useRouter();
+    const pathname = usePathname();
 
     if (!user) return null;
 
@@ -52,9 +55,9 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                 <Button
                     variant="ghost"
                     aria-label="Account menu"
-                    className="flex h-9 items-center gap-2 px-1.5 hover:bg-tint-strong sm:px-2"
+                    className="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-surface-2/50 px-1.5 hover:border-hairline hover:bg-tint-strong sm:px-2"
                 >
-                    <Avatar className="h-7 w-7">
+                    <Avatar className="h-7 w-7 ring-1 ring-hairline-strong ring-offset-1 ring-offset-surface-0">
                         <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
                         <AvatarFallback className="bg-yellow-500 text-xs font-bold text-ink">
                             {initial}
@@ -65,9 +68,9 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                     </span>
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60 text-gray-400">
-                <DropdownMenuLabel className="font-normal">
-                    <div className="flex items-center gap-3 py-1">
+            <DropdownMenuContent align="end" className="w-64 border-hairline bg-surface-1 p-1.5 text-gray-400 shadow-elev-overlay">
+                <DropdownMenuLabel className="rounded-lg bg-surface-2/70 font-normal">
+                    <div className="flex items-center gap-3 px-1 py-2">
                         <Avatar className="h-9 w-9">
                             <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
                             <AvatarFallback className="bg-yellow-500 text-sm font-bold text-ink">
@@ -86,10 +89,11 @@ const UserDropdown = ({ user }: { user: User | null }) => {
 
                 {ACCOUNT_NAV_ITEMS.map(({ href, label }) => {
                     const Icon = ACCOUNT_ICONS[href] ?? LineChart;
+                    const active = pathname === href || pathname.startsWith(`${href}/`);
                     return (
-                        <DropdownMenuItem key={href} asChild className="cursor-pointer">
+                        <DropdownMenuItem key={href} asChild className={cn("h-10 cursor-pointer rounded-lg", active && "bg-tint-strong text-gray-100")}>
                             <Link href={href} className="flex items-center gap-2">
-                                <Icon className="h-4 w-4" />
+                                <Icon className={cn("h-4 w-4", active ? "text-accent-ink" : "text-gray-500")} />
                                 {label}
                             </Link>
                         </DropdownMenuItem>
@@ -99,7 +103,7 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                     onClick={handleSignOut}
-                    className="cursor-pointer font-medium text-gray-100 focus:text-red-400"
+                    className="h-10 cursor-pointer rounded-lg font-medium text-gray-100 focus:bg-red-500/10 focus:text-red-400"
                 >
                     <LogOut className="h-4 w-4" />
                     Sign out

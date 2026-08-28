@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import WatchlistButton from "@/components/WatchlistButton";
 import { toNavigationSymbol } from "@/lib/symbol-navigation";
 import { useRouter } from "next/navigation";
+import { Kbd } from "@/components/ui/kbd";
 
 function SkeletonRows() {
   return (
@@ -30,7 +31,7 @@ function SkeletonRows() {
   );
 }
 
-export default function SearchCommand({ renderAs = 'button', label = 'Add stock', initialStocks, className = '' }: SearchCommandProps) {
+export default function SearchCommand({ renderAs = 'button', label = 'Add stock', showShortcut = false, initialStocks, className = '' }: SearchCommandProps) {
   const [open, setOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(false)
@@ -113,7 +114,12 @@ export default function SearchCommand({ renderAs = 'button', label = 'Add stock'
           className={`flex cursor-pointer items-center gap-2 transition-colors ${className || 'search-trigger-text'}`}
         >
           <SearchIcon className="h-4 w-4 opacity-70" />
-          {label}
+          <span className="truncate">{label}</span>
+          {showShortcut && (
+            <Kbd className="ml-auto hidden border border-hairline bg-surface-2 px-1.5 text-[10px] text-gray-500 xl:inline-flex">
+              ⌘K
+            </Kbd>
+          )}
         </button>
       ) : (
         <Button onClick={() => setOpen(true)} className="search-trigger-button">

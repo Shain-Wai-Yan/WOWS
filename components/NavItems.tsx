@@ -4,6 +4,20 @@ import { NAV_ITEMS, type NavLeaf } from "@/lib/constants";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import SearchCommand from "@/components/SearchCommand";
+import { cn } from "@/lib/utils";
+import {
+    BriefcaseBusiness,
+    CalendarDays,
+    CandlestickChart,
+    ChartNoAxesCombined,
+    GitCompareArrows,
+    LayoutDashboard,
+    Newspaper,
+    Sparkles,
+    TrendingUp,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import CryptoLogo from "@/components/CryptoLogo";
 import {
     NavigationMenu,
     NavigationMenuContent,
@@ -24,9 +38,27 @@ type NavItemsProps = {
 const matches = (pathname: string, href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
+const SECTION_ICONS: Record<string, LucideIcon> = {
+    Markets: CandlestickChart,
+    Research: Sparkles,
+};
+
+type NavIcon = LucideIcon | typeof CryptoLogo;
+
+const LEAF_ICONS: Record<string, NavIcon> = {
+    "/markets/gainers": TrendingUp,
+    "/crypto-dashboard": CryptoLogo,
+    "/calendar": CalendarDays,
+    "/compare": GitCompareArrows,
+    "/ai-analyst": Sparkles,
+    "/blogs": Newspaper,
+};
+
+const getLeafIcon = (href: string) => LEAF_ICONS[href] ?? ChartNoAxesCombined;
+
 /** Active marker for the desktop bar. */
 const ActiveUnderline = () => (
-    <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-yellow-400" />
+    <span aria-hidden className="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full bg-brand-400 shadow-[0_0_12px_var(--brand-400)]" />
 );
 
 /**
@@ -44,30 +76,35 @@ const VerticalLink = ({
     label: string;
     active: boolean;
     onNavigate?: () => void;
-}) => (
-    <Link
-        href={href}
-        onClick={onNavigate}
-        aria-current={active ? 'page' : undefined}
-        className={[
-            "relative block rounded-lg px-3 py-2.5 text-base transition-colors",
-            active
-                ? "bg-tint-strong text-gray-100"
-                : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
-        ].join(" ")}
-    >
-        {label}
-        {active && (
-            <span
-                aria-hidden
-                className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-yellow-400"
-            />
-        )}
-    </Link>
-);
+}) => {
+    const Icon = getLeafIcon(href);
+
+    return (
+        <Link
+            href={href}
+            onClick={onNavigate}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+                "relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] transition-colors",
+                active
+                    ? "bg-tint-strong font-medium text-gray-100"
+                    : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
+            )}
+        >
+            <Icon className={cn("h-[18px] w-[18px]", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
+            <span>{label}</span>
+            {active && (
+                <span
+                    aria-hidden
+                    className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-brand-400"
+                />
+            )}
+        </Link>
+    );
+};
 
 const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: NavItemsProps) => {
-    const pathname = usePathname()
+    const pathname = usePathname();
 
     const isActive = (href: string) => matches(pathname, href);
     const isGroupActive = (items: NavLeaf[]) => items.some((i) => matches(pathname, i.href));
@@ -81,33 +118,48 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                 {NAV_ITEMS.map((entry, i) => {
                     if (entry.type === 'search') {
                         return (
-                            <li key="search-trigger">
+                            <li key="search-trigger" className="order-first mb-3">
                                 <SearchCommand
                                     renderAs="text"
-                                    label="Search"
+                                    label="Search markets"
                                     initialStocks={initialStocks}
-                                    className="w-full justify-start rounded-lg px-3 py-2.5 text-base text-gray-400 hover:bg-tint-strong hover:text-gray-100"
+                                    className="flex h-11 w-full items-center rounded-xl border border-hairline bg-surface-2 px-3 text-[0.9375rem] text-gray-400 shadow-elev-1 hover:border-hairline-strong hover:bg-surface-3 hover:text-gray-100"
                                 />
                             </li>
                         );
                     }
 
                     if (entry.type === 'link') {
+                        const Icon = entry.href === '/dashboard' ? LayoutDashboard : BriefcaseBusiness;
+                        const active = isActive(entry.href);
+
                         return (
                             <li key={entry.href}>
-                                <VerticalLink
+                                <Link
                                     href={entry.href}
-                                    label={entry.label}
-                                    active={isActive(entry.href)}
-                                    onNavigate={onNavigate}
-                                />
+                                    onClick={onNavigate}
+                                    aria-current={active ? 'page' : undefined}
+                                    className={cn(
+                                        "relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] transition-colors",
+                                        active
+                                            ? "bg-tint-strong font-medium text-gray-100"
+                                            : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
+                                    )}
+                                >
+                                    <Icon className={cn("h-[18px] w-[18px]", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
+                                    {entry.label}
+                                    {active && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-brand-400" />}
+                                </Link>
                             </li>
                         );
                     }
 
+                    const GroupIcon = SECTION_ICONS[entry.label] ?? ChartNoAxesCombined;
+
                     return (
-                        <li key={entry.label} className={i > 0 ? "mt-3" : undefined}>
-                            <p className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-gray-500">
+                        <li key={entry.label} className={cn(i > 0 && "mt-4")}>
+                            <p className="mb-1 flex items-center gap-2 px-3 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-gray-500">
+                                <GroupIcon className="h-3.5 w-3.5 text-accent-ink/70" aria-hidden="true" />
                                 {entry.label}
                             </p>
                             <ul className="flex flex-col gap-1">
@@ -130,21 +182,18 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
     }
 
     return (
-        // `viewport={false}` anchors each dropdown under its own trigger. The
-        // shared viewport positions itself against the menu root, which sits in
-        // a `justify-center` nav, so the panel drifted away from the item that
-        // opened it.
-        <NavigationMenu viewport={false} className="max-w-none">
-            <NavigationMenuList className="gap-1 text-sm font-medium">
+        <NavigationMenu viewport={false} className="w-full max-w-none">
+            <NavigationMenuList className="w-full justify-center gap-0 text-sm font-medium">
                 {NAV_ITEMS.map((entry) => {
                     if (entry.type === 'search') {
                         return (
-                            <NavigationMenuItem key="search-trigger">
+                            <NavigationMenuItem key="search-trigger" className="ml-1 border-l border-hairline pl-1">
                                 <SearchCommand
                                     renderAs="text"
-                                    label="Search"
+                                    label="Search markets"
+                                    showShortcut
                                     initialStocks={initialStocks}
-                                    className="rounded-lg px-3 py-2 text-gray-400 hover:bg-tint-strong hover:text-gray-100"
+                                    className="flex h-9 min-w-[8.5rem] items-center rounded-lg px-3 text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100 xl:min-w-[11rem]"
                                 />
                             </NavigationMenuItem>
                         );
@@ -152,18 +201,21 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
 
                     if (entry.type === 'link') {
                         const active = isActive(entry.href);
+                        const Icon = entry.href === '/dashboard' ? LayoutDashboard : BriefcaseBusiness;
+
                         return (
                             <NavigationMenuItem key={entry.href}>
                                 <Link
                                     href={entry.href}
                                     aria-current={active ? 'page' : undefined}
-                                    className={[
-                                        "relative block whitespace-nowrap rounded-lg px-3 py-2 transition-colors",
+                                    className={cn(
+                                        "relative flex h-9 items-center gap-2 whitespace-nowrap rounded-lg px-3 transition-colors",
                                         active
-                                            ? "bg-tint-strong text-gray-100"
+                                            ? "bg-surface-1 text-gray-100 shadow-elev-1"
                                             : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
-                                    ].join(" ")}
+                                    )}
                                 >
+                                    <Icon className={cn("h-3.5 w-3.5", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
                                     {entry.label}
                                     {active && <ActiveUnderline />}
                                 </Link>
@@ -172,42 +224,50 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                     }
 
                     const active = isGroupActive(entry.items);
+                    const GroupIcon = SECTION_ICONS[entry.label] ?? ChartNoAxesCombined;
+
                     return (
                         <NavigationMenuItem key={entry.label}>
                             <NavigationMenuTrigger
-                                className={[
-                                    "relative h-auto rounded-lg bg-transparent px-3 py-2 text-sm font-medium transition-colors",
-                                    "hover:bg-tint-strong focus:bg-tint-strong data-[state=open]:bg-tint-strong data-[state=open]:hover:bg-tint-strong",
+                                className={cn(
+                                    "relative h-9 rounded-lg bg-transparent px-3 text-sm font-medium transition-colors",
+                                    "hover:bg-tint-strong focus:bg-tint-strong data-[state=open]:bg-surface-1 data-[state=open]:shadow-elev-1",
                                     active
                                         ? "text-gray-100"
                                         : "text-gray-400 hover:text-gray-100 focus:text-gray-100 data-[state=open]:text-gray-100",
-                                ].join(" ")}
+                                )}
                             >
+                                <GroupIcon className={cn("mr-2 h-3.5 w-3.5", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
                                 {entry.label}
                                 {active && <ActiveUnderline />}
                             </NavigationMenuTrigger>
-                            <NavigationMenuContent className="border-hairline bg-surface-1 shadow-elev-2">
-                                <ul className="w-64 p-1.5">
+                            <NavigationMenuContent className="rounded-xl border-hairline bg-surface-1/95 p-1.5 shadow-elev-overlay backdrop-blur-xl">
+                                <ul className="w-72">
                                     {entry.items.map((item) => {
                                         const itemActive = isActive(item.href);
+                                        const ItemIcon = getLeafIcon(item.href);
+
                                         return (
                                             <li key={item.href}>
                                                 <Link
                                                     href={item.href}
                                                     aria-current={itemActive ? 'page' : undefined}
-                                                    className={[
-                                                        "block rounded-lg px-3 py-2 transition-colors",
+                                                    className={cn(
+                                                        "group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
                                                         itemActive
                                                             ? "bg-tint-strong text-gray-100"
                                                             : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
-                                                    ].join(" ")}
-                                                >
-                                                    <span className="block text-sm font-medium">{item.label}</span>
-                                                    {item.description && (
-                                                        <span className="mt-0.5 block text-xs leading-snug text-gray-500">
-                                                            {item.description}
-                                                        </span>
                                                     )}
+                                                >
+                                                    <ItemIcon className={cn("mt-0.5 h-4 w-4 shrink-0", itemActive ? "text-accent-ink" : "text-gray-500 group-hover:text-accent-ink")} aria-hidden="true" />
+                                                    <span className="min-w-0">
+                                                        <span className="block text-sm font-medium">{item.label}</span>
+                                                        {item.description && (
+                                                            <span className="mt-0.5 block text-xs leading-snug text-gray-500">
+                                                                {item.description}
+                                                            </span>
+                                                        )}
+                                                    </span>
                                                 </Link>
                                             </li>
                                         );
@@ -219,7 +279,7 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                 })}
             </NavigationMenuList>
         </NavigationMenu>
-    )
-}
+    );
+};
 
-export default NavItems
+export default NavItems;

@@ -44,6 +44,10 @@ function streamUrl(): string {
   return (process.env.NEXT_PUBLIC_STREAM_URL ?? '').replace(/\/$/, '');
 }
 
+function streamToken(): string {
+  return process.env.NEXT_PUBLIC_STREAM_TOKEN ?? '';
+}
+
 export class LiveTickSource {
   /** upstream symbol → listeners. Its keys are exactly what we subscribe to. */
   private readonly listeners = new Map<string, Set<TickListener>>();
@@ -172,7 +176,10 @@ export class LiveTickSource {
     this.disconnect();
     this.connectedFor = wanted;
 
-    const url = `${streamUrl()}/stream?symbols=${encodeURIComponent(wanted)}`;
+    const params = new URLSearchParams({ symbols: wanted });
+    const token = streamToken();
+    if (token) params.set('access_token', token);
+    const url = `${streamUrl()}/stream?${params.toString()}`;
     let source: EventSource;
     try {
       source = new EventSource(url);

@@ -23,6 +23,7 @@ import { UpstreamPool, type Tick } from './upstream.ts';
 import { QuoteCache } from './quote-cache.ts';
 import { groupTicksByClient } from './batch.ts';
 import { ConnectionLimiter, clientKey } from './limits.ts';
+import { isValidStreamToken } from './access.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEYS = (process.env.FINNHUB_STREAM_KEYS ?? '')
@@ -33,6 +34,8 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
   .split(',')
   .map((o) => o.trim())
   .filter(Boolean);
+const STREAM_TOKEN_SECRET = process.env.STREAM_WORKER_TOKEN_SECRET ?? '';
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 /** Cap per connection, so one client cannot claim every symbol slot in the pool. */
 const MAX_SYMBOLS_PER_CLIENT = 25;
@@ -170,7 +173,9 @@ const flushTimer = setInterval(flush, FLUSH_MS);
  * carrying public market data.
  */
 function corsHeaders(origin: string | undefined): Record<string, string> {
-  if (ALLOWED_ORIGINS.length === 0) return { 'Access-Control-Allow-Origin': '*' };
+  if (ALLOWED_ORIGINS.length === 0) {
+    return IS_PRODUCTION ? {} : { 'Access-Control-Allow-Origin': '*' };
+  }
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' };
   }
@@ -180,6 +185,19 @@ function corsHeaders(origin: string | undefined): Record<string, string> {
 // ── /stream ──────────────────────────────────────────────────────────────────
 
 function handleStream(req: IncomingMessage, res: ServerResponse, url: URL): void {
+  const origin = req.headers.origin;
+  if (IS_PRODUCTION && (ALLOWED_ORIGINS.length === 0 || !origin || !ALLOWED_ORIGINS.includes(origin))) {
+    res.writeHead(403);
+    res.end('Origin not allowed');
+    return;
+  }
+  const token = url.searchParams.get('access_token') ?? undefined;
+  if (IS_PRODUCTION && !isValidStreamToken(token, STREAM_TOKEN_SECRET)) {
+    res.writeHead(401);
+    res.end('Unauthorized');
+    return;
+  }
+
   // Refused before any symbol is acquired, so a rejected caller never briefly
   // holds pool slots. 503 rather than 429: this is the worker being at
   // capacity, not the caller being individually rate-limited, and the client
@@ -343,6 +361,9 @@ const server = createServer((req, res) => {
 
 if (API_KEYS.length === 0) {
   console.warn('[worker] FINNHUB_STREAM_KEYS is empty — equities will not stream (crypto still will)');
+}
+if (IS_PRODUCTION && !STREAM_TOKEN_SECRET) {
+  console.error('[worker] STREAM_WORKER_TOKEN_SECRET is required in production');
 }
 
 // Without this a failure to bind emits an unhandled 'error' and the process

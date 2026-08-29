@@ -17,7 +17,7 @@ const CAPABILITIES = [
   "Stocks and crypto together, across global exchanges, in one table",
   "Live price and the day's percentage move, updated without a page refresh",
   "One click from any symbol page — no separate search step to add something you're already looking at",
-  "Feeds the dashboard's per-symbol news and the AI analyst's context automatically",
+  "Feeds the dashboard's per-symbol news and Schema's context automatically",
   "Free during the WOWS preview, no limit on how many symbols you track",
 ];
 
@@ -68,7 +68,7 @@ export default function WatchlistMarketing() {
         <h2>It&apos;s the backbone of the rest of the app</h2>
         <p>
           Your watchlist isn&apos;t an isolated feature — it&apos;s what the{" "}
-          <Link href="/ai-analyst">AI analyst</Link> reads for context, what the dashboard&apos;s news
+          <Link href="/ai-analyst">Schema</Link> reads for context, what the dashboard&apos;s news
           panel filters by, and where{" "}
           <Link href="/price-alerts">price alerts</Link> point back to. Add a symbol once and it feeds
           everything else.

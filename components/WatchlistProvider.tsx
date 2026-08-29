@@ -8,6 +8,7 @@ import React, {
   useState,
   useTransition,
 } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { addToWatchlist, removeFromWatchlist } from "@/lib/actions/watchlist.actions";
 
@@ -31,6 +32,7 @@ export function WatchlistProvider({
   initialSymbols?: string[];
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [symbols, setSymbols] = useState<Set<string>>(
     () => new Set(initialSymbols.map(normalize))
   );
@@ -91,6 +93,10 @@ export function WatchlistProvider({
                 ? `${key} removed from watchlist`
                 : `${key} added to watchlist`
             );
+            // Keep server-rendered rows in sync with the optimistic provider.
+            // This makes additions appear immediately and removes stale rows
+            // from the chart/sidebar after a successful removal.
+            router.refresh();
           } else {
             rollback();
             toast.error(result.error || "Failed to update watchlist");
@@ -104,7 +110,7 @@ export function WatchlistProvider({
         }
       });
     },
-    [symbols, setPendingFor]
+    [router, symbols, setPendingFor]
   );
 
   const value = useMemo<WatchlistContextValue>(

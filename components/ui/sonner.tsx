@@ -18,7 +18,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={resolvedTheme === "light" ? "light" : "dark"}
       className="toaster group"
-      // Top-center keeps toasts clear of the bottom input bars (AI Analyst,
+      // Top-center keeps toasts clear of the bottom input bars (Schema,
       // order ticket) and the iOS home indicator. Offsets clear the notch and
       // the sticky app header.
       position="top-center"

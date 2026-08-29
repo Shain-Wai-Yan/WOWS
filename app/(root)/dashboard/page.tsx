@@ -20,8 +20,9 @@ export const metadata: Metadata = buildMetadata({
     title: "Market Dashboard",
     description:
         "Live charts, a market heatmap, sector overview, quotes and market news on one screen. Open to everyone — sign in to add your own watchlist.",
-    path: "/dashboard",
+        path: "/dashboard",
 });
+export const dynamic = "force-dynamic";
 
 const DashboardPage = async () => {
     const auth = await getAuth();

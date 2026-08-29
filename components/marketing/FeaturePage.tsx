@@ -1,5 +1,7 @@
 import Link from "next/link";
-import type { LucideIcon } from "lucide-react";
+import type { ComponentType, SVGProps } from "react";
+
+type FeatureIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 /**
  * Shared shell for the five feature-marketing pages
@@ -19,7 +21,7 @@ export function FeatureHero({
   secondaryHref,
   secondaryLabel,
 }: {
-  icon: LucideIcon;
+  icon: FeatureIcon;
   eyebrow: string;
   title: string;
   subtitle: string;

@@ -27,7 +27,7 @@ const TermsPage = () => (
         <h2>1. What WOWS is</h2>
         <p>
             WOWS is an educational market-analysis and trading-simulation platform. It provides
-            charts, market data, news, an AI assistant and a simulated trading account funded with
+            charts, market data, Schema market intelligence and a simulated trading account funded with
             virtual currency. It does not handle real money and does not execute real trades. The{" "}
             <Link href="/disclaimer">Risk Disclaimer</Link> forms part of these terms and sets out
             important limits on everything the platform provides — please read it.
@@ -78,7 +78,7 @@ const TermsPage = () => (
                 facilitate financial fraud;
             </li>
             <li>
-                present output from the platform — including AI-generated content — to others as
+                present output from the platform — including Schema-generated content — to others as
                 professional financial advice, or hold yourself out as licensed on the basis of it;
             </li>
             <li>reverse engineer or attempt to extract the source of any part of the platform.</li>
@@ -91,8 +91,8 @@ const TermsPage = () => (
         <h2>4. Your content</h2>
         <p>
             You retain ownership of the content you submit — watchlists, alerts, simulated orders and
-            AI Analyst prompts. You grant us a limited licence to store, process and transmit that
-            content solely to operate and improve the platform. AI Analyst prompts are transmitted to
+            Schema prompts. You grant us a limited licence to store, process and transmit that
+            content solely to operate and improve the platform. Schema prompts are transmitted to
             third-party model providers to generate a response; see the{" "}
             <Link href="/privacy">Privacy Policy</Link>.
         </p>
@@ -106,7 +106,7 @@ const TermsPage = () => (
         <p>
             The platform incorporates third-party components under their own licences, including the
             TradingView Advanced Charts library, which is licensed to us and may not be extracted,
-            copied or reused from the platform. Market data, news and AI output are supplied by third
+            copied or reused from the platform. Market data, news and Schema output are supplied by third
             parties and remain subject to their respective terms.
         </p>
 
@@ -132,7 +132,7 @@ const TermsPage = () => (
             To the fullest extent permitted by law, Shain Studio is not liable for any indirect,
             incidental, special, consequential or punitive damages, or for any loss of profits,
             revenue, data or goodwill, arising from your use of or inability to use the platform —
-            including any decision you make in reliance on data, AI output or simulated results
+            including any decision you make in reliance on data, Schema output or simulated results
             obtained through it. Nothing in these terms excludes liability that cannot lawfully be
             excluded.
         </p>

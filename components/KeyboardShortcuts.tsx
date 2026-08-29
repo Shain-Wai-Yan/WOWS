@@ -23,7 +23,7 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ["?"], label: "Show this help" },
   { keys: ["G", "D"], label: "Go to Dashboard" },
   { keys: ["G", "C"], label: "Go to Crypto Dashboard" },
-  { keys: ["G", "A"], label: "Go to AI Analyst" },
+  { keys: ["G", "A"], label: "Go to Schema AI" },
   { keys: ["G", "B"], label: "Go to Blogs" },
 ];
 

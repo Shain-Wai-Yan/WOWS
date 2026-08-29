@@ -1,5 +1,5 @@
 /**
- * Redis cache for AI analyst responses.
+ * Redis cache for Schema Ai responses.
  *
  * Only context-free questions (includeContext: false) are cached. Portfolio
  * context responses are user-specific and time-sensitive — they are always

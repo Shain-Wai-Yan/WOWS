@@ -1,0 +1,157 @@
+"use client";
+
+import React, { useEffect, useRef, useState, useTransition } from "react";
+import { Search, Plus, Check, Loader2, X } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { searchStocks } from "@/lib/actions/market-search.actions";
+import { useWatchlist } from "@/components/WatchlistProvider";
+import SymbolLogo from "@/components/SymbolLogo";
+import { displaySymbol } from "@/lib/symbol-logo";
+
+interface AddSymbolModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalProps) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<StockWithWatchlistStatus[]>([]);
+  const [isSearching, startSearching] = useTransition();
+  const { isWatched, toggle, isPending } = useWatchlist();
+  const requestId = useRef(0);
+
+  useEffect(() => {
+    const currentRequest = ++requestId.current;
+    if (!open) {
+      setQuery("");
+      setResults([]);
+      return;
+    }
+
+    // Search fans out to multiple providers, so wait briefly instead of
+    // starting an upstream request for every keystroke. The request id keeps
+    // a slower response for an older query from replacing current results.
+    const delay = window.setTimeout(() => {
+      startSearching(async () => {
+        try {
+          const data = await searchStocks(query);
+          if (currentRequest === requestId.current) setResults(data || []);
+        } catch (err) {
+          if (currentRequest === requestId.current) {
+            console.error("Search failed:", err);
+            setResults([]);
+          }
+        }
+      });
+    }, query.trim() ? 180 : 0);
+
+    return () => window.clearTimeout(delay);
+  }, [open, query]);
+
+  const handleToggle = (symbol: string, name: string) => {
+    toggle(symbol, name);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] sm:max-w-md overflow-hidden border-hairline bg-surface-1 p-0 shadow-2xl flex flex-col">
+        <DialogHeader className="p-4 pb-2 border-b border-hairline">
+          <DialogTitle className="text-sm font-bold text-gray-100">Add symbol to watchlist</DialogTitle>
+        </DialogHeader>
+
+        {/* Search input */}
+        <div className="p-3 border-b border-hairline bg-surface-2/40">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search symbol (e.g. AAPL, BTC, NVDA)..."
+              autoFocus
+              className="h-11 w-full rounded-lg border border-hairline bg-surface-2 pl-9 pr-8 text-xs text-gray-100 outline-none placeholder:text-zinc-500 focus:border-hairline-strong transition-colors sm:h-9"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Search Results list */}
+        <div className="flex-1 overflow-y-auto max-h-[380px] divide-y divide-hairline">
+          {isSearching && results.length === 0 ? (
+            <div className="flex items-center justify-center p-8 text-xs text-zinc-400">
+              <Loader2 className="h-4 w-4 animate-spin mr-2 text-accent-ink" />
+              Searching symbols...
+            </div>
+          ) : results.length === 0 ? (
+            <div className="p-8 text-center text-xs text-zinc-400">
+              {query ? `No symbols matching "${query}"` : "Type a symbol or company name to search"}
+            </div>
+          ) : (
+            results.map((item) => {
+              const watched = isWatched(item.symbol);
+              const pending = isPending(item.symbol);
+
+              return (
+                <div
+                  key={item.symbol}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-surface-2/60 transition-colors"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <SymbolLogo symbol={item.symbol} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-gray-100">
+                          {displaySymbol(item.symbol)}
+                        </span>
+                        {item.type && (
+                          <span className="rounded bg-surface-3 px-1 py-0.2 font-mono text-[9px] text-zinc-400">
+                            {item.type}
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate text-[11px] text-zinc-400">
+                        {item.name || item.symbol}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggle(item.symbol, item.name || item.symbol)}
+                    disabled={pending}
+                    className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg border text-xs transition-colors ${
+                      watched
+                        ? "border-yellow-500/40 bg-yellow-500/15 text-accent-ink hover:bg-yellow-500/25"
+                        : "border-hairline bg-surface-2 text-zinc-400 hover:border-hairline-strong hover:text-gray-100"
+                    }`}
+                  >
+                    {pending ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : watched ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

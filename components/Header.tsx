@@ -14,7 +14,7 @@ const Header = async ({ user }: { user: User | null }) => {
     return (
         <header className="sticky top-0 z-50 w-full border-b border-hairline bg-surface-0/90 shadow-[0_1px_0_var(--tint)] backdrop-blur-2xl pt-safe">
             {/* h-14 / h-16 is assumed by the `h-below-header` utility used by
-                full-height views (AI Analyst). Keep them in sync. */}
+                full-height views (Schema). Keep them in sync. */}
             <div className="container flex h-14 items-center gap-2 sm:h-16 sm:gap-4">
 
                 {/* Left: mobile menu + wordmark. The full nav only fits from lg

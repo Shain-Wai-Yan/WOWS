@@ -98,13 +98,13 @@ export default function WatchlistDetailsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={onSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="wl-target" className="text-sm text-gray-400">
-              Target price <span className="text-gray-600">(optional)</span>
+        <form onSubmit={onSubmit} className="space-y-3.5">
+          <div className="space-y-1.5">
+            <Label htmlFor="wl-target" className="text-xs font-medium text-gray-400">
+              Target price <span className="text-gray-500">(optional)</span>
             </Label>
             <div className="relative">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">
                 $
               </span>
               <input
@@ -115,26 +115,26 @@ export default function WatchlistDetailsDialog({
                 onChange={(e) => setTarget(e.target.value)}
                 placeholder="Leave blank for none"
                 autoComplete="off"
-                className="h-11 w-full rounded-lg border border-hairline bg-surface-2 pl-7 pr-3 text-sm text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong"
+                className="h-9 w-full rounded-lg border border-hairline bg-surface-2 pl-6 pr-3 font-mono text-xs text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong"
               />
             </div>
-            {targetError && target.trim() !== "" && <p className="text-sm text-red-400">{targetError}</p>}
+            {targetError && target.trim() !== "" && <p className="text-xs text-red-400">{targetError}</p>}
             {preview && (
-              <p className="text-xs text-gray-500">
+              <p className="text-[11px] text-gray-400">
                 {preview.direction === "at"
                   ? "Trading at your target right now."
-                  : `${Math.abs(preview.percent).toFixed(2)}% ${preview.direction === "above" ? "above" : "below"} the current price.`}
+                  : `${Math.abs(preview.percent).toFixed(2)}% ${preview.direction === "above" ? "above" : "below"} current price.`}
               </p>
             )}
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
-              <Label htmlFor="wl-note" className="text-sm text-gray-400">
-                Why are you watching it? <span className="text-gray-600">(optional)</span>
+              <Label htmlFor="wl-note" className="text-xs font-medium text-gray-400">
+                Why are you watching it? <span className="text-gray-500">(optional)</span>
               </Label>
               {note.length > WATCH_NOTE_MAX_LENGTH - 60 && (
-                <span className="text-xs tabular-nums text-gray-500">
+                <span className="text-[10px] tabular-nums text-gray-500">
                   {WATCH_NOTE_MAX_LENGTH - note.length} left
                 </span>
               )}
@@ -144,15 +144,15 @@ export default function WatchlistDetailsDialog({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={WATCH_NOTE_MAX_LENGTH}
-              rows={3}
-              placeholder="Waiting for Q3 earnings before deciding…"
-              className="min-h-[4.5rem] resize-none bg-surface-2 text-sm"
+              rows={2}
+              placeholder="e.g. Waiting for next earnings report..."
+              className="min-h-[3.75rem] resize-none border-hairline bg-surface-2 text-xs"
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="wl-list" className="text-sm text-gray-400">
-              List
+          <div className="space-y-1.5">
+            <Label htmlFor="wl-list" className="text-xs font-medium text-gray-400">
+              List group
             </Label>
             {/* A free-text field with suggestions rather than a fixed select:
                 lists are created by naming them, and a dropdown of lists you
@@ -165,7 +165,7 @@ export default function WatchlistDetailsDialog({
               maxLength={LIST_NAME_MAX_LENGTH}
               placeholder={DEFAULT_LIST_NAME}
               autoComplete="off"
-              className="h-11 w-full rounded-lg border border-hairline bg-surface-2 px-3 text-sm text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong"
+              className="h-9 w-full rounded-lg border border-hairline bg-surface-2 px-3 text-xs text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong"
             />
             <datalist id="wl-list-options">
               {lists.map((name) => (
@@ -174,19 +174,19 @@ export default function WatchlistDetailsDialog({
             </datalist>
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              className="h-10 px-4 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100"
+              className="h-8.5 px-3.5 text-xs text-gray-400 hover:bg-tint-strong hover:text-gray-100"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={pending || !!targetError}
-              className="h-10 bg-yellow-500 px-5 text-sm font-bold text-ink hover:bg-yellow-400"
+              className="h-8.5 bg-yellow-500 px-4 text-xs font-bold text-ink hover:bg-yellow-400"
             >
               {pending ? "Saving…" : "Save"}
             </Button>

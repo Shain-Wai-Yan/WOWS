@@ -137,7 +137,7 @@ const ProfileTab = ({ profile, onSaved }: { profile: UserProfile; onSaved: () =>
   return (
     <Section
       title="Your profile"
-      description="Used to personalise the AI Analyst's answers and the emails we send you."
+      description="Used to personalise Schema's answers and the emails we send you."
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
         <InputField
@@ -231,7 +231,7 @@ const PreferencesTab = ({ profile }: { profile: UserProfile }) => {
             Daily market digest
           </Label>
           <p className="mt-1 text-sm text-gray-400">
-            An AI-written summary of the news around the symbols on your watchlist, sent
+            A Schema-written summary of the news around the symbols on your watchlist, sent
             each day.
           </p>
         </div>

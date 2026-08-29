@@ -1,8 +1,6 @@
 import { Suspense } from "react";
 import TradingViewWidget from "@/components/TradingViewWidget";
-import WatchlistTable from "@/components/WatchlistTable";
 import NewsSection from "@/components/NewsSection";
-import AdvancedChart from "@/components/AdvancedChart";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import MarketTicker from "@/components/markets/MarketTicker";
@@ -14,7 +12,7 @@ import {
   TOP_STORIES_WIDGET_CONFIG,
 } from "@/lib/constants";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
-import WatchlistPreview from "@/components/home/WatchlistPreview";
+import WOWSDashboardStation from "@/components/home/WOWSDashboardStation";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 
@@ -81,24 +79,18 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
         <MarketTicker />
       </section>
 
-      {/* Advanced chart — full-bleed on mobile (negative margin cancels the
-          container's gutter), inset from sm up. */}
+      {/* TradingView Workstation: Advanced Chart + Docked Watchlist Side Panel */}
       <MotionSection className="container">
         <div className="-mx-4 sm:mx-0">
-          <AdvancedChart symbols={chartSymbols} />
+          <WOWSDashboardStation
+            watchlistItems={watchlistItems}
+            chartSymbols={chartSymbols}
+            previewMovers={previewMovers}
+          />
         </div>
       </MotionSection>
 
       <StaggerContainer className="container flex flex-col gap-5 sm:gap-7 lg:gap-8">
-
-        {/* Watchlist — renders its own empty state. */}
-        <MotionSection className="w-full">
-          {previewMovers ? (
-            <WatchlistPreview movers={previewMovers} />
-          ) : (
-            <WatchlistTable watchlist={watchlistItems} />
-          )}
-        </MotionSection>
 
         {/* Market overview + heatmap */}
         <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">

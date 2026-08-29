@@ -12,9 +12,10 @@ import { buildMetadata } from "@/lib/seo";
 export const metadata: Metadata = buildMetadata({
   title: "WOWS — A trading desk that fits in a browser tab",
   description:
-    "Licensed TradingView charts, live prices across global stocks and crypto, price alerts and an AI analyst that reads your watchlist — plus a $100,000 paper account to trade on.",
+    "Licensed TradingView charts, live prices across global stocks and crypto, price alerts and Schema AI market intelligence that reads your watchlist — plus a $100,000 paper account to trade on.",
   path: "/",
 });
+export const dynamic = "force-dynamic";
 
 const Home = async () => {
   const auth = await getAuth();

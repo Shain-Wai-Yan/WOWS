@@ -18,10 +18,11 @@ import {
 import { resolveContextPlan, type AnalystContextMode } from '@/lib/ai-analyst/context-intent';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from 'sonner';
+import SchemaMark from '@/components/SchemaMark';
 import {
-  TrendingUp, RefreshCw, Send, Newspaper, Eye,
+  RefreshCw, Send, Newspaper, Eye,
   PanelRightOpen, PanelRightClose, X, Copy, Check,
-  ChevronDown, ChevronUp, Sparkles, ExternalLink,
+  ChevronDown, ChevronUp, ExternalLink,
   MessageSquare, Plus, Trash2, ArrowDown, Bot, CircleStop,
 } from 'lucide-react';
 
@@ -57,6 +58,59 @@ const CONTEXT_MODE_LABELS: Record<AnalystContextMode, string> = {
   on: 'On',
   off: 'Off',
 };
+
+const THOUGHT_START = '[THOUGHT]';
+const THOUGHT_END = '[/THOUGHT]';
+
+/** Consume a possibly partial marker without losing tokens between chunks. */
+function consumeStreamBuffer(
+  buffer: string,
+  mode: 'content' | 'thought',
+  flush = false,
+): { buffer: string; mode: 'content' | 'thought'; content: string; thought: string } {
+  let remaining = buffer;
+  let currentMode = mode;
+  let content = '';
+  let thought = '';
+
+  while (remaining.length > 0) {
+    const marker = currentMode === 'content' ? THOUGHT_START : THOUGHT_END;
+    const markerIndex = remaining.indexOf(marker);
+
+    if (markerIndex !== -1) {
+      const text = remaining.slice(0, markerIndex);
+      if (currentMode === 'content') content += text;
+      else thought += text;
+      remaining = remaining.slice(markerIndex + marker.length);
+      currentMode = currentMode === 'content' ? 'thought' : 'content';
+      continue;
+    }
+
+    if (flush) {
+      if (currentMode === 'content') content += remaining;
+      else thought += remaining;
+      remaining = '';
+      break;
+    }
+
+    // Keep a possible prefix of the next marker; the rest is definitely
+    // payload and can be rendered immediately.
+    const markerPrefixLength = Math.max(
+      0,
+      ...Array.from({ length: marker.length - 1 }, (_, i) => i + 1)
+        .filter((length) => remaining.endsWith(marker.slice(0, length))),
+    );
+    const safeLength = remaining.length - markerPrefixLength;
+    if (safeLength > 0) {
+      if (currentMode === 'content') content += remaining.slice(0, safeLength);
+      else thought += remaining.slice(0, safeLength);
+      remaining = remaining.slice(safeLength);
+    }
+    break;
+  }
+
+  return { buffer: remaining, mode: currentMode, content, thought };
+}
 
 // ─────────────────────────────────────────
 // Types
@@ -193,7 +247,12 @@ const USER_MD_COMPONENTS: Components = {
 // ─────────────────────────────────────────
 // Main AIAnalyst Component
 // ─────────────────────────────────────────
-const AIAnalyst = () => {
+interface AIAnalystProps {
+  chatOnly?: boolean;
+  onClose?: () => void;
+}
+
+const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
   const [input,          setInput         ] = useState('');
   const [selectedModel,  setSelectedModel ] = useState(MODELS[0].id);
   const [messages,       setMessages      ] = useState<Message[]>([]);
@@ -337,7 +396,7 @@ const AIAnalyst = () => {
         toast.error('Your session has expired. Sign in again to keep chatting.');
       } else {
         const details = await response.json().catch(() => null) as { error?: string; retryAfterSeconds?: number } | null;
-        toast.error(details?.error || 'The analyst is unavailable right now. Please try again.');
+        toast.error(details?.error || 'Schema is unavailable right now. Please try again.');
       }
       throw new Error(`API error ${response.status}`);
     }
@@ -360,6 +419,7 @@ const AIAnalyst = () => {
     }
     const decoder = new TextDecoder();
     let fullContent = '', fullThought = '', buffer = '';
+    let streamMode: 'content' | 'thought' = 'content';
     let hasWrittenResponse = false;
 
     let stopped = false;
@@ -368,18 +428,11 @@ const AIAnalyst = () => {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-
-        while (true) {
-          const ts = buffer.indexOf('[THOUGHT]');
-          if (ts === -1) break;
-          const te = buffer.indexOf('[/THOUGHT]');
-          if (te === -1) break;
-          fullThought += buffer.substring(ts + 9, te);
-          buffer = buffer.substring(te + 10);
-        }
-
-        fullContent += buffer;
-        buffer = '';
+        const consumed = consumeStreamBuffer(buffer, streamMode);
+        buffer = consumed.buffer;
+        streamMode = consumed.mode;
+        fullContent += consumed.content;
+        fullThought += consumed.thought;
 
         if (!hasWrittenResponse && fullContent.trim()) {
           hasWrittenResponse = true;
@@ -397,6 +450,19 @@ const AIAnalyst = () => {
           return u;
         });
       }
+      const tail = consumeStreamBuffer(buffer + decoder.decode(), streamMode, true);
+      fullContent += tail.content;
+      fullThought += tail.thought;
+      buffer = tail.buffer;
+      setMessages(prev => {
+        const u = [...prev];
+        const last = u[u.length - 1];
+        if (last?.role === 'assistant') {
+          last.content = fullContent;
+          last.thought = fullThought;
+        }
+        return u;
+      });
     } catch (error) {
       if (!controller.signal.aborted) throw error;
       stopped = true;
@@ -451,7 +517,9 @@ const AIAnalyst = () => {
       void persistTurn([...newMessages, { id: 'saved', role: 'assistant', ...reply }]);
     } catch (error) {
       if ((error as Error).name !== 'AbortError') {
-        setMessages(prev => prev.slice(0, -1));
+        // Keep the user's question visible. Only remove a partially-created
+        // assistant bubble if the request failed before it completed.
+        setMessages(prev => prev.filter(message => !message.isStreaming));
       }
     } finally {
       setIsLoading(false);
@@ -554,7 +622,70 @@ const AIAnalyst = () => {
   // composer, and every token while streaming. Invisible while the tabs were
   // two flavours of reference data; unusable the moment one of them is a chat
   // list you select and then type next to.
-  const sidebarContent = (
+  const sidebarContent = chatOnly ? (
+    <div className="flex h-full flex-col overflow-hidden bg-surface-1">
+      <div className="shrink-0 border-b border-line px-4 py-3 flex items-center justify-between">
+        <h2 className="text-[13px] font-semibold tracking-tight text-gray-100">Chat History</h2>
+        <button
+          onClick={() => setSidebarOpen(false)}
+          className="rounded-lg p-1.5 text-gray-500 transition hover:bg-surface-2 hover:text-gray-200"
+          aria-label="Close history"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+        <button
+          onClick={() => { handleClear(); setSidebarOpen(false); }}
+          disabled={isLoading}
+          className="mb-1 flex w-full items-center gap-2 rounded-lg border border-line/60 bg-surface-2 px-3 py-2 text-[12px] font-medium text-gray-300 transition hover:border-yellow-500/50 hover:text-accent-ink disabled:opacity-50"
+        >
+          <Plus className="h-3.5 w-3.5" />New chat
+        </button>
+
+        {contextLoading ? (
+          <div className="flex justify-center py-8">
+            <Spinner className="w-4 h-4 text-accent-ink" />
+          </div>
+        ) : conversations.length === 0 ? (
+          <div className="flex h-full flex-col items-center gap-2 py-8 text-[11px] text-gray-500">
+            <MessageSquare className="h-6 w-6 opacity-30" />
+            <span>No saved conversations</span>
+          </div>
+        ) : (
+          conversations.map(c => (
+            <div
+              key={c.id}
+              className={`group flex items-center gap-1 rounded-xl border transition ${
+                c.id === activeId
+                  ? 'border-yellow-500/40 bg-yellow-500/10'
+                  : 'border-transparent hover:border-line/60 hover:bg-surface-2'
+              }`}
+            >
+              <button
+                onClick={() => { handleLoadConversation(c.id); setSidebarOpen(false); }}
+                disabled={isLoading}
+                className="min-w-0 flex-1 px-3 py-2 text-left disabled:opacity-50"
+              >
+                <span className="block truncate text-[12px] font-medium text-gray-200">{c.title}</span>
+                <span className="mt-0.5 block text-[10px] text-gray-500">
+                  {c.messageCount} message{c.messageCount === 1 ? '' : 's'} ·{' '}
+                  {new Date(c.updatedAt).toLocaleDateString()}
+                </span>
+              </button>
+              <button
+                onClick={() => handleDeleteConversation(c.id)}
+                aria-label={`Delete conversation "${c.title}"`}
+                className="mr-1.5 shrink-0 rounded p-1.5 text-gray-600 opacity-0 transition hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  ) : (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="shrink-0 border-b border-line bg-gray-800/40 px-4 py-4">
         <div className="flex items-start justify-between gap-3">
@@ -570,7 +701,7 @@ const AIAnalyst = () => {
               ? `${contextCount} signals available when relevant.`
               : `${contextCount} signals available for the next answer.`}
         </p>
-        {/* close button — mobile only */}
+        {/* close button */}
         <button
           onClick={() => setSidebarOpen(false)}
           className="absolute right-3 top-3 rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-700/60 hover:text-gray-200 lg:hidden"
@@ -617,7 +748,7 @@ const AIAnalyst = () => {
                 <MessageSquare className="h-8 w-8 opacity-30" />
                 <span>No saved conversations</span>
                 <span className="max-w-[15rem] text-center text-[10px] text-gray-600">
-                  Chats are saved automatically once the analyst replies.
+                  Chats are saved automatically once Schema replies.
                 </span>
               </div>
             ) : (
@@ -722,21 +853,56 @@ const AIAnalyst = () => {
     // `h-below-header` is `100dvh` minus the app header, so the composer stays
     // on screen: `h-screen` here overflowed the viewport by the height of the
     // sticky site header (and ignored mobile browser chrome entirely).
-    <div className="h-below-header flex flex-col overflow-hidden bg-gray-900 text-gray-100">
+    <div className={`${chatOnly ? 'h-full bg-surface-1 text-gray-100' : 'h-below-header bg-gray-900 text-gray-100'} flex flex-col overflow-hidden`}>
 
       {/* ── Top Header ── */}
-      <header className="shrink-0 border-b border-line bg-gray-800/70 px-4 py-3 backdrop-blur-xl sm:px-6">
+      {chatOnly ? (
+        <header className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-line bg-surface-1">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-2 border border-line">
+              <SchemaMark className="h-4 w-4 text-gray-300" />
+            </div>
+            <h2 className="text-[13px] font-semibold text-gray-100 tracking-tight">Schema AI</h2>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoading}>
+              <SelectTrigger className="h-7 w-[100px] rounded-full border-line bg-surface-2 text-[10px] text-gray-300 focus:ring-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="bg-surface-1 border-line">
+                {MODELS.map(m => (
+                  <SelectItem key={m.id} value={m.id} className={`text-[10px] cursor-pointer ${m.color}`}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <button onClick={() => setSidebarOpen(true)} disabled={isLoading} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2 ml-1" title="History">
+              <MessageSquare className="h-4 w-4" />
+            </button>
+            <button onClick={handleClear} disabled={isLoading} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2" title="New Chat">
+              <RefreshCw className="h-4 w-4" />
+            </button>
+            {onClose && (
+              <button onClick={onClose} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2 ml-1" title="Close">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </header>
+      ) : (
+        <header className="shrink-0 border-b border-line bg-gray-800/70 px-4 py-3 backdrop-blur-xl sm:px-6">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
 
           {/* Left: title */}
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-yellow-500/25 bg-gradient-to-br from-yellow-500/20 to-yellow-500/5 shadow-elev-1">
-              <TrendingUp className="h-4 w-4 text-accent-ink sm:h-5 sm:w-5" />
+              <SchemaMark className="h-4 w-4 text-accent-ink sm:h-5 sm:w-5" />
               <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-gray-800 bg-green-400" aria-hidden />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-            <h1 className="truncate text-sm font-semibold leading-tight tracking-tight text-gray-100 sm:text-base">Market Analyst</h1>
+            <h1 className="truncate text-sm font-semibold leading-tight tracking-tight text-gray-100 sm:text-base">Schema AI</h1>
                 <span className="hidden rounded-full bg-green-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-green-400 xs:inline">Online</span>
               </div>
               <p className="hidden truncate text-[10px] text-gray-500 sm:block sm:text-xs">
@@ -750,71 +916,71 @@ const AIAnalyst = () => {
           </div>
 
           {/* Right: controls */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Context mode: Auto keeps general questions fast while still
-                bringing in relevant market data when the question needs it. */}
-            <Select
-              value={contextMode}
-              onValueChange={value => setContextMode(value as AnalystContextMode)}
-              disabled={isLoading}
-            >
-              <SelectTrigger
-                aria-label="Context mode"
-                className="h-9 w-[76px] border-line-strong bg-gray-700 text-xs text-gray-300 sm:w-[108px]"
+          {!chatOnly && (
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Context mode: Auto keeps general questions fast while still
+                  bringing in relevant market data when the question needs it. */}
+              <Select
+                value={contextMode}
+                onValueChange={value => setContextMode(value as AnalystContextMode)}
+                disabled={isLoading}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="border-gray-600 bg-gray-800">
-                {(Object.keys(CONTEXT_MODE_LABELS) as AnalystContextMode[]).map(mode => (
-                  <SelectItem key={mode} value={mode} className="cursor-pointer text-xs">
-                    Context: {CONTEXT_MODE_LABELS[mode]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  aria-label="Context mode"
+                  className="h-9 w-[76px] border-line-strong bg-gray-700 text-xs text-gray-300 sm:w-[108px]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="border-gray-600 bg-gray-800">
+                  {(Object.keys(CONTEXT_MODE_LABELS) as AnalystContextMode[]).map(mode => (
+                    <SelectItem key={mode} value={mode} className="cursor-pointer text-xs">
+                      Context: {CONTEXT_MODE_LABELS[mode]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-            {/* Model selector */}
-            <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoading}>
-              <SelectTrigger className="h-9 w-[112px] border-line-strong bg-gray-700 text-xs text-gray-100 xs:w-[130px] sm:w-[160px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-gray-800 border-gray-600">
-                {MODELS.map(m => (
-                  <SelectItem key={m.id} value={m.id} className={`text-xs cursor-pointer ${m.color}`}>
-                    {m.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {/* Model selector */}
+              <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoading}>
+                <SelectTrigger className="h-9 w-[112px] border-line-strong bg-gray-700 text-xs text-gray-100 xs:w-[130px] sm:w-[160px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-gray-800 border-gray-600">
+                  {MODELS.map(m => (
+                    <SelectItem key={m.id} value={m.id} className={`text-xs cursor-pointer ${m.color}`}>
+                      {m.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-            {/* New chat. Was "Clear", in red, and destroyed the conversation.
-                Now the transcript is already saved, so this starts a fresh one
-                and the old thread stays in the sidebar — which is why it is no
-                longer styled as a destructive action. */}
-            {messages.length > 0 && (
-                <button
-                  onClick={handleClear}
-                  disabled={isLoading}
-                className="hidden items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium text-gray-400 transition hover:bg-gray-700/50 hover:text-accent-ink sm:flex"
-                title="New chat"
+              {/* New chat */}
+              {messages.length > 0 && (
+                  <button
+                    onClick={handleClear}
+                    disabled={isLoading}
+                  className="hidden items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium text-gray-400 transition hover:bg-gray-700/50 hover:text-accent-ink sm:flex"
+                  title="New chat"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">New chat</span>
+                </button>
+              )}
+
+              {/* Mobile sidebar toggle */}
+              <button
+                onClick={() => setSidebarOpen(v => !v)}
+                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-700/60 hover:text-gray-200 lg:hidden"
+                aria-label={sidebarOpen ? 'Close market context' : 'Open market context'}
+                title="Market context"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">New chat</span>
+                {sidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
               </button>
-            )}
-
-            {/* Mobile sidebar toggle */}
-            <button
-              onClick={() => setSidebarOpen(v => !v)}
-              className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-700/60 hover:text-gray-200 lg:hidden"
-              aria-label={sidebarOpen ? 'Close market context' : 'Open market context'}
-              title="Market context"
-            >
-              {sidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
-      </header>
+        </header>
+      )}
 
       {/* ── Body ── */}
       <div className="flex-1 flex overflow-hidden relative">
@@ -828,50 +994,56 @@ const AIAnalyst = () => {
             onScroll={handleTranscriptScroll}
             className="relative flex-1 space-y-4 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6"
             role="log"
-            aria-label="Analyst conversation"
+            aria-label="Schema conversation"
             aria-live="polite"
           >
             <div className="max-w-3xl mx-auto w-full space-y-4">
 
               {/* Empty state */}
               {messages.length === 0 && (
-                <div className="flex flex-col items-center gap-7 pt-8 sm:pt-14">
-                  <div className="flex flex-col items-center gap-4 text-center">
-                    <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-yellow-500/25 bg-gradient-to-br from-yellow-500/20 via-yellow-500/10 to-gray-800/70 shadow-elev-2 sm:h-20 sm:w-20">
-                      <Sparkles className="h-8 w-8 text-accent-ink sm:h-10 sm:w-10" />
-                      <span className="absolute -bottom-1.5 rounded-full border border-gray-900 bg-green-500/15 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-green-400">Ready</span>
+                <div className={`flex flex-col items-center justify-center h-full ${chatOnly ? 'py-20' : 'gap-7 pt-8 sm:pt-14'}`}>
+                  {!chatOnly && (
+                    <div className="flex flex-col items-center gap-3 text-center">
+                      <div className="relative flex items-center justify-center rounded-2xl border border-yellow-500/25 bg-gradient-to-br from-yellow-500/20 via-yellow-500/10 to-gray-800/70 shadow-elev-2 h-16 w-16 sm:h-20 sm:w-20">
+                        <SchemaMark className="text-accent-ink h-8 w-8 sm:h-10 sm:w-10" />
+                        <span className="absolute -bottom-1.5 rounded-full border border-gray-900 bg-green-500/15 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-green-400">Ready</span>
+                      </div>
+                      <div>
+                        <p className="font-semibold tracking-tight text-gray-100 text-base sm:text-lg">What are we researching?</p>
+                        <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-gray-500 sm:text-sm">
+                          Ask about a ticker, market move, headline, or your watchlist. I&apos;ll bring the relevant context into the answer.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-base font-semibold tracking-tight text-gray-100 sm:text-lg">What are we researching?</p>
-                      <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-gray-500 sm:text-sm">
-                        Ask about a ticker, market move, headline, or your watchlist. I&apos;ll bring the relevant context into the answer.
-                      </p>
-                    </div>
-                  </div>
+                  )}
 
-                  <div className="grid w-full max-w-lg grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div className="rounded-xl border border-line/50 bg-gray-800/45 px-3 py-2.5">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-accent-ink">{contextLoading ? 'Loading context' : 'Context ready'}</p>
-                      <p className="mt-1 text-xs text-gray-400">{contextLoading ? 'Fetching your latest market signals' : `${watchlist.length} watchlist ${watchlist.length === 1 ? 'symbol' : 'symbols'} · ${news.length} recent headlines`}</p>
+                  {!chatOnly && (
+                    <div className="grid w-full max-w-lg grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="rounded-xl border border-line/50 bg-gray-800/45 px-3 py-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent-ink">{contextLoading ? 'Loading context' : 'Context ready'}</p>
+                        <p className="mt-1 text-xs text-gray-400">{contextLoading ? 'Fetching your latest market signals' : `${watchlist.length} watchlist ${watchlist.length === 1 ? 'symbol' : 'symbols'} · ${news.length} recent headlines`}</p>
+                      </div>
+                      <div className="rounded-xl border border-line/50 bg-gray-800/45 px-3 py-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Best results</p>
+                        <p className="mt-1 text-xs text-gray-400">Name a ticker and your time horizon</p>
+                      </div>
                     </div>
-                    <div className="rounded-xl border border-line/50 bg-gray-800/45 px-3 py-2.5">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-accent-ink">Best results</p>
-                      <p className="mt-1 text-xs text-gray-400">Name a ticker and your time horizon</p>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Prompt chips */}
-                  <div className="flex flex-wrap justify-center gap-2 max-w-lg">
-                    {PROMPT_CHIPS.map(chip => (
-                      <button
-                        key={chip}
-                        onClick={() => handleSend(chip)}
-                        className="rounded-full border border-line bg-gray-800/70 px-3 py-1.5 text-xs font-medium text-gray-300 transition-all duration-200 hover:border-yellow-500/50 hover:bg-gray-700 hover:text-accent-ink"
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
+                  {!chatOnly && (
+                    <div className="flex flex-wrap justify-center gap-2 max-w-lg">
+                      {PROMPT_CHIPS.map(chip => (
+                        <button
+                          key={chip}
+                          onClick={() => handleSend(chip)}
+                          className="rounded-full border border-line bg-gray-800/70 font-medium text-gray-300 transition-all duration-200 hover:border-yellow-500/50 hover:bg-gray-700 hover:text-accent-ink px-3 py-1.5 text-xs"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -889,19 +1061,23 @@ const AIAnalyst = () => {
                     className={`flex items-end gap-2.5 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     {message.role === 'assistant' && (
-                      <div className="mb-1 hidden h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-yellow-500/20 bg-yellow-500/10 sm:flex" aria-hidden>
-                        <Bot className="h-4 w-4 text-accent-ink" />
+                      <div className={`mb-1 hidden shrink-0 items-center justify-center rounded-full border border-line bg-surface-2 sm:flex ${chatOnly ? 'h-6 w-6' : 'h-8 w-8'}`} aria-hidden>
+                        <Bot className={`text-gray-300 ${chatOnly ? 'h-3 w-3' : 'h-4 w-4'}`} />
                       </div>
                     )}
                     <div className={`group relative max-w-[92%] sm:max-w-2xl ${
                       message.role === 'user'
-                        ? 'rounded-2xl rounded-br-md bg-yellow-500 px-4 py-3 font-medium text-gray-900 shadow-elev-1'
-                        : 'rounded-2xl rounded-bl-md border border-line/70 bg-gray-800/90 px-4 py-3.5 text-gray-100 shadow-elev-1'
+                        ? (chatOnly
+                           ? 'rounded-2xl bg-surface-2 px-3 py-2 text-gray-200'
+                           : 'rounded-2xl rounded-br-md bg-yellow-500 px-4 py-3 font-medium text-gray-900 shadow-elev-1')
+                        : (chatOnly
+                           ? 'px-0 py-1 text-gray-300'
+                           : 'rounded-2xl rounded-bl-md border border-line/70 bg-gray-800/90 px-4 py-3.5 text-gray-100 shadow-elev-1')
                     }`}>
 
-                      {message.role === 'assistant' && (
+                      {message.role === 'assistant' && !chatOnly && (
                         <div className="mb-2 flex items-center justify-between gap-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-500">
-                          <span>Market analyst</span>
+                          <span>Schema</span>
                           {mainContent && <CopyButton text={mainContent} />}
                         </div>
                       )}
@@ -912,8 +1088,8 @@ const AIAnalyst = () => {
                       )}
 
                       {/* Main content */}
-                      <div className={`prose prose-invert max-w-none break-words text-sm leading-relaxed ${message.role === 'user' ? 'text-right' : ''}`}>
-                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={message.role === 'user' ? USER_MD_COMPONENTS : MD_COMPONENTS}>
+                      <div className={`prose prose-invert max-w-none break-words leading-relaxed ${message.role === 'user' ? (chatOnly ? 'text-[13px] text-right' : 'text-sm text-right') : (chatOnly ? 'text-[13px]' : 'text-sm')}`}>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={message.role === 'user' && !chatOnly ? USER_MD_COMPONENTS : MD_COMPONENTS}>
                           {mainContent || (message.isStreaming ? 'Generating response…' : '')}
                         </ReactMarkdown>
                       </div>
@@ -955,11 +1131,11 @@ const AIAnalyst = () => {
           </div>
 
           {/* ── Input bar ── */}
-          <div className="shrink-0 border-t border-line bg-gray-800/75 px-3 py-3 pb-safe-4 backdrop-blur-xl sm:px-6 sm:py-4">
+          <div className={`shrink-0 ${chatOnly ? 'px-4 py-3 pb-safe-4' : 'border-t border-line bg-gray-800/75 backdrop-blur-xl px-3 py-3 pb-safe-4 sm:px-6 sm:py-4'}`}>
             <div className="max-w-3xl mx-auto space-y-2">
 
               {/* Action row */}
-              {messages.length > 0 && !isLoading && (
+              {messages.length > 0 && !isLoading && !chatOnly && (
                 <div className="flex items-center gap-2 flex-wrap">
                   <Button
                     onClick={handleRegenerate}
@@ -988,8 +1164,10 @@ const AIAnalyst = () => {
               )}
 
               {/* Input row */}
-              <div className="rounded-2xl border border-line-strong bg-gray-700/50 p-1.5 shadow-elev-1 transition-colors focus-within:border-yellow-500/50 focus-within:ring-1 focus-within:ring-yellow-500/20">
-                <div className="flex items-end gap-2">
+              <div className={chatOnly
+                ? 'rounded-full border border-line bg-surface-2 transition-colors focus-within:border-gray-500 focus-within:ring-1 focus-within:ring-gray-500/50 p-1 flex items-center shadow-sm'
+                : 'rounded-2xl border border-line-strong bg-gray-700/50 shadow-elev-1 transition-colors focus-within:border-yellow-500/50 focus-within:ring-1 focus-within:ring-yellow-500/20 p-1.5'}>
+                <div className={`flex w-full ${chatOnly ? 'items-center gap-1.5' : 'items-end gap-2'}`}>
                 <textarea
                   ref={inputRef}
                   rows={1}
@@ -998,38 +1176,49 @@ const AIAnalyst = () => {
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
                   }}
-                  placeholder="Ask a market question…"
+                  placeholder={chatOnly ? "Message Schema..." : "Ask Schema a market question…"}
                   disabled={isLoading}
-                  aria-label="Ask the market analyst"
-                  className="max-h-[140px] min-h-10 flex-1 resize-none overflow-y-auto bg-transparent px-3 py-2.5 text-sm leading-relaxed text-gray-100 placeholder-gray-500 focus:outline-none disabled:opacity-50"
+                  aria-label="Ask Schema"
+                  className={`flex-1 resize-none overflow-y-auto bg-transparent leading-relaxed text-gray-100 placeholder-gray-500 focus:outline-none disabled:opacity-50 ${chatOnly ? 'max-h-[100px] min-h-[20px] px-3 py-1.5 text-xs' : 'max-h-[140px] min-h-10 px-3 py-2.5 text-sm'}`}
                   style={{ height: 'auto' }}
                 />
                 <Button
                   onClick={isLoading ? handleStop : () => handleSend()}
                   disabled={!isLoading && !input.trim()}
-                  className={isLoading
-                    ? 'h-10 shrink-0 gap-1.5 rounded-xl border border-red-500/30 bg-red-500/15 px-3 font-semibold text-red-300 hover:bg-red-500/25 sm:px-4'
-                    : 'h-10 shrink-0 gap-1.5 rounded-xl bg-yellow-500 px-3 font-semibold text-gray-900 hover:bg-yellow-400 sm:px-5'}
+                  className={chatOnly
+                    ? `shrink-0 rounded-full bg-gray-400 hover:bg-gray-300 text-gray-900 h-7 w-7 p-0 flex items-center justify-center ${!isLoading && !input.trim() ? 'opacity-50' : ''}`
+                    : isLoading
+                      ? `shrink-0 gap-1.5 rounded-xl border border-red-500/30 bg-red-500/15 font-semibold text-red-300 hover:bg-red-500/25 h-10 px-3 sm:px-4`
+                      : `shrink-0 gap-1.5 rounded-xl bg-yellow-500 font-semibold text-gray-900 hover:bg-yellow-400 h-10 px-3 sm:px-5`}
                   aria-label={isLoading ? 'Stop generating response' : 'Send message'}
                 >
-                  {isLoading ? <CircleStop className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-                  <span className="hidden text-sm sm:inline">{isLoading ? 'Stop' : 'Send'}</span>
+                  {isLoading ? <CircleStop className={chatOnly ? "h-3.5 w-3.5" : "h-4 w-4"} /> : <Send className={chatOnly ? "h-3.5 w-3.5 ml-0.5" : "h-4 w-4"} />}
+                  {!chatOnly && <span className="hidden sm:inline text-sm">{isLoading ? 'Stop' : 'Send'}</span>}
                 </Button>
                 </div>
               </div>
 
-              <p className="text-center text-[10px] text-gray-500">
-                <span className="hidden sm:inline">Press </span><kbd className="rounded bg-gray-700 px-1 py-0.5 text-[9px] text-gray-400">Enter</kbd><span className="hidden sm:inline"> to send · </span><span className="sm:hidden"> send · </span><kbd className="rounded bg-gray-700 px-1 py-0.5 text-[9px] text-gray-400">Shift+Enter</kbd> for new line
-                <span className="ml-2 text-gray-600">Context {CONTEXT_MODE_LABELS[contextMode].toLowerCase()} · Informational only</span>
-              </p>
+              {chatOnly && (
+                <p className="text-center text-[9px] text-gray-500 mt-2">
+                  Schema can make mistakes. Verify important information.
+                </p>
+              )}
+              {!chatOnly && (
+                <p className="text-center text-[10px] text-gray-500">
+                  <span className="hidden sm:inline">Press </span><kbd className="rounded bg-gray-700 px-1 py-0.5 text-[9px] text-gray-400">Enter</kbd><span className="hidden sm:inline"> to send · </span><span className="sm:hidden"> send · </span><kbd className="rounded bg-gray-700 px-1 py-0.5 text-[9px] text-gray-400">Shift+Enter</kbd> for new line
+                  <span className="ml-2 text-gray-600">Context {CONTEXT_MODE_LABELS[contextMode].toLowerCase()} · Informational only</span>
+                </p>
+              )}
             </div>
           </div>
         </div>
 
         {/* ── Desktop sidebar ── */}
-        <aside className="hidden lg:flex w-72 xl:w-80 border-l border-line bg-gray-800/50 flex-col overflow-hidden shrink-0">
-          {sidebarContent}
-        </aside>
+        {!chatOnly && (
+          <aside className="hidden lg:flex w-72 xl:w-80 border-l border-line bg-gray-800/50 flex-col overflow-hidden shrink-0">
+            {sidebarContent}
+          </aside>
+        )}
 
         {/* ── Mobile sidebar drawer (overlay) ──
             Absolute inside this pane rather than fixed to the viewport, so it
@@ -1038,12 +1227,12 @@ const AIAnalyst = () => {
         {sidebarOpen && (
           <>
             <div
-              className="absolute inset-0 z-40 bg-black/60 lg:hidden"
+              className="absolute inset-0 z-40 bg-black/60"
               onClick={() => setSidebarOpen(false)}
               aria-hidden
             />
             <aside
-              className="absolute inset-y-0 right-0 z-50 flex w-full max-w-[380px] flex-col overflow-hidden border-l border-line bg-gray-800 shadow-2xl lg:hidden"
+              className={`absolute inset-y-0 right-0 z-50 flex w-full max-w-[380px] flex-col overflow-hidden border-l border-line bg-gray-800 shadow-2xl ${chatOnly ? '' : 'lg:hidden'}`}
               aria-label="Market context"
             >
               {sidebarContent}

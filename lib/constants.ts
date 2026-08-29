@@ -48,7 +48,7 @@ export const NAV_ITEMS: NavEntry[] = [
     type: "group",
     label: "Research",
     items: [
-      { href: "/ai-analyst", label: "AI Analyst", description: "Ask about your watchlist and the day's news" },
+      { href: "/ai-analyst", label: "Schema AI", description: "Ask about your watchlist and the day's news" },
       { href: "/blogs", label: "Blogs", description: "Long-form market writing" },
     ],
   },

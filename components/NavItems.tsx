@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import CryptoLogo from "@/components/CryptoLogo";
+import SchemaMark from "@/components/SchemaMark";
 import {
     NavigationMenu,
     NavigationMenuContent,
@@ -43,14 +44,14 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
     Research: Sparkles,
 };
 
-type NavIcon = LucideIcon | typeof CryptoLogo;
+type NavIcon = LucideIcon | typeof CryptoLogo | typeof SchemaMark;
 
 const LEAF_ICONS: Record<string, NavIcon> = {
     "/markets/gainers": TrendingUp,
     "/crypto-dashboard": CryptoLogo,
     "/calendar": CalendarDays,
     "/compare": GitCompareArrows,
-    "/ai-analyst": Sparkles,
+    "/ai-analyst": SchemaMark,
     "/blogs": Newspaper,
 };
 

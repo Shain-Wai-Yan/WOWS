@@ -77,9 +77,9 @@ export default function DataSourcesPage() {
             than a fabricated or interpolated value.
           </p>
 
-          <h2>The AI analyst</h2>
+          <h2>Schema</h2>
           <p>
-            The AI analyst is a large language model with your watchlist and recent headlines
+            Schema is a large language model with your watchlist and recent headlines
             added as context. It can misread a number, misattribute a headline, or state something
             plausible-sounding and wrong with total confidence — that is a known property of the
             underlying technology, not a bug specific to this implementation. Treat its output as a

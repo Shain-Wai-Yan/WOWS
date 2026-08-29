@@ -23,6 +23,7 @@ export const metadata: Metadata = buildMetadata({
   path: "/trade",
   noindex: true,
 });
+export const dynamic = "force-dynamic";
 
 const TradePage = async () => {
   // Same reason as /watchlist and /alerts: the gate in `proxy.ts` only proves a

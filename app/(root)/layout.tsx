@@ -10,17 +10,14 @@ import { MotionProvider } from "@/components/MotionWrappers";
 import SiteFooter from "@/components/SiteFooter";
 
 /**
- * No `export const dynamic = 'force-dynamic'` here any more.
- *
- * It was redundant — the session lookup below reads `headers()`, so Next infers
- * a dynamic render for every route under this layout regardless — but it was
- * not harmless. `force-dynamic` opts the segment out of buffering entirely, so
- * the shell flushes before the page component has run. By the time
- * `/blogs/[slug]` called `notFound()` for an unknown slug the status line was
- * already committed, and the route answered 200 with a not-found body: a soft
- * 404 on every bad blog URL. Removing it lets Next hold the status open long
- * enough for `notFound()` to set it.
+ * This shell reads the current session and the user's watchlist, so it must be
+ * rendered at request time. Without an explicit declaration, Next can attempt
+ * to prerender public pages through this layout and make a production build
+ * depend on live MongoDB availability. Blog pages call `notFound()` from
+ * `generateMetadata()` before streaming begins, so unknown slugs still get a
+ * real 404 while the shell remains dynamic.
  */
+export const dynamic = 'force-dynamic';
 
 const Layout = async ({ children }: { children : React.ReactNode }) => {
     const auth = await getAuth();

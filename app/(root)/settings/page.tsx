@@ -10,6 +10,7 @@ export const metadata: Metadata = buildMetadata({
   path: "/settings",
   noindex: true,
 });
+export const dynamic = "force-dynamic";
 
 const SettingsPage = async () => {
   const profile = await getProfile();

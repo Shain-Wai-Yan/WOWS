@@ -9,7 +9,7 @@ export const metadata: Metadata = buildMetadata({
     path: "/privacy",
 });
 
-const LAST_UPDATED = "2 August 2026";
+const LAST_UPDATED = "29 August 2026";
 
 const PrivacyPage = () => (
     <>
@@ -61,12 +61,15 @@ const PrivacyPage = () => (
             </li>
         </ul>
 
-        <h3>What we do not store</h3>
+        <h3>Schema conversation history</h3>
         <p>
-            <strong>AI Analyst conversations are not saved to our database.</strong> Your messages are
-            transmitted to the model provider to generate a response and held in your browser for the
-            duration of the session only; refreshing the page discards them. Note that the provider
-            handles your prompt under its own retention policy — see section 3.
+            Schema conversations are saved to your account when a response completes. This includes
+            your prompts, Schema&apos;s replies and a limited reasoning trace used to restore the
+            conversation in the history panel. Conversations are retained for up to 365 days after
+            their last update, and you can delete individual conversations from the history panel or
+            delete your account to remove all platform data. Messages are also transmitted to the
+            selected model provider to generate a response; that provider handles them under its own
+            retention policy — see section 3.
         </p>
 
         <h2>2. Why we use it</h2>
@@ -77,7 +80,7 @@ const PrivacyPage = () => (
                 portfolio, evaluating your resting orders and price alerts.
             </li>
             <li>
-                To give the AI Analyst context. When you enable it, your watchlist symbols and recent
+                To give Schema context. When you enable it, your watchlist symbols and recent
                 related headlines are included in the request so answers relate to what you actually
                 follow.
             </li>
@@ -99,7 +102,7 @@ const PrivacyPage = () => (
         </p>
         <ul>
             <li>
-                <strong>Google (Gemini)</strong> and <strong>Groq</strong> — receive your AI Analyst
+                <strong>Google (Gemini)</strong> and <strong>Groq</strong> — receive your Schema
                 prompts, together with the watchlist symbols and headlines injected as context when
                 you enable it. Do not put sensitive personal information into AI prompts.
             </li>

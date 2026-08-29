@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped charting-library API */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { Link2, Link2Off, Maximize2, Minimize2 } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
 import ChartPane, { type ScaleReport } from '@/components/charts/ChartPane';
@@ -130,6 +131,15 @@ interface AdvancedChartProps {
   /** Header label. */
   title?: string;
   /**
+   * Connect the chart's right edge to a docked watchlist panel. The chart keeps
+   * its left-side rounding while the shared desktop seam stays square.
+   */
+  connectedToWatchlist?: boolean;
+  /** Optional parent element to fullscreen when the chart is embedded in a workstation. */
+  fullscreenTargetRef?: RefObject<HTMLElement | null>;
+  /** Reports the exact symbols currently rendered in the visible chart panes. */
+  onVisibleSymbolsChange?: (symbols: string[]) => void;
+  /**
    * What a viewport too narrow to place panes side by side should do.
    *
    * `collapse` shows the first chart only, which suits a dashboard where the
@@ -144,6 +154,9 @@ const AdvancedChart = ({
   defaultPanes = DEFAULT_PANES,
   storageKey = DEFAULT_STORAGE_KEY,
   title = 'Advanced Chart',
+  connectedToWatchlist = false,
+  fullscreenTargetRef,
+  onVisibleSymbolsChange,
   narrowBehaviour = 'collapse',
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
@@ -260,6 +273,10 @@ const AdvancedChart = ({
     [symbolsKey, visible, overrides],
   );
 
+  useEffect(() => {
+    onVisibleSymbolsChange?.(shownSymbols);
+  }, [onVisibleSymbolsChange, shownSymbols]);
+
   // Warming every pane's symbol in one burst is not only a latency win.
   // `lib/live-ticks.ts` rebuilds its EventSource whenever the symbol set
   // changes, debounced by 250ms, and each pane's own `subscribeBars` fires only
@@ -285,12 +302,11 @@ const AdvancedChart = ({
     // History is the expensive half — a full window per symbol — so only the
     // first few panes get a head start and the rest load on demand.
     for (const s of shownSymbols.slice(0, 4)) datafeed.prefetch(s, timeframe.resolution);
-    // Tracks the symbol set and how many panes show it, so growing the grid
-    // warms the newly revealed symbols and shrinking it releases them.
-    // `interval` is deliberately absent: re-running on it would re-pull full
-    // history for every pane on every button press.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datafeed, symbolsKey, visible]);
+    // Track the rendered symbol array so a pane override also releases the old
+    // warm subscription and opens the new symbol promptly. A resolution change
+    // needs a new history key, so warm that key too; the datafeed deduplicates
+    // this with ChartPane's own request.
+  }, [datafeed, shownSymbols, layout, timeframe.resolution]);
 
   // ── Synced zoom and pan ────────────────────────────────────────────────────
   const chartsRef = useRef(new Map<number, any>());
@@ -388,15 +404,20 @@ const AdvancedChart = ({
   // per-widget `startFullscreen()`: that would blow up one pane and hide the
   // rest, where the point is to see them all together.
   useEffect(() => {
-    const sync = () => setIsFullscreen(document.fullscreenElement === rootRef.current);
+    const sync = () => {
+      const target = fullscreenTargetRef?.current ?? rootRef.current;
+      setIsFullscreen(document.fullscreenElement === target);
+    };
+    sync();
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
-  }, []);
+  }, [fullscreenTargetRef]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-    rootRef.current?.requestFullscreen?.().catch(() => {});
-  }, []);
+    const target = fullscreenTargetRef?.current ?? rootRef.current;
+    target?.requestFullscreen?.().catch(() => {});
+  }, [fullscreenTargetRef]);
 
   const chooseLayout = (next: ChartLayout) => {
     downgradesRef.current = 0;
@@ -447,20 +468,29 @@ const AdvancedChart = ({
       on ? accent : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
     }`;
 
+  const shellRadius = isFullscreen
+    ? 'rounded-none'
+    : connectedToWatchlist
+      ? 'sm:rounded-l-2xl sm:rounded-r-none'
+      : 'sm:rounded-2xl';
+  const glowRadius = connectedToWatchlist
+    ? 'sm:rounded-l-2xl sm:rounded-r-none'
+    : 'sm:rounded-2xl';
+
   return (
-    <div className="advanced-chart-root w-full relative">
+    <div className={`advanced-chart-root relative w-full ${isFullscreen ? 'h-full min-h-0' : ''}`}>
       {/* Ambient glow layers */}
       {/* `inset-0` below sm, not `-inset-px`. The chart is full-bleed on a
           phone (the parent cancels the container gutter with `-mx-4`), so a
           bloom that reaches one pixel past its own box reaches one pixel past
           the viewport — enough to give the whole page a horizontal scrollbar. */}
-      <div className="pointer-events-none absolute inset-0 sm:-inset-px sm:rounded-2xl bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl" />
-      <div className="pointer-events-none absolute inset-0 sm:rounded-2xl ring-1 ring-hairline" />
+      <div className={`pointer-events-none absolute inset-0 sm:-inset-px ${glowRadius} bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl`} />
+      <div className={`pointer-events-none absolute inset-0 ${glowRadius} ring-1 ring-hairline`} />
 
       <div
         ref={rootRef}
-        className={`relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 sm:rounded-2xl sm:border ${
-          isFullscreen ? 'flex h-screen flex-col rounded-none border-0' : ''
+        className={`relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 ${shellRadius} sm:border ${
+          isFullscreen ? 'flex h-full min-h-0 flex-col border-0' : ''
         }`}
       >
         {/* Header */}

@@ -50,7 +50,7 @@ export const SITE_LEGAL_NAME = 'WOWS Stock Analyzer';
 export const TITLE_SUFFIX = 'WOWS';
 
 export const DEFAULT_DESCRIPTION =
-  'A market terminal in a browser tab: licensed TradingView charts, live prices across global stocks and crypto, price alerts, an AI analyst, and a $100,000 paper trading account.';
+  'A market terminal in a browser tab: licensed TradingView charts, live prices across global stocks and crypto, price alerts, Schema AI market intelligence, and a $100,000 paper trading account.';
 
 export const PERSON = {
   name: 'Shain Wai Yan',
@@ -304,7 +304,7 @@ export function softwareApplicationJsonLd() {
     featureList: [
       'Licensed TradingView Advanced Charts',
       'Live global stock and crypto quotes',
-      'AI market analyst with watchlist context',
+      'Schema AI market intelligence with watchlist context',
       'Email price alerts',
       'Paper trading with a $100,000 virtual account',
       'Stock comparison and market screener',

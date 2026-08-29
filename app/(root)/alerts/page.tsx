@@ -12,6 +12,7 @@ export const metadata: Metadata = buildMetadata({
   path: "/alerts",
   noindex: true,
 });
+export const dynamic = "force-dynamic";
 
 const AlertsPage = async () => {
   // The gate in `proxy.ts` only proves a session cookie exists. Without this,

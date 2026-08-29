@@ -150,7 +150,11 @@ const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistSt
       const key = `${tvExchange}:${cleanSymbol}`;
       if (!results.has(key)) {
         results.set(key, {
-          symbol: cleanSymbol,
+          // Keep the provider's canonical symbol, including an exchange suffix
+          // such as `.HK` or `.NS`. `cleanSymbol` is only for the TradingView
+          // dedupe key; dropping the suffix makes a later watchlist quote look
+          // like a US ticker or fail entirely.
+          symbol: String(q.symbol).toUpperCase(),
           name: q.longname || q.shortname || cleanSymbol,
           exchange: tvExchange,
           type: 'Stock',

@@ -7,7 +7,7 @@ import { ConversationModel, type ConversationMessage } from '../../database/mode
 import { boundMessages, deriveTitle, type StoredMessage } from '../../lib/conversations/format.ts';
 
 /**
- * Session-resolving wrappers for AI Analyst chat history.
+ * Session-resolving wrappers for Schema Ai chat history.
  *
  * Same shape as `lib/actions/alerts.actions.ts`: a private `requireUserId`, a
  * safe empty return when signed out rather than a thrown error, and every

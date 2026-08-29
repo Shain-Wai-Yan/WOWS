@@ -4,14 +4,14 @@ import { Suspense } from "react";
 import {
   ArrowRight,
   Bell,
-  BrainCircuit,
   CandlestickChart,
   LineChart,
   Newspaper,
   ShieldCheck,
   Star,
-  type LucideIcon,
 } from "lucide-react";
+import type { ComponentType, SVGProps } from "react";
+import SchemaMark from "@/components/SchemaMark";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
@@ -46,7 +46,7 @@ import MarketTicker from "@/components/markets/MarketTicker";
  * carry it four times over.
  */
 
-type Feature = { icon: LucideIcon; title: string; body: string; href: string };
+type Feature = { icon: ComponentType<SVGProps<SVGSVGElement>>; title: string; body: string; href: string };
 
 const FEATURES: Feature[] = [
   {
@@ -57,8 +57,8 @@ const FEATURES: Feature[] = [
     href: "/charts",
   },
   {
-    icon: BrainCircuit,
-    title: "An analyst that has read your watchlist",
+    icon: SchemaMark,
+    title: "Schema AI has read your watchlist",
     body:
       "Ask about any symbol and the answer comes back with your own positions and the day's headlines already in context. Not a generic chatbot bolted onto a stock app.",
     href: "/ai-analyst",
@@ -100,7 +100,7 @@ const STEPS = [
   },
   {
     title: "Ask",
-    body: "Put the question to the AI Analyst in plain English and get the reasoning, not just a number.",
+    body: "Put the question to Schema in plain English and get the reasoning, not just a number.",
   },
   {
     title: "Act",
@@ -111,7 +111,7 @@ const STEPS = [
 const STATS = [
   { value: "$100k", label: "Paper buying power" },
   { value: "Live", label: "Global stocks & crypto" },
-  { value: "24/7", label: "Alerts, news & AI" },
+  { value: "24/7", label: "Alerts, news & Schema AI" },
 ];
 
 /**
@@ -257,7 +257,7 @@ const LandingHome = () => {
 
             <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-gray-300 sm:text-lg">
               Licensed TradingView charts, live global prices, alerts that hold the level
-              while you sleep, and an AI analyst that has already read your watchlist.
+              while you sleep, and Schema AI has already read your watchlist.
               Then place the trade — on a $100,000 account that cannot cost you a thing.
             </p>
 
@@ -457,7 +457,7 @@ const LandingHome = () => {
             </h2>
             <p className="mx-auto mt-3 max-w-md text-pretty text-sm leading-relaxed text-gray-400 sm:text-base">
               Charts, markets and search are open to everyone — walk in and look. An
-              account adds the watchlist, the alerts, the AI analyst and the $100,000 to
+              account adds the watchlist, the alerts, Schema AI and the $100,000 to
               put your ideas through.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">

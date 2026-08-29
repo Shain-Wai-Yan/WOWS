@@ -1,5 +1,5 @@
 /**
- * Sliding-window rate limiter for the AI analyst route.
+ * Sliding-window rate limiter for the Schema Ai route.
  *
  * Uses a simple INCR + EXPIRE pattern:
  *   - On every request, increment the user's counter key.
@@ -16,11 +16,13 @@
  * a hard dependency for a feature that worked before it existed.
  */
 import { getRedis } from './client.ts';
+import { createHash } from 'node:crypto';
 
-/** Max AI analyst requests per user per window. */
+/** Max Schema requests per user per window. */
 const AI_RATE_LIMIT = 10;
 /** Window length in seconds. */
 const WINDOW_SECONDS = 60;
+const NEWS_RATE_LIMIT = 12;
 
 /**
  * Returns true if this user has exceeded the AI request rate limit and
@@ -43,6 +45,27 @@ export async function isAiRateLimited(userId: string): Promise<boolean> {
     return count > AI_RATE_LIMIT;
   } catch {
     // Redis error — fail open, do not block the request.
+    return false;
+  }
+}
+
+/**
+ * Protects the public workstation-news proxy from turning one browser into a
+ * fan-out against Finnhub. The key is hashed so proxy-derived client identity
+ * never appears in Redis key names.
+ */
+export async function isWorkstationNewsRateLimited(clientKey: string): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) return false;
+
+  const identity = createHash('sha256').update(clientKey || 'unknown').digest('hex').slice(0, 24);
+  const key = `rl:workstation-news:${identity}`;
+
+  try {
+    const count = await redis.incr(key);
+    if (count === 1) await redis.expire(key, WINDOW_SECONDS);
+    return count > NEWS_RATE_LIMIT;
+  } catch {
     return false;
   }
 }

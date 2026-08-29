@@ -38,7 +38,7 @@ const COLUMNS: FooterColumn[] = [
             // /sign-in. /ai-analyst is already correct: it branches on
             // session itself rather than needing a separate marketing URL.
             { href: "/paper-trading", label: "Paper trading" },
-            { href: "/ai-analyst", label: "AI Analyst" },
+            { href: "/ai-analyst", label: "Schema AI" },
             { href: "/price-alerts", label: "Price alerts" },
             { href: "/charts", label: "Charts" },
             { href: "/search", label: "Search" },
@@ -159,7 +159,7 @@ const SiteFooter = () => (
                         WOWS is an educational simulator.
                     </strong>{" "}
                     All trading on this platform uses virtual money. Nothing here is investment,
-                    financial, legal or tax advice, and AI-generated commentary can be inaccurate.
+                    financial, legal or tax advice, and Schema-generated commentary can be inaccurate.
                     Market data is provided by third parties and may be delayed. Read the{" "}
                     <Link href="/disclaimer" className="text-accent-ink underline underline-offset-2">
                         full risk disclaimer

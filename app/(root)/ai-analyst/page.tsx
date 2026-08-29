@@ -26,6 +26,7 @@ import AIAnalystMarketing, { aiAnalystMetadata } from "@/components/marketing/AI
  * now the only gate.
  */
 export const metadata = aiAnalystMetadata;
+export const dynamic = "force-dynamic";
 
 export default async function AIAnalystPage() {
   const auth = await getAuth();

@@ -39,8 +39,8 @@ const DisclaimerPage = () => (
             sell any security or other financial instrument. This includes, without limitation:
         </p>
         <ul>
-            <li>output from the AI Analyst;</li>
-            <li>news articles, headlines and summaries, including AI-generated digests;</li>
+            <li>output from Schema;</li>
+            <li>news articles, headlines and summaries, including Schema-generated digests;</li>
             <li>charts, indicators, screener results and any figures shown alongside them;</li>
             <li>the contents of your watchlist, alerts, or simulated portfolio;</li>
             <li>articles published on the blog.</li>
@@ -52,14 +52,14 @@ const DisclaimerPage = () => (
             read here.
         </p>
 
-        <h2>3. AI output can be wrong</h2>
+        <h2>3. Schema output can be wrong</h2>
         <p>
-            The AI Analyst is built on large language models supplied by third parties. Such models
+            Schema is built on large language models supplied by third parties. Such models
             can produce statements that are inaccurate, outdated, incomplete, internally
             inconsistent, or entirely fabricated — including invented figures, events and sources.
             Output may also reflect biases present in the underlying training data. WOWS does not
-            verify AI-generated content before it reaches you.{" "}
-            <strong>Treat every AI response as an unverified starting point, never as fact.</strong>
+            verify Schema-generated content before it reaches you.{" "}
+            <strong>Treat every Schema response as an unverified starting point, never as fact.</strong>
         </p>
 
         <h2>4. Market data is provided &quot;as is&quot;</h2>

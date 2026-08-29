@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -19,9 +19,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ALERT_CONDITION_OPTIONS } from "@/lib/constants";
-import { createAlert, getCurrentPrice } from "@/lib/actions/alerts.actions";
+import { createAlert, getCurrentPrice, getAlerts, deleteAlert } from "@/lib/actions/alerts.actions";
 import { describeAlert, firesImmediately, parseThreshold, thresholdUnit } from "@/lib/alerts/engine";
 import type { AlertCondition } from "@/database/models/alert.model";
+import type { AlertView } from "@/lib/alerts/alert-engine";
+import { Trash2 } from "lucide-react";
 
 /**
  * Create-alert dialog, shared by the alerts page and the stock detail page.
@@ -38,6 +40,7 @@ const AlertDialog = ({
   company,
   assetType = "stock",
   onCreated,
+  inline = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,15 +48,30 @@ const AlertDialog = ({
   company: string;
   assetType?: "stock" | "crypto";
   onCreated?: () => void;
+  inline?: boolean;
 }) => {
   const [condition, setCondition] = useState<AlertCondition>("above");
   const [threshold, setThreshold] = useState("");
   const [price, setPrice] = useState<number | null>(null);
   const [loadingPrice, setLoadingPrice] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [activeAlerts, setActiveAlerts] = useState<AlertView[]>([]);
+  const alertsRequestId = useRef(0);
 
   const option = ALERT_CONDITION_OPTIONS.find((o) => o.value === condition)!;
   const unit = thresholdUnit(condition);
+
+  const fetchAlerts = useCallback(async () => {
+    const requestId = ++alertsRequestId.current;
+    try {
+      const alerts = await getAlerts();
+      if (requestId === alertsRequestId.current) {
+        setActiveAlerts(alerts.filter(a => a.symbol === symbol && a.status === 'active'));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, [symbol]);
 
   useEffect(() => {
     if (!open || !symbol) return;
@@ -70,10 +88,14 @@ const AlertDialog = ({
         if (!cancelled) setLoadingPrice(false);
       });
 
+    if (inline) {
+      fetchAlerts();
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [open, symbol, assetType]);
+  }, [assetType, fetchAlerts, inline, open, symbol]);
 
   // Seeding is per condition, not once on open: the live price is a sensible
   // starting point for a price level and a nonsense one for "move by 250%".
@@ -118,7 +140,11 @@ const AlertDialog = ({
           description: `We'll email you when ${describeAlert(symbol, { condition, threshold: validThreshold })}.`,
         });
         setThreshold("");
-        onOpenChange(false);
+        if (inline) {
+          fetchAlerts();
+        } else {
+          onOpenChange(false);
+        }
         onCreated?.();
       } else {
         toast.error(result.error ?? "Could not create the alert.");
@@ -126,18 +152,40 @@ const AlertDialog = ({
     });
   };
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-hairline bg-surface-1 sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-gray-100">Set an alert</DialogTitle>
-          <DialogDescription className="text-gray-400">
-            {company} ({symbol})
-            {loadingPrice && " · loading price…"}
-            {!loadingPrice && price != null && ` · trading at $${price.toFixed(2)}`}
-            {!loadingPrice && price == null && " · price unavailable"}
-          </DialogDescription>
-        </DialogHeader>
+  const content = (
+    <div className={`flex flex-col ${inline ? 'h-full bg-surface-1' : ''}`}>
+      {inline && (
+        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-line">
+          <h2 className="text-[13px] font-semibold text-gray-100 tracking-tight">Set Alert</h2>
+          <button type="button" onClick={() => onOpenChange(false)} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2" title="Close">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+      )}
+
+      <div className={`${inline ? 'flex-1 overflow-y-auto p-4' : ''}`}>
+        {!inline && (
+          <DialogHeader>
+            <DialogTitle className="text-gray-100">Set an alert</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              {company} ({symbol})
+              {loadingPrice && " · loading price…"}
+              {!loadingPrice && price != null && ` · trading at $${price.toFixed(2)}`}
+              {!loadingPrice && price == null && " · price unavailable"}
+            </DialogDescription>
+          </DialogHeader>
+        )}
+
+        {inline && (
+          <div className="mb-6">
+            <h3 className="text-sm font-semibold text-gray-100">{company} ({symbol})</h3>
+            <p className="text-xs text-gray-400 mt-1">
+              {loadingPrice && "loading price…"}
+              {!loadingPrice && price != null && `trading at $${price.toFixed(2)}`}
+              {!loadingPrice && price == null && "price unavailable"}
+            </p>
+          </div>
+        )}
 
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -215,19 +263,66 @@ const AlertDialog = ({
               type="button"
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              className="h-10 px-4 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100"
+              className="h-11 px-4 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={pending || validThreshold == null}
-              className="h-10 bg-yellow-500 px-5 text-sm font-bold text-ink hover:bg-yellow-400"
+              className="h-11 bg-yellow-500 px-5 text-sm font-bold text-ink hover:bg-yellow-400"
             >
               {pending ? "Setting…" : "Set alert"}
             </Button>
           </div>
         </form>
+
+        {inline && (
+          <div className="mt-8 border-t border-hairline pt-6">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">Active Alerts</h3>
+            {activeAlerts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-6 text-gray-600">
+                <p className="text-xs">No active alerts for {symbol}</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {activeAlerts.map(alert => (
+                  <div key={alert.id} className="flex items-center justify-between p-3 rounded-xl border border-hairline bg-surface-2 transition hover:border-hairline-strong">
+                    <div>
+                      <p className="text-xs font-medium text-gray-200">
+                        {describeAlert(symbol, alert)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await deleteAlert(alert.id);
+                        if (res.success) fetchAlerts();
+                      }}
+                      className="tap-target text-gray-500 hover:text-red-400 p-1.5 transition"
+                      title="Delete alert"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  if (inline) {
+    if (!open) return null;
+    return content;
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-hairline bg-surface-1 sm:max-w-md">
+        {content}
       </DialogContent>
     </Dialog>
   );

@@ -22,7 +22,7 @@ import {
 export const metadata: Metadata = buildMetadata({
   title: "About WOWS",
   description:
-    "WOWS is a market terminal built by Shain Wai Yan at Shain Studio — licensed TradingView charts, live global data, and an AI analyst, in one browser tab.",
+    "WOWS is a market terminal built by Shain Wai Yan at Shain Studio — licensed TradingView charts, live global data, and Schema market intelligence, in one browser tab.",
   path: "/about",
 });
 
@@ -49,7 +49,7 @@ export default function AboutPage() {
 
           <p>
             WOWS is a market terminal for stocks and crypto: licensed TradingView charts, live
-            prices across global exchanges, an AI analyst that already knows your watchlist, price
+            prices across global exchanges, Schema market intelligence that already knows your watchlist, price
             alerts that check themselves in the background, and a $100,000 paper account to test a
             call before it costs anything real. The goal is one tab doing what used to take four —
             a charting site, a news feed, a chatbot, and a broker account — and having those four
@@ -61,7 +61,7 @@ export default function AboutPage() {
             Most free stock sites ship the same embedded, ad-supported chart widget and call it a
             product. WOWS runs on TradingView&apos;s licensed Advanced Charts library instead — the
             same charting engine professional trading platforms use, with real drawing tools, saved
-            layouts, and every indicator, not a stripped-down public embed. The AI analyst is built
+            layouts, and every indicator, not a stripped-down public embed. Schema is built
             the same way: it answers with your actual positions and the day&apos;s real headlines
             already in context, rather than being a generic chatbot bolted onto a stock page.
           </p>
@@ -92,8 +92,8 @@ export default function AboutPage() {
           <h2>What WOWS is not</h2>
           <p>
             WOWS is an educational simulator. Every trade on the platform uses virtual money —
-            nothing here is a broker, an exchange, or a source of investment advice, and the AI
-            analyst&apos;s output is commentary, not a recommendation. The full terms of that are
+            nothing here is a broker, an exchange, or a source of investment advice, and Schema&apos;s
+            output is commentary, not a recommendation. The full terms of that are
             on the{" "}
             <Link href="/disclaimer">risk disclaimer</Link>. Where the market data itself comes
             from, how fresh it is, and what it should and shouldn&apos;t be used for is covered on{" "}

@@ -160,7 +160,7 @@ answer.
 1. **Place** (`placeOrderForUser`): validate symbol/quantity → fetch live price → value account for buying power → `canAfford` check.
    - **Market** → `computeFillPrice` → `executeFill` (updates cash, upserts/deletes position, appends a `PaperTrade`) → margin-call check → order saved as `filled`.
    - **Limit/Stop** → saved `open`; immediately re-evaluated in case already marketable.
-2. **Rest & trigger** (`evaluateUserOpenOrders`): runs on portfolio load (active user) and about every 3 seconds through the paper worker. For each open order: expire `day` orders from prior days; if `shouldFill`, re-value for buying power, fill or `reject`. The order's `thesis` is carried onto the resulting `PaperTrade`. **Does not run the margin call** — it used to, as its last line, behind an early return for "no open orders", which meant a leveraged buy-and-hold account was never checked at all.
+2. **Rest & trigger** (`evaluateUserOpenOrders`): runs on portfolio load (active user) and on the worker's scheduled account sweep (normally about every minute while orders are open). For each open order: expire `day` orders from prior days; if `shouldFill`, re-value for buying power, fill or defer when data is unavailable. The order's `thesis` is carried onto the resulting `PaperTrade`. **Does not run the margin call** — that is checked independently for every active position account.
 3. **Liquidation** (`runMarginCall`): auto-closes losers if maintenance is breached; records the liquidation as a filled order with `reason: 'Margin call liquidation'`. Every caller invokes it explicitly and unconditionally.
 4. **History**: every fill appends a `PaperTrade` (commission, realized P&L, and the thesis if one was written).
 
@@ -240,7 +240,8 @@ and a crashed worker becomes recoverable after the lease expires.
 - `app/(root)/trade/{page,loading}.tsx`
 - `lib/csv.ts` + `tests/csv.test.mts` — RFC 4180 writer, import-free so it is testable
 - `tests/paper-trading-engine.test.mts` — the pure-engine suite
-- `scripts/migrate-equity-points.mjs` — one-shot, idempotent; tags existing rows `intraday`, derives daily closes, then builds the partial unique index (in that order, or the index build fails on duplicates)
+- `scripts/migrate-paper-trading-v2.ts` — dry-run by default; resolves historical FX and rebuilds foreign-currency positions transactionally (`--commit` writes).
+- `scripts/restore-paper-trading-backup.ts` — transactional, upsert-only restore for the JSON backup (`--commit` writes); run the v2 migration afterwards.
 
 **Modified**
 - `lib/constants.ts` (nav entry), `app/(root)/layout.tsx` (provider mount),
@@ -256,11 +257,11 @@ and a crashed worker becomes recoverable after the lease expires.
 - `npm test` — `tests/paper-trading-engine.test.mts` covers average cost & cash, realized P&L (long & short), long→short **flip**, equity & buying-power formulas, order triggers, `canAfford` (incl. closing at zero buying power), `computeStats`, `computeDrawdown`, `shouldRecordEquityPoint`, `utcDayKey`, `todayPnl` and `normalizeNote`. A real bug (commission blocking a close at zero buying power) was found this way and fixed.
 - `annotateTradeForUser` exercised against a live Mongo under synthetic userIds: ownership scoping (another user's `tradeId` matches nothing and leaves their row untouched), a malformed id reporting not-found rather than throwing a CastError, over-length input capped rather than rejected by the schema, and clearing `$unset`ting the field rather than storing `''`.
 - `exportTradesForUser` + `toCsv` exercised the same way over 60 synthetic trades: all 60 returned (not 50), oldest-first, and a note containing a comma, a double quote *and* a newline parsed back byte-for-byte through an independent RFC 4180 reader — 61 records, 8 columns each, with the embedded newline not becoming a row break.
-- The equity-point migration ran against production: 38 rows tagged `intraday`, 10 daily closes derived, 0 duplicate `(userId, day)` pairs, indexes verified.
+- The equity-point indexes and retention logic were verified locally; production migration scripts remain explicit, dry-run-first operations.
 
 **Not verified end to end:** the ticket → resting order → cron fill → History path for a
 journal note, and live margin liquidation. Both need a signed-in account with a leveraged
-position, and sign-up is invite-gated. The margin path is why liquidation ships in dry-run.
+position, and sign-up is invite-gated.
 
 ---
 
@@ -271,10 +272,10 @@ These are intentional simplifications of a teaching simulator — flagged for tr
 1. **Prices** come from free Yahoo endpoints (last trade/quote), not a live order book. No bid/ask spread modelling beyond fixed slippage, **no partial fills**, no real liquidity/market-impact.
 2. **Resting-order fills** are evaluated on the ~1-minute cron or on page load — **not tick-by-tick**. A price that gaps through a limit/stop fills at the trigger ± slippage, not at the gap price.
 3. **Costs**: flat $1 commission and fixed 5 bps slippage. **No** margin interest, short-borrow fees, dividends, splits, or other corporate actions.
-4. **Margin/liquidation** is simplified: single-pass "largest-loser-first" liquidation, evaluated between cron runs (not continuously). Short P&L uses average cost. **Currently shipping in dry-run** — see §7.
+4. **Margin/liquidation** is simplified: bounded "largest-loser-first" liquidation, evaluated between cron runs (not continuously). Short P&L uses average cost. It is live when the paper worker is running; `dryRun` remains available for migration rehearsals.
 5. **Today's P&L** measures from the previous UTC day's stored `daily` close, falling back to the opening balance only for an account that has never had one. A brand-new account therefore reports its lifetime change on day one, which is also the correct answer for it.
 6. **Crypto** universe is limited to symbols Yahoo resolves as `<BASE>-USD`.
-7. **Concurrency**: order processing is not wrapped in DB transactions/locks. Rapid concurrent orders from the *same* user could theoretically race. Acceptable for single-user paper use; would need optimistic locking/transactions for high concurrency.
+7. **Concurrency**: fills and resets use MongoDB transactions plus an account ledger-version guard. A conflicting request fails safely and must be retried; it cannot double-spend cash or resurrect a reset position. MongoDB must run as a replica set (Atlas does) for these transactions.
 8. **Leaderboard** values every account's positions on each call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
 9. **`engine.ts` is covered by `tests/paper-trading-engine.test.mts`** (`npm test`). `order-engine.ts` is not — it talks to Mongo, and there is no integration harness. Note that the test runner is `node --experimental-strip-types`, which **cannot resolve the `@/` alias**: any new pure function must live in an import-free module such as `engine.ts` or it cannot be tested at all.
 10. **No equity curve accrues between trades in local dev** unless the Inngest dev server is running. `buildSnapshot` deliberately no longer writes a point — reading a page is not a state change, and doing it on every load was the single largest source of point spam.
@@ -283,7 +284,6 @@ These are intentional simplifications of a teaching simulator — flagged for tr
 
 ## 12. Suggested Follow-ups (optional)
 
-- Claim the position document before liquidating, so `concurrency: { limit: 1 }` stops being the only thing preventing a double-liquidation.
 - Add margin interest / short-borrow fees for realism.
 - WebSocket or shorter-interval price refresh for the open dashboard.
 - Per-symbol circuit-breaker/caching on the leaderboard valuation path.

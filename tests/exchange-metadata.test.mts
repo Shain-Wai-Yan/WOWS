@@ -12,12 +12,14 @@ import assert from 'node:assert/strict';
 import {
   exchangeSessions,
   exchangeTimezones,
+  exchangeForSymbol,
   getMarketStatus,
   normalizeExchange,
   parseSession,
   preferredSession,
   sessionFromTradingPeriod,
 } from '../lib/exchange-metadata.ts';
+import { nextCheckDelay } from '../lib/paper-trading/work-schedule.ts';
 
 describe('normalizeExchange', () => {
   // Real values seen from Yahoo's `fullExchangeName` / `exchangeName` and Finnhub.
@@ -101,6 +103,33 @@ describe('normalizeExchange', () => {
     // 24x7 in UTC is the only pairing that is correct without knowing the venue.
     assert.equal(exchangeSessions['DEFAULT'], '24x7');
     assert.equal(exchangeTimezones['DEFAULT'], 'Etc/UTC');
+  });
+});
+
+describe('exchangeForSymbol and account scheduling', () => {
+  test('maps Yahoo suffixes to the venue that actually trades the symbol', () => {
+    assert.equal(exchangeForSymbol('7203.T'), 'TSE');
+    assert.equal(exchangeForSymbol('VOD.L'), 'LSE');
+    assert.equal(exchangeForSymbol('SAP.DE'), 'XETRA');
+    assert.equal(exchangeForSymbol('AAPL'), 'NYSE');
+    assert.equal(exchangeForSymbol('BTC-USD', 'crypto'), 'BINANCE');
+  });
+
+  test('keeps Tokyo positions active during Tokyo hours even when New York is closed', () => {
+    const RealDate = globalThis.Date;
+    const iso = '2026-08-11T01:00:00Z'; // 10:00 JST, 21:00 ET on Monday
+    class FixedDate extends RealDate {
+      constructor(...args: ConstructorParameters<typeof RealDate>) {
+        super(...(args.length ? args : [iso]) as ConstructorParameters<typeof RealDate>);
+      }
+      static now() { return new RealDate(iso).getTime(); }
+    }
+    try {
+      globalThis.Date = FixedDate as DateConstructor;
+      assert.equal(nextCheckDelay(false, [{ symbol: '7203.T', assetType: 'stock' }], 'normal'), 180_000);
+    } finally {
+      globalThis.Date = RealDate;
+    }
   });
 });
 

@@ -51,6 +51,7 @@ export default function EquityCurve({
 }: EquityCurveProps) {
   const [range, setRange] = useState<RangeKey>("ALL");
   const [showTradeMarkers, setShowTradeMarkers] = useState(false);
+  const [chartGeneration, setChartGeneration] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Area"> | null>(null);
@@ -63,21 +64,28 @@ export default function EquityCurve({
   const theme = useResolvedTheme() ?? "dark";
   const isDark = theme === "dark";
 
-  // Prepare ALL data points for the chart once (no filtering by range)
-  const allFormattedPoints = useMemo(() => {
-    if (!points || points.length === 0) return [];
-    
-    // Deduplicate timestamps & ensure ascending order (in seconds for lightweight-charts)
-    const map = new Map<number, number>();
-    for (const p of points) {
-      const sec = Math.floor(p.t / 1000);
-      map.set(sec, p.equity);
+  // Normalize before handing data to lightweight-charts. Refreshes can briefly
+  // combine old and new snapshots, so sorting and second-level de-duplication
+  // keeps every redraw valid and deterministic.
+  const normalizedPoints = useMemo(() => {
+    const bySecond = new Map<number, EquityPoint>();
+    for (const point of points ?? []) {
+      if (!Number.isFinite(point.t) || !Number.isFinite(point.equity)) continue;
+      bySecond.set(Math.floor(point.t / 1000), point);
     }
+    return [...bySecond.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, point]) => point);
+  }, [points]);
 
-    const sortedSeconds = Array.from(map.keys()).sort((a, b) => a - b);
-    let formatted = sortedSeconds.map((time) => ({
-      time: time as UTCTimestamp,
-      value: map.get(time)!,
+  // Prepare the complete local series once. Range buttons select a slice of
+  // this data below instead of zooming over unrelated all-time points.
+  const allFormattedPoints = useMemo(() => {
+    if (normalizedPoints.length === 0) return [];
+
+    let formatted = normalizedPoints.map((point) => ({
+      time: Math.floor(point.t / 1000) as UTCTimestamp,
+      value: point.equity,
     }));
 
     // lightweight-charts needs at least 2 points to draw a line. If all points
@@ -90,13 +98,21 @@ export default function EquityCurve({
     }
     
     return formatted;
-  }, [points, startingCash]);
+  }, [normalizedPoints, startingCash]);
+  const latestPointsRef = useRef(allFormattedPoints);
+  latestPointsRef.current = allFormattedPoints;
 
-  const lastPoint = points[points.length - 1];
+  const hasChartData = allFormattedPoints.length >= 2;
+
+  const lastPoint = normalizedPoints[normalizedPoints.length - 1];
   const currentEquity = lastPoint?.equity ?? startingCash;
   const currentPnl = currentEquity - startingCash;
   const currentReturnPct = startingCash > 0 ? (currentPnl / startingCash) * 100 : 0;
   const isProfitable = currentEquity >= startingCash;
+  const profitabilityRef = useRef(isProfitable);
+  useEffect(() => {
+    profitabilityRef.current = isProfitable;
+  }, [isProfitable]);
 
   const [hoverState, setHoverState] = useState<{
     equity: number;
@@ -114,15 +130,15 @@ export default function EquityCurve({
 
   // Initialize and mount chart
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || !hasChartData) return;
 
     const bg = "transparent";
     const textColor = isDark ? "#71717A" : "#71717A"; 
     const gridColor = isDark ? "#1E2028" : "#E4E4E7"; 
     const crosshairColor = isDark ? "#52525B" : "#A1A1AA";
-    const lineColor = isProfitable ? "#10B981" : "#F43F5E"; 
-    const topColor = isProfitable ? "rgba(16, 185, 129, 0.28)" : "rgba(244, 63, 94, 0.28)";
-    const bottomColor = isProfitable ? "rgba(16, 185, 129, 0.0)" : "rgba(244, 63, 94, 0.0)";
+    const lineColor = profitabilityRef.current ? "#10B981" : "#F43F5E";
+    const topColor = profitabilityRef.current ? "rgba(16, 185, 129, 0.28)" : "rgba(244, 63, 94, 0.28)";
+    const bottomColor = profitabilityRef.current ? "rgba(16, 185, 129, 0.0)" : "rgba(244, 63, 94, 0.0)";
 
     const chart = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
@@ -284,6 +300,7 @@ export default function EquityCurve({
     smaSeriesRef.current = smaSeries;
     peakSeriesRef.current = peakSeries;
     histogramSeriesRef.current = histogramSeries;
+    setChartGeneration((generation) => generation + 1);
 
     const resizeObserver = new ResizeObserver((entries) => {
       if (entries[0] && chartRef.current) {
@@ -304,8 +321,9 @@ export default function EquityCurve({
       peakSeriesRef.current = null;
       histogramSeriesRef.current = null;
       markersPluginRef.current = null;
+      baselineRef.current = null;
     };
-  }, [isDark, isProfitable, startingCash]);
+  }, [hasChartData, isDark, startingCash]);
 
   // Apply theme and profitability styles dynamically without destroying chart
   useEffect(() => {
@@ -351,19 +369,22 @@ export default function EquityCurve({
     }
   }, [isDark, isProfitable, startingCash]);
 
-  // Handle data updates
+  // Keep the complete series in the chart. The range selector controls the
+  // opening viewport below; retaining older points is what makes horizontal
+  // scrolling and zooming possible after choosing 1D or 1W.
   useEffect(() => {
     if (!seriesRef.current || !chartRef.current) return;
+
     const histogramSeries = histogramSeriesRef.current;
+    seriesRef.current.setData(allFormattedPoints);
+    smaSeriesRef.current?.setData([]);
+    peakSeriesRef.current?.setData([]);
+    histogramSeries?.setData([]);
 
     if (allFormattedPoints.length > 0) {
-      seriesRef.current.setData(allFormattedPoints);
-
-      // Calculate SMA (20-period)
       const smaData: LineData<UTCTimestamp>[] = [];
       const PERIOD = 20;
       for (let i = 0; i < allFormattedPoints.length; i++) {
-        // If not enough data points, we can compute a shorter average or skip
         const lookback = Math.min(i + 1, PERIOD);
         let sum = 0;
         for (let j = 0; j < lookback; j++) sum += allFormattedPoints[i - j].value;
@@ -371,113 +392,105 @@ export default function EquityCurve({
       }
       smaSeriesRef.current?.setData(smaData);
 
-      // Calculate High Water Mark (Peak Equity)
       let maxPeak = startingCash;
-      const peakData = allFormattedPoints.map((pt) => {
-        if (pt.value > maxPeak) maxPeak = pt.value;
-        return { time: pt.time, value: maxPeak };
+      peakSeriesRef.current?.setData(allFormattedPoints.map((point) => {
+        if (point.value > maxPeak) maxPeak = point.value;
+        return { time: point.time, value: maxPeak };
+      }));
+
+      const minTimeSec = allFormattedPoints[0].time as number;
+      const maxTimeSec = allFormattedPoints[allFormattedPoints.length - 1].time as number;
+      const histData = trades.flatMap((trade) => {
+        if (trade.realizedPnl == null) return [];
+        const timeSec = Math.floor(new Date(trade.executedAt).getTime() / 1000);
+        if (timeSec < minTimeSec || timeSec > maxTimeSec) return [];
+        return [{
+          time: timeSec as UTCTimestamp,
+          value: trade.realizedPnl,
+          color: trade.realizedPnl >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)",
+        }];
       });
-      peakSeriesRef.current?.setData(peakData);
 
-      if (trades && trades.length > 0) {
-        const minTimeSec = allFormattedPoints[0].time as number;
-        const maxTimeSec = allFormattedPoints[allFormattedPoints.length - 1].time as number;
-
-        // Prepare Histogram Data for Realized P&L
-        const histData = trades.flatMap((t) => {
-          if (t.realizedPnl == null) return [];
-            const timeSec = Math.floor(new Date(t.executedAt).getTime() / 1000);
-            if (timeSec < minTimeSec || timeSec > maxTimeSec) return [];
-            const pnl = t.realizedPnl!;
-            return [{
-              time: timeSec as UTCTimestamp,
-              value: pnl,
-              color: pnl >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)",
-            }];
+      if (histData.length > 0 && histogramSeries) {
+        const byTime = new Map<number, { value: number; color: string }>();
+        for (const point of histData) {
+          const time = point.time as number;
+          const value = (byTime.get(time)?.value ?? 0) + point.value;
+          byTime.set(time, {
+            value,
+            color: value >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)",
           });
-
-        if (histData.length > 0 && histogramSeries) {
-          // Deduplicate multiple trades on the same exact second by summing them
-          const map = new Map<number, { value: number, color: string }>();
-          for (const d of histData) {
-            const time = d.time as number;
-            if (map.has(time)) {
-              const prev = map.get(time)!;
-              const newVal = prev.value + d.value;
-              map.set(time, { value: newVal, color: newVal >= 0 ? "rgba(16, 185, 129, 0.7)" : "rgba(244, 63, 94, 0.7)" });
-            } else {
-              map.set(time, d);
-            }
-          }
-          const finalHistData = Array.from(map.keys()).sort((a,b)=>a-b).map(k => ({
-            time: k as UTCTimestamp,
-            value: map.get(k)!.value,
-            color: map.get(k)!.color,
-          }));
-          histogramSeries.setData(finalHistData);
         }
-
-        const markers = trades.flatMap((t): SeriesMarker<UTCTimestamp>[] => {
-            const timeSec = Math.floor(new Date(t.executedAt).getTime() / 1000);
-            if (timeSec < minTimeSec || timeSec > maxTimeSec) return [];
-
-            const isBuy = t.side === "buy";
-            return [{
-              time: timeSec as UTCTimestamp,
-              position: (isBuy ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
-              color: isBuy ? "#10B981" : "#F43F5E",
-              shape: (isBuy ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
-              text: `${t.side.toUpperCase()} ${t.symbol}`,
-              size: 1,
-            }];
-          });
-
-        if (showTradeMarkers && markers.length > 0) {
-          markers.sort((a, b) => (a.time as number) - (b.time as number));
-          if (!markersPluginRef.current) {
-            markersPluginRef.current = createSeriesMarkers(seriesRef.current, markers);
-          } else {
-            markersPluginRef.current.setMarkers(markers);
-          }
-        } else if (markersPluginRef.current) {
-          markersPluginRef.current.setMarkers([]);
-        }
+        histogramSeries.setData([...byTime.keys()].sort((a, b) => a - b).map((time) => ({
+          time: time as UTCTimestamp,
+          value: byTime.get(time)!.value,
+          color: byTime.get(time)!.color,
+        })));
       }
-    }
-  }, [allFormattedPoints, startingCash, trades, showTradeMarkers]);
 
-  // Handle zooming when the time range selector is clicked
+      const markers = trades.flatMap((trade): SeriesMarker<UTCTimestamp>[] => {
+        const timeSec = Math.floor(new Date(trade.executedAt).getTime() / 1000);
+        if (timeSec < minTimeSec || timeSec > maxTimeSec) return [];
+        const isBuy = trade.side === "buy";
+        return [{
+          time: timeSec as UTCTimestamp,
+          position: (isBuy ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
+          color: isBuy ? "#10B981" : "#F43F5E",
+          shape: (isBuy ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
+          text: `${trade.side.toUpperCase()} ${trade.symbol}`,
+          size: 1,
+        }];
+      });
+
+      if (showTradeMarkers && markers.length > 0) {
+        markers.sort((a, b) => (a.time as number) - (b.time as number));
+        if (!markersPluginRef.current) {
+          markersPluginRef.current = createSeriesMarkers(seriesRef.current, markers);
+        } else {
+          markersPluginRef.current.setMarkers(markers);
+        }
+      } else if (markersPluginRef.current) {
+        markersPluginRef.current.setMarkers([]);
+      }
+    } else if (markersPluginRef.current) {
+      markersPluginRef.current.setMarkers([]);
+    }
+  }, [allFormattedPoints, chartGeneration, startingCash, trades, showTradeMarkers]);
+
+  // Set the selected opening viewport, while keeping the complete series
+  // available for scrolling beyond that range.
   useEffect(() => {
-    if (!chartRef.current || allFormattedPoints.length === 0) return;
-    
-    // Defer the fitContent or setVisibleRange slightly to ensure the chart has layout and data
-    const timeout = setTimeout(() => {
-      if (!chartRef.current) return;
+    if (!chartRef.current || !hasChartData) return;
+
+    const frame = window.requestAnimationFrame(() => {
       try {
+        const timeScale = chartRef.current?.timeScale();
+        if (!timeScale) return;
+
         if (range === "ALL") {
-          chartRef.current.timeScale().fitContent();
+          timeScale.fitContent();
           return;
         }
 
-        const rangeConfig = RANGES.find((r) => r.key === range);
+        const rangeConfig = RANGES.find((item) => item.key === range);
         if (!rangeConfig) return;
 
-        // We want to zoom to the last X milliseconds of data
-        const latestTimeMs = (allFormattedPoints[allFormattedPoints.length - 1].time as number) * 1000;
-        const cutoffSec = Math.floor((latestTimeMs - rangeConfig.ms) / 1000);
-        const toSec = Math.floor(latestTimeMs / 1000);
-
-        chartRef.current.timeScale().setVisibleRange({
-          from: cutoffSec as UTCTimestamp,
-          to: toSec as UTCTimestamp,
+        const latestPoints = latestPointsRef.current;
+        if (latestPoints.length === 0) return;
+        const firstTime = latestPoints[0].time as number;
+        const latestTime = latestPoints[latestPoints.length - 1].time as number;
+        const from = Math.max(firstTime, latestTime - rangeConfig.ms / 1000);
+        timeScale.setVisibleRange({
+          from: from as UTCTimestamp,
+          to: latestTime as UTCTimestamp,
         });
       } catch (err) {
-        console.warn("Failed to set visible range:", err);
+        console.warn("Failed to set equity range:", err);
       }
-    }, 50);
+    });
 
-    return () => clearTimeout(timeout);
-  }, [range, allFormattedPoints]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [chartGeneration, hasChartData, range]);
 
   const displayEquity = hoverState ? hoverState.equity : currentEquity;
   const displayPnl = hoverState ? hoverState.pnl : currentPnl;
@@ -571,7 +584,7 @@ export default function EquityCurve({
         </div>
       </div>
 
-      {points.length < 2 ? (
+      {allFormattedPoints.length < 2 ? (
         <div className="flex h-[400px] flex-col items-center justify-center rounded-lg border border-dashed border-hairline bg-surface-2/40 px-4 text-center">
           <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-surface-3 text-zinc-400">
             <TrendingUp className="h-5 w-5 text-accent-ink" />

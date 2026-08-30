@@ -17,7 +17,14 @@ export interface PositionState {
   symbol: string;
   assetType: AssetType;
   quantity: number; // signed, may be fractional
-  avgCost: number; // average entry price of the *open* position
+  /** Native quote currency. New records always set this; legacy records read as USD. */
+  currency?: string;
+  /** Average entry price in native currency (for display/chart). */
+  avgCostNative?: number;
+  /** Exact USD amount spent (for accurate P&L). */
+  costBasisUsd?: number;
+  /** Legacy alias retained only while old records are being migrated. */
+  avgCost?: number;
 }
 
 export interface FillResult {
@@ -69,61 +76,107 @@ export function applyFill(
   position: PositionState | null,
   symbol: string,
   assetType: AssetType,
-  signedDelta: number,
-  fillPrice: number,
-  commission: number = COMMISSION,
+  currencyOrDelta: string | number,
+  deltaOrPrice: number,
+  priceOrFx?: number,
+  fxOrCommission: number = 1,
+  commissionUsd: number = COMMISSION,
 ): FillResult {
+  // Keep the original pure-function signature working for existing callers and
+  // old journals while the database migration rolls out:
+  //   (cash, pos, symbol, type, delta, price, commission)
+  // New callers use:
+  //   (cash, pos, symbol, type, currency, delta, priceNative, fxRate, commission)
+  const legacyCall = typeof currencyOrDelta === 'number';
+  const currency = legacyCall ? position?.currency ?? 'USD' : currencyOrDelta;
+  const signedDelta = legacyCall ? currencyOrDelta : deltaOrPrice;
+  const fillPriceNative = legacyCall ? deltaOrPrice : priceOrFx ?? 0;
+  const fxRate = legacyCall ? 1 : fxOrCommission;
+  const fee = legacyCall ? priceOrFx ?? COMMISSION : commissionUsd;
+
+  if (!Number.isFinite(signedDelta) || !Number.isFinite(fillPriceNative) || !Number.isFinite(fxRate) || fxRate <= 0) {
+    throw new Error('Invalid fill values');
+  }
+
   const oldQty = position?.quantity ?? 0;
-  const oldAvg = position?.avgCost ?? 0;
+  const oldAvgNative = position?.avgCostNative ?? position?.avgCost ?? 0;
+  const oldCostBasisUsd = position?.costBasisUsd ?? Math.abs(oldQty) * oldAvgNative * fxRate;
   const newQty = oldQty + signedDelta;
 
-  // Cash flow: buying spends cash, selling/shorting receives cash. Commission always paid.
-  const newCash = round2(cash - signedDelta * fillPrice - commission);
+  const notionalUsd = signedDelta * fillPriceNative * fxRate;
+  const newCash = round2(cash - notionalUsd - fee);
 
-  let realizedPnl = 0;
-  let resultAvg = oldAvg;
+  let realizedPnlUsd = 0;
+  let resultAvgNative = oldAvgNative;
+  let newCostBasisUsd = oldCostBasisUsd;
 
   const increasing = oldQty === 0 || Math.sign(signedDelta) === Math.sign(oldQty);
 
   if (increasing) {
-    // Weighted-average the entry price; nothing realized.
     const absOld = Math.abs(oldQty);
     const absAdd = Math.abs(signedDelta);
-    resultAvg = absOld + absAdd === 0 ? fillPrice : (absOld * oldAvg + absAdd * fillPrice) / (absOld + absAdd);
+    resultAvgNative = absOld + absAdd === 0 ? fillPriceNative : (absOld * oldAvgNative + absAdd * fillPriceNative) / (absOld + absAdd);
+    newCostBasisUsd = oldCostBasisUsd + (absAdd * fillPriceNative * fxRate);
   } else {
-    // Reducing / closing / flipping: realize P&L on the closed quantity.
     const closedQty = Math.min(Math.abs(signedDelta), Math.abs(oldQty));
-    realizedPnl =
-      oldQty > 0
-        ? (fillPrice - oldAvg) * closedQty // closing a long
-        : (oldAvg - fillPrice) * closedQty; // closing a short
-    realizedPnl = round2(realizedPnl);
+    const frac = closedQty / Math.abs(oldQty);
+    const closedCostUsd = oldCostBasisUsd * frac;
+    const proceedsUsd = closedQty * fillPriceNative * fxRate;
+
+    realizedPnlUsd = oldQty > 0
+      ? proceedsUsd - closedCostUsd
+      : closedCostUsd - proceedsUsd;
+
+    // Net proceeds: subtract commission from realized P&L on closing trades
+    // Realized P&L stays before fees. Fees are carried separately on the trade
+    // and in computeStats, which prevents opening fills from becoming losses.
+    realizedPnlUsd = round2(realizedPnlUsd);
 
     if (Math.abs(signedDelta) > Math.abs(oldQty)) {
-      // Flipped through zero — remainder opens a new position at the fill price.
-      resultAvg = fillPrice;
+      // Flipped through zero
+      resultAvgNative = fillPriceNative;
+      const openedQty = Math.abs(signedDelta) - Math.abs(oldQty);
+      newCostBasisUsd = openedQty * fillPriceNative * fxRate;
     } else {
-      // Partial/full close — average cost of the remainder is unchanged.
-      resultAvg = oldAvg;
+      resultAvgNative = oldAvgNative;
+      newCostBasisUsd = oldCostBasisUsd - closedCostUsd;
     }
   }
 
+  // Strict zero-quantity handling to prevent floating point residue
   if (Math.abs(newQty) < 1e-9) {
-    return { newCash, newPosition: null, realizedPnl };
+    return { newCash, newPosition: null, realizedPnl: realizedPnlUsd };
   }
+
+  const newPosition = {
+    symbol,
+    assetType,
+    quantity: newQty,
+    currency,
+    avgCostNative: round2(resultAvgNative),
+    costBasisUsd: round2(newCostBasisUsd),
+    ...(legacyCall ? { avgCost: round2(resultAvgNative) } : {}),
+  };
 
   return {
     newCash,
-    newPosition: { symbol, assetType, quantity: newQty, avgCost: round2(resultAvg) },
-    realizedPnl,
+    newPosition: legacyCall
+      ? { symbol, assetType, quantity: newQty, avgCost: round2(resultAvgNative) }
+      : newPosition,
+    realizedPnl: realizedPnlUsd,
   };
 }
 
 // ── Valuation, buying power & margin ─────────────────────────────────────────
 export interface ValuedPosition extends PositionState {
+  priceNative: number;
+  priceUsd: number;
+  /** Legacy display alias; use priceNative in new code. */
   price: number;
-  marketValue: number; // signed (negative for shorts)
-  unrealizedPnl: number;
+  /** Legacy display alias; use avgCostNative in new code. */
+  avgCost: number;
+  marketValue: number; // USD, signed (negative for shorts)
+  unrealizedPnl: number; // USD
   unrealizedPnlPercent: number;
   dayChangePercent: number; // today's % move of the instrument
   portfolioWeight: number; // |market value| as % of gross exposure
@@ -143,6 +196,8 @@ export interface PortfolioValuation {
   totalReturnPercent: number;
   /** Symbols valued using avgCost because no current quote was available. */
   missingPrices: string[];
+  /** Accounting currencies valued using entry FX because no current rate was available. */
+  missingFxRates: string[];
   positions: ValuedPosition[];
 }
 
@@ -153,37 +208,67 @@ export function valuePortfolio(
   positions: PositionState[],
   prices: Record<string, number>,
   dayChange: Record<string, number> = {},
+  fxRates: Record<string, number> = {},
 ): PortfolioValuation {
   let longMarketValue = 0;
   let shortMarketValue = 0;
   let totalUnrealizedPnl = 0;
   const missingPrices: string[] = [];
+  const missingFxRates: string[] = [];
 
   const raw = positions.map((p) => {
     const suppliedPrice = prices[p.symbol];
     const hasUsablePrice =
       typeof suppliedPrice === 'number' && Number.isFinite(suppliedPrice) && suppliedPrice > 0;
-    const price = hasUsablePrice ? suppliedPrice : p.avgCost;
+    const avgCostNative = p.avgCostNative ?? p.avgCost ?? 0;
+    const priceNative = hasUsablePrice ? suppliedPrice : avgCostNative;
     if (!hasUsablePrice) {
       missingPrices.push(p.symbol);
     }
-    const marketValue = p.quantity * price; // signed
-    const unrealizedPnl = (price - p.avgCost) * p.quantity; // sign-aware
-    const costBasis = Math.abs(p.quantity) * p.avgCost;
-    const unrealizedPnlPercent = costBasis > 0 ? (unrealizedPnl / costBasis) * 100 : 0;
+
+    const currency = (p.currency ?? 'USD').toUpperCase();
+    // A legacy position has no historical FX metadata. It was created under the
+    // old USD-only engine, so USD is the only safe default. For a migrated
+    // foreign position, use its entry FX as a temporary valuation fallback if a
+    // provider is unavailable; never pretend a JPY/EUR price is USD.
+    const entryFx = avgCostNative > 0 && Math.abs(p.costBasisUsd ?? 0) > 0
+      ? Math.abs(p.costBasisUsd ?? 0) / (Math.abs(p.quantity) * avgCostNative)
+      : 1;
+    const suppliedFx = fxRates[currency];
+    const hasUsableFx = currency === 'USD' ||
+      (typeof suppliedFx === 'number' && Number.isFinite(suppliedFx) && suppliedFx > 0);
+    if (!hasUsableFx && currency !== 'USD') missingFxRates.push(currency);
+    const fxRate = currency === 'USD'
+      ? 1
+      : hasUsableFx
+        ? suppliedFx
+        : (Number.isFinite(entryFx) && entryFx > 0 ? entryFx : 1);
+    const priceUsd = priceNative * fxRate;
+    const marketValue = p.quantity * priceUsd; // signed USD
+
+    // sign-aware P&L in USD
+    const costBasisUsd = Math.abs(p.costBasisUsd ?? (Math.abs(p.quantity) * avgCostNative * fxRate));
+    const unrealizedPnl = p.quantity > 0
+      ? marketValue - costBasisUsd
+      : costBasisUsd - Math.abs(marketValue);
+
+    const unrealizedPnlPercent = costBasisUsd > 0 ? (unrealizedPnl / costBasisUsd) * 100 : 0;
 
     if (p.quantity > 0) longMarketValue += marketValue;
     else shortMarketValue += Math.abs(marketValue);
     totalUnrealizedPnl += unrealizedPnl;
 
-    return { p, price, marketValue, unrealizedPnl, unrealizedPnlPercent };
+    return { p: { ...p, currency, avgCostNative, costBasisUsd }, priceNative, priceUsd, marketValue, unrealizedPnl, unrealizedPnlPercent };
   });
 
   const grossExposure = longMarketValue + shortMarketValue;
 
-  const valued: ValuedPosition[] = raw.map(({ p, price, marketValue, unrealizedPnl, unrealizedPnlPercent }) => ({
+  const valued: ValuedPosition[] = raw.map(({ p, priceNative, priceUsd, marketValue, unrealizedPnl, unrealizedPnlPercent }) => ({
     ...p,
-    price: round2(price),
+    priceNative: round2(priceNative),
+    priceUsd: round2(priceUsd),
+    price: round2(priceNative),
+    avgCost: round2(p.avgCostNative ?? p.avgCost ?? 0),
     marketValue: round2(marketValue),
     unrealizedPnl: round2(unrealizedPnl),
     unrealizedPnlPercent: round2(unrealizedPnlPercent),
@@ -211,6 +296,7 @@ export function valuePortfolio(
     totalUnrealizedPnl: round2(totalUnrealizedPnl),
     totalReturnPercent: round2(totalReturnPercent),
     missingPrices: [...new Set(missingPrices)],
+    missingFxRates: [...new Set(missingFxRates)],
     positions: valued,
   };
 }
@@ -228,11 +314,15 @@ export function orderNotional(quantity: number, price: number): number {
 export function canAfford(
   side: OrderSide,
   quantity: number,
-  price: number,
+  priceNative: number,
   buyingPower: number,
   existingQty: number,
+  fxRate: number = 1.0,
 ): { ok: boolean; reason?: string } {
-  if (quantity <= 0) return { ok: false, reason: 'Quantity must be positive' };
+  if (!Number.isFinite(quantity) || quantity <= 0) return { ok: false, reason: 'Quantity must be positive' };
+  if (!Number.isFinite(priceNative) || priceNative <= 0) return { ok: false, reason: 'Price must be positive' };
+  if (!Number.isFinite(fxRate) || fxRate <= 0) return { ok: false, reason: 'FX rate unavailable' };
+  if (!Number.isFinite(buyingPower) || buyingPower < 0) return { ok: false, reason: 'Buying power unavailable' };
   const signedDelta = side === 'buy' ? quantity : -quantity;
   const isReducing = existingQty !== 0 && Math.sign(signedDelta) !== Math.sign(existingQty);
   // Only the portion that increases/opens exposure needs buying power. Pure
@@ -240,7 +330,7 @@ export function canAfford(
   // not block closing a position even when fully margined).
   const openingQty = isReducing ? Math.max(0, Math.abs(signedDelta) - Math.abs(existingQty)) : Math.abs(signedDelta);
   if (openingQty <= 0) return { ok: true };
-  const needed = openingQty * price + COMMISSION;
+  const needed = openingQty * priceNative * fxRate + COMMISSION;
   if (needed > buyingPower + 1e-6) {
     return { ok: false, reason: 'Insufficient buying power' };
   }

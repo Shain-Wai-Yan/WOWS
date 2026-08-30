@@ -37,7 +37,7 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
         <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400" suppressHydrationWarning>
             <MotionProvider>
             <WatchlistProvider initialSymbols={watchlistSymbols}>
-                <PaperTradingProvider>
+                <PaperTradingProvider authenticated={!!user} userId={user?.id}>
                     <Header user={user} />
                     {/* No padding or max-width here on purpose: each route owns
                         its own shell. Wrapping children in a padded container

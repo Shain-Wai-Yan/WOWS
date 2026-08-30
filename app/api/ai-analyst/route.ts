@@ -6,6 +6,7 @@ import { getSessionUserId } from '@/lib/better-auth/session';
 import { connectToDatabase } from '@/database/mongoose';
 import { PaperAccountModel, PaperPositionModel } from '@/database/models/paperTrading.model';
 import { getPricesForSymbols } from '@/lib/paper-trading/pricing';
+import { getExchangeRates } from '@/lib/paper-trading/fx';
 import { valuePortfolio, type PositionState } from '@/lib/paper-trading/engine';
 import { isAiRateLimited } from '@/lib/redis/rate-limit';
 import { getCachedAiResponse, setCachedAiResponse } from '@/lib/redis/ai-cache';
@@ -136,13 +137,16 @@ async function buildPortfolioContext(userId: string): Promise<string> {
     symbol: String(p.symbol),
     assetType: p.assetType,
     quantity: p.quantity,
-    avgCost: p.avgCost,
+    currency: String(p.currency || 'USD').toUpperCase(),
+    avgCostNative: Number(p.avgCostNative ?? p.avgCost ?? 0),
+    costBasisUsd: Number(p.costBasisUsd ?? Math.abs(p.quantity) * Number(p.avgCostNative ?? p.avgCost ?? 0)),
   }));
 
   const prices = await getPricesForSymbols(
     positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType })),
   );
-  const v = valuePortfolio((account as any).cash, (account as any).startingCash, positions, prices);
+  const fxRates = await getExchangeRates([...new Set(positions.map((p) => p.currency ?? 'USD'))]);
+  const v = valuePortfolio((account as any).cash, (account as any).startingCash, positions, prices, {}, fxRates);
 
   let block = '\n\n### User Paper Portfolio:\n';
   block += `Equity ${usd(v.equity)} · Cash ${usd(v.cash)} · Buying power ${usd(v.buyingPower)} · `;
@@ -158,7 +162,8 @@ async function buildPortfolioContext(userId: string): Promise<string> {
   for (const p of v.positions) {
     const direction = p.quantity < 0 ? 'SHORT ' : '';
     block +=
-      `- ${direction}${p.symbol}: ${p.quantity} @ avg ${usd(p.avgCost)}, now ${usd(p.price)} — ` +
+      `- ${direction}${p.symbol}: ${p.quantity} ${p.currency} @ avg ${p.avgCostNative?.toFixed(4) ?? 'N/A'}, ` +
+      `now ${p.priceNative.toFixed(4)} ${p.currency} (${usd(p.priceUsd)}) — ` +
       `${usd(p.marketValue)} (${p.portfolioWeight.toFixed(1)}% of book), ` +
       `unrealized ${p.unrealizedPnl >= 0 ? '+' : ''}${usd(p.unrealizedPnl)} ` +
       `(${p.unrealizedPnlPercent >= 0 ? '+' : ''}${p.unrealizedPnlPercent.toFixed(1)}%)\n`;

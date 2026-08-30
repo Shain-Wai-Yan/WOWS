@@ -29,3 +29,6 @@ next-env.d.ts
 .DS_Store
 # graphify knowledge-graph output (regenerable, large)
 graphify-out/
+
+# local database exports and restore scratch files
+/scratch/

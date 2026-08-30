@@ -68,6 +68,23 @@ export const exchangeTimezones: Record<string, string> = {
   'JSE': 'Africa/Johannesburg', 'DEFAULT': 'Etc/UTC',
 };
 
+/** Yahoo suffixes used by the pricing layer, mapped to our session codes. */
+const SYMBOL_SUFFIX_EXCHANGES: Record<string, string> = {
+  L: 'LSE', PA: 'EURONEXT', AS: 'EURONEXT', BR: 'EURONEXT', LS: 'EURONEXT',
+  MI: 'EURONEXT', OL: 'OSL', DE: 'XETRA', F: 'FWB', VI: 'VIE', HK: 'HKEX',
+  T: 'TSE', TO: 'TSX', V: 'TSXV', SA: 'BOVESPA', MX: 'BMV', SI: 'SGX',
+  SS: 'SSE', SZ: 'SZSE', JK: 'IDX', KS: 'KRX', TW: 'TWSE', TA: 'TASE',
+  ST: 'STO', NS: 'NSE', BO: 'BSE', EL: 'ATHEN', KL: 'BURSA', BK: 'SET',
+  SW: 'SIX', CO: 'CPH', HE: 'HEL', IC: 'ICE', AX: 'ASX', JO: 'JSE',
+};
+
+/** Infer a session code from a Yahoo-style symbol when quote metadata is absent. */
+export function exchangeForSymbol(symbol: string | undefined, assetType: string = 'stock'): string {
+  if (assetType === 'crypto') return 'BINANCE';
+  const match = String(symbol ?? '').trim().toUpperCase().match(/\.([A-Z]+)$/);
+  return SYMBOL_SUFFIX_EXCHANGES[match?.[1] ?? ''] ?? 'NYSE';
+}
+
 /**
  * Upstream exchange names are human-readable and inconsistent — Yahoo yields
  * "NASDAQ NMS - GLOBAL MARKET", "NasdaqGS", "Tokyo", "HKSE"; Finnhub has its own

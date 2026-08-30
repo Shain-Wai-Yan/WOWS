@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useMemo, useState, useTransition } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   getPortfolio,
@@ -10,13 +10,26 @@ import {
   annotateTrade,
 } from "@/lib/actions/paperTrading.actions";
 import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/types";
-import type { AssetType } from "@/lib/paper-trading/engine";
+import type { AssetType, OrderSide } from "@/lib/paper-trading/engine";
 import OrderTicket from "@/components/trade/OrderTicket";
 import { fmtQty } from "@/components/trade/format";
 
-type TicketState = { open: boolean; symbol: string; assetType: AssetType };
+export type TicketPresentation = "modal" | "dock";
+export type OpenTicketOptions = {
+  presentation?: TicketPresentation;
+  side?: OrderSide;
+};
+
+type TicketState = {
+  open: boolean;
+  symbol: string;
+  assetType: AssetType;
+  presentation: TicketPresentation;
+  side?: OrderSide;
+};
 
 type PaperTradingContextValue = {
+  authenticated: boolean;
   snapshot: PortfolioSnapshot | null;
   isPending: boolean;
   /** Seed the snapshot from server-rendered data without a network call. */
@@ -28,118 +41,247 @@ type PaperTradingContextValue = {
   /** Save or clear a trade's journal note. Patches that row in place. */
   annotate: (tradeId: string, note: string) => Promise<boolean>;
   ticket: TicketState;
-  openTicket: (symbol?: string, assetType?: AssetType) => void;
+  openTicket: (symbol?: string, assetType?: AssetType, options?: OpenTicketOptions) => void;
   closeTicket: () => void;
+  setTicketPresentation: (presentation: TicketPresentation) => void;
+  registerOrderDock: () => () => void;
+  orderDockRegistered: boolean;
 };
 
 const PaperTradingContext = createContext<PaperTradingContextValue | null>(null);
 
-const FILL_SEEN_KEY = "wows:lastFillSeen";
-
 /** Toast any limit/stop fills that happened since the user last saw them (incl. background cron fills). */
-function processFillAlerts(s: PortfolioSnapshot) {
+function processFillAlerts(s: PortfolioSnapshot, userId?: string) {
   if (typeof window === "undefined" || !s.recentlyFilledOrders?.length) return;
+  if (!userId) return;
+  const fillSeenKey = `wows:lastFillSeen:${userId}`;
   let stored: string | null = null;
-  try { stored = localStorage.getItem(FILL_SEEN_KEY); } catch { return; }
+  try { stored = localStorage.getItem(fillSeenKey); } catch { return; }
   // First ever load: don't replay history, just mark the baseline.
-  if (stored === null) { try { localStorage.setItem(FILL_SEEN_KEY, String(Date.now())); } catch {} return; }
+  if (stored === null) { try { localStorage.setItem(fillSeenKey, String(Date.now())); } catch {} return; }
 
   const lastSeen = Number(stored) || 0;
   let maxTs = lastSeen;
   for (const o of s.recentlyFilledOrders) {
     const ts = o.filledAt ? new Date(o.filledAt).getTime() : 0;
     if (ts > lastSeen) {
-      toast.success(`Your ${o.type.toUpperCase()} order for ${o.symbol} filled at $${(o.filledPrice ?? 0).toFixed(2)}`);
+      toast.success(`Your ${o.type.toUpperCase()} order for ${o.symbol} filled at ${(o.filledPrice ?? 0).toFixed(2)} ${o.currency ?? "USD"}`);
       if (ts > maxTs) maxTs = ts;
     }
   }
-  if (maxTs > lastSeen) { try { localStorage.setItem(FILL_SEEN_KEY, String(maxTs)); } catch {} }
+  if (maxTs > lastSeen) { try { localStorage.setItem(fillSeenKey, String(maxTs)); } catch {} }
 }
 
-export function PaperTradingProvider({ children }: { children: React.ReactNode }) {
+export function PaperTradingProvider({ children, authenticated = false, userId }: { children: React.ReactNode, authenticated?: boolean, userId?: string }) {
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [ticket, setTicket] = useState<TicketState>({ open: false, symbol: "", assetType: "stock" });
+  const refreshInFlight = useRef(false);
+  const [ticket, setTicket] = useState<TicketState>({
+    open: false,
+    symbol: "",
+    assetType: "stock",
+    presentation: "modal",
+  });
+  const [orderDockCount, setOrderDockCount] = useState(0);
+  const previousAuthenticated = useRef(authenticated);
+  const previousUserId = useRef(userId);
 
   // Single funnel for snapshot updates so fill alerts fire consistently.
   const applySnapshot = useCallback((s: PortfolioSnapshot) => {
     setSnapshot(s);
-    processFillAlerts(s);
-  }, []);
+    processFillAlerts(s, userId);
+  }, [userId]);
 
   const seed = useCallback((s: PortfolioSnapshot) => applySnapshot(s), [applySnapshot]);
 
   const refresh = useCallback(() => {
+    if (!authenticated || refreshInFlight.current) return;
+    refreshInFlight.current = true;
     startTransition(async () => {
       try {
         applySnapshot(await getPortfolio());
       } catch {
         /* keep last snapshot */
+      } finally {
+        refreshInFlight.current = false;
       }
     });
-  }, [applySnapshot]);
+  }, [authenticated, applySnapshot, startTransition]);
+
+  // Auth can change without a full document reload. Drop the previous user's
+  // portfolio and ticket immediately, then refresh once the new user is known.
+  useEffect(() => {
+    const wasAuthenticated = previousAuthenticated.current;
+    const changedUser = previousUserId.current !== userId;
+    previousAuthenticated.current = authenticated;
+    previousUserId.current = userId;
+    if (!authenticated) {
+      refreshInFlight.current = false;
+      setSnapshot(null);
+      setTicket((current) => ({ ...current, open: false }));
+    } else if (!wasAuthenticated || changedUser) {
+      setSnapshot(null);
+      refresh();
+    }
+  }, [authenticated, refresh, userId]);
+
+  // The server-rendered snapshot is the fast first paint. Keep it live after
+  // hydration as well: otherwise holdings and the equity curve stay frozen
+  // until an order is placed or the route is visited again.
+  useEffect(() => {
+    if (!authenticated) return;
+
+    const timer = window.setInterval(refresh, 30_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [authenticated, refresh]);
 
   const submitOrder = useCallback(async (input: PlaceOrderInput): Promise<boolean> => {
-    const result = await placeOrder(input);
-    if (result.success) {
-      applySnapshot(result.data);
-      const verb = input.type === "market" ? "executed" : "placed";
-      toast.success(`${input.side === "buy" ? "Buy" : "Sell"} order ${verb}: ${fmtQty(input.quantity)} ${input.symbol.toUpperCase()}`);
-      return true;
+    try {
+      const result = await placeOrder(input);
+      if (result.success) {
+        applySnapshot(result.data);
+        const verb = input.type === "market" ? "executed" : "placed";
+        toast.success(`${input.side === "buy" ? "Buy" : "Sell"} order ${verb}: ${fmtQty(input.quantity)} ${input.symbol.toUpperCase()}`);
+        return true;
+      }
+      toast.error(result.error || "Order failed");
+    } catch {
+      toast.error("Order failed. Check your connection and try again.");
     }
-    toast.error(result.error || "Order failed");
     return false;
   }, [applySnapshot]);
 
   const cancel = useCallback(async (orderId: string): Promise<boolean> => {
-    const result = await cancelOrder(orderId);
-    if (result.success) {
-      applySnapshot(result.data);
-      toast.success("Order cancelled");
-      return true;
+    try {
+      const result = await cancelOrder(orderId);
+      if (result.success) {
+        applySnapshot(result.data);
+        toast.success("Order cancelled");
+        return true;
+      }
+      toast.error(result.error || "Failed to cancel");
+    } catch {
+      toast.error("Failed to cancel. Check your connection and try again.");
     }
-    toast.error(result.error || "Failed to cancel");
     return false;
   }, [applySnapshot]);
 
   const annotate = useCallback(async (tradeId: string, note: string): Promise<boolean> => {
-    const result = await annotateTrade(tradeId, note);
-    if (!result.success) {
-      toast.error(result.error || "Failed to save note");
+    try {
+      const result = await annotateTrade(tradeId, note);
+      if (!result.success) {
+        toast.error(result.error || "Failed to save note");
+        return false;
+      }
+      // Patch the one row instead of re-seeding the snapshot. `applySnapshot`
+      // would replay fill alerts for a change that filled nothing, and a note is
+      // the only field on a trade that can move.
+      setSnapshot((s) =>
+        s
+          ? { ...s, recentTrades: s.recentTrades.map((t) => (t.id === tradeId ? { ...t, note: result.data.note } : t)) }
+          : s,
+      );
+      toast.success(result.data.note ? "Note saved" : "Note cleared");
+      return true;
+    } catch {
+      toast.error("Failed to save note. Check your connection and try again.");
       return false;
     }
-    // Patch the one row instead of re-seeding the snapshot. `applySnapshot`
-    // would replay fill alerts for a change that filled nothing, and a note is
-    // the only field on a trade that can move.
-    setSnapshot((s) =>
-      s
-        ? { ...s, recentTrades: s.recentTrades.map((t) => (t.id === tradeId ? { ...t, note: result.data.note } : t)) }
-        : s,
-    );
-    toast.success(result.data.note ? "Note saved" : "Note cleared");
-    return true;
   }, []);
 
   const reset = useCallback(async (): Promise<boolean> => {
-    const result = await resetAccount();
-    if (result.success) {
-      applySnapshot(result.data);
-      toast.success("Account reset to $100,000");
-      return true;
+    try {
+      const result = await resetAccount();
+      if (result.success) {
+        applySnapshot(result.data);
+        toast.success("Account reset to $100,000");
+        return true;
+      }
+      toast.error(result.error || "Failed to reset");
+    } catch {
+      toast.error("Failed to reset. Check your connection and try again.");
     }
-    toast.error(result.error || "Failed to reset");
     return false;
   }, [applySnapshot]);
 
   const openTicket = useCallback(
-    (symbol = "", assetType: AssetType = "stock") => setTicket({ open: true, symbol: symbol.toUpperCase(), assetType }),
+    (symbol = "", assetType: AssetType = "stock", options: OpenTicketOptions = {}) => setTicket({
+      open: true,
+      symbol: symbol.toUpperCase(),
+      assetType,
+      presentation: options.presentation ?? "modal",
+      side: options.side,
+    }),
     [],
   );
   const closeTicket = useCallback(() => setTicket((t) => ({ ...t, open: false })), []);
+  const setTicketPresentation = useCallback((presentation: TicketPresentation) => {
+    setTicket((current) => ({ ...current, presentation }));
+  }, []);
+  const registerOrderDock = useCallback(() => {
+    setOrderDockCount((count) => count + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setOrderDockCount((count) => {
+        const next = Math.max(0, count - 1);
+        if (next === 0) {
+          // A dock is owned by the workstation route. If the user navigates
+          // away while it is open, promote it to the global modal so an order
+          // ticket can never disappear between routes.
+          setTicket((current) => current.presentation === "dock"
+            ? { ...current, presentation: "modal" }
+            : current);
+        }
+        return next;
+      });
+    };
+  }, []);
 
   const value = useMemo<PaperTradingContextValue>(
-    () => ({ snapshot, isPending, seed, refresh, submitOrder, cancel, reset, annotate, ticket, openTicket, closeTicket }),
-    [snapshot, isPending, seed, refresh, submitOrder, cancel, reset, annotate, ticket, openTicket, closeTicket],
+    () => ({
+      authenticated,
+      snapshot,
+      isPending,
+      seed,
+      refresh,
+      submitOrder,
+      cancel,
+      reset,
+      annotate,
+      ticket,
+      openTicket,
+      closeTicket,
+      setTicketPresentation,
+      registerOrderDock,
+      orderDockRegistered: orderDockCount > 0,
+    }),
+    [
+      authenticated,
+      snapshot,
+      isPending,
+      seed,
+      refresh,
+      submitOrder,
+      cancel,
+      reset,
+      annotate,
+      ticket,
+      openTicket,
+      closeTicket,
+      setTicketPresentation,
+      registerOrderDock,
+      orderDockCount,
+    ],
   );
 
   return (

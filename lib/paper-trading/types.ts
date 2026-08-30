@@ -29,6 +29,9 @@ export interface PlaceOrderInput {
   timeInForce?: TimeInForce;
   /** Optional "why this trade?" from the ticket, copied onto the fill(s). */
   thesis?: string;
+  /** Optional attached exits, expressed as absolute native-currency prices. */
+  takeProfitPrice?: number;
+  stopLossPrice?: number;
 }
 
 export interface OrderDTO {
@@ -38,6 +41,9 @@ export interface OrderDTO {
   side: OrderSide;
   type: OrderType;
   quantity: number;
+  currency: string;
+  estimatedFxRate: number;
+  estimatedUsdValue?: number;
   limitPrice?: number;
   stopPrice?: number;
   timeInForce: TimeInForce;
@@ -48,6 +54,8 @@ export interface OrderDTO {
   thesis?: string;
   createdAt: string;
   filledAt?: string;
+  parentOrderId?: string;
+  ocoGroupId?: string;
 }
 
 export interface TradeDTO {
@@ -55,11 +63,18 @@ export interface TradeDTO {
   symbol: string;
   side: OrderSide;
   quantity: number;
-  price: number;
+  currency: string;
+  priceNative: number;
+  fxPair: string;
+  fxRate: number;
+  notionalNative: number;
+  notionalUsd: number;
   commission: number;
   realizedPnl: number;
   executedAt: string;
   note?: string;
+  /** Legacy alias for imports created before the multi-currency migration. */
+  price?: number;
 }
 
 export interface PortfolioSnapshot {
@@ -75,6 +90,8 @@ export interface PortfolioSnapshot {
   todayPnlPercent: number;
   /** Limit/stop orders filled in the last 24h — used for client fill alerts. */
   recentlyFilledOrders: OrderDTO[];
+  /** FX rates used to value the current snapshot */
+  fxRates: Record<string, number>;
 }
 
 export interface LeaderboardEntry {

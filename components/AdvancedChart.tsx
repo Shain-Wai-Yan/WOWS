@@ -23,6 +23,9 @@ import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
 import { probeFrameRate, type FrameProbe } from '@/lib/frame-probe';
 import { chartMetrics } from '@/lib/chart-metrics';
+import { usePaperTrading } from '@/components/PaperTradingProvider';
+import { getLivePrice } from '@/lib/actions/paperTrading.actions';
+import { liveTicks } from '@/lib/live-ticks';
 
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
@@ -73,6 +76,89 @@ const SLOW_FRAME_MS = 28;
 const MAX_DOWNGRADES = 3;
 
 const DEFAULT_STORAGE_KEY = 'wows:multi-chart';
+
+function chartAssetType(symbol: string) {
+  return /(?:USD|USDT)$/i.test(symbol.trim()) ? 'crypto' as const : 'stock' as const;
+}
+
+/**
+ * TradingView-style quick actions anchored to the chart, not the surrounding
+ * page. The initial quote comes from the same execution-price source as the
+ * order ticket; the shared tick source then keeps the displayed quote fresh
+ * without opening another stream connection.
+ */
+function ChartTradeOverlay({ symbol, isSplitMode, canDock }: { symbol: string, isSplitMode: boolean, canDock: boolean }) {
+  const { openTicket, authenticated } = usePaperTrading();
+  const [price, setPrice] = useState<number | null>(null);
+  const assetType = chartAssetType(symbol);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setPrice(null);
+      return;
+    }
+
+    let active = true;
+    const refresh = async () => {
+      try {
+        const next = await getLivePrice(symbol, assetType);
+        if (active && next !== null) setPrice(next);
+      } catch {
+        // The chart remains usable when quote lookup is unavailable
+      }
+    };
+
+    void refresh();
+    const release = liveTicks.subscribe(symbol, (tick) => {
+      if (active && Number.isFinite(tick.price) && tick.price > 0) setPrice(tick.price);
+    });
+    const timer = window.setInterval(() => { void refresh(); }, 30_000);
+
+    return () => {
+      active = false;
+      release();
+      window.clearInterval(timer);
+    };
+  }, [assetType, authenticated, symbol]);
+
+  // Hide the overlay if the user is not authenticated
+  if (!authenticated) return null;
+
+  const quote = price === null ? '—' : price.toFixed(2);
+
+  // Dynamic positioning based on whether the TradingView toolbars are visible
+  const topClass = isSplitMode ? 'top-[34px]' : 'top-[92px] sm:top-[70px]';
+  const leftClass = isSplitMode ? 'left-[108px]' : 'left-[116px] sm:left-[162px]';
+
+  return (
+    <div
+      className={`pointer-events-none absolute ${leftClass} ${topClass} z-20 flex items-stretch overflow-hidden rounded-[4px] border border-hairline bg-surface-1 shadow-sm transition-all`}
+      aria-label={`Trade ${symbol}`}
+    >
+      <button
+        type="button"
+        onClick={() => openTicket(symbol, assetType, { presentation: canDock ? 'dock' : 'modal', side: 'sell' })}
+        className="pointer-events-auto flex min-w-[48px] sm:min-w-[64px] flex-col items-center justify-center gap-0 sm:gap-0.5 px-2 py-[3px] sm:px-3 sm:py-1.5 text-center transition-colors bg-[#f23645] hover:bg-[#d62835] text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#f23645]"
+        title={`Sell ${symbol}`}
+      >
+        <span className="font-mono text-[10px] sm:text-[12px] font-bold leading-none">{quote}</span>
+        <span className="text-[7px] sm:text-[9px] font-bold uppercase tracking-wider leading-none opacity-90 mt-[2px] sm:mt-0">Sell</span>
+      </button>
+      <div className="flex items-center justify-center px-1 sm:px-1.5 bg-surface-1 text-[8px] sm:text-[10px] font-mono text-zinc-400 border-x border-hairline">
+        0.00
+      </div>
+      <button
+        type="button"
+        onClick={() => openTicket(symbol, assetType, { presentation: canDock ? 'dock' : 'modal', side: 'buy' })}
+        className="pointer-events-auto flex min-w-[48px] sm:min-w-[64px] flex-col items-center justify-center gap-0 sm:gap-0.5 px-2 py-[3px] sm:px-3 sm:py-1.5 text-center transition-colors bg-[#2962ff] hover:bg-[#1e4ebd] text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#2962ff]"
+        title={`Buy ${symbol}`}
+      >
+        <span className="font-mono text-[10px] sm:text-[12px] font-bold leading-none">{quote}</span>
+        <span className="text-[7px] sm:text-[9px] font-bold uppercase tracking-wider leading-none opacity-90 mt-[2px] sm:mt-0">Buy</span>
+      </button>
+    </div>
+  );
+}
 
 /**
  * The visitor's own layout choice.
@@ -147,6 +233,8 @@ interface AdvancedChartProps {
    * row, which is the only honest option where the comparison is the page.
    */
   narrowBehaviour?: 'collapse' | 'stack';
+  /** Only the dashboard workstation owns a dock column. */
+  enableDockedTrading?: boolean;
 }
 
 const AdvancedChart = ({
@@ -158,6 +246,7 @@ const AdvancedChart = ({
   fullscreenTargetRef,
   onVisibleSymbolsChange,
   narrowBehaviour = 'collapse',
+  enableDockedTrading = false,
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
@@ -643,7 +732,7 @@ const AdvancedChart = ({
                     // Keyed by position, not symbol: a symbol change should move
                     // a live chart, not throw away its iframe and build another.
                     key={i}
-                    className="min-h-0 min-w-0"
+                    className="min-h-0 min-w-0 relative"
                     style={maximized ? undefined : { gridArea: SLOTS[i] }}
                   >
                     <ChartPane
@@ -663,6 +752,7 @@ const AdvancedChart = ({
                       onRemoved={handleRemoved}
                       shouldReportRange={shouldReportRange}
                     />
+                    <ChartTradeOverlay symbol={sym} isSplitMode={isSplit && !maximized} canDock={enableDockedTrading} />
                   </div>
                 )
               ))}

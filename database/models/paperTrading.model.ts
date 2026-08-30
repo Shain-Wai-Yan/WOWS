@@ -24,6 +24,9 @@ export interface PaperAccount extends Document {
   cash: number;
   startingCash: number;
   resetCount: number;
+  accountingVersion?: number;
+  /** Optimistic concurrency token for every financial ledger mutation. */
+  ledgerVersion?: number;
   createdAt: Date;
   /** Short lease preventing two workers from liquidating the same account. */
   marginCallLeaseId?: string;
@@ -43,7 +46,9 @@ const PaperAccountSchema = new Schema<PaperAccount>(
     userId:       { type: String, required: true, unique: true, index: true },
     cash:         { type: Number, required: true },
     startingCash: { type: Number, required: true },
-    resetCount:   { type: Number, default: 0 },
+  resetCount:   { type: Number, default: 0 },
+  accountingVersion: { type: Number, default: 2 },
+  ledgerVersion: { type: Number, default: 0 },
     createdAt:    { type: Date, default: Date.now },
     marginCallLeaseId: { type: String },
     marginCallLeaseUntil: { type: Date, index: true },
@@ -61,7 +66,11 @@ export interface PaperPosition extends Document {
   symbol: string;
   assetType: AssetType;
   quantity: number; // signed; negative = short
-  avgCost: number;
+  currency: string;
+  avgCostNative: number;
+  costBasisUsd: number;
+  /** Legacy field retained for reading pre-v2 documents. */
+  avgCost?: number;
   updatedAt: Date;
 }
 
@@ -71,7 +80,9 @@ const PaperPositionSchema = new Schema<PaperPosition>(
     symbol: { type: String, required: true, uppercase: true, trim: true },
     assetType: { type: String, enum: ['stock', 'crypto'], default: 'stock' },
     quantity: { type: Number, required: true },
-    avgCost: { type: Number, required: true },
+    currency: { type: String, required: true, default: 'USD' },
+    avgCostNative: { type: Number, required: true },
+    costBasisUsd: { type: Number, required: true, default: 0 },
     updatedAt: { type: Date, default: Date.now },
   },
   { timestamps: false }
@@ -91,6 +102,14 @@ export interface PaperOrder extends Document {
   side: OrderSide;
   type: OrderType;
   quantity: number; // positive magnitude
+  currency: string;
+  estimatedFxRate: number;
+  estimatedUsdValue?: number;
+  takeProfitPrice?: number;
+  stopLossPrice?: number;
+  parentOrderId?: string;
+  ocoGroupId?: string;
+  reduceOnly?: boolean;
   limitPrice?: number;
   stopPrice?: number;
   timeInForce: TimeInForce;
@@ -119,6 +138,14 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     side: { type: String, enum: ['buy', 'sell'], required: true },
     type: { type: String, enum: ['market', 'limit', 'stop'], required: true },
     quantity: { type: Number, required: true },
+    currency: { type: String, required: true, default: 'USD' },
+    estimatedFxRate: { type: Number, required: true, default: 1.0 },
+    estimatedUsdValue: { type: Number },
+    takeProfitPrice: { type: Number },
+    stopLossPrice: { type: Number },
+    parentOrderId: { type: Schema.Types.ObjectId, ref: 'PaperOrder' },
+    ocoGroupId: { type: String, index: true },
+    reduceOnly: { type: Boolean, default: false },
     limitPrice: { type: Number },
     stopPrice: { type: Number },
     timeInForce: { type: String, enum: ['day', 'gtc'], default: 'gtc' },
@@ -150,7 +177,14 @@ export interface PaperTrade extends Document {
   symbol: string;
   side: OrderSide;
   quantity: number;
-  price: number;
+  currency: string;
+  priceNative: number;
+  fxPair: string;
+  fxRate: number;
+  notionalNative: number;
+  notionalUsd: number;
+  /** Legacy field retained for reading pre-v2 documents. */
+  price?: number;
   commission: number;
   realizedPnl: number;
   executedAt: Date;
@@ -163,7 +197,13 @@ const PaperTradeSchema = new Schema<PaperTrade>(
     symbol: { type: String, required: true, uppercase: true, trim: true },
     side: { type: String, enum: ['buy', 'sell'], required: true },
     quantity: { type: Number, required: true },
-    price: { type: Number, required: true },
+    currency: { type: String, required: true, default: 'USD' },
+    priceNative: { type: Number },
+    price: { type: Number },
+    fxPair: { type: String, required: true, default: 'USDUSD' },
+    fxRate: { type: Number, required: true, default: 1.0 },
+    notionalNative: { type: Number, required: true, default: 0 },
+    notionalUsd: { type: Number, required: true, default: 0 },
     commission: { type: Number, default: 0 },
     realizedPnl: { type: Number, default: 0 },
     executedAt: { type: Date, default: Date.now },

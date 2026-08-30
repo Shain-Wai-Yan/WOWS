@@ -369,7 +369,7 @@ Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `
 
 ## 16. Known limitations (architectural)
 
-- Paper-trading order processing is **not wrapped in DB transactions/locks**; rapid concurrent orders from the same user could race (acceptable for single-user simulation; would need optimistic locking for high concurrency).
+- Paper-trading fills and resets use MongoDB transactions plus an account ledger-version guard; conflicting same-user mutations fail safely instead of double-spending or resurrecting reset state. The deployment database must support transactions (MongoDB replica set/Atlas).
 - Resting-order fills are evaluated on the **~3-second worker loop or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
 - The **leaderboard** re-values every account's positions per call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
 - **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, the alert engine and the paper-trading engine. That runner **cannot resolve the `@/` alias**, which is the constraint that decides where new code goes: a pure function belongs in an import-free module (`lib/paper-trading/engine.ts`, `lib/alerts/engine.ts`) or it cannot be tested at all. The DB-operating layers (`order-engine.ts`, `alert-engine.ts`) remain uncovered — there is no integration harness.

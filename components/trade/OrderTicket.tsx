@@ -10,7 +10,22 @@ import { getLiveQuoteAndFx } from "@/lib/actions/paperTrading.actions";
 import { TRADE_NOTE_MAX_LENGTH } from "@/lib/paper-trading/engine";
 import type { AssetType, OrderSide, OrderType, TimeInForce } from "@/lib/paper-trading/engine";
 import { fmtUSD, fmtQty } from "@/components/trade/format";
-import { Loader2, X, ArrowLeftRight, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Loader2,
+  X,
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronUp,
+  MoreHorizontal,
+  PanelRightClose,
+  PanelRightOpen,
+} from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 
 const COMMISSION = 1;
@@ -245,19 +260,35 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
               </div>
               <div className="flex gap-2 text-zinc-400 items-center">
                 {orderDockRegistered && (
-                  <button
-                    type="button"
-                    aria-label={ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
-                    title={ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
-                    onClick={() => setTicketPresentation(ticket.presentation === "dock" ? "modal" : "dock")}
-                    className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 hover:bg-surface-2 hover:text-gray-300 transition-colors"
-                  >
-                    <span className="flex gap-0.5" aria-hidden="true">
-                      <span className="h-1 w-1 rounded-full bg-current" />
-                      <span className="h-1 w-1 rounded-full bg-current" />
-                      <span className="h-1 w-1 rounded-full bg-current" />
-                    </span>
-                  </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Order panel menu"
+                        title="Order panel menu"
+                        className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 hover:bg-surface-2 hover:text-gray-300 transition-colors"
+                      >
+                        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      sideOffset={8}
+                      className="w-56 border-hairline bg-surface-1 p-1.5 text-zinc-300 shadow-elev-overlay"
+                    >
+                      <DropdownMenuItem
+                        onSelect={() => setTicketPresentation(ticket.presentation === "dock" ? "modal" : "dock")}
+                        className="h-9 cursor-pointer gap-2 text-[13px]"
+                      >
+                        {ticket.presentation === "dock" ? (
+                          <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        {ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
                 <button type="button" onClick={closeTicket} className="text-zinc-500 hover:text-gray-300 transition-colors"><X className="h-5 w-5" /></button>
               </div>

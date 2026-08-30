@@ -32,12 +32,56 @@ import {
   TRADE_NOTE_MAX_LENGTH,
   type PositionState,
 } from '../lib/paper-trading/engine.ts';
+import {
+  currencyForSymbol,
+  normalizeCurrencyUnit,
+  normalizeLegacyPrice,
+  normalizeQuote,
+} from '../lib/paper-trading/currency.ts';
 
 const long = (quantity: number, avgCost: number): PositionState => ({
   symbol: 'AAPL',
   assetType: 'stock',
   quantity,
   avgCost,
+});
+
+describe('quote currency normalization', () => {
+  test('converts London pence into GBP before FX', () => {
+    assert.deepEqual(normalizeQuote(11_970, 'GBp'), {
+      priceNative: 119.7,
+      quoteCurrency: 'GBp',
+      accountingCurrency: 'GBP',
+      minorUnitFactor: 100,
+    });
+  });
+
+  test('leaves major-unit currencies unchanged', () => {
+    assert.deepEqual(normalizeQuote(8_993, 'JPY'), {
+      priceNative: 8_993,
+      quoteCurrency: 'JPY',
+      accountingCurrency: 'JPY',
+      minorUnitFactor: 1,
+    });
+    assert.deepEqual(normalizeCurrencyUnit('GBP'), {
+      quoteCurrency: 'GBP',
+      accountingCurrency: 'GBP',
+      minorUnitFactor: 1,
+    });
+  });
+
+  test('maps international symbols to their ledger currencies', () => {
+    assert.equal(currencyForSymbol('7203.T'), 'JPY');
+    assert.equal(currencyForSymbol('VOD.L'), 'GBP');
+    assert.equal(currencyForSymbol('RELIANCE.NS'), 'INR');
+    assert.equal(currencyForSymbol('CPALL.BK'), 'THB');
+    assert.equal(currencyForSymbol('BTC-USD', 'crypto'), 'USD');
+  });
+
+  test('normalizes legacy minor-unit prices exactly once', () => {
+    assert.equal(normalizeLegacyPrice('VOD.L', 11_970), 119.7);
+    assert.equal(normalizeLegacyPrice('7203.T', 8_993), 8_993);
+  });
 });
 
 // ── Existing behaviour: regression baseline ──────────────────────────────────
@@ -140,6 +184,38 @@ describe('applyFill', () => {
   });
 });
 
+describe('multi-currency accounting', () => {
+  test('a JPY fill debits USD cash using the execution FX rate', () => {
+    const r = applyFill(100_000, null, '7974.T', 'stock', 'JPY', 10, 8_993, 0.0063, COMMISSION);
+    assert.equal(r.newCash, 99_432.44);
+    assert.equal(r.newPosition?.currency, 'JPY');
+    assert.equal(r.newPosition?.avgCostNative, 8_993);
+    assert.equal(r.newPosition?.costBasisUsd, 566.56);
+  });
+
+  test('partial foreign sells allocate the historical USD basis', () => {
+    const opened = applyFill(100_000, null, '7974.T', 'stock', 'JPY', 10, 100, 0.01, COMMISSION);
+    const closed = applyFill(opened.newCash, opened.newPosition, '7974.T', 'stock', 'JPY', -4, 130, 0.01, COMMISSION);
+    assert.equal(closed.realizedPnl, 1.2);
+    assert.equal(closed.newPosition?.quantity, 6);
+    assert.equal(closed.newPosition?.costBasisUsd, 6);
+  });
+
+  test('foreign valuation reflects current FX movement separately from price', () => {
+    const v = valuePortfolio(
+      99_989,
+      100_000,
+      [{ symbol: '7974.T', assetType: 'stock', quantity: 10, currency: 'JPY', avgCostNative: 100, costBasisUsd: 10 }],
+      { '7974.T': 110 },
+      {},
+      { JPY: 0.011 },
+    );
+    assert.equal(v.longMarketValue, 12.1);
+    assert.equal(v.totalUnrealizedPnl, 2.1);
+    assert.equal(v.equity, 100_001.1);
+  });
+});
+
 describe('canAfford', () => {
   test('closing a position works at zero buying power', () => {
     // The regression this file exists for: a fully-margined account must always
@@ -169,6 +245,14 @@ describe('canAfford', () => {
   test('the floating-point tolerance lets an exactly-affordable order through', () => {
     assert.equal(canAfford('buy', 1, 100, 100 + COMMISSION, 0).ok, true);
   });
+
+  test('foreign orders consume buying power in USD and never default a missing FX rate', () => {
+    assert.equal(canAfford('buy', 100, 1_000, 6_300, 0, 0.01).ok, true);
+    assert.deepEqual(canAfford('buy', 100, 1_000, 6_300, 0, 0), {
+      ok: false,
+      reason: 'FX rate unavailable',
+    });
+  });
 });
 
 describe('valuePortfolio', () => {
@@ -191,6 +275,20 @@ describe('valuePortfolio', () => {
     const v = valuePortfolio(0, 100_000, [long(10, 100)], {});
     assert.equal(v.equity, 1000);
     assert.equal(v.totalUnrealizedPnl, 0);
+  });
+
+  test('reports missing foreign FX separately from missing prices', () => {
+    const v = valuePortfolio(
+      0,
+      100_000,
+      [{ ...long(10, 100), symbol: 'VOD.L', currency: 'GBP', costBasisUsd: 1_250 }],
+      { 'VOD.L': 110 },
+      {},
+      {},
+    );
+    assert.deepEqual(v.missingPrices, []);
+    assert.deepEqual(v.missingFxRates, ['GBP']);
+    assert.equal(v.equity, 1_375);
   });
 
   test('the margin-call boundary is strict, so equity exactly at maintenance is not a call', () => {

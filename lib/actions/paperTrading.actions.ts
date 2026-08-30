@@ -10,6 +10,9 @@ import { parseSymbol } from '../../lib/alerts/engine.ts';
 import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
+import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
+import { getExchangeRate } from '../../lib/paper-trading/fx.ts';
+import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -33,6 +36,7 @@ const EMPTY: PortfolioSnapshot = {
   todayPnl: 0,
   todayPnlPercent: 0,
   recentlyFilledOrders: [],
+  fxRates: {},
 };
 
 export async function getPortfolio(): Promise<PortfolioSnapshot> {
@@ -142,7 +146,7 @@ export async function exportTrades(): Promise<ActionResult<{ csv: string; filena
     const trades = await orderEngine.exportTradesForUser(userId);
     const csv = toCsv(
       ['Executed At (UTC)', 'Symbol', 'Side', 'Quantity', 'Price', 'Commission', 'Realized P&L', 'Note'],
-      trades.map((t) => [t.executedAt, t.symbol, t.side, t.quantity, t.price, t.commission, t.realizedPnl, t.note]),
+      trades.map((t) => [t.executedAt, t.symbol, t.side, t.quantity, t.priceNative, t.commission, t.realizedPnl, t.note]),
     );
     return {
       success: true,
@@ -164,6 +168,52 @@ export async function getLivePrice(symbol: string, assetType: AssetType): Promis
 
   try {
     return await getExecutionPrice(parsedSymbol.value, assetType);
+  } catch {
+    return null;
+  }
+}
+
+export async function getLiveQuoteAndFx(symbol: string, assetType: AssetType): Promise<{
+  priceNative: number;
+  quoteCurrency: string;
+  currency: string;
+  minorUnitFactor: number;
+  fxRate: number;
+} | null> {
+  const userId = await getUserId();
+  if (!userId) return null;
+
+  const parsedSymbol = parseSymbol(symbol);
+  if ('error' in parsedSymbol) return null;
+
+  try {
+    let priceNative = 0;
+    let quoteCurrency = 'USD';
+    let minorUnitFactor = 1;
+    let currency = 'USD';
+
+    if (assetType === 'crypto') {
+      const price = await getExecutionPrice(parsedSymbol.value, assetType);
+      priceNative = price ?? 0;
+    } else {
+      const quote = await getStockQuote(parsedSymbol.value);
+      if (quote) {
+        const normalized = normalizeQuote(quote.price, quote.currency);
+        priceNative = normalized.priceNative;
+        quoteCurrency = normalized.quoteCurrency;
+        currency = normalized.accountingCurrency;
+        minorUnitFactor = normalized.minorUnitFactor;
+      }
+    }
+
+    if (!priceNative) return null;
+
+    let fxRate = 1.0;
+    if (currency !== 'USD') {
+      fxRate = await getExchangeRate(currency, 'USD');
+    }
+
+    return { priceNative, quoteCurrency, currency, minorUnitFactor, fxRate };
   } catch {
     return null;
   }

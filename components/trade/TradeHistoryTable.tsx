@@ -45,7 +45,7 @@ export default function TradeHistoryTable({ trades }: { trades: TradeDTO[] }) {
                     {new Date(t.executedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </td>
                   <td className="py-2.5 px-4 text-right font-medium text-zinc-600 dark:text-zinc-400">
-                    {t.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    {t.priceNative.toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-[10px]">{t.currency}</span>
                   </td>
                   <td className="py-2.5 px-4 text-right font-medium text-zinc-600 dark:text-zinc-400">
                     {fmtQty(t.quantity)}

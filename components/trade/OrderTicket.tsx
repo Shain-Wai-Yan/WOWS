@@ -3,234 +3,579 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
-import { getLivePrice } from "@/lib/actions/paperTrading.actions";
+import { getLiveQuoteAndFx } from "@/lib/actions/paperTrading.actions";
 import { TRADE_NOTE_MAX_LENGTH } from "@/lib/paper-trading/engine";
 import type { AssetType, OrderSide, OrderType, TimeInForce } from "@/lib/paper-trading/engine";
 import { fmtUSD, fmtQty } from "@/components/trade/format";
-import { Loader2 } from "lucide-react";
+import { Loader2, X, ArrowLeftRight, ChevronDown, ChevronUp } from "lucide-react";
+import { toast } from "sonner";
 
 const COMMISSION = 1;
 
-export default function OrderTicket() {
-  const { ticket, closeTicket, snapshot, refresh, submitOrder } = usePaperTrading();
+function parseExitValue(
+  mode: string,
+  rawValue: string,
+  referencePrice: number | null | undefined,
+  kind: "take-profit" | "stop-loss",
+  side: OrderSide,
+): number | undefined {
+  const value = Number(rawValue);
+  if (!Number.isFinite(value) || value <= 0 || !referencePrice || referencePrice <= 0) return undefined;
+  if (mode === "Price") return value;
+  const isTakeProfit = kind === "take-profit";
+  const movesUp = side === "buy" ? isTakeProfit : !isTakeProfit;
+  if (mode === "Ticks") return referencePrice + (movesUp ? value : -value) * 0.01;
+  const ratio = value / 100;
+  return referencePrice * (movesUp ? 1 + ratio : 1 - ratio);
+}
+
+type OrderTicketProps = {
+  /** The dashboard mounts a second view of the same ticket inside its dock. */
+  mode?: "modal" | "dock";
+};
+
+export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
+  const {
+    ticket,
+    closeTicket,
+    snapshot,
+    refresh,
+    submitOrder,
+    setTicketPresentation,
+    orderDockRegistered,
+    authenticated,
+  } = usePaperTrading();
 
   const [symbol, setSymbol] = useState("");
   const [assetType, setAssetType] = useState<AssetType>("stock");
   const [side, setSide] = useState<OrderSide>("buy");
-  const [type, setType] = useState<OrderType>("market");
-  const [tif, setTif] = useState<TimeInForce>("gtc");
-  const [mode, setMode] = useState<"shares" | "dollars">("shares");
+  const [type, setType] = useState<OrderType>("limit");
+  const [tif, setTif] = useState<TimeInForce>("day");
+
+  // Units mode
+  const [unitMode, setUnitMode] = useState<"units" | "dollars" | "percent">("units");
   const [quantity, setQuantity] = useState("1");
   const [amount, setAmount] = useState("");
+  const [percent, setPercent] = useState("");
+
   const [limitPrice, setLimitPrice] = useState("");
   const [stopPrice, setStopPrice] = useState("");
   const [thesis, setThesis] = useState("");
   const [live, setLive] = useState<number | null>(null);
+  const [fxRate, setFxRate] = useState<number>(1.0);
+  const [currency, setCurrency] = useState<string>("USD");
   const [loadingPrice, setLoadingPrice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Exits are submitted as attached native-price bracket orders.
+  const [showExits, setShowExits] = useState(false);
+
+  const [tpEnabled, setTpEnabled] = useState(false);
+  const [tpMode, setTpMode] = useState("Price");
+  const [tpValue, setTpValue] = useState("");
+
+  const [slEnabled, setSlEnabled] = useState(false);
+  const [slMode, setSlMode] = useState("Price");
+  const [slValue, setSlValue] = useState("");
+
+  // Extra Settings state
+  const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
     if (ticket.open) {
       setSymbol(ticket.symbol);
       setAssetType(ticket.assetType);
-      setSide("buy"); setType("market"); setMode("shares");
+      setSide(ticket.side ?? "buy"); setType("limit"); setUnitMode("units");
       setQuantity(ticket.assetType === "crypto" ? "0.1" : "1");
-      setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis("");
+      setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis(""); setPercent("");
+      setShowExits(false); setTpEnabled(false); setSlEnabled(false); setShowExtra(false); setTif("day");
+      setTpMode("Price"); setSlMode("Price"); setTpValue(""); setSlValue("");
       if (!snapshot) refresh();
     }
-  }, [ticket.open, ticket.symbol, ticket.assetType, snapshot, refresh]);
+  }, [ticket.open, ticket.symbol, ticket.assetType, ticket.side, snapshot, refresh]);
 
   useEffect(() => {
-    if (!ticket.open || !symbol.trim()) { setLive(null); return; }
+    if (!ticket.open || !authenticated || !symbol.trim()) {
+      setLive(null);
+      setCurrency("USD");
+      setFxRate(1);
+      setLoadingPrice(false);
+      return;
+    }
     let active = true;
+    setLive(null);
+    setCurrency("USD");
+    setFxRate(1);
     setLoadingPrice(true);
     const t = setTimeout(async () => {
-      const p = await getLivePrice(symbol.trim(), assetType);
-      if (active) { setLive(p); setLoadingPrice(false); }
+      try {
+        const quote = await getLiveQuoteAndFx(symbol.trim(), assetType);
+        if (active) {
+          setLive(quote?.priceNative ?? null);
+          setCurrency(quote?.currency ?? "USD");
+          setFxRate(quote?.fxRate ?? 1);
+        }
+      } catch {
+        if (active) setLive(null);
+      } finally {
+        if (active) setLoadingPrice(false);
+      }
     }, 350);
     return () => { active = false; clearTimeout(t); };
-  }, [ticket.open, symbol, assetType]);
+  }, [authenticated, ticket.open, symbol, assetType]);
 
-  const authed = snapshot?.authenticated ?? true;
   const buyingPower = snapshot?.valuation?.buyingPower ?? 0;
   const refPrice = type === "limit" ? parseFloat(limitPrice) || live : type === "stop" ? parseFloat(stopPrice) || live : live;
 
-  // Canonical quantity to submit (derived from $ amount when in dollars mode).
-  const effectiveQty = mode === "dollars"
-    ? (refPrice && parseFloat(amount) > 0 ? parseFloat(amount) / refPrice : 0)
-    : parseFloat(quantity) || 0;
+  // Canonical quantity to submit
+  let effectiveQty = 0;
+  if (unitMode === "dollars") {
+    effectiveQty = refPrice && parseFloat(amount) > 0 ? parseFloat(amount) / (refPrice * fxRate) : 0;
+  } else if (unitMode === "percent") {
+    const pct = parseFloat(percent);
+    if (!isNaN(pct) && pct > 0 && refPrice) {
+      effectiveQty = ((pct / 100) * buyingPower) / (refPrice * fxRate);
+    }
+  } else {
+    effectiveQty = parseFloat(quantity) || 0;
+  }
 
-  const estCost = refPrice && effectiveQty > 0 ? effectiveQty * refPrice + COMMISSION : null;
-
-  const applyPreset = (pct: number) => {
-    const notional = buyingPower * pct;
-    if (mode === "dollars") setAmount(notional.toFixed(2));
-    else if (refPrice) setQuantity((notional / refPrice).toString());
-  };
+  const notionalNative = refPrice && effectiveQty > 0 ? effectiveQty * refPrice : null;
+  const notionalUsd = notionalNative ? notionalNative * fxRate : null;
+  const initialMarginUsd = notionalUsd ? notionalUsd * (assetType === 'crypto' ? 1.0 : 0.5) : null;
+  // WOWS has 1:2 leverage (50% initial margin) for stocks, 1:1 for crypto.
+  const estCost = notionalUsd ? notionalUsd + COMMISSION : null; // For buying power check, we check against estCost.
+  // Wait, if it's margin, they only need initialMargin + commission? The old engine used estCost = effectiveQty * refPrice + COMMISSION.
+  // Let's stick with the old buying power math visually, but display Notional / Initial Margin.
 
   const onSubmit = async () => {
     if (!symbol.trim() || effectiveQty <= 0) return;
+    const takeProfitPrice = tpEnabled ? parseExitValue(tpMode, tpValue, refPrice, "take-profit", side) : undefined;
+    const stopLossPrice = slEnabled ? parseExitValue(slMode, slValue, refPrice, "stop-loss", side) : undefined;
+    if ((tpEnabled && !takeProfitPrice) || (slEnabled && !stopLossPrice)) {
+      toast.error("Enter valid take-profit and stop-loss values.");
+      return;
+    }
     setSubmitting(true);
-    const ok = await submitOrder({
-      symbol: symbol.trim(), assetType, side, type,
-      quantity: effectiveQty,
-      limitPrice: type === "limit" ? parseFloat(limitPrice) || undefined : undefined,
-      stopPrice: type === "stop" ? parseFloat(stopPrice) || undefined : undefined,
-      timeInForce: tif,
-      thesis: thesis.trim() || undefined,
-    });
-    setSubmitting(false);
-    if (ok) closeTicket();
+    try {
+      const ok = await submitOrder({
+        symbol: symbol.trim(), assetType, side, type,
+        quantity: effectiveQty,
+        limitPrice: type === "limit" ? parseFloat(limitPrice) || undefined : undefined,
+        stopPrice: type === "stop" ? parseFloat(stopPrice) || undefined : undefined,
+        timeInForce: tif,
+        takeProfitPrice,
+        stopLossPrice,
+        thesis: thesis.trim() || undefined,
+      });
+      if (ok) closeTicket();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  // 36px tall — the old py-1.5 pills were ~28px, below a comfortable tap size.
-  const seg = (active: boolean) => `flex-1 rounded-md px-3 py-2 text-sm font-semibold transition-colors ${active ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`;
+  const getButtonText = () => {
+    // Fractional shares are supported for stocks as well as crypto. Rounding
+    // every stock quantity to zero decimals made 0.1 shares appear as "Buy 0"
+    // even though the order calculation correctly used 0.1.
+    const qty = effectiveQty > 0 ? fmtQty(effectiveQty) : 0;
+    const sym = symbol || "";
+    const p = type === "market" ? "MARKET" : type === "limit" ? (limitPrice || live?.toFixed(2)) : (stopPrice || live?.toFixed(2));
+    const typ = type === "limit" ? "LIMIT" : type === "stop" ? "STOP" : "";
+    return `${qty} ${sym} @ ${p} ${typ}`.trim();
+  };
 
-  return (
-    <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
-      {/* Capped height with internal scroll: with the limit/stop fields shown
-          this form is taller than a small phone in landscape, and DialogContent
-          has no max-height of its own. */}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Place Paper Order</DialogTitle>
-          <DialogDescription>Practice with virtual money — real prices, no real risk.</DialogDescription>
-        </DialogHeader>
+  const toggleUnitMode = () => setUnitMode((prev) => prev === "units" ? "dollars" : prev === "dollars" ? "percent" : "units");
 
-        {!authed ? (
-          <div className="py-6 text-center">
-            <p className="text-sm text-zinc-300 mb-4">Sign in to start paper trading.</p>
-            <Button asChild className="bg-yellow-500 font-bold text-ink hover:bg-yellow-400"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
+  const shouldRender = mode === "dock"
+    ? ticket.open && ticket.presentation === "dock"
+    : ticket.open && ticket.presentation !== "dock";
+
+  if (!shouldRender) return null;
+
+  const body = (
+        !authenticated ? (
+          <div className="py-10 text-center px-6">
+            {mode === "modal" && (
+              <DialogHeader className="hidden">
+                <DialogTitle>Sign In</DialogTitle>
+              </DialogHeader>
+            )}
+            <p className="text-sm text-zinc-300 mb-6">Sign in to start paper trading with real-time market data.</p>
+            <Button asChild className="w-full bg-brand-500 font-bold text-ink hover:bg-brand-600 h-11"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="flex items-end gap-3">
-              <div className="flex-1">
-                <label className="text-xs text-zinc-500 mb-1 block">Symbol</label>
-                <Input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="AAPL" className="h-11 uppercase" />
-              </div>
-              <div className="text-right">
-                <div className="text-xs text-zinc-500">Live price</div>
-                <div className="text-lg font-bold text-gray-100 font-mono h-7 flex items-center justify-end">
-                  {loadingPrice ? <Loader2 className="h-4 w-4 animate-spin text-zinc-500" /> : fmtUSD(live)}
-                </div>
-              </div>
-            </div>
+          <>
+            {mode === "modal" && (
+              <DialogHeader className="hidden">
+                <DialogTitle>Order Ticket</DialogTitle>
+                <DialogDescription>Place an order</DialogDescription>
+              </DialogHeader>
+            )}
 
-            <div role="group" aria-label="Asset type" className="flex gap-1 rounded-lg bg-surface-2 p-1">
-              <button aria-pressed={assetType === "stock"} className={seg(assetType === "stock")} onClick={() => setAssetType("stock")}>Stock</button>
-              <button aria-pressed={assetType === "crypto"} className={seg(assetType === "crypto")} onClick={() => setAssetType("crypto")}>Crypto</button>
-            </div>
-
-            <div role="group" aria-label="Order side" className="flex gap-1 rounded-lg bg-surface-2 p-1">
-              <button aria-pressed={side === "buy"} className={`flex-1 rounded-md px-3 py-2 text-sm font-bold transition-colors ${side === "buy" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setSide("buy")}>Buy / Cover</button>
-              <button aria-pressed={side === "sell"} className={`flex-1 rounded-md px-3 py-2 text-sm font-bold transition-colors ${side === "sell" ? "bg-rose-600 text-white" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setSide("sell")}>Sell / Short</button>
-            </div>
-
-            <div role="group" aria-label="Order type" className="flex gap-1 rounded-lg bg-surface-2 p-1">
-              {(["market", "limit", "stop"] as OrderType[]).map((t) => (
-                <button key={t} aria-pressed={type === t} className={seg(type === t)} onClick={() => setType(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</button>
-              ))}
-            </div>
-
-            {/* Quantity in shares or dollars */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs text-zinc-500">Amount</label>
-                <div role="group" aria-label="Amount unit" className="flex gap-1 rounded-md bg-surface-2 p-0.5 text-xs">
-                  <button aria-pressed={mode === "shares"} className={`rounded px-2.5 py-1.5 font-medium ${mode === "shares" ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setMode("shares")}>Shares</button>
-                  <button aria-pressed={mode === "dollars"} className={`rounded px-2.5 py-1.5 font-medium ${mode === "dollars" ? "bg-surface-3 text-gray-100" : "text-zinc-400 hover:text-gray-100"}`} onClick={() => setMode("dollars")}>Dollars</button>
-                </div>
-              </div>
-              {mode === "shares" ? (
-                <Input type="number" min="0" step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="h-11" />
-              ) : (
-                <Input type="number" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$ amount" className="h-11" />
-              )}
-              <div className="text-xs text-zinc-500 mt-1">
-                {mode === "dollars" ? `≈ ${fmtQty(effectiveQty)} shares` : refPrice ? `≈ ${fmtUSD(effectiveQty * refPrice)}` : ""}
-              </div>
-            </div>
-
-            {/* Buying-power presets */}
-            <div className="flex gap-1.5">
-              {[0.25, 0.5, 0.75, 1].map((pct) => (
-                <button
-                  key={pct}
-                  onClick={() => applyPreset(pct)}
-                  className="flex-1 rounded-md bg-surface-2 py-2 text-xs font-semibold text-zinc-300 hover:bg-surface-3"
+            {/* Custom Header (Pinned) */}
+            <div className="flex justify-between items-center px-4 py-3 shrink-0 bg-surface-1 z-10 border-b border-hairline">
+              <div className="flex items-center gap-2 flex-1">
+                <input
+                  value={symbol}
+                  onChange={(e) => {
+                    const val = e.target.value.toUpperCase();
+                    setSymbol(val);
+                    if (/(?:USD|USDT|BTC|ETH)$/i.test(val.trim())) {
+                      setAssetType('crypto');
+                    } else {
+                      setAssetType('stock');
+                    }
+                  }}
+                  placeholder="SYMBOL"
+                  className="font-bold text-[15px] text-gray-100 bg-transparent outline-none w-28 uppercase placeholder:text-zinc-600 focus:ring-1 focus:ring-zinc-700 rounded px-1 -ml-1 transition-all"
+                />
+                <select
+                  aria-label="Asset type"
+                  value={assetType}
+                  onChange={(e) => setAssetType(e.target.value as AssetType)}
+                  className="h-6 rounded border border-hairline bg-surface-2 px-1 text-[10px] font-semibold uppercase text-zinc-400 outline-none"
                 >
-                  {pct === 1 ? "Max" : `${pct * 100}%`}
-                </button>
-              ))}
+                  <option value="stock">Stock</option>
+                  <option value="crypto">Crypto</option>
+                </select>
+              </div>
+              <div className="flex gap-2 text-zinc-400 items-center">
+                {orderDockRegistered && (
+                  <button
+                    type="button"
+                    aria-label={ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
+                    title={ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
+                    onClick={() => setTicketPresentation(ticket.presentation === "dock" ? "modal" : "dock")}
+                    className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 hover:bg-surface-2 hover:text-gray-300 transition-colors"
+                  >
+                    <span className="flex gap-0.5" aria-hidden="true">
+                      <span className="h-1 w-1 rounded-full bg-current" />
+                      <span className="h-1 w-1 rounded-full bg-current" />
+                      <span className="h-1 w-1 rounded-full bg-current" />
+                    </span>
+                  </button>
+                )}
+                <button type="button" onClick={closeTicket} className="text-zinc-500 hover:text-gray-300 transition-colors"><X className="h-5 w-5" /></button>
+              </div>
             </div>
 
-            {(type === "limit" || type === "stop") && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-zinc-500 mb-1 block">{type === "limit" ? "Limit price" : "Stop price"}</label>
-                  <Input type="number" min="0" step="any" value={type === "limit" ? limitPrice : stopPrice}
-                    onChange={(e) => (type === "limit" ? setLimitPrice(e.target.value) : setStopPrice(e.target.value))}
-                    className="h-11" />
+            {/* Scrollable Middle Content */}
+            <div className="flex-1 overflow-y-auto relative">
+              {/* Buy/Sell Split Button */}
+              <div className="px-4 py-3">
+                <div className="flex w-full rounded-lg overflow-hidden relative border border-hairline">
+                  {/* Sell Button */}
+                  <button
+                    type="button"
+                    className={`flex-1 flex flex-col p-2.5 transition-all ${side === 'sell' ? 'bg-rose-500/10 shadow-[inset_0_0_0_1.5px_rgba(244,63,94,0.7)]' : 'bg-surface-2 hover:bg-surface-3'}`}
+                    onClick={() => setSide('sell')}
+                  >
+                    <div className="flex flex-col items-start w-full pr-1.5">
+                      <span className={`text-[12px] font-semibold ${side === 'sell' ? 'text-rose-500' : 'text-gray-100'}`}>Sell</span>
+                      <span className={`text-[18px] tracking-tight font-bold font-mono mt-0.5 ${side === 'sell' ? 'text-rose-500' : 'text-gray-100'}`}>{live ? live.toFixed(2) : '0.00'} <small className="text-[9px] font-medium">{currency}</small></span>
+                    </div>
+                  </button>
+
+                  {/* Spread Divider (Simulated) */}
+                  <div className="absolute left-1/2 bottom-2.5 -translate-x-1/2 bg-surface-1 rounded text-[10px] px-1.5 py-0.5 text-zinc-400 font-mono z-10 border border-hairline">
+                    0.00
+                  </div>
+
+                  {/* Buy Button */}
+                  <button
+                    type="button"
+                    className={`flex-1 flex flex-col p-2.5 transition-all ${side === 'buy' ? 'bg-blue-600/10 shadow-[inset_0_0_0_1.5px_rgba(37,99,235,0.7)]' : 'bg-surface-2 hover:bg-surface-3'}`}
+                    onClick={() => setSide('buy')}
+                  >
+                    <div className="flex flex-col items-end w-full pl-1.5">
+                      <span className={`text-[12px] font-semibold ${side === 'buy' ? 'text-blue-500' : 'text-gray-100'}`}>Buy</span>
+                      <span className={`text-[18px] tracking-tight font-bold font-mono mt-0.5 ${side === 'buy' ? 'text-blue-500' : 'text-gray-100'}`}>{live ? live.toFixed(2) : '0.00'} <small className="text-[9px] font-medium">{currency}</small></span>
+                    </div>
+                  </button>
                 </div>
-                <div>
-                  <label className="text-xs text-zinc-500 mb-1 block">Time in force</label>
-                  <div role="group" aria-label="Time in force" className="flex gap-1 rounded-lg bg-surface-2 p-1">
-                    <button aria-pressed={tif === "gtc"} className={seg(tif === "gtc")} onClick={() => setTif("gtc")}>GTC</button>
-                    <button aria-pressed={tif === "day"} className={seg(tif === "day")} onClick={() => setTif("day")}>Day</button>
+              </div>
+
+              {/* Order Type Tabs */}
+              <div className="flex px-4 gap-5 text-[13px] font-medium border-b border-hairline mb-4">
+                {(["market", "limit", "stop"] as OrderType[]).map((t) => (
+                  <button
+                    key={t}
+                    className={`pb-2 relative transition-colors ${type === t ? "text-gray-100" : "text-zinc-500 hover:text-gray-300"}`}
+                    onClick={() => setType(t)}
+                  >
+                    {t.charAt(0).toUpperCase() + t.slice(1)}
+                    {type === t && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-gray-100 rounded-t-sm" />}
+                  </button>
+                ))}
+              </div>
+
+              <div className="px-4 space-y-4">
+
+                {/* Price Input */}
+                <div className="space-y-1.5">
+                  <label className="text-[12px] text-zinc-500 font-medium">Price</label>
+                  <div className={`flex items-center bg-surface-2 border rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3 ${type === 'market' ? 'opacity-50 border-transparent cursor-not-allowed' : 'border-hairline'}`}>
+                    <input
+                      type="number" min="0" step="any"
+                      disabled={type === 'market'}
+                      value={type === 'market' ? '' : type === 'limit' ? limitPrice : stopPrice}
+                      onChange={(e) => type === 'limit' ? setLimitPrice(e.target.value) : setStopPrice(e.target.value)}
+                      className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100 disabled:cursor-not-allowed"
+                      placeholder={live ? live.toFixed(2) : "0.00"}
+                    />
+                    {loadingPrice && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-zinc-500" aria-label="Updating price" />}
+                    <button type="button" className="p-1 text-zinc-500 hover:text-gray-300 transition-colors" disabled={type === 'market'}>
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-[12px] text-zinc-500 w-10 text-right font-medium">{currency}</span>
+                  </div>
+                </div>
+
+                {/* Units Input */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between">
+                    <select
+                      aria-label="Quantity mode"
+                      value={unitMode}
+                      onChange={(e) => setUnitMode(e.target.value as typeof unitMode)}
+                      className="h-7 rounded border-0 bg-transparent pr-1 text-[12px] font-medium text-zinc-400 outline-none"
+                    >
+                      <option value="units">Units</option>
+                      <option value="dollars">Currency (USD)</option>
+                      <option value="percent">% balance</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3">
+                    <input
+                      type="number" min="0" step="any"
+                      value={unitMode === 'units' ? quantity : unitMode === 'dollars' ? amount : percent}
+                      onChange={(e) => {
+                        if (unitMode === 'units') setQuantity(e.target.value);
+                        else if (unitMode === 'dollars') setAmount(e.target.value);
+                        else setPercent(e.target.value);
+                      }}
+                      className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100"
+                      placeholder="1"
+                    />
+                    <button
+                      type="button"
+                      onClick={toggleUnitMode}
+                      className="p-1 text-zinc-500 hover:text-gray-300 transition-colors"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-20 text-right text-[12px] font-medium text-zinc-500">
+                      {unitMode === 'units' ? (assetType === 'stock' ? 'Shares' : 'Coin') : unitMode === 'dollars' ? 'USD' : '%'}
+                    </span>
                   </div>
                 </div>
               </div>
-            )}
 
-            {/* Why this trade? Optional, and last, so it never stands between
-                the trader and the button. Captured here because the reasoning
-                is only available now — a resting order may fill days later,
-                filled by a cron with nobody watching. */}
-            <div>
-              <div className="mb-1 flex items-baseline justify-between">
-                <label htmlFor="order-thesis" className="text-xs text-zinc-500">
-                  Why this trade? <span className="text-zinc-600">(optional)</span>
-                </label>
-                {thesis.length > TRADE_NOTE_MAX_LENGTH - 100 && (
-                  <span className="text-xs tabular-nums text-zinc-500">
-                    {TRADE_NOTE_MAX_LENGTH - thesis.length} left
-                  </span>
+              {/* Exits Accordion */}
+              <div className="mt-5 border-t border-hairline">
+                <button type="button"
+                  className="flex items-center justify-between w-full px-4 py-3 text-[13px] font-bold text-gray-100 hover:bg-surface-2/50 transition-colors"
+                  onClick={() => setShowExits(!showExits)}
+                >
+                  Exits
+                  {showExits ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
+                </button>
+
+                {showExits && (
+                  <div className="px-4 pb-4 space-y-4">
+                    {/* Take Profit */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-1 text-[12px] text-zinc-400">
+                          <span>Take profit,</span>
+                          <select value={tpMode} onChange={(e) => setTpMode(e.target.value)} className="rounded border-0 bg-transparent text-zinc-300 outline-none">
+                            <option value="Price">price</option>
+                            <option value="Ticks">ticks</option>
+                            <option value="% price">% price</option>
+                          </select>
+                        </label>
+                        <Switch checked={tpEnabled} onCheckedChange={setTpEnabled} className="scale-90" />
+                      </div>
+                      {tpEnabled && (
+                        <div className="flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3">
+                          <input
+                            type="number" min="0" step="any"
+                            value={tpValue}
+                            onChange={(e) => setTpValue(e.target.value)}
+                            className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100"
+                            placeholder="0.00"
+                          />
+                          <button type="button" className="p-1 text-zinc-500 hover:text-gray-300 transition-colors">
+                            <ArrowLeftRight className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="min-w-[60px] text-right text-[12px] text-zinc-500">{tpMode}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Stop Loss */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-1 text-[12px] text-zinc-400">
+                          <span>Stop loss,</span>
+                          <select value={slMode} onChange={(e) => setSlMode(e.target.value)} className="rounded border-0 bg-transparent text-zinc-300 outline-none">
+                            <option value="Price">price</option>
+                            <option value="Ticks">ticks</option>
+                            <option value="% price">% price</option>
+                          </select>
+                        </label>
+                        <Switch checked={slEnabled} onCheckedChange={setSlEnabled} className="scale-90" />
+                      </div>
+                      {slEnabled && (
+                        <div className="flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3">
+                          <input
+                            type="number" min="0" step="any"
+                            value={slValue}
+                            onChange={(e) => setSlValue(e.target.value)}
+                            className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100"
+                            placeholder="0.00"
+                          />
+                          <button type="button" className="p-1 text-zinc-500 hover:text-gray-300 transition-colors">
+                            <ArrowLeftRight className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="min-w-[60px] text-right text-[12px] text-zinc-500">{slMode}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-              <Textarea
-                id="order-thesis"
+
+              {/* Extra Settings Accordion */}
+              <div className="border-t border-hairline">
+                <button type="button"
+                  className="flex items-center justify-between w-full px-4 py-3 text-[13px] font-bold text-gray-100 hover:bg-surface-2/50 transition-colors"
+                  onClick={() => setShowExtra(!showExtra)}
+                >
+                  Extra settings
+                  {showExtra ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
+                </button>
+
+                {showExtra && (
+                  <div className="px-4 pb-4 space-y-2">
+                    <label className="text-[12px] text-zinc-500 font-medium">Time in force</label>
+                    <select
+                      aria-label="Time in force"
+                      value={tif}
+                      onChange={(e) => setTif(e.target.value as TimeInForce)}
+                      className="h-10 w-full rounded-md border border-hairline bg-surface-2 px-3 text-[13px] text-gray-100 outline-none focus:border-zinc-500"
+                    >
+                      <option value="day">DAY</option>
+                      <option value="gtc">GTC</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Order Info Summary */}
+              <div className="px-4 py-4 space-y-3 bg-surface-2/20 border-t border-hairline">
+                <h3 className="text-[14px] font-bold text-gray-100 mb-2">Order info</h3>
+
+                <div className="flex justify-between items-center text-[12px]">
+                  <span className="text-zinc-400">Notional</span>
+                  <span className="font-mono text-gray-100 font-bold">
+                    {notionalUsd ? fmtUSD(notionalUsd) : "0.00"}
+                  </span>
+                </div>
+                {currency !== 'USD' && (
+                  <div className="flex justify-between items-center text-[10px] text-zinc-500 -mt-2">
+                    <span>FX Rate</span>
+                    <span className="font-mono">
+                      ({currency} {refPrice?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 }) ?? '—'} × {fxRate.toFixed(4)})
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center text-[12px]">
+                  <span className="text-zinc-400">Initial Margin</span>
+                  <span className="font-mono text-gray-100">
+                    <span className="font-bold">{initialMarginUsd ? fmtUSD(initialMarginUsd) : "0.00"}</span> <span className="text-zinc-500">/ {fmtUSD(buyingPower)}</span>
+                  </span>
+                </div>
+
+                {/* Visual margin usage bar */}
+                <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden mt-1 mb-2">
+                  <div
+                    className="h-full bg-blue-500 rounded-full transition-all duration-300"
+                    style={{ width: buyingPower > 0 && estCost ? `${Math.min((estCost / buyingPower) * 100, 100)}%` : '0%' }}
+                  />
+                </div>
+
+                <div className="flex justify-between items-center text-[12px]">
+                  <span className="text-zinc-400">Leverage</span>
+                  <span className="font-mono text-gray-100 font-medium">{assetType === "crypto" ? "1:1" : "1:2"}</span>
+                </div>
+
+                <div className="flex justify-between items-center text-[12px]">
+                  <span className="text-zinc-400">Tick value</span>
+                  <span className="font-mono text-gray-100 font-medium">0.01</span>
+                </div>
+
+                <div className="flex justify-between items-center text-[12px]">
+                  <span className="text-zinc-400">Trade value</span>
+                  <span className="font-mono text-gray-100 font-bold">{estCost ? fmtUSD(estCost) : "0.00"}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Pinned Footer (Submit Button & Note) */}
+            <div className="p-4 pt-3 bg-surface-1 space-y-3 border-t border-hairline shrink-0 z-10">
+              <Button
+                onClick={onSubmit}
+                disabled={submitting || !symbol.trim() || effectiveQty <= 0}
+                className={`w-full h-14 rounded-lg flex flex-col justify-center items-center shadow-sm transition-all border-0 ${side === "buy" ? "bg-[#2962ff] hover:bg-[#1e4ebd] text-white" : "bg-[#f23645] hover:bg-[#d62835] text-white"}`}
+              >
+                {submitting ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <>
+                    <span className="text-[16px] font-bold">{side === "buy" ? "Buy" : "Sell"}</span>
+                    <span className="text-[11px] font-medium tracking-wide opacity-90 font-mono">
+                      {getButtonText()}
+                    </span>
+                  </>
+                )}
+              </Button>
+
+              <input
                 value={thesis}
                 onChange={(e) => setThesis(e.target.value)}
+                placeholder="Note (Optional)"
+                className="w-full bg-transparent border-b border-transparent hover:border-hairline focus:border-zinc-500 transition-colors py-1 text-[12px] text-gray-300 placeholder:text-zinc-600 outline-none text-center"
                 maxLength={TRADE_NOTE_MAX_LENGTH}
-                rows={2}
-                placeholder="Breakout above the 200-day, earnings next week…"
-                className="min-h-[4.5rem] resize-none text-sm"
               />
             </div>
 
-            {/* Plain-English confirmation */}
-            <div className="space-y-1 rounded-lg border border-hairline bg-surface-2 p-3 text-sm">
-              <div className="text-zinc-300">
-                {effectiveQty > 0 && symbol
-                  ? <>{side === "buy" ? "Buy" : "Sell"} <span className="font-mono text-gray-100">{fmtQty(effectiveQty)}</span> {symbol}{type !== "market" ? ` (${type})` : ""} {estCost ? <>≈ <span className="font-mono text-gray-100">{fmtUSD(estCost)}</span> incl. {fmtUSD(COMMISSION)} fee</> : ""}</>
-                  : "Enter a symbol and amount."}
-              </div>
-              <div className="flex justify-between text-xs"><span className="text-zinc-500">Buying power</span><span className="text-zinc-300 font-mono">{fmtUSD(buyingPower)}</span></div>
-            </div>
+          </>
+        )
+  );
 
-            {/* Sticky so the confirm action stays reachable while the form
-                scrolls inside the capped-height dialog. */}
-            <Button onClick={onSubmit} disabled={submitting || !symbol.trim() || effectiveQty <= 0}
-              className={`sticky bottom-0 h-12 w-full text-base font-bold text-white ${side === "buy" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}>
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : `${side === "buy" ? "Buy" : "Sell"} ${symbol || ""}`.trim()}
-            </Button>
-          </div>
-        )}
+  if (mode === "dock") {
+    return (
+      <section
+        aria-label={`Order ticket for ${symbol || "symbol"}`}
+        className="flex h-full min-h-0 w-full flex-col overflow-hidden border-x border-hairline bg-surface-1 shadow-elev-2 font-sans"
+      >
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] max-w-[360px] p-0 gap-0 bg-surface-1 border-hairline shadow-elev-overlay sm:max-w-[440px] sm:rounded-xl overflow-hidden font-sans"
+      >
+        {body}
       </DialogContent>
     </Dialog>
   );

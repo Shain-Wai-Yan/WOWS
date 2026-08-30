@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import AdvancedChart from "@/components/AdvancedChart";
+import OrderTicket from "@/components/trade/OrderTicket";
+import { usePaperTrading } from "@/components/PaperTradingProvider";
 import WOWSWatchlist from "@/components/watchlist/WOWSWatchlist";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
@@ -31,9 +33,26 @@ export default function WOWSDashboardStation({
 
   const [activeSymbol, setActiveSymbol] = useState<string>(initialSymbol);
   const [panelOpen, setPanelOpen] = useState(true);
-  const [mobileView, setMobileView] = useState<"chart" | "watchlist">("chart");
+  const [mobileView, setMobileView] = useState<"chart" | "watchlist" | "trade">("chart");
   const stationRef = useRef<HTMLDivElement>(null);
   const [isStationFullscreen, setIsStationFullscreen] = useState(false);
+  const { ticket, registerOrderDock } = usePaperTrading();
+
+  const orderDockOpen = ticket.open && ticket.presentation === "dock";
+
+  // Auto-switch to trade tab on mobile when the docked ticket is opened
+  useEffect(() => {
+    if (orderDockOpen) {
+      setMobileView("trade");
+    } else if (mobileView === "trade") {
+      setMobileView("chart");
+    }
+  }, [orderDockOpen, mobileView]);
+
+  // The provider keeps the global modal as a safe fallback on every route. A
+  // registered workstation is the place where a docked ticket is actually
+  // mounted, so navigating away never leaves a docked order form invisible.
+  useEffect(() => registerOrderDock(), [registerOrderDock]);
 
   useEffect(() => {
     const syncFullscreenState = () => {
@@ -123,6 +142,20 @@ export default function WOWSDashboardStation({
           <PanelRightOpen className="h-3.5 w-3.5 rotate-180" />
           Chart
         </button>
+        {orderDockOpen && (
+          <button
+            type="button"
+            onClick={() => setMobileView("trade")}
+            aria-pressed={mobileView === "trade"}
+            className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              mobileView === "trade"
+                ? "bg-surface-2 text-gray-100 shadow-xs text-blue-400"
+                : "text-zinc-500 hover:text-gray-200"
+            }`}
+          >
+            Trade
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setMobileView("watchlist")}
@@ -138,8 +171,10 @@ export default function WOWSDashboardStation({
         </button>
       </div>
 
-      {/* Side-by-side workstation layout */}
-      <div className={`grid grid-cols-1 gap-0 items-stretch lg:grid-cols-[minmax(0,1fr)_auto] ${isStationFullscreen ? "min-h-0 flex-1" : ""}`}>
+      {/* Side-by-side workstation layout. The order ticket becomes a genuine
+          third dock column, so opening it never floats over the chart or
+          squeezes the watchlist unpredictably. */}
+      <div className={`grid grid-cols-1 gap-0 items-stretch ${orderDockOpen ? "lg:grid-cols-[minmax(0,1fr)_320px_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"} ${isStationFullscreen ? "min-h-0 flex-1" : ""}`}>
         {/* Main Chart Area */}
         <div className={`min-w-0 flex-1 ${isStationFullscreen ? "h-full min-h-0" : ""} ${mobileView === "chart" ? "block" : "hidden lg:block"}`}>
           <AdvancedChart
@@ -147,8 +182,15 @@ export default function WOWSDashboardStation({
             connectedToWatchlist={panelOpen}
             fullscreenTargetRef={stationRef}
             onVisibleSymbolsChange={handleVisibleChartSymbolsChange}
+            enableDockedTrading
           />
         </div>
+
+        {orderDockOpen && (
+          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:h-[0px] lg:min-h-full ${isStationFullscreen ? "h-full" : "min-h-[560px] h-[min(78dvh,760px)]"} ${mobileView === "trade" ? "flex" : "hidden lg:flex"}`}>
+            <OrderTicket mode="dock" />
+          </div>
+        )}
 
         {/* Watchlist Side Panel (TradingView style) */}
         {panelOpen ? (

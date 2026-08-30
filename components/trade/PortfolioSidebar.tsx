@@ -275,13 +275,15 @@ export default function PortfolioSidebar({
                           {fmtQty(p.quantity)}
                         </td>
                         <td className="py-2.5 text-right font-medium text-foreground">
-                          {p.avgCost.toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-[10px] text-muted-foreground">USD</span>
+                          {(p.avgCostNative ?? p.avgCost ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-[10px] text-muted-foreground">{p.currency ?? "USD"}</span>
                         </td>
                       </>
                     )}
                     {activeHoldingsTab === "price" && (
                       <>
-                        <td className="py-2.5 text-right font-medium text-foreground">{fmtUSD(p.price)}</td>
+                        <td className="py-2.5 text-right font-medium text-foreground">
+                          {p.priceNative.toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-[10px] text-muted-foreground">{p.currency ?? "USD"}</span>
+                        </td>
                         <td className="py-2.5 text-right font-medium">
                           <span className={pnlColor(p.dayChangePercent)}>{p.dayChangePercent >= 0 ? "+" : ""}{p.dayChangePercent.toFixed(2)}%</span>
                         </td>
@@ -290,7 +292,7 @@ export default function PortfolioSidebar({
                     )}
                     {activeHoldingsTab === "performance" && (
                       <>
-                        <td className="py-2.5 text-right font-medium text-foreground">{fmtUSD(Math.abs(p.quantity * p.avgCost))}</td>
+                        <td className="py-2.5 text-right font-medium text-foreground">{fmtUSD(Math.abs(p.costBasisUsd ?? p.quantity * (p.avgCostNative ?? p.avgCost ?? 0)))}</td>
                         <td className="py-2.5 text-right font-medium">
                           <span className={pnlColor(p.unrealizedPnl)}>{p.unrealizedPnl >= 0 ? `+${fmtUSD(p.unrealizedPnl)}` : fmtUSD(p.unrealizedPnl)}</span>
                         </td>
@@ -497,7 +499,7 @@ export default function PortfolioSidebar({
                         {new Date(t.executedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                       </td>
                       <td className="py-2.5 text-right font-medium text-foreground">
-                        {fmtQty(t.quantity)} @ {t.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                        {fmtQty(t.quantity)} @ {t.priceNative.toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-[10px] text-muted-foreground">{t.currency}</span>
                       </td>
                       <td className="py-2.5 text-right font-medium">
                         <span className={pnlColor(t.realizedPnl)}>

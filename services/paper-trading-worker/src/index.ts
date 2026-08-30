@@ -87,7 +87,7 @@ async function main() {
     
     console.log('[worker] starting background loops...');
     startWorkerLoop();
-    startSessionWatcher();
+    await startSessionWatcher();
 
     const server = createServer(handleRequest);
     

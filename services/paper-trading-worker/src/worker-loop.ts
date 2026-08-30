@@ -62,7 +62,7 @@ export function getWorkerLoopHealth(): WorkerLoopHealth {
 
 export interface CompletedWorkResult {
     userId: string;
-    positions?: { assetType: string }[];
+    positions?: { assetType: string; symbol?: string }[];
     hasOrders?: boolean;
     marginRisk?: MarginRisk;
     totalReturnPercent?: number;
@@ -228,7 +228,12 @@ export async function recoverStuckJobs(timeoutMs: number = CLAIM_TIMEOUT_MS) {
     for (const job of stuck) {
         const backoffMs = Math.min(5_000 * Math.pow(2, job.attempts ?? 0), 5 * 60_000);
         await PaperWorkModel.updateOne(
-            { _id: job._id },
+            {
+                _id: job._id,
+                status: 'claimed',
+                claimedBy: job.claimedBy,
+                claimedAt: job.claimedAt,
+            },
             {
                 $set: {
                     status: 'ready',

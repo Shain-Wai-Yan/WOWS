@@ -1,46 +1,68 @@
-import { getMarketStatus } from '../../../lib/exchange-metadata.ts';
+import { exchangeForSymbol, exchangeSessions, getMarketStatus } from '../../../lib/exchange-metadata.ts';
 import { PaperWorkModel } from '../../../database/models/paperWork.model.ts';
 import { PaperPositionModel, PaperAccountModel } from '../../../database/models/paperTrading.model.ts';
 
 const SESSION_POLL_MS = 5 * 60 * 1000;  // check every 5 minutes
-let wasMarketOpen = false;
+let openStockExchanges = new Set<string>();
 let sessionWatcherStarted = false;
+
+function currentOpenStockExchanges(): Set<string> {
+    return new Set(
+        Object.keys(exchangeSessions).filter((exchange) =>
+            exchange !== 'DEFAULT' && !exchangeSessions[exchange].startsWith('24x7') &&
+            (getMarketStatus(exchange)?.isOpen ?? false),
+        ),
+    );
+}
 
 export async function startSessionWatcher() {
     if (sessionWatcherStarted) return;
     sessionWatcherStarted = true;
 
-    const open = getMarketStatus('NYSE')?.isOpen ?? false;
-    wasMarketOpen = open;
+    openStockExchanges = currentOpenStockExchanges();
 
     // Edge case: worker was offline overnight and restarts while market is open.
     // Without this, wasMarketOpen starts true, no transition is ever detected,
     // and accounts that went DONE at Friday close never wake up.
-    if (open) {
+    if (openStockExchanges.size > 0) {
         console.log('[session-watcher] market already open on startup — waking accounts');
-        await wakeStockPositionAccounts();
+        try {
+            await wakeStockPositionAccounts();
+        } catch (error) {
+            console.error('[session-watcher] startup wake failed', error);
+        }
     }
 
     setInterval(checkSession, SESSION_POLL_MS);
 }
 
 async function checkSession() {
-    const isOpen = getMarketStatus('NYSE')?.isOpen ?? false;
+    const currentlyOpen = currentOpenStockExchanges();
+    const newlyOpen = [...currentlyOpen].filter((exchange) => !openStockExchanges.has(exchange));
 
-    if (isOpen && !wasMarketOpen) {
-        // Market just opened — wake stock-position accounts that went idle
-        console.log('[session-watcher] NYSE opened — waking stock-position accounts');
-        await wakeStockPositionAccounts();
+    if (newlyOpen.length > 0) {
+        // A venue just opened — wake stock-position accounts that went idle.
+        console.log(`[session-watcher] ${newlyOpen.join(', ')} opened — waking stock-position accounts`);
+        try {
+            await wakeStockPositionAccounts();
+        } catch (error) {
+            console.error('[session-watcher] market-open wake failed', error);
+        }
     }
 
-    wasMarketOpen = isOpen;
+    openStockExchanges = currentlyOpen;
 }
 
 async function wakeStockPositionAccounts() {
-    // Find users who have stock positions but are currently DONE (went idle at close)
-    const stockUserIds = await PaperPositionModel.distinct('userId', {
-        assetType: { $ne: 'crypto' },  // stocks and ETFs only — crypto trades 24/7
-    });
+    // Find users whose specific listing venue is currently open. This avoids
+    // waking London/Tokyo accounts at the wrong time and handles mixed-venue
+    // portfolios without assuming every stock trades on NYSE.
+    const positions = await PaperPositionModel.find({ assetType: { $ne: 'crypto' } })
+        .select('userId symbol assetType')
+        .lean();
+    const stockUserIds = [...new Set(positions
+        .filter((position) => getMarketStatus(exchangeForSymbol(position.symbol, position.assetType))?.isOpen ?? false)
+        .map((position) => String(position.userId)))];
 
     if (stockUserIds.length === 0) return;
 

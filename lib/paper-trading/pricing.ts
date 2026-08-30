@@ -7,6 +7,7 @@ import { getAlpacaSnapshots } from '../../lib/actions/alpaca.actions.ts';
 import { getLiveQuotes, resolvePrice } from '../../lib/live-price-cache.ts';
 import { averageVolume } from '../../lib/alerts/engine.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
+import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 
 /** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BINANCE:BTCUSDT → BTC-USD). */
 function toYahooCrypto(symbol: string): string {
@@ -28,13 +29,16 @@ function toYahooCrypto(symbol: string): string {
  */
 export async function getExecutionPrice(symbol: string, assetType: AssetType): Promise<number | null> {
   const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
-  const live = await getLiveQuotes([ticker]);
+  // The stream cache contains a raw exchange quote but not its currency/unit
+  // metadata. Never use it for an international stock: AZN.L can arrive as
+  // 11970 GBp, which must become 119.70 GBP before valuation or FX conversion.
+  const live = assetType === 'stock' && symbol.includes('.') ? {} : await getLiveQuotes([ticker]);
 
   return resolvePrice(ticker, live, async () => {
     try {
       const quote = await getStockQuote(ticker);
-      const price = quote?.price;
-      return typeof price === 'number' && price > 0 ? price : null;
+      if (!(quote?.price > 0)) return null;
+      return assetType === 'stock' ? normalizeQuote(quote.price, quote.currency).priceNative : quote.price;
     } catch {
       return null;
     }
@@ -96,9 +100,9 @@ export async function getQuotesForSymbols(
         const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
         try {
           const quote = await getStockQuote(ticker);
-          const price = quote?.price;
-          if (typeof price === 'number' && price > 0) {
-            return [symbol, { price, changePercent: Number(quote?.changePercent) || 0 }] as const;
+          if (quote?.price > 0) {
+            const normalized = normalizeQuote(quote.price, quote.currency);
+            return [symbol, { price: normalized.priceNative, changePercent: Number(quote.changePercent) || 0 }] as const;
           }
         } catch {
           /* skip */
@@ -142,7 +146,8 @@ export async function getPricesForSymbols(
     const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
     const livePrice = live[ticker]?.price;
 
-    if (typeof livePrice === 'number' && livePrice > 0) {
+    const livePriceIsSafe = assetType === 'crypto' || assetType === 'stock' && !symbol.includes('.');
+    if (livePriceIsSafe && typeof livePrice === 'number' && livePrice > 0) {
       map[symbol] = livePrice;
     } else {
       // Cache miss -> fallback needed
@@ -174,8 +179,8 @@ export async function getPricesForSymbols(
         const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
         try {
           const quote = await getStockQuote(ticker);
-          const p = quote?.price;
-          return [symbol, typeof p === 'number' && p > 0 ? p : null] as const;
+          if (quote?.price > 0) return [symbol, normalizeQuote(quote.price, quote.currency).priceNative] as const;
+          return [symbol, null] as const;
         } catch {
           return [symbol, null] as const;
         }

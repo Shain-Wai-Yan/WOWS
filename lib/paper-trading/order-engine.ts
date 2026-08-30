@@ -17,6 +17,9 @@ import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
+import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
+import { getExchangeRate, getExchangeRates } from '../../lib/paper-trading/fx.ts';
+import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
 import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '../../lib/paper-trading/types.ts';
 
@@ -172,7 +175,9 @@ async function loadPositionStates(userId: string): Promise<engine.PositionState[
     symbol: String(d.symbol),
     assetType: d.assetType,
     quantity: d.quantity,
-    avgCost: d.avgCost,
+    currency: String(d.currency || 'USD').toUpperCase(),
+    avgCostNative: Number(d.avgCostNative ?? d.avgCost ?? 0),
+    costBasisUsd: Number(d.costBasisUsd ?? Math.abs(d.quantity) * Number(d.avgCostNative ?? d.avgCost ?? 0)),
   }));
 }
 
@@ -183,6 +188,11 @@ const toOrderDTO = (o: any): OrderDTO => ({
   side: o.side,
   type: o.type,
   quantity: o.quantity,
+  currency: String(o.currency || 'USD').toUpperCase(),
+  estimatedFxRate: Number.isFinite(o.estimatedFxRate)
+    ? o.estimatedFxRate
+    : String(o.currency || 'USD').toUpperCase() === 'USD' ? 1 : 0,
+  estimatedUsdValue: o.estimatedUsdValue ?? undefined,
   limitPrice: o.limitPrice ?? undefined,
   stopPrice: o.stopPrice ?? undefined,
   timeInForce: o.timeInForce,
@@ -191,6 +201,8 @@ const toOrderDTO = (o: any): OrderDTO => ({
   filledQty: o.filledQty ?? undefined,
   reason: o.reason ?? undefined,
   thesis: o.thesis ?? undefined,
+  parentOrderId: o.parentOrderId ? String(o.parentOrderId) : undefined,
+  ocoGroupId: o.ocoGroupId ?? undefined,
   createdAt: new Date(o.createdAt).toISOString(),
   filledAt: o.filledAt ? new Date(o.filledAt).toISOString() : undefined,
 });
@@ -200,11 +212,17 @@ const toTradeDTO = (t: any): TradeDTO => ({
   symbol: t.symbol,
   side: t.side,
   quantity: t.quantity,
-  price: t.price,
+  currency: String(t.currency || 'USD').toUpperCase(),
+  priceNative: Number(t.priceNative ?? t.price ?? 0),
+  fxPair: t.fxPair || `${String(t.currency || 'USD').toUpperCase()}USD=X`,
+  fxRate: Number(t.fxRate ?? 1),
+  notionalNative: Number(t.notionalNative ?? Math.abs(t.quantity) * Number(t.priceNative ?? t.price ?? 0)),
+  notionalUsd: Number(t.notionalUsd ?? Math.abs(t.quantity) * Number(t.priceNative ?? t.price ?? 0) * Number(t.fxRate ?? 1)),
   commission: t.commission,
   realizedPnl: t.realizedPnl,
   executedAt: new Date(t.executedAt).toISOString(),
   note: t.note ?? undefined,
+  price: t.price ?? undefined,
 });
 
 /**
@@ -217,6 +235,24 @@ const toTradeDTO = (t: any): TradeDTO => ({
 type FillOrderAction =
   | { type: 'update'; orderId: string }
   | { type: 'create'; order: Record<string, unknown> };
+
+type BracketPrices = {
+  takeProfitPrice?: number;
+  stopLossPrice?: number;
+};
+
+type FillGuard = {
+  /** Version of the account used by the caller's affordability calculation. */
+  ledgerVersion: number;
+  affordability?: {
+    side: engine.OrderSide;
+    quantity: number;
+    priceNative: number;
+    fxRate: number;
+    existingQty: number;
+    buyingPower: number;
+  };
+};
 
 /**
  * Persist one fill as a single atomic, idempotent financial operation.
@@ -241,10 +277,14 @@ async function executeFill(
   side: engine.OrderSide,
   symbol: string,
   assetType: engine.AssetType,
+  currency: string,
   quantity: number,
-  fillPrice: number,
+  fillPriceNative: number,
+  fxRate: number,
   note?: string,
   orderAction?: FillOrderAction,
+  bracket?: BracketPrices,
+  fillGuard?: FillGuard,
 ): Promise<engine.FillResult> {
   const conn = await connectToDatabase();
   const session = await conn.startSession();
@@ -262,17 +302,34 @@ async function executeFill(
         .findOne({ userId }).session(session);
       if (!accountDoc) throw new Error(`Paper account not found for ${userId}`);
 
+      const currentLedgerVersion = Number(accountDoc.ledgerVersion ?? 0);
+      if (fillGuard && currentLedgerVersion !== fillGuard.ledgerVersion) {
+        throw new Error('Account changed while the order was being executed — please retry');
+      }
+      if (fillGuard?.affordability) {
+        const guard = fillGuard.affordability;
+        const afford = engine.canAfford(
+          guard.side,
+          guard.quantity,
+          guard.priceNative,
+          guard.buyingPower,
+          guard.existingQty,
+          guard.fxRate,
+        );
+        if (!afford.ok) throw new Error(afford.reason ?? 'Order is no longer affordable');
+      }
+
       const posDoc = await PaperPositionModel
         .findOne({ userId, symbol }).session(session);
 
       const posState: engine.PositionState | null = posDoc
-        ? { symbol, assetType, quantity: posDoc.quantity, avgCost: posDoc.avgCost }
+        ? { symbol, assetType, quantity: posDoc.quantity, currency: posDoc.currency, avgCostNative: posDoc.avgCostNative, costBasisUsd: posDoc.costBasisUsd }
         : null;
 
       // ── Pure calculation ────────────────────────────────────────────
       const signedDelta = side === 'buy' ? quantity : -quantity;
       fillResult = engine.applyFill(
-        accountDoc.cash, posState, symbol, assetType, signedDelta, fillPrice,
+        accountDoc.cash, posState, symbol, assetType, currency, signedDelta, fillPriceNative, fxRate,
       );
 
       // ── Order action (inside transaction) ───────────────────────────
@@ -280,13 +337,17 @@ async function executeFill(
       // If a concurrent fill already claimed this order, modifiedCount is 0
       // and we throw — rolling back the entire transaction.  This is the
       // idempotency barrier that prevents double-fills.
+      let filledOrderId: string | undefined;
+      let filledOcoGroupId: string | undefined;
       if (orderAction?.type === 'update') {
+        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId');
+        filledOcoGroupId = existingOrder?.ocoGroupId;
         const res = await PaperOrderModel.updateOne(
-          { _id: orderAction.orderId, status: 'open' },
+          { _id: orderAction.orderId, userId, status: 'open' },
           {
             $set: {
               status: 'filled',
-              filledPrice: fillPrice,
+              filledPrice: fillPriceNative,
               filledQty: quantity,
               filledAt: new Date(),
             },
@@ -296,20 +357,34 @@ async function executeFill(
         if (res.modifiedCount !== 1) {
           throw new Error(`Order ${orderAction.orderId} is no longer open — aborting fill`);
         }
+        filledOrderId = orderAction.orderId;
       } else if (orderAction?.type === 'create') {
         // Market orders and margin-call liquidations: the filled order
         // document is created inside the same transaction as the financial
         // writes so there is never a state where cash changed but the order
         // does not exist.
-        await PaperOrderModel.create([orderAction.order], { session });
+        const [createdOrder] = await PaperOrderModel.create([orderAction.order], { session });
+        filledOrderId = createdOrder ? String(createdOrder._id) : undefined;
       }
 
       // ── Financial writes ────────────────────────────────────────────
-      await PaperAccountModel.updateOne(
-        { _id: accountDoc._id },
-        { $set: { cash: fillResult.newCash } },
+      const accountFilter: Record<string, unknown> = { _id: accountDoc._id };
+      if (currentLedgerVersion === 0) {
+        // Existing v2 accounts may predate the concurrency field. The first
+        // successful fill upgrades the document while remaining safe against
+        // another writer trying to upgrade it at the same time.
+        accountFilter.$or = [{ ledgerVersion: 0 }, { ledgerVersion: { $exists: false } }];
+      } else {
+        accountFilter.ledgerVersion = currentLedgerVersion;
+      }
+      const accountWrite = await PaperAccountModel.updateOne(
+        accountFilter,
+        { $set: { cash: fillResult.newCash }, $inc: { ledgerVersion: 1 } },
         { session },
       );
+      if (accountWrite.modifiedCount !== 1) {
+        throw new Error('Account changed while the order was being executed — retrying is required');
+      }
 
       if (!fillResult.newPosition) {
         if (posDoc) await PaperPositionModel.deleteOne({ _id: posDoc._id }, { session });
@@ -320,7 +395,9 @@ async function executeFill(
             $set: {
               assetType,
               quantity: fillResult.newPosition.quantity,
-              avgCost: fillResult.newPosition.avgCost,
+              currency: fillResult.newPosition.currency ?? currency,
+              avgCostNative: fillResult.newPosition.avgCostNative ?? fillResult.newPosition.avgCost ?? fillPriceNative,
+              costBasisUsd: fillResult.newPosition.costBasisUsd ?? Math.abs(fillResult.newPosition.quantity) * fillPriceNative * fxRate,
               updatedAt: new Date(),
             },
           },
@@ -333,18 +410,57 @@ async function executeFill(
         symbol,
         side,
         quantity,
-        price: fillPrice,
+        currency,
+        priceNative: fillPriceNative,
+        fxPair: currency === 'USD' ? 'USDUSD' : `${currency}USD=X`,
+        fxRate,
+        notionalNative: quantity * fillPriceNative,
+        notionalUsd: quantity * fillPriceNative * fxRate,
         commission: engine.COMMISSION,
         realizedPnl: fillResult.realizedPnl,
         executedAt: new Date(),
         note,
       }], { session });
+
+      // Brackets are native-price child orders. They are created in the same
+      // transaction as the parent fill, so an attached stop can never appear
+      // in the UI while the position it protects does not exist yet.
+      if (bracket && filledOrderId && fillResult.newPosition && (bracket.takeProfitPrice || bracket.stopLossPrice)) {
+        const ocoGroupId = `${filledOrderId}:oco`;
+        const childSide: engine.OrderSide = side === 'buy' ? 'sell' : 'buy';
+        const childOrders: Record<string, unknown>[] = [];
+        if (bracket.takeProfitPrice) childOrders.push({
+          userId, symbol, assetType, side: childSide, type: 'limit', quantity,
+          currency, estimatedFxRate: fxRate, limitPrice: bracket.takeProfitPrice,
+          timeInForce: 'gtc', status: 'open', parentOrderId: filledOrderId,
+          ocoGroupId, reduceOnly: true, createdAt: new Date(),
+        });
+        if (bracket.stopLossPrice) childOrders.push({
+          userId, symbol, assetType, side: childSide, type: 'stop', quantity,
+          currency, estimatedFxRate: fxRate, stopPrice: bracket.stopLossPrice,
+          timeInForce: 'gtc', status: 'open', parentOrderId: filledOrderId,
+          ocoGroupId, reduceOnly: true, createdAt: new Date(),
+        });
+        if (childOrders.length > 0) await PaperOrderModel.insertMany(childOrders, { session });
+      }
+
+      // Take-profit and stop-loss children are OCO: the first fill cancels the
+      // sibling before the transaction commits, preventing a double exit on a
+      // fast market move.
+      if (filledOcoGroupId && filledOrderId) {
+        await PaperOrderModel.updateMany(
+          { userId, ocoGroupId: filledOcoGroupId, status: 'open', _id: { $ne: filledOrderId } },
+          { $set: { status: 'cancelled', reason: 'OCO sibling filled' } },
+          { session },
+        );
+      }
     });
 
     // Only mutate the caller's in-memory state after successful commit.
     // If the transaction failed, the JS object stays untouched — no stale
     // cash balance leaking into subsequent operations.
     account.cash = fillResult.newCash;
+    account.ledgerVersion = Number(account.ledgerVersion ?? 0) + 1;
     return fillResult;
   } finally {
     await session.endSession();
@@ -364,7 +480,11 @@ async function currentValuation(userId: string, account: PaperAccount, prices?: 
   const positions = await loadPositionStates(userId);
   const resolved =
     prices ?? (await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType }))));
-  return engine.valuePortfolio(account.cash, account.startingCash, positions, resolved);
+
+  const currencies = Array.from(new Set(positions.map(p => p.currency ?? 'USD')));
+  const fxRates = await getExchangeRates(currencies);
+
+  return engine.valuePortfolio(account.cash, account.startingCash, positions, resolved, {}, fxRates);
 }
 
 export interface MarginCallOptions {
@@ -409,6 +529,7 @@ export async function runMarginCall(
   // before the lease was acquired. The same document is updated by executeFill
   // below, so its in-memory cash remains current for the rest of this call.
   account.cash = leasedAccount.cash;
+  account.ledgerVersion = Number(leasedAccount.ledgerVersion ?? 0);
   let liquidated = 0;
 
   try {
@@ -421,6 +542,10 @@ export async function runMarginCall(
         console.warn(`[margin-call] skipped ${userId}; missing prices for ${val.missingPrices.join(', ')}`);
         break;
       }
+      if (val.missingFxRates.length > 0) {
+        console.warn(`[margin-call] skipped ${userId}; missing FX rates for ${val.missingFxRates.join(', ')}`);
+        break;
+      }
       if (!val.marginCall || val.positions.length === 0) break;
 
       if (options.dryRun) {
@@ -431,25 +556,39 @@ export async function runMarginCall(
         return { liquidated: 0 };
       }
 
-      liquidated += 1;
-
       // Liquidate the largest unrealized loser first.
       const worst = [...val.positions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
       if (!worst) break;
       const side: engine.OrderSide = worst.quantity > 0 ? 'sell' : 'buy';
       const qty = Math.abs(worst.quantity);
-      const fillPrice = engine.computeFillPrice(side, 'market', worst.price);
-      await executeFill(userId, account, side, worst.symbol, worst.assetType, qty, fillPrice,
-        undefined, {
-          type: 'create',
-          order: {
-            userId, symbol: worst.symbol, assetType: worst.assetType, side,
-            type: 'market', quantity: qty, timeInForce: 'gtc', status: 'filled',
-            filledPrice: fillPrice, filledQty: qty,
-            reason: 'Margin call liquidation', createdAt: new Date(), filledAt: new Date(),
+      const fillPriceNative = engine.computeFillPrice(side, 'market', worst.priceNative);
+      const fxRate = await getExchangeRate(worst.currency ?? 'USD', 'USD');
+      try {
+        await executeFill(userId, account, side, worst.symbol, worst.assetType, worst.currency ?? 'USD', qty, fillPriceNative, fxRate,
+          undefined, {
+            type: 'create',
+            order: {
+              userId, symbol: worst.symbol, assetType: worst.assetType, side,
+              type: 'market', quantity: qty, timeInForce: 'gtc', status: 'filled',
+              filledPrice: fillPriceNative, filledQty: qty,
+              currency: worst.currency ?? 'USD', estimatedFxRate: fxRate,
+              reason: 'Margin call liquidation', createdAt: new Date(), filledAt: new Date(),
+            },
           },
-        },
-      );
+          undefined,
+          { ledgerVersion: Number(account.ledgerVersion ?? 0) },
+        );
+        liquidated += 1;
+      } catch (error) {
+        // Another fill won the ledger-version race. Leave enforcement to the
+        // next sweep; importantly, do not turn the already-successful user
+        // order into a failed request or count a liquidation that did not land.
+        if (String(error).includes('Account changed while')) {
+          console.warn(`[margin-call] ${userId} changed during liquidation; retrying next sweep`);
+          break;
+        }
+        throw error;
+      }
     }
 
     // A forced sale is the most consequential thing that can happen to an
@@ -505,9 +644,26 @@ export async function evaluateUserOpenOrders(
     if (!engine.shouldFill(order.type, order.side, price, order.limitPrice, order.stopPrice)) continue;
 
     const val = await currentValuation(userId, acct, tickPrices);
+    if (val.missingPrices.length > 0) continue;
+    if (val.missingFxRates.length > 0) continue;
     const existing = val.positions.find((p) => p.symbol === order.symbol)?.quantity ?? 0;
-    const fillPrice = engine.computeFillPrice(order.side, order.type, price, order.limitPrice, order.stopPrice);
-    const afford = engine.canAfford(order.side, order.quantity, fillPrice, val.buyingPower, existing);
+    const fillPriceNative = engine.computeFillPrice(order.side, order.type, price, order.limitPrice, order.stopPrice);
+    let fxRate = 1.0;
+    try {
+       fxRate = await getExchangeRate(order.currency, 'USD');
+    } catch {
+       // if we can't get the FX rate right now, we just skip evaluating this order on this tick
+       continue;
+    }
+
+    if (order.reduceOnly && (existing === 0 || Math.sign(order.side === 'buy' ? order.quantity : -order.quantity) === Math.sign(existing))) {
+      order.status = 'cancelled';
+      order.reason = 'Reduce-only order has no position to close';
+      await order.save();
+      continue;
+    }
+    const fillQuantity = order.reduceOnly ? Math.min(order.quantity, Math.abs(existing)) : order.quantity;
+    const afford = engine.canAfford(order.side, fillQuantity, fillPriceNative, val.buyingPower, existing, fxRate);
 
     if (!afford.ok) {
       order.status = 'rejected';
@@ -519,9 +675,21 @@ export async function evaluateUserOpenOrders(
     // The thesis was written when the order was placed, which for a resting
     // order may have been days ago and on a different device. Carrying it
     // forward is the whole reason it lives on the order document.
-    await executeFill(userId, acct, order.side, order.symbol, order.assetType,
-      order.quantity, fillPrice, order.thesis,
+    await executeFill(userId, acct, order.side, order.symbol, order.assetType, order.currency,
+      fillQuantity, fillPriceNative, fxRate, order.thesis,
       { type: 'update', orderId: String(order._id) },
+      { takeProfitPrice: order.takeProfitPrice, stopLossPrice: order.stopLossPrice },
+      {
+        ledgerVersion: Number(acct.ledgerVersion ?? 0),
+        affordability: {
+          side: order.side,
+          quantity: fillQuantity,
+          priceNative: fillPriceNative,
+          fxRate,
+          existingQty: existing,
+          buyingPower: val.buyingPower,
+        },
+      },
     );
     filled = true;
   }
@@ -554,33 +722,92 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
   }
 
   const tif = raw.timeInForce ?? 'gtc';
+  const takeProfitPrice = raw.takeProfitPrice == null ? undefined : Number(raw.takeProfitPrice);
+  const stopLossPrice = raw.stopLossPrice == null ? undefined : Number(raw.stopLossPrice);
+  if (takeProfitPrice != null && (!Number.isFinite(takeProfitPrice) || takeProfitPrice <= 0)) {
+    return { ok: false, error: 'Take-profit price must be positive' };
+  }
+  if (stopLossPrice != null && (!Number.isFinite(stopLossPrice) || stopLossPrice <= 0)) {
+    return { ok: false, error: 'Stop-loss price must be positive' };
+  }
   // Normalized here, not at the action boundary: the engine is also reachable
   // from the cron and from tests, and the length cap has to hold on every path.
   const thesis = engine.normalizeNote(raw.thesis);
   await connectToDatabase();
   const account = await getOrCreateAccount(userId);
-  const live = await getExecutionPrice(symbol, assetType);
+  let live: number | null = null;
+  let currency = 'USD';
+
+  if (assetType === 'crypto') {
+    live = await getExecutionPrice(symbol, assetType);
+  } else {
+    try {
+      const quote = await getStockQuote(symbol);
+      if (quote?.price) {
+        const normalized = normalizeQuote(quote.price, quote.currency);
+        live = normalized.priceNative;
+        currency = normalized.accountingCurrency;
+      }
+    } catch {
+      live = null;
+    }
+  }
+
   if (live == null || !Number.isFinite(live) || live <= 0) {
     return { ok: false, error: `No live price for ${symbol}` };
+  }
+
+  let fxRate = 1.0;
+  try {
+     fxRate = await getExchangeRate(currency, 'USD');
+  } catch {
+     return { ok: false, error: 'FX rate unavailable for ' + currency };
+  }
+
+  const bracketReference = orderType === 'limit'
+    ? Number(raw.limitPrice)
+    : orderType === 'stop'
+      ? Number(raw.stopPrice)
+      : live;
+  if (takeProfitPrice != null && (side === 'buy' ? takeProfitPrice <= bracketReference : takeProfitPrice >= bracketReference)) {
+    return { ok: false, error: 'Take-profit must be above the entry for a buy and below it for a sell' };
+  }
+  if (stopLossPrice != null && (side === 'buy' ? stopLossPrice >= bracketReference : stopLossPrice <= bracketReference)) {
+    return { ok: false, error: 'Stop-loss must be below the entry for a buy and above it for a sell' };
   }
 
   const val = await currentValuation(userId, account);
   if (val.missingPrices.length > 0) {
     return { ok: false, error: 'A current price is unavailable for one of your positions. Try again shortly.' };
   }
+  if (val.missingFxRates.length > 0) {
+    return { ok: false, error: `FX rate unavailable for ${val.missingFxRates.join(', ')}` };
+  }
   const existing = val.positions.find((p) => p.symbol === symbol)?.quantity ?? 0;
 
   if (orderType === 'market') {
-    const fillPrice = engine.computeFillPrice(side, 'market', live);
-    const afford = engine.canAfford(side, quantity, fillPrice, val.buyingPower, existing);
+    const fillPriceNative = engine.computeFillPrice(side, 'market', live);
+    const afford = engine.canAfford(side, quantity, fillPriceNative, val.buyingPower, existing, fxRate);
     if (!afford.ok) return { ok: false, error: afford.reason! };
-    await executeFill(userId, account, side, symbol, assetType, quantity, fillPrice,
+    await executeFill(userId, account, side, symbol, assetType, currency, quantity, fillPriceNative, fxRate,
       thesis, {
         type: 'create',
         order: {
           userId, symbol, assetType, side, type: 'market',
-          quantity, timeInForce: tif, status: 'filled', filledPrice: fillPrice,
-          filledQty: quantity, thesis, createdAt: new Date(), filledAt: new Date(),
+          quantity, currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * fillPriceNative * fxRate, timeInForce: tif, status: 'filled', filledPrice: fillPriceNative,
+          filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, createdAt: new Date(), filledAt: new Date(),
+        },
+      },
+      { takeProfitPrice, stopLossPrice },
+      {
+        ledgerVersion: Number(account.ledgerVersion ?? 0),
+        affordability: {
+          side,
+          quantity,
+          priceNative: fillPriceNative,
+          fxRate,
+          existingQty: existing,
+          buyingPower: val.buyingPower,
         },
       },
     );
@@ -604,18 +831,63 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
     }
   }
 
+  if (takeProfitPrice != null && stopLossPrice != null && takeProfitPrice === stopLossPrice) {
+    return { ok: false, error: 'Take-profit and stop-loss prices must be different' };
+  }
+
   const refPrice = limitPrice ?? stopPrice ?? live;
-  const afford = engine.canAfford(side, quantity, refPrice, val.buyingPower, existing);
+  const afford = engine.canAfford(side, quantity, refPrice, val.buyingPower, existing, fxRate);
   if (!afford.ok) return { ok: false, error: afford.reason! };
 
-  await PaperOrderModel.create({
-    userId, symbol, assetType, side, type: orderType, quantity,
-    limitPrice, stopPrice, timeInForce: tif, status: 'open',
-    thesis, createdAt: new Date(),
-  });
+  // Reserve a new ledger version while creating a resting order. The order
+  // itself does not consume cash, but tying its creation to the account token
+  // prevents a reset racing with this request from deleting the account and
+  // then having the old request recreate an order afterwards.
+  const connection = await connectToDatabase();
+  const session = await connection.startSession();
+  const expectedLedgerVersion = Number(account.ledgerVersion ?? 0);
+  try {
+    await session.withTransaction(async () => {
+      const current = await PaperAccountModel.findOne({ _id: account._id }).session(session);
+      if (!current || Number(current.ledgerVersion ?? 0) !== expectedLedgerVersion) {
+        throw new Error('Account changed while the order was being placed — please retry');
+      }
+      const versionFilter: Record<string, unknown> = { _id: account._id };
+      if (expectedLedgerVersion === 0) {
+        versionFilter.$or = [{ ledgerVersion: 0 }, { ledgerVersion: { $exists: false } }];
+      } else {
+        versionFilter.ledgerVersion = expectedLedgerVersion;
+      }
+      const versionWrite = await PaperAccountModel.updateOne(
+        versionFilter,
+        { $inc: { ledgerVersion: 1 } },
+        { session },
+      );
+      if (versionWrite.modifiedCount !== 1) throw new Error('Account changed while the order was being placed — please retry');
+      await PaperOrderModel.create([{
+        userId, symbol, assetType, side, type: orderType, quantity,
+        currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * refPrice * fxRate,
+        limitPrice, stopPrice, timeInForce: tif, status: 'open',
+        takeProfitPrice,
+        stopLossPrice,
+        thesis, createdAt: new Date(),
+      }], { session });
+    });
+    account.ledgerVersion = expectedLedgerVersion + 1;
+  } finally {
+    await session.endSession();
+  }
 
   // A limit order may already be marketable — try to fill immediately.
-  await evaluateUserOpenOrders(userId, account);
+  try {
+    await evaluateUserOpenOrders(userId, account);
+  } catch (error) {
+    // The order was committed successfully; a competing fill only means this
+    // request's immediate evaluation lost the version race. The worker will
+    // evaluate the still-open order on its next sweep.
+    if (!String(error).includes('Account changed while')) throw error;
+    console.warn(`[paper-trading] ${userId} order evaluation deferred after a concurrent ledger update`);
+  }
   // Explicit, because `evaluateUserOpenOrders` no longer does it. If that call
   // filled something, the resulting exposure has to be checked here or a
   // marketable limit order becomes a way to open a position past maintenance
@@ -675,25 +947,53 @@ export async function annotateTradeForUser(
 }
 
 export async function resetAccountForUser(userId: string): Promise<EngineResult> {
-  await connectToDatabase();
-  await Promise.all([
-    PaperPositionModel.deleteMany({ userId }),
-    PaperOrderModel.deleteMany({ userId }),
-    PaperTradeModel.deleteMany({ userId }),
-    // Equity history goes too. It did not before, which was survivable only
-    // because history reached back about eight hours; now that daily closes are
-    // kept indefinitely, leaving them would let max drawdown and the "All" range
-    // span a reset — reporting a loss the current account never took.
-    PaperEquityPointModel.deleteMany({ userId }),
-  ]);
-  await PaperAccountModel.updateOne(
-    { userId },
-    { $set: { cash: engine.STARTING_CASH, startingCash: engine.STARTING_CASH }, $inc: { resetCount: 1 } },
-    { upsert: true },
-  );
-  // Seed an origin point so the curve starts flat at the opening balance rather
-  // than empty until the next sample.
-  await recordEquityPoint(userId, engine.STARTING_CASH, engine.STARTING_CASH, { force: true });
+  const conn = await connectToDatabase();
+  const session = await conn.startSession();
+  const timestamp = new Date();
+
+  try {
+    await session.withTransaction(async () => {
+      // Reset is a ledger operation, not four independent clean-up jobs. A
+      // concurrent fill either commits before this transaction or conflicts
+      // with it; it can never resurrect a position after the reset commits.
+      await PaperPositionModel.deleteMany({ userId }, { session });
+      await PaperOrderModel.deleteMany({ userId }, { session });
+      await PaperTradeModel.deleteMany({ userId }, { session });
+      await PaperEquityPointModel.deleteMany({ userId }, { session });
+
+      await PaperAccountModel.updateOne(
+        { userId },
+        {
+          $set: {
+            cash: engine.STARTING_CASH,
+            startingCash: engine.STARTING_CASH,
+            accountingVersion: 2,
+          },
+          // $inc creates ledgerVersion for a brand-new account; keeping it out
+          // of $setOnInsert avoids two update operators targeting one path.
+          $setOnInsert: { createdAt: timestamp },
+          $inc: { resetCount: 1, ledgerVersion: 1 },
+        },
+        { upsert: true, session },
+      );
+
+      const day = engine.utcDayKey(timestamp.getTime());
+      await PaperEquityPointModel.create([{
+        userId,
+        equity: engine.STARTING_CASH,
+        cash: engine.STARTING_CASH,
+        timestamp,
+        kind: 'intraday',
+      }], { session });
+      await PaperEquityPointModel.updateOne(
+        { userId, day, kind: 'daily' },
+        { $set: { equity: engine.STARTING_CASH, cash: engine.STARTING_CASH, timestamp } },
+        { upsert: true, session },
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
   return { ok: true };
 }
 
@@ -708,7 +1008,15 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
   const dayChange: Record<string, number> = {};
   for (const [sym, q] of Object.entries(quotes)) { prices[sym] = q.price; dayChange[sym] = q.changePercent; }
 
-  const valuation = engine.valuePortfolio(account.cash, account.startingCash, positions, prices, dayChange);
+  // Need FX rates for positions and open orders
+  const openOrders = await PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: -1 }).lean();
+
+  const currencies = new Set<string>();
+  positions.forEach(p => currencies.add(p.currency ?? 'USD'));
+  openOrders.forEach(o => currencies.add(o.currency ?? 'USD'));
+  const fxRates = await getExchangeRates(Array.from(currencies));
+
+  const valuation = engine.valuePortfolio(account.cash, account.startingCash, positions, prices, dayChange, fxRates);
 
   // No equity sample is written here. Reading a page is not a state change, and
   // doing it on every load was the single largest source of points — which then
@@ -717,8 +1025,7 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
 
   const now = Date.now();
   const since24h = new Date(now - 24 * 3600 * 1000);
-  const [openOrders, recentTrades, allTrades, dailyPoints, intradayPoints, recentlyFilled, previousClose] = await Promise.all([
-    PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: -1 }).lean(),
+  const [recentTrades, allTrades, dailyPoints, intradayPoints, recentlyFilled, previousClose] = await Promise.all([
     PaperTradeModel.find({ userId }).sort({ executedAt: -1 }).limit(50).lean(),
     PaperTradeModel.find({ userId }).select('realizedPnl commission').lean(),
     // Daily history is kept indefinitely. Intraday history is intentionally
@@ -760,6 +1067,7 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
     todayPnl: today.amount,
     todayPnlPercent: today.percent,
     recentlyFilledOrders: (recentlyFilled as any[]).map(toOrderDTO),
+    fxRates,
   };
 }
 
@@ -776,7 +1084,7 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
 
   const trades = await PaperTradeModel.find({ userId })
     .sort({ executedAt: 1 })
-    .select('symbol side quantity price commission realizedPnl executedAt note')
+    .select('symbol side quantity price priceNative currency fxPair fxRate notionalNative notionalUsd commission realizedPnl executedAt note')
     .lean();
 
   return (trades as any[]).map(toTradeDTO);
@@ -840,7 +1148,12 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   const positionsByUser = new Map<string, engine.PositionState[]>();
   for (const p of allPositions as any[]) {
     const list = positionsByUser.get(p.userId) ?? [];
-    list.push({ symbol: String(p.symbol), assetType: p.assetType, quantity: p.quantity, avgCost: p.avgCost });
+    const avgCostNative = Number(p.avgCostNative ?? p.avgCost ?? 0);
+    list.push({
+      symbol: String(p.symbol), assetType: p.assetType, quantity: p.quantity,
+      currency: String(p.currency || 'USD').toUpperCase(), avgCostNative,
+      costBasisUsd: Number(p.costBasisUsd ?? Math.abs(p.quantity) * avgCostNative),
+    });
     positionsByUser.set(p.userId, list);
   }
 
@@ -864,15 +1177,17 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     /* names are best-effort */
   }
 
-  const rows = (accounts as any[]).map((a) => {
-    const val = engine.valuePortfolio(a.cash, a.startingCash, positionsByUser.get(a.userId) ?? [], prices);
+  const rows = await Promise.all((accounts as any[]).map(async (a) => {
+    const userPositions = positionsByUser.get(a.userId) ?? [];
+    const fxRates = await getExchangeRates([...new Set(userPositions.map((p) => p.currency ?? 'USD'))]);
+    const val = engine.valuePortfolio(a.cash, a.startingCash, userPositions, prices, {}, fxRates);
     return {
       userId: a.userId as string,
       name: nameById.get(a.userId) || 'Trader',
       equity: val.equity,
       totalReturnPercent: val.totalReturnPercent,
     };
-  });
+  }));
 
   rows.sort((a, b) => b.totalReturnPercent - a.totalReturnPercent);
 
@@ -904,7 +1219,9 @@ export async function recordEquitySnapshot(
   const prices =
     options.prices ??
     (await getPricesForSymbols(positions.map((p) => ({ symbol: p.symbol, assetType: p.assetType }))));
-  const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
+  const fxRates = await getExchangeRates([...new Set(positions.map((p) => p.currency ?? 'USD'))]);
+  const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices, {}, fxRates);
+  if (val.missingFxRates.length > 0) return;
   await recordEquityPoint(userId, val.equity, account.cash, { force: options.force });
 }
 
@@ -1005,8 +1322,11 @@ export async function sweepAccounts(
       // loadPositionStates() calls that existed before (inside
       // recordEquitySnapshot, currentValuation, and the result push).
       const positions = await loadPositionStates(userId);
-      const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices);
-      await recordEquityPoint(userId, val.equity, account.cash);
+      const fxRates = await getExchangeRates([...new Set(positions.map((p) => p.currency ?? 'USD'))]);
+      const val = engine.valuePortfolio(account.cash, account.startingCash, positions, prices, {}, fxRates);
+      if (val.missingFxRates.length === 0) {
+        await recordEquityPoint(userId, val.equity, account.cash);
+      }
 
       const hasOrders = await PaperOrderModel.exists({ userId, status: 'open' }) !== null;
       const marginUsage = val.equity > 0 ? val.maintenanceRequirement / val.equity : 0;

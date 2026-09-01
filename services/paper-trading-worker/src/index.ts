@@ -19,8 +19,19 @@ function validWebhookSecret(value: string | undefined): boolean {
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
 
+    if (req.method === 'GET' && url.pathname === '/health/live') {
+        // Liveness must answer one question only: is the HTTP process alive?
+        // A slow upstream quote request is not a reason to restart it.
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'ok', time: new Date().toISOString() }));
+        return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/health') {
         const worker = getWorkerLoopHealth();
+        // Readiness/diagnostics: this intentionally reports loop freshness.
+        // Container liveness uses /health/live so a slow upstream request does
+        // not cause Northflank to kill and restart a live worker.
         res.writeHead(worker.healthy ? 200 : 503, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ status: worker.healthy ? 'ok' : 'degraded', time: new Date().toISOString(), worker }));
         return;

@@ -23,8 +23,9 @@ ENV PORT=8787
 
 EXPOSE 8787
 
-# Restart if the worker becomes unhealthy
+# Restart only if the HTTP process stops responding. Loop freshness is exposed
+# separately by /health and must not cause a live worker to be killed.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["npm", "start"]

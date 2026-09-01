@@ -15,8 +15,8 @@ import type { MarginRisk } from '../../../lib/paper-trading/work-schedule.ts';
 const WORKER_ID = randomUUID();
 const BATCH_SIZE = 25;
 const LOOP_DELAY_MS = 3_000;
-/** Run the alert gate every Nth loop tick (≈ every 15 s at 3 s/tick). */
-const ALERT_GATE_EVERY_N = 5;
+/** Price alerts have their own timer so paper-trading work cannot starve them. */
+const ALERT_GATE_DELAY_MS = 15_000;
 /** Prune intraday equity points every Nth loop tick (≈ every 30 s at 3 s/tick). */
 const PRUNE_EVERY_N = 10;
 /**
@@ -32,6 +32,7 @@ let loopTick = 0;
 const CLAIM_TIMEOUT_MS = 2 * 60 * 1000;
 
 let workerLoopStarted = false;
+let alertGateRunning = false;
 let lastLoopStartedAt: Date | null = null;
 let lastLoopCompletedAt: Date | null = null;
 let lastLoopErrorAt: Date | null = null;
@@ -73,6 +74,9 @@ export function startWorkerLoop() {
     if (workerLoopStarted) return;
     workerLoopStarted = true;
     setTimeout(loop, 1000);
+    // Keep alert evaluation independent from the paper-trading batch. A busy
+    // or slow batch must not delay notifications indefinitely.
+    setTimeout(alertLoop, ALERT_GATE_DELAY_MS);
 }
 
 async function loop() {
@@ -88,11 +92,6 @@ async function loop() {
             await recoverStuckJobs();
         }
 
-        // Deterministic cadence: alert gate every ALERT_GATE_EVERY_N ticks (≈ 15 s)
-        if (loopTick % ALERT_GATE_EVERY_N === 0) {
-            await runAlertGate();
-        }
-
         // Prune equity points every PRUNE_EVERY_N ticks (≈ 30 s)
         if (loopTick % PRUNE_EVERY_N === 0) {
             await pruneIntradayEquityPoints().catch(e => console.error('[worker-loop] Prune failed', e));
@@ -106,6 +105,23 @@ async function loop() {
     } finally {
         setTimeout(loop, LOOP_DELAY_MS);
     }
+}
+
+async function alertLoop() {
+    // Do not overlap alert sweeps if an upstream quote request takes longer
+    // than the interval. Database leases still protect individual sends; this
+    // guard avoids duplicating expensive quote work.
+    if (!alertGateRunning) {
+        alertGateRunning = true;
+        try {
+            await runAlertGate();
+        } catch (e) {
+            console.error('[alert-loop] iteration failed', e);
+        } finally {
+            alertGateRunning = false;
+        }
+    }
+    setTimeout(alertLoop, ALERT_GATE_DELAY_MS);
 }
 
 export async function claimWork(workerId: string, limit: number): Promise<string[]> {

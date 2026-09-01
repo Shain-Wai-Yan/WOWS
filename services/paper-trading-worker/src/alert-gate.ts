@@ -59,10 +59,13 @@ export async function runAlertGate() {
         let notified = 0;
         for (let i = 0; i < sendable.length; i += ALERT_EMAIL_BATCH) {
             const batch = sendable.slice(i, i + ALERT_EMAIL_BATCH);
-            let sent = 0;
-            for (const { alert, contact } of batch) {
+            // Lease first, then send the whole batch concurrently. The
+            // delivery service reserves account capacity before each network
+            // request, so this improves latency without bypassing Resend's
+            // per-account rate limits; excess work remains queued there.
+            const results = await Promise.all(batch.map(async ({ alert, contact }) => {
                 const leased = await leaseAlertForNotification(alert.id);
-                if (!leased) continue;
+                if (!leased) return false;
 
                 try {
                     await sendPriceAlertEmail({
@@ -78,12 +81,13 @@ export async function runAlertGate() {
                         alertId: alert.id,
                     });
                     await markAlertNotified(alert.id);
-                    sent += 1;
+                    return true;
                 } catch (e) {
                     console.error(`alert ${alert.id} leased but send failed`, e);
+                    return false;
                 }
-            }
-            notified += sent;
+            }));
+            notified += results.filter(Boolean).length;
         }
         
         return { triggered: fired.length, notified };

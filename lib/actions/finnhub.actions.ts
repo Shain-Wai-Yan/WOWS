@@ -435,7 +435,9 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
       yahooSymbol = `${symbol}${exchangeToSuffix[exchange]}`;
     }
     
-    // Map Binance-style crypto symbols (ETHUSDT) to Yahoo's format (ETH-USD)
+    // Map exchange-prefixed and Binance-style crypto symbols to Yahoo's
+    // format. Yahoo expects BTC-USD, not BINANCE:BTC-USD or BTCUSDT.
+    yahooSymbol = yahooSymbol.replace(/^(BINANCE|BITSTAMP|COINBASE):/i, '');
     if (yahooSymbol.endsWith('USDT')) {
       const base = yahooSymbol.slice(0, -4).replace(/-$/, '');
       yahooSymbol = `${base}-USD`;

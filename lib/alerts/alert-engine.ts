@@ -250,15 +250,22 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
   // If the index is empty (Redis unconfigured, first run, or drift), fall
   // back to deriving the list from the full alert documents just fetched.
   const redisSymbols = await getAlertSymbols();
-  const symbolInputs =
-    redisSymbols.length > 0
-      ? redisSymbols
-          .filter((s) => grouped.has(s)) // only symbols we actually have alerts for
-          .map((symbol) => ({ symbol, assetType: grouped.get(symbol)![0].assetType }))
-      : Array.from(grouped.entries()).map(([symbol, alerts]) => ({
-          symbol,
-          assetType: alerts[0].assetType,
-        }));
+  // Redis is an optimization, not the source of truth. It can contain a
+  // partial set when a create/update races a worker sweep or an index write
+  // is interrupted. Always add MongoDB symbols missing from the index so an
+  // active alert can never be silently skipped; stale Redis symbols are still
+  // discarded by the `grouped.has` filter.
+  const indexedSymbols = new Set(redisSymbols);
+  const symbolsToQuote = redisSymbols.length > 0
+    ? [
+        ...redisSymbols.filter((symbol) => grouped.has(symbol)),
+        ...Array.from(grouped.keys()).filter((symbol) => !indexedSymbols.has(symbol)),
+      ]
+    : Array.from(grouped.keys());
+  const symbolInputs = symbolsToQuote.map((symbol) => ({
+    symbol,
+    assetType: grouped.get(symbol)![0].assetType,
+  }));
 
   // Quotes carry price *and* today's move, so one batch serves three of the
   // four conditions. Volume history is a heavier, separate request, so only the

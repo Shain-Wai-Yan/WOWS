@@ -15,7 +15,7 @@ const DEFAULT_VALUES: SignUpFormData = {
     fullName: '',
     email: '',
     password: '',
-    country: 'US',
+    country: 'MM',
     investmentGoals: 'Growth',
     riskTolerance: 'Medium',
     preferredIndustry: 'Technology',
@@ -58,7 +58,7 @@ const SignUpPage = () => {
                 <InputField
                     name="fullName"
                     label="Full Name"
-                    placeholder="Shain Wai Yan"
+                    placeholder="your name"
                     register={register}
                     error={errors.fullName}
                     validation={{ required: 'Your name is required', minLength: 2 }}
@@ -67,7 +67,7 @@ const SignUpPage = () => {
                 <InputField
                     name="email"
                     label="Email"
-                    placeholder="contact@shainwaiyan.com"
+                    placeholder="your@email.com"
                     register={register}
                     error={errors.email}
                     validation={{ required: 'A valid email is required', pattern: /^\w+@\w+\.\w+$/ }}

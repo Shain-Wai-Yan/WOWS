@@ -108,6 +108,9 @@ Create a `.env` in the project root:
 NODE_ENV=development
 NEXT_PUBLIC_BASE_URL=http://localhost:3000
 
+# ANALYTICS — set only in Vercel's Production environment
+# NEXT_PUBLIC_GA_MEASUREMENT_ID=G-XXXXXXXXXX
+
 # FINNHUB — search, news, quotes
 NEXT_PUBLIC_FINNHUB_API_KEY=
 FINNHUB_API_KEY=

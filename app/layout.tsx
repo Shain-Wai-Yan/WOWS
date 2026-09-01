@@ -3,11 +3,20 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import { GoogleAnalytics } from '@next/third-parties/google';
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
 import ThemeProvider from "@/components/ThemeProvider";
 import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL, TITLE_SUFFIX, PARENT_SITE_URL, PERSON } from "@/lib/seo";
+
+// Vercel sets NODE_ENV=production for preview deployments too, so use
+// VERCEL_ENV to keep preview and local traffic out of the production GA4
+// property. Set the measurement ID only on the Production environment.
+const GA_MEASUREMENT_ID =
+  process.env.VERCEL_ENV === "production"
+    ? process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
+    : undefined;
 
 const geistSans = localFont({
   src: "../assets/fonts/Geist-SemiBold.ttf",
@@ -137,13 +146,12 @@ export default function RootLayout({
           {children}
           <Toaster />
         </ThemeProvider>
-        {/* Zero analytics existed anywhere in the app before this — every
-            change in this branch shipped with no way to measure whether it
-            actually moved anything. Both are no-ops off Vercel (they only
-            report when the collection endpoint is reachable), so this is
-            safe to ship regardless of where the app is currently hosted. */}
+        {/* Vercel Analytics and Speed Insights remain enabled independently;
+            GA4 is deliberately production-only so preview and local traffic
+            cannot pollute the production property. */}
         <Analytics />
         <SpeedInsights />
+        {GA_MEASUREMENT_ID ? <GoogleAnalytics gaId={GA_MEASUREMENT_ID} /> : null}
       </body>
     </html>
   );

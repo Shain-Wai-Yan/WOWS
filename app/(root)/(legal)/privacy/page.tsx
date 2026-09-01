@@ -53,7 +53,13 @@ const PrivacyPage = () => (
         <ul>
             <li>
                 A session cookie that keeps you signed in. It is strictly necessary for the platform
-                to function — we do not use advertising or third-party tracking cookies.
+                to function.
+            </li>
+            <li>
+                When enabled on the production site, Google Analytics collects page views, navigation
+                events and standard device/browser information. It uses analytics cookies and similar
+                technologies to measure site usage; we do not use this data for advertising or sell it
+                to data brokers.
             </li>
             <li>
                 Standard server logs generated when your browser makes a request, which may include
@@ -114,6 +120,10 @@ const PrivacyPage = () => (
             <li>
                 <strong>MongoDB Atlas</strong> — hosts the database holding your account and platform
                 data.
+            </li>
+            <li>
+                <strong>Google Analytics</strong> — receives usage and device/browser information from
+                the production site to help us understand traffic and improve WOWS.
             </li>
             <li>
                 <strong>Inngest</strong> — runs our scheduled and background jobs; job payloads can

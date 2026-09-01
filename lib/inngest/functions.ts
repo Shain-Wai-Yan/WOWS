@@ -8,6 +8,7 @@ import { getFormattedTodayDate } from "../../lib/utils.ts";
 import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";
 import { refreshBatch } from "../../lib/warm-cache/refresh.ts";
 import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
+import { dispatchQueuedEmails } from '../email/delivery.ts';
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
@@ -72,9 +73,9 @@ export const sendSignUpEmail = inngest.createFunction(
             const part = response.candidates?.[0]?.content?.parts?.[0];
             const introText = (part && 'text' in part ? part.text : null) || 'Thanks for joining WOWS. You now have the tools to track markets and make smarter moves.';
 
-            const { data: { email, name } } = event;
+            const { data: { id, email, name } } = event;
 
-            return await sendWelcomeEmail({ email, name, intro: introText });
+            return await sendWelcomeEmail({ email, name, intro: introText, userId: id });
         });
 
         return {
@@ -188,6 +189,24 @@ export const sendDailyNewsSummary = inngest.createFunction(
 
         return { success: true, message: 'Daily news summary emails sent successfully' };
     }
+);
+
+/**
+ * Durable recovery for mail that could not be accepted immediately. This is
+ * intentionally a small, frequent drain: per-account token buckets and the
+ * database lease prevent concurrent Inngest runs from exceeding provider
+ * capacity or double-sending the same outbox row.
+ */
+export const processTransactionalEmailQueue = inngest.createFunction(
+    { id: 'process-transactional-email-queue', concurrency: { limit: 1 } },
+    { cron: '* * * * *' },
+    async ({ step }) => step.run('dispatch-due-transactional-email', () => dispatchQueuedEmails(50, ['verification', 'welcome', 'alert'])),
+);
+
+export const processDigestEmailQueue = inngest.createFunction(
+    { id: 'process-digest-email-queue', concurrency: { limit: 1 } },
+    { cron: '* * * * *' },
+    async ({ step }) => step.run('dispatch-due-digest-email', () => dispatchQueuedEmails(50, ['digest'])),
 );
 
 /**

@@ -134,8 +134,19 @@ GROQ_API_KEYS=
 # Used separately by the Inngest welcome-email job
 GEMINI_API_KEY=
 
-# EMAIL
-RESEND_API_KEY=
+# EMAIL — two paid Resend accounts, all server-only. Verify each matching
+# domain in its own account and point its signed webhook to:
+# /api/webhooks/resend/email or /api/webhooks/resend/e-mail
+RESEND_EMAIL_API_KEY=
+RESEND_EMAIL_FROM_DOMAIN=email.wows.shainwaiyan.com
+RESEND_EMAIL_WEBHOOK_SECRET=
+RESEND_E_MAIL_API_KEY=
+RESEND_E_MAIL_FROM_DOMAIN=e-mail.wows.shainwaiyan.com
+RESEND_E_MAIL_WEBHOOK_SECRET=
+WOWS_EMAIL_REPLY_TO=support@wows.shainwaiyan.com
+RESEND_ACCOUNT_RATE_LIMIT_PER_SECOND=5
+# Transitional only: supported while moving to the two account keys.
+# RESEND_API_KEY=
 
 # BLOG CONTENT (optional) — Strapi CMS base URL; blog routes degrade gracefully if unset
 NEXT_PUBLIC_STRAPI_API_URL=

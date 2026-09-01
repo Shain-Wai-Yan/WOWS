@@ -43,7 +43,7 @@ Because this worker needs to evaluate prices every 3 seconds, blindly hitting Ya
 To run this worker in production, the container MUST have these injected:
 
 *   `MONGODB_URI` (Production Atlas database)
-*   `RESEND_API_KEY` (For sending Welcome & Alert emails)
+*   `RESEND_EMAIL_API_KEY`, `RESEND_E_MAIL_API_KEY` (server-only Resend account keys; the alert dispatcher chooses a healthy account and persists its choice). `RESEND_API_KEY` remains a temporary migration fallback.
 *   `GEMINI_API_KEY` (For personalizing Welcome emails)
 *   `ALPACA_API_KEY` / `ALPACA_API_SECRET` (Required by shared pricing libs)
 *   `FINNHUB_API_KEY` (Required by shared pricing libs)

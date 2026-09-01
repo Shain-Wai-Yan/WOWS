@@ -52,6 +52,7 @@ const createAuth = (db: any) => {
                     await inngest.send({
                         name: 'app/user.created',
                         data: {
+                            id: user.id,
                             email: user.email,
                             name: user.name,
                             country: typeof profile.country === 'string' ? profile.country : '',

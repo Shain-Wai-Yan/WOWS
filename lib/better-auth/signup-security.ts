@@ -11,7 +11,12 @@ export type SignupSecurityConfig = {
 
 type SignupSecurityEnvironment = Partial<Pick<
   NodeJS.ProcessEnv,
-  'NODE_ENV' | 'TURNSTILE_SECRET_KEY' | 'NEXT_PUBLIC_TURNSTILE_SITE_KEY' | 'RESEND_API_KEY'
+  | 'NODE_ENV'
+  | 'TURNSTILE_SECRET_KEY'
+  | 'NEXT_PUBLIC_TURNSTILE_SITE_KEY'
+  | 'RESEND_API_KEY'
+  | 'RESEND_EMAIL_API_KEY'
+  | 'RESEND_E_MAIL_API_KEY'
 >>;
 
 const required = (value: string | undefined) => value?.trim() || null;
@@ -21,6 +26,11 @@ export function getSignupSecurityConfig(
 ): SignupSecurityConfig {
   const isProduction = environment.NODE_ENV === 'production';
   const turnstileSecretKey = required(environment.TURNSTILE_SECRET_KEY);
+  const hasEmailAccount = Boolean(
+    required(environment.RESEND_EMAIL_API_KEY)
+    || required(environment.RESEND_E_MAIL_API_KEY)
+    || required(environment.RESEND_API_KEY),
+  );
 
   return {
     isProduction,
@@ -28,7 +38,7 @@ export function getSignupSecurityConfig(
     isReady: !isProduction || Boolean(
       turnstileSecretKey
       && required(environment.NEXT_PUBLIC_TURNSTILE_SITE_KEY)
-      && required(environment.RESEND_API_KEY),
+      && hasEmailAccount,
     ),
   };
 }

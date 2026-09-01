@@ -3,6 +3,7 @@ import { EventSchemas, Inngest } from "inngest";
 type AppEvents = {
     "app/user.created": {
         data: {
+            id: string;
             email: string;
             name: string;
             country: string;

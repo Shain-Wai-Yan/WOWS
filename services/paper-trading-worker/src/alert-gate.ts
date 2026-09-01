@@ -75,6 +75,7 @@ export async function runAlertGate() {
                         changePercent: alert.changePercent,
                         volume: alert.volume,
                         averageVolume: alert.averageVolume,
+                        alertId: alert.id,
                     });
                     await markAlertNotified(alert.id);
                     sent += 1;

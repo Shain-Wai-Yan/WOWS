@@ -80,7 +80,7 @@ const SignUpPage = () => {
                     placeholder="your@email.com"
                     register={register}
                     error={errors.email}
-                    validation={{ required: 'A valid email is required', pattern: /^\w+@\w+\.\w+$/ }}
+                    validation={{ required: 'A valid email is required', pattern: /^\S+@\S+\.\S+$/ }}
                 />
 
                 <InputField

@@ -28,4 +28,14 @@ describe('public signup security configuration', () => {
     assert.equal(config.isReady, true);
     assert.equal(config.turnstileSecretKey, 'secret');
   });
+
+  it('recognises the two-account Resend configuration during migration', () => {
+    const config = getSignupSecurityConfig({
+      NODE_ENV: 'production',
+      TURNSTILE_SECRET_KEY: 'secret',
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'site-key',
+      RESEND_E_MAIL_API_KEY: 'account-b-key',
+    });
+    assert.equal(config.isReady, true);
+  });
 });

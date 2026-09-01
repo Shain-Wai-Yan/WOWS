@@ -49,7 +49,7 @@ const SignInPage = () => {
                     placeholder="you@example.com"
                     register={register}
                     error={errors.email}
-                    validation={{ required: 'Email is required', pattern: /^\w+@\w+\.\w+$/ }}
+                    validation={{ required: 'Email is required', pattern: /^\S+@\S+\.\S+$/ }}
                 />
 
                 <InputField

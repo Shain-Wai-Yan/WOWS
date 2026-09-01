@@ -111,7 +111,7 @@ const STEPS = [
 const STATS = [
   { value: "$100k", label: "Paper buying power" },
   { value: "Live", label: "Global stocks & crypto" },
-  { value: "24/7", label: "Alerts, news & Schema AI" },
+  { value: "24/7", label: "Alerts, news & AI Analyst" },
 ];
 
 /**
@@ -245,7 +245,7 @@ const LandingHome = () => {
           <div className="max-w-xl lg:max-w-2xl">
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/70 px-3 py-1 text-xs font-medium text-gray-400 shadow-elev-1 backdrop-blur">
               <ShieldCheck className="h-3.5 w-3.5 text-accent-ink" aria-hidden />
-              Invite-only preview · charts open to all
+              MVP Beta preview · charts open to all
             </p>
 
             <h1 className="text-balance text-4xl font-bold leading-[1.05] tracking-tight text-gray-100 sm:text-5xl lg:text-6xl">
@@ -281,8 +281,7 @@ const LandingHome = () => {
             </div>
 
             <p className="mt-4 max-w-md text-xs text-gray-400">
-              Sign-up takes an invitation code while we&apos;re in preview. The dashboard,
-              markets, charts and search are open to everyone — no account needed.
+              The dashboard, markets, charts and search are open to everyone — no account needed.
             </p>
 
             {/* Stat strip */}

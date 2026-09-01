@@ -8,8 +8,9 @@ import { INVESTMENT_GOALS, PREFERRED_INDUSTRIES, RISK_TOLERANCE_OPTIONS } from "
 import { CountrySelectField } from "@/components/forms/CountrySelectField";
 import FooterLink from "@/components/forms/FooterLink";
 import { signUpWithEmail } from "@/lib/actions/auth.actions";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import Turnstile, { type TurnstileHandle } from "@/components/forms/Turnstile";
+import { useCallback, useRef, useState } from "react";
 
 const DEFAULT_VALUES: SignUpFormData = {
     fullName: '',
@@ -19,11 +20,13 @@ const DEFAULT_VALUES: SignUpFormData = {
     investmentGoals: 'Growth',
     riskTolerance: 'Medium',
     preferredIndustry: 'Technology',
-    invitationCode: '',
 };
 
 const SignUpPage = () => {
-    const router = useRouter();
+    const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+    const [signupSubmitted, setSignupSubmitted] = useState(false);
+    const turnstileRef = useRef<TurnstileHandle>(null);
+    const handleCaptchaToken = useCallback((token: string | null) => setCaptchaToken(token), []);
     const {
         register,
         handleSubmit,
@@ -35,17 +38,24 @@ const SignUpPage = () => {
     });
 
     const createAccount = async (data: SignUpFormData) => {
+        let created = false;
         try {
-            const result = await signUpWithEmail(data);
+            const result = await signUpWithEmail({ ...data, captchaToken });
             if (!result.success) {
                 toast.error(result.error);
                 return;
             }
-            router.push('/');
+            created = true;
+            setSignupSubmitted(true);
+            toast.success('Check your inbox to verify your email and finish creating your account.');
         } catch (err) {
             toast.error('Sign up failed', {
                 description: err instanceof Error ? err.message : 'Something went wrong — try again.',
             });
+        } finally {
+            // Turnstile tokens are single-use. A failed submission must always
+            // receive a fresh token before the user can correct and retry.
+            if (!created) turnstileRef.current?.reset();
         }
     };
 
@@ -120,18 +130,9 @@ const SignUpPage = () => {
                     error={errors.preferredIndustry}
                     required
                 />
-
-                <InputField
-                    name="invitationCode"
-                    label="Shain Studio Invitation Code"
-                    placeholder="Enter your invitation code"
-                    register={register}
-                    error={errors.invitationCode}
-                    validation={{ required: 'Invitation code is required' }}
-                />
-
-                <Button type="submit" disabled={isSubmitting} className="auth-submit-btn mt-6 w-full">
-                    {isSubmitting ? 'Creating account…' : 'Create account'}
+                <Turnstile ref={turnstileRef} onTokenChange={handleCaptchaToken} />
+                <Button type="submit" disabled={isSubmitting || signupSubmitted} className="auth-submit-btn mt-6 w-full">
+                    {signupSubmitted ? 'Verification email sent' : isSubmitting ? 'Creating account…' : 'Create account'}
                 </Button>
 
                 <FooterLink text="Already have an account?" linkText="Sign in" href="/sign-in" />

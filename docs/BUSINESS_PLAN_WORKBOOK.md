@@ -91,7 +91,7 @@ Read the legend, then work top to bottom. Every section is a plan component. Fil
 | 6 | **News Feed** | Curated, per-symbol financial news aggregation. | **Daily-active driver** + fuel for the AI's context. Sponsorable; future licensed/premium sources = a tier. |
 | 7 | **Alpha Dashboard** | Unified command center: watchlist, headlines, market pulse, quick trade. | **The retention surface & home base.** Where upsells, streaks, and competitions surface. |
 | 8 | **Public Leaderboard** | Ranks all users by total return %. | **Growth + monetization multiplier.** Powers *sponsored trading competitions* (brokers/brands pay for prizes & lead-gen). Social proof + virality. |
-| 9 | **Invitation-code onboarding** | Signup gated by an access code. | **Scarcity/waitlist growth mechanic** + controlled rollout. Doubles as B2B cohort access (a school gets a code). |
+| 9 | **Protected public onboarding** | Public signup with email verification, bot protection and rate limits. | **Low-friction acquisition with a controlled abuse and infrastructure-cost boundary.** |
 | 10 | **Personalized onboarding** | Captures investment goals, risk tolerance, preferred industry, country. | **Segmentation + personalization data** from day one. Enables tailored AI, targeted upsells, and a real user-profile dataset (future value). |
 | 11 | **Automated lifecycle email** | AI-personalized welcome email; daily AI news-summary email (cron). | **Retention & reactivation for near-zero cost.** The daily digest is a habit hook and a Pro upsell surface. |
 | 12 | **Crypto module** | Crypto dashboard, BTC chart, crypto paper-trading. | **Audience expansion** — crypto pulls a younger, high-intent demographic into the same funnel. |
@@ -222,13 +222,13 @@ Read the legend, then work top to bottom. Every section is a plan component. Fil
 
 ## 11. Go-to-market (phased)
 
-**Phase 0 — Silent build (DONE ✅).** Full product built solo in stealth; the invite-gate exists in code but has **never been opened to the public** — no launch, no marketing, no users yet. *You are here: launch-ready and about to go to market — this competition can be the launch moment itself.*
+**Phase 0 — Silent build (DONE ✅).** Full product built solo in stealth with protected public signup ready for launch — no launch, no marketing, no users yet. *You are here: launch-ready and about to go to market — this competition can be the launch moment itself.*
 
 **Phase 1 — Community-led launch in `[FILL: region]` (0–6 mo).**
 - Campus ambassadors / finance & investing clubs (you're *in* a business university — that's channel #1, free).
 - Local finance content creators / micro-influencers (paper-trading challenges are inherently shareable).
 - The **leaderboard competition** as a launch campaign: a public "`[FILL: region]` Trading Challenge" with a small prize — viral, cheap, on-brand.
-- Invite-code scarcity to create demand + waitlist.
+- A public beta waitlist and cohort-based launch messaging to create demand.
 
 **Phase 2 — Freemium scale + first Pro revenue (6–18 mo).**
 - Content/SEO + social loops (shareable AI insights, P&L cards, leaderboard rank cards).

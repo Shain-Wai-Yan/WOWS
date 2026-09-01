@@ -102,7 +102,7 @@ Pick the one that lands and repeat it consistently — repetition is how a line 
 > "Commercialization, not invention: billing, a real-time-data paid tier, an automated test suite, and load-hardening for scale — all on our roadmap. The core product is done and working, which is why we can move fast."
 
 **"How do you acquire users cheaply?"**
-> "Community-led: campus finance clubs, local finance creators, and our leaderboard as a viral public trading challenge with shareable rank/P&L cards. Invite-code scarcity builds a waitlist. Our CAC target is `[FILL]` against an LTV of `[FILL]`."
+> "Community-led: campus finance clubs, local finance creators, and our leaderboard as a viral public trading challenge with shareable rank/P&L cards. A public beta waitlist builds demand. Our CAC target is `[FILL]` against an LTV of `[FILL]`."
 
 **"Why will they keep using it / what's retention?"**
 > "The habit loop: daily AI news digest, price alerts pulling them back, competitions with a leaderboard, and streak/progress mechanics. Engagement features are already built — alerts, digests, and the leaderboard."

@@ -79,8 +79,8 @@ export default function PaperTradingPage() {
 
         <h2>Free during the WOWS preview</h2>
         <p>
-          Paper trading is part of every account while WOWS is in preview — sign up with an
-          invitation code and the $100,000 account is there from the first login.
+          Paper trading is part of every account while WOWS is in preview — sign up
+          and the $100,000 account is there from the first login.
         </p>
       </article>
     </FeaturePageShell>

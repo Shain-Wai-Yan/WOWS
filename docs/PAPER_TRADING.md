@@ -261,7 +261,7 @@ and a crashed worker becomes recoverable after the lease expires.
 
 **Not verified end to end:** the ticket → resting order → cron fill → History path for a
 journal note, and live margin liquidation. Both need a signed-in account with a leveraged
-position, and sign-up is invite-gated.
+position, and a verified user account is required.
 
 ---
 

@@ -39,10 +39,7 @@ const TermsPage = () => (
                 You must be at least 18 years old, or the age of majority in your jurisdiction if
                 higher, to create an account.
             </li>
-            <li>
-                Registration currently requires a valid invitation code. Codes are issued at our
-                discretion and may be withdrawn or rotated at any time.
-            </li>
+
             <li>
                 You must provide accurate registration information and keep it up to date. You are
                 responsible for everything that happens under your account.

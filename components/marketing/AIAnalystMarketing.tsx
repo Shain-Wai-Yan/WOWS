@@ -88,7 +88,7 @@ export default function AIAnalystMarketing() {
         <h2>Free while WOWS is in preview</h2>
         <p>
           Schema is part of every account during the preview period — no separate subscription,
-          with fair-use rate limits to keep the service responsive. Sign up with an invitation code
+          with fair-use rate limits to keep the service responsive. Sign up
           to start using it against your own watchlist.
         </p>
       </article>

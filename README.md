@@ -39,7 +39,7 @@
 
 WOWS is a full-stack market-analysis and paper-trading platform: licensed TradingView charts (not the free embed widget), live streaming quotes, an AI analyst grounded in a user's own watchlist and portfolio, price alerts, and a simulated brokerage with real margin/order logic — all served from one Next.js application.
 
-It's built to feel like a professional trading terminal without asking anyone to install one. Sign-up is currently invite-only while the product is in preview; market data, charts, and search are open to everyone.
+It's built to feel like a professional trading terminal without asking anyone to install one. Public sign-up is available during the beta preview; market data, charts, and search are open to everyone.
 
 For how it's actually built — subsystems, data flow, background jobs, design decisions — see **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**.
 
@@ -123,8 +123,10 @@ MONGODB_URI=
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
 
-# Sign-up is invite-gated while the product is in preview
-SHAIN_STUDIO_INVITATION_CODE=
+# PUBLIC SIGN-UP PROTECTION — both required in Production
+# Create the widget in Cloudflare Turnstile for your production hostname.
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
 
 # AI ANALYST — comma-separated keys; either provider list may hold more than one for rotation
 GOOGLE_API_KEYS=
@@ -132,9 +134,8 @@ GROQ_API_KEYS=
 # Used separately by the Inngest welcome-email job
 GEMINI_API_KEY=
 
-# NODEMAILER
-NODEMAILER_EMAIL=
-NODEMAILER_PASSWORD=
+# EMAIL
+RESEND_API_KEY=
 
 # BLOG CONTENT (optional) — Strapi CMS base URL; blog routes degrade gracefully if unset
 NEXT_PUBLIC_STRAPI_API_URL=

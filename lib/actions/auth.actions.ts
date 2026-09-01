@@ -2,7 +2,7 @@
 
 import { getAuth } from "../../lib/better-auth/auth.ts";
 import { headers } from "next/headers";
-import { inngest } from "../../lib/inngest/client.ts";
+import { getSignupSecurityConfig } from "../better-auth/signup-security.ts";
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 
@@ -15,9 +15,15 @@ async function attempt<T>(label: string, fallbackMessage: string, run: () => Pro
     }
 }
 
-export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry, invitationCode }: SignUpFormData) => {
-    if (invitationCode !== process.env.SHAIN_STUDIO_INVITATION_CODE) {
-        return { success: false, error: 'Invalid invitation code. Please check the code and try again.' } as const;
+type PublicSignUpData = SignUpFormData & { captchaToken?: string | null };
+
+export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry, captchaToken }: PublicSignUpData) => {
+    const signupSecurity = getSignupSecurityConfig();
+    if (!signupSecurity.isReady) {
+        return { success: false, error: 'Sign up is temporarily unavailable. Please try again later.' } as const;
+    }
+    if (signupSecurity.isProduction && !captchaToken) {
+        return { success: false, error: 'Please complete the security check and try again.' } as const;
     }
 
     return attempt('Sign up', 'An error occurred during sign up. Please try again.', async () => {
@@ -28,28 +34,15 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
         // form collected four answers and stored none of them.
         const response = await auth.api.signUpEmail({
             body: { email, password, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry },
+            headers: captchaToken ? { 'x-captcha-response': captchaToken } : undefined,
         });
-
-        if (response) {
-            // Inngest durably accepts the event and owns retries. The signup
-            // remains successful if the scheduler is temporarily unavailable,
-            // but the failure is visible instead of silently dropping mail.
-            try {
-                await inngest.send({
-                    name: 'app/user.created',
-                    data: { email, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry },
-                });
-            } catch (error) {
-                console.error('[signup-email] could not enqueue welcome email', error);
-            }
-        }
 
         return response;
     });
 };
 
 export const signInWithEmail = async ({ email, password }: SignInFormData) =>
-    attempt('Sign in', 'Invalid credentials. Please check your email and password.', async () => {
+    attempt('Sign in', 'Could not sign in. If you just created an account, verify your email and try again.', async () => {
         const auth = await getAuth();
         return auth.api.signInEmail({ body: { email, password } });
     });

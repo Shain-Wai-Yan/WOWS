@@ -93,6 +93,37 @@ export const sendWelcomeEmail = async ({ email, name, intro, userId }: { email: 
     }
 }
 
+/** Sends the Better Auth-issued verification link for public account creation. */
+export const sendVerificationEmail = async ({
+    email,
+    name,
+    verificationUrl,
+}: {
+    email: string;
+    name: string;
+    verificationUrl: string;
+}): Promise<void> => {
+    const safeName = escapeHtml(name || 'there');
+    const safeUrl = escapeHtml(verificationUrl);
+    const { error } = await resend.emails.send({
+        from: `"WOWS" <${HELLO_ADDRESS}>`,
+        to: email,
+        subject: 'Verify your WOWS email address',
+        text: `Hi ${name || 'there'}, verify your email address to finish creating your WOWS account: ${verificationUrl}`,
+        html: `
+            <p>Hi ${safeName},</p>
+            <p>Verify your email address to finish creating your WOWS account.</p>
+            <p><a href="${safeUrl}">Verify email address</a></p>
+            <p>If you did not create this account, you can ignore this email.</p>
+        `,
+    });
+
+    if (error) {
+        console.error('Error sending verification email:', error);
+        throw error;
+    }
+};
+
 export const sendNewsSummaryEmail = async (
     { email, date, newsContent, userId }: { email: string; date: string; newsContent: string; userId?: string }
 ): Promise<void> => {

@@ -12,7 +12,6 @@ declare global {
         investmentGoals: string;
         riskTolerance: string;
         preferredIndustry: string;
-        invitationCode: string;
     };
 
     type CountrySelectProps = {

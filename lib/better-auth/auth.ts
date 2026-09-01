@@ -3,6 +3,10 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter} from "better-auth/adapters/mongodb";
 import { connectToDatabase} from "../../database/mongoose.ts";
 import { nextCookies} from "better-auth/next-js";
+import { captcha } from "better-auth/plugins";
+import { sendVerificationEmail } from "@/lib/email";
+import { inngest } from "@/lib/inngest/client";
+import { getSignupSecurityConfig } from "./signup-security";
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -11,18 +15,69 @@ import { nextCookies} from "better-auth/next-js";
  * loses the `additionalFields` below — which shows up as `signUpEmail` refusing
  * to accept `country` and friends.
  */
-const createAuth = (db: any) =>
-    betterAuth({
+const createAuth = (db: any) => {
+    const signupSecurity = getSignupSecurityConfig();
+
+    return betterAuth({
         database: mongodbAdapter(db),
         secret: process.env.BETTER_AUTH_SECRET,
         baseURL: process.env.BETTER_AUTH_URL,
         emailAndPassword: {
             enabled: true,
             disableSignUp: false,
-            requireEmailVerification: false,
+            requireEmailVerification: true,
             minPasswordLength: 8,
             maxPasswordLength: 128,
-            autoSignIn: true,
+            autoSignIn: false,
+        },
+        emailVerification: {
+            sendOnSignUp: true,
+            sendOnSignIn: true,
+            sendVerificationEmail: async ({ user, url }) => {
+                await sendVerificationEmail({ email: user.email, name: user.name, verificationUrl: url });
+            },
+            afterEmailVerification: async (user) => {
+                // Claim this once before sending: verification links can be
+                // clicked more than once, but a welcome message must not be.
+                const claim = await db.collection('user').updateOne(
+                    // Better Auth's Mongo adapter persists its public `id`
+                    // field as MongoDB's native `_id` field.
+                    { _id: user.id, welcomeEmailSent: { $ne: true } },
+                    { $set: { welcomeEmailSent: true } },
+                );
+                if (claim.modifiedCount !== 1) return;
+
+                const profile = user as typeof user & Record<string, unknown>;
+                try {
+                    await inngest.send({
+                        name: 'app/user.created',
+                        data: {
+                            email: user.email,
+                            name: user.name,
+                            country: typeof profile.country === 'string' ? profile.country : '',
+                            investmentGoals: typeof profile.investmentGoals === 'string' ? profile.investmentGoals : '',
+                            riskTolerance: typeof profile.riskTolerance === 'string' ? profile.riskTolerance : '',
+                            preferredIndustry: typeof profile.preferredIndustry === 'string' ? profile.preferredIndustry : '',
+                        },
+                    });
+                } catch (error) {
+                    // Let a user retry a still-valid verification link if the
+                    // scheduler was temporarily unavailable.
+                    await db.collection('user').updateOne(
+                        { _id: user.id },
+                        { $set: { welcomeEmailSent: false } },
+                    );
+                    console.error('[email-verification] could not enqueue welcome email', error);
+                }
+            },
+        },
+        rateLimit: {
+            // Database storage is shared by every serverless instance; memory
+            // storage would let a bot evade the limit by hitting new instances.
+            storage: 'database',
+            customRules: {
+                '/sign-up/email': { window: 60, max: 5 },
+            },
         },
         user: {
             /**
@@ -52,10 +107,29 @@ const createAuth = (db: any) =>
                     defaultValue: false,
                     input: false,
                 },
+                // Internal idempotency marker for the post-verification
+                // welcome event. It is never accepted from user input.
+                welcomeEmailSent: {
+                    type: 'boolean',
+                    required: false,
+                    defaultValue: false,
+                    input: false,
+                },
             },
         },
-        plugins: [nextCookies()],
+        plugins: [
+            nextCookies(),
+            ...(signupSecurity.turnstileSecretKey
+                ? [captcha({
+                    provider: 'cloudflare-turnstile',
+                    secretKey: signupSecurity.turnstileSecretKey,
+                    endpoints: ['/sign-up/email'],
+                    expectedAction: 'sign_up',
+                })]
+                : []),
+        ],
     });
+};
 
 let authInstance: ReturnType<typeof createAuth> | null = null;
 

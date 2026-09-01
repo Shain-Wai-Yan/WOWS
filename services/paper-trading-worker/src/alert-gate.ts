@@ -14,7 +14,7 @@
  * ✅ ALERT_EMAIL_BATCH = 50        — same batch constant
  *
  * Behavioural differences (all improvements):
- * - Runs every 15 s (every 5th 3-s loop tick) vs Inngest's 3-min cron
+ * - Runs every 60 s vs Inngest's 3-min cron
  * - Errors are caught+logged per-gate invocation; they don't crash the worker loop
  * - No Inngest step memoisation overhead; state lives in MongoDB as before
  */
@@ -29,7 +29,7 @@ const ALERT_EMAIL_BATCH = 50;
 
 /**
  * Sweeps alerts.
- * Called about every 15 seconds by the worker loop.
+ * Called about every 60 seconds by the worker loop.
  */
 export async function runAlertGate() {
     try {

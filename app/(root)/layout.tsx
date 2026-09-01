@@ -30,7 +30,9 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
         email: session.user.email,
     } : null;
 
-    const watchlistSymbols = await getWatchlistSymbols();
+    // Reuse the session resolved above. Calling the action without an id would
+    // resolve the same Better Auth session a second time on every request.
+    const watchlistSymbols = await getWatchlistSymbols(user?.id ?? null);
 
     return (
         // Adding the warning here stops the specific error in your logs

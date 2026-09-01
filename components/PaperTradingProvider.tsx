@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import {
   getPortfolio,
@@ -73,6 +74,13 @@ function processFillAlerts(s: PortfolioSnapshot, userId?: string) {
 }
 
 export function PaperTradingProvider({ children, authenticated = false, userId }: { children: React.ReactNode, authenticated?: boolean, userId?: string }) {
+  const pathname = usePathname();
+  // Portfolio snapshots are expensive: they quote every held symbol and read
+  // several MongoDB collections. The context is intentionally global because
+  // order tickets can open from charts/watchlists, but live polling is only
+  // useful on the portfolio screen. Opening a ticket elsewhere still fetches
+  // one snapshot on demand through OrderTicket.
+  const portfolioScreenActive = pathname === "/trade" || pathname.startsWith("/trade/");
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [isPending, startTransition] = useTransition();
   const refreshInFlight = useRef(false);
@@ -129,8 +137,11 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   // hydration as well: otherwise holdings and the equity curve stay frozen
   // until an order is placed or the route is visited again.
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || !portfolioScreenActive) return;
 
+    // Refresh immediately when entering the portfolio screen, then keep it
+    // current while the tab remains visible.
+    refresh();
     const timer = window.setInterval(refresh, 30_000);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") refresh();
@@ -141,7 +152,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [authenticated, refresh]);
+  }, [authenticated, portfolioScreenActive, refresh]);
 
   const submitOrder = useCallback(async (input: PlaceOrderInput): Promise<boolean> => {
     try {

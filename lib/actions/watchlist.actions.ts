@@ -15,19 +15,17 @@ import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 const MAX_WATCHLIST_ITEMS = 100;
 
 /**
- * Returns the watchlist symbols for the currently authenticated user.
- * Used to seed the client-side WatchlistProvider. Returns [] when logged out.
+ * Returns the watchlist symbols for an already-authenticated user.
+ * The caller supplies the user id so server layouts do not resolve the same
+ * Better Auth session twice. A null id represents a logged-out visitor.
  */
-export async function getWatchlistSymbols(): Promise<string[]> {
+export async function getWatchlistSymbols(userId: string | null): Promise<string[]> {
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-
-    if (!session?.user) return [];
+    if (!userId) return [];
 
     await connectToDatabase();
 
-    const items = await Watchlist.find({ userId: session.user.id }, { symbol: 1 }).lean();
+    const items = await Watchlist.find({ userId }, { symbol: 1 }).lean();
     return items.map((i) => String(i.symbol).toUpperCase());
   } catch (err) {
     console.error('getWatchlistSymbols error:', err);

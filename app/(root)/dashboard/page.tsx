@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
-import { getAuth } from "@/lib/better-auth/auth";
+import { getCurrentSession } from "@/lib/better-auth/session";
 import DashboardScreen from "@/components/home/DashboardScreen";
 import { buildMetadata } from "@/lib/seo";
 
@@ -25,8 +24,7 @@ export const metadata: Metadata = buildMetadata({
 export const dynamic = "force-dynamic";
 
 const DashboardPage = async () => {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await getCurrentSession();
 
     return <DashboardScreen isAuthenticated={!!session?.user} />;
 };

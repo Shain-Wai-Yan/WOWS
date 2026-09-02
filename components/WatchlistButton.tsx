@@ -17,9 +17,9 @@ const WatchlistButton = ({
   type = "button",
   showTrashIcon = false,
 }: WatchlistButtonProps) => {
-  const { isWatched, toggle, isPending } = useWatchlist();
+  const { ready, isWatched, toggle, isPending } = useWatchlist();
   const added = isWatched(symbol);
-  const pending = isPending(symbol);
+  const pending = !ready || isPending(symbol);
 
   const label = useMemo(() => {
     return added ? "Remove from Watchlist" : "Add to Watchlist";

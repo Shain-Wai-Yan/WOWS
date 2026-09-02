@@ -4,6 +4,7 @@ import { cache } from 'react';
 import { getDateRange, validateArticle, formatArticle } from '../../lib/utils.ts';
 // StockWithWatchlistStatus is a global ambient type (see types/global.d.ts)
 import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
+import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -291,24 +292,23 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
   const trimmedQuery = query?.trim().toUpperCase();
 
   if (!trimmedQuery) {
-    console.log('[Search] No query, returning popular stocks');
-
-    const profiles = await Promise.all(
-      POPULAR_STOCK_SYMBOLS.map(async (sym) => {
-        const profile = await getCompanyProfile(sym);
-        if (!profile) return null;
-
-        return {
-          symbol: sym.toUpperCase(),
-          name: profile.name,
-          exchange: profile.exchange,
-          type: 'Stock',
-          isInWatchlist: false,
-        } as StockWithWatchlistStatus;
-      })
-    );
-
-    return profiles.filter(Boolean) as StockWithWatchlistStatus[];
+    // The empty-query list appears in the shared header and is therefore
+    // rendered for every prerendered route. Names/exchanges are editorial,
+    // slow-changing data already maintained by the stock directory; fetching
+    // one Finnhub profile per popular symbol multiplied that work across every
+    // build worker and made a build depend on provider availability.
+    const directory = new Map(SYMBOL_DIRECTORY.map((entry) => [entry.symbol, entry]));
+    return POPULAR_STOCK_SYMBOLS.map((rawSymbol) => {
+      const symbol = rawSymbol.toUpperCase();
+      const entry = directory.get(symbol);
+      return {
+        symbol,
+        name: entry?.name ?? symbol,
+        exchange: entry?.exchange ?? 'NASDAQ',
+        type: 'Stock',
+        isInWatchlist: false,
+      } as StockWithWatchlistStatus;
+    });
   }
 
   console.log(`[Search] Searching: "${trimmedQuery}"`);

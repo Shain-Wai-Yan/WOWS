@@ -1,5 +1,4 @@
-import { getAuth } from "@/lib/better-auth/auth";
-import { headers } from "next/headers";
+import { getCurrentSession } from "@/lib/better-auth/session";
 import AIAnalyst from "@/components/AIAnalyst";
 import AIAnalystMarketing, { aiAnalystMetadata } from "@/components/marketing/AIAnalystMarketing";
 
@@ -29,8 +28,7 @@ export const metadata = aiAnalystMetadata;
 export const dynamic = "force-dynamic";
 
 export default async function AIAnalystPage() {
-  const auth = await getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getCurrentSession();
 
   if (!session?.user) return <AIAnalystMarketing />;
 

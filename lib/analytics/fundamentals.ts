@@ -15,7 +15,7 @@ export class DefaultFundamentalsProvider implements FundamentalsProvider {
     }
 
     try {
-      const res = await fetch(`/api/fundamentals?symbol=${encodeURIComponent(symbol)}&_t=${now}`);
+      const res = await fetch(`/api/fundamentals?symbol=${encodeURIComponent(symbol)}`);
       if (!res.ok) return null;
       const json = await res.json();
       const data = json.data || null;

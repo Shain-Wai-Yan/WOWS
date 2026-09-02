@@ -1,14 +1,13 @@
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import NavItems from "@/components/NavItems";
-import UserDropdown from "@/components/UserDropdown";
 import SearchCommand from "@/components/SearchCommand";
 import {searchStocks} from "@/lib/actions/finnhub.actions";
-import { Button } from "@/components/ui/button";
 import { MobileNav } from "./MobileNav";
 import ThemeToggle from "@/components/ThemeToggle";
+import HeaderAccount from "@/components/HeaderAccount";
 
-const Header = async ({ user }: { user: User | null }) => {
+const Header = async () => {
     const initialStocks = await searchStocks();
 
     return (
@@ -56,21 +55,7 @@ const Header = async ({ user }: { user: User | null }) => {
                         instead — see MobileNav. */}
                     <ThemeToggle className="hidden sm:inline-flex" />
 
-                    {user ? (
-                        <UserDropdown user={user} />
-                    ) : (
-                        <div className="flex items-center gap-1 sm:gap-2">
-                            <Button variant="ghost" asChild className="hidden h-9 px-2.5 text-sm text-gray-400 hover:bg-tint-strong hover:text-accent-ink sm:inline-flex sm:px-3">
-                                <Link href="/sign-in">Sign in</Link>
-                            </Button>
-                            <Button asChild className="h-9 rounded-lg bg-gradient-to-b from-brand-300 to-brand-500 px-2.5 text-sm font-bold text-ink shadow-elev-1 hover:from-brand-400 hover:to-brand-600 sm:px-3">
-                                <Link href="/sign-up">
-                                    <span className="sm:hidden">Join</span>
-                                    <span className="hidden sm:inline">Sign up</span>
-                                </Link>
-                            </Button>
-                        </div>
-                    )}
+                    <HeaderAccount />
                 </div>
             </div>
         </header>

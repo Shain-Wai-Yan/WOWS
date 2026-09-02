@@ -1,7 +1,6 @@
 'use server';
 
-import { getAuth } from '../../lib/better-auth/auth.ts';
-import { headers } from 'next/headers';
+import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import { revalidatePath } from 'next/cache';
 import * as orderEngine from '../../lib/paper-trading/order-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
@@ -16,9 +15,7 @@ import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-    return session?.user?.id ?? null;
+    return await getSessionUserId();
   } catch (err) {
     console.error('paper-trading auth error:', err);
     return null;
@@ -54,6 +51,24 @@ export async function getPortfolio(): Promise<PortfolioSnapshot> {
     return await orderEngine.buildSnapshot(userId);
   } catch (err) {
     console.error('getPortfolio error:', err);
+    return { ...EMPTY, authenticated: true };
+  }
+}
+
+/**
+ * Read-only refresh used by the live portfolio UI.
+ *
+ * The background worker owns periodic order evaluation and margin enforcement.
+ * Refreshing a browser tab should only read its latest snapshot, otherwise an
+ * active user turns a 30-second display update into trading work and writes.
+ */
+export async function getPortfolioSnapshot(): Promise<PortfolioSnapshot> {
+  const userId = await getUserId();
+  if (!userId) return EMPTY;
+  try {
+    return await orderEngine.buildSnapshot(userId);
+  } catch (err) {
+    console.error('getPortfolioSnapshot error:', err);
     return { ...EMPTY, authenticated: true };
   }
 }

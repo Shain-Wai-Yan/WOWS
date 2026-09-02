@@ -16,7 +16,7 @@ The app is organized around a handful of largely independent subsystems that sha
 - **Warm bar cache** — a **Turso/libSQL** store of daily bars for the curated symbol set, refreshed nightly, so a chart's opening view is served without racing a live provider.
 - **AI Analyst** — a streaming chat endpoint with multi-provider model failover and portfolio/news context injection.
 - **Paper trading** — a layered, deterministic trading engine with its own persistence and a background fill/margin worker.
-- **Price alerts** — a layered engine (mirroring paper trading's shape) evaluated by the always-on paper worker about every 15 seconds.
+- **Price alerts** — a layered engine (mirroring paper trading's shape) evaluated by the always-on paper worker about every 60 seconds.
 - **Content & SEO surface** — a curated symbol directory, glossary, blog (headless CMS), and a centralized structured-data/canonicalization layer, built for organic search rather than app functionality per se.
 - **Background jobs** — the paper worker handles order processing and alert sweeps; Inngest handles bar warming and lifecycle/digest email.
 
@@ -272,7 +272,7 @@ Client: `lib/inngest/client.ts` (`new Inngest({ id: 'wows-background-jobs', ai: 
 | Function | Trigger | Work |
 |---|---|---|
 | `paper-trading-worker` | always-on 3-second loop | Claims durable user work, sweeps orders/positions, runs margin checks, samples equity, and recovers stuck claims. |
-| `paper-trading-worker` alert gate | every ~15 seconds | Sweeps active alerts, prices each distinct symbol once, claims and emails the ones that fire. |
+| `paper-trading-worker` alert gate | every ~60 seconds | Sweeps active alerts, prices each distinct symbol once, claims and emails the ones that fire. |
 | `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Resend). |
 | `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users who have not opted out. |
 | `warmDailyBars` | cron `0 23 * * 1-5` (weekdays, past US close), `concurrency: 1` | Refetch daily bars for every curated symbol from Yahoo, in chunks, and rewrite the warm cache (§7b). No-ops if `TURSO_DATABASE_URL` is unset. |

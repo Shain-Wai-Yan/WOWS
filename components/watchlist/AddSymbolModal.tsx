@@ -22,7 +22,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<StockWithWatchlistStatus[]>([]);
   const [isSearching, startSearching] = useTransition();
-  const { isWatched, toggle, isPending } = useWatchlist();
+  const { ready, isWatched, toggle, isPending } = useWatchlist();
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -102,7 +102,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
           ) : (
             results.map((item) => {
               const watched = isWatched(item.symbol);
-              const pending = isPending(item.symbol);
+              const pending = !ready || isPending(item.symbol);
 
               return (
                 <div

@@ -33,7 +33,10 @@ export interface LiveQuote {
 }
 
 function workerUrl(): string {
-  return (process.env.STREAM_WORKER_URL ?? '').replace(/\/$/, '');
+  // The private server-only name wins in production. Local development already
+  // configures the public stream URL for charts, so reuse it when the private
+  // alias is absent instead of silently disabling this fast path.
+  return (process.env.STREAM_WORKER_URL ?? process.env.NEXT_PUBLIC_STREAM_URL ?? '').replace(/\/$/, '');
 }
 
 /**

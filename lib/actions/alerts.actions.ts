@@ -1,8 +1,7 @@
 'use server';
 
-import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { getAuth } from '../../lib/better-auth/auth.ts';
+import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import * as alertEngine from '../../lib/alerts/alert-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import type { AlertCondition } from '../../database/models/alert.model.ts';
@@ -19,9 +18,7 @@ const CREATE_ALERT_CONDITIONS = ['above', 'below', 'percentChange', 'volumeSpike
  */
 
 async function requireUserId(): Promise<string | null> {
-  const auth = await getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
-  return session?.user?.id ?? null;
+  return getSessionUserId();
 }
 
 export async function getAlerts(): Promise<alertEngine.AlertView[]> {

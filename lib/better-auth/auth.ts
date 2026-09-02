@@ -7,6 +7,7 @@ import { captcha } from "better-auth/plugins";
 import { sendVerificationEmail } from "@/lib/email";
 import { inngest } from "@/lib/inngest/client";
 import { getSignupSecurityConfig } from "./signup-security";
+import { resolveAuthBaseURL } from "./base-url";
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -21,7 +22,7 @@ const createAuth = (db: any) => {
     return betterAuth({
         database: mongodbAdapter(db),
         secret: process.env.BETTER_AUTH_SECRET,
-        baseURL: process.env.BETTER_AUTH_URL,
+        baseURL: resolveAuthBaseURL(),
         emailAndPassword: {
             enabled: true,
             disableSignUp: false,
@@ -32,7 +33,10 @@ const createAuth = (db: any) => {
         },
         emailVerification: {
             sendOnSignUp: true,
-            sendOnSignIn: true,
+            // Sign-in handles this explicitly after password validation so
+            // legacy accounts can be upgraded without receiving a redundant
+            // verification message. New unverified accounts still get one.
+            sendOnSignIn: false,
             sendVerificationEmail: async ({ user, url }) => {
                 await sendVerificationEmail({ email: user.email, name: user.name, verificationUrl: url });
             },

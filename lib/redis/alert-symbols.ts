@@ -3,7 +3,7 @@
  *
  * Why this exists:
  *   `evaluateActiveAlerts()` in lib/alerts/alert-engine.ts currently does a
- *   full MongoDB collection scan every 15 seconds just to discover which
+ *   full MongoDB collection scan every minute just to discover which
  *   symbols need pricing. This Redis Set is a fast index that replaces that
  *   discovery step — the full alert documents still come from MongoDB, but
  *   the symbol list is served from memory.

@@ -1025,9 +1025,37 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
 
   const now = Date.now();
   const since24h = new Date(now - 24 * 3600 * 1000);
-  const [recentTrades, allTrades, dailyPoints, intradayPoints, recentlyFilled, previousClose] = await Promise.all([
+  const [recentTrades, tradeTotalsRows, dailyPoints, intradayPoints, recentlyFilled, previousClose] = await Promise.all([
     PaperTradeModel.find({ userId }).sort({ executedAt: -1 }).limit(50).lean(),
-    PaperTradeModel.find({ userId }).select('realizedPnl commission').lean(),
+    // Aggregate in MongoDB so a snapshot returns one small totals row rather
+    // than transferring and retaining the user's lifetime trade ledger every
+    // 30 seconds. Opening fills (zero realized P&L) remain neither wins nor
+    // losses, matching engine.computeStats exactly.
+    PaperTradeModel.aggregate([
+      { $match: { userId } },
+      {
+        $group: {
+          _id: null,
+          realizedTotal: { $sum: { $ifNull: ['$realizedPnl', 0] } },
+          totalCommission: { $sum: { $ifNull: ['$commission', 0] } },
+          grossProfit: {
+            $sum: { $cond: [{ $gt: [{ $ifNull: ['$realizedPnl', 0] }, 0] }, { $ifNull: ['$realizedPnl', 0] }, 0] },
+          },
+          grossLoss: {
+            $sum: { $cond: [{ $lt: [{ $ifNull: ['$realizedPnl', 0] }, 0] }, { $multiply: [{ $ifNull: ['$realizedPnl', 0] }, -1] }, 0] },
+          },
+          wins: { $sum: { $cond: [{ $gt: [{ $ifNull: ['$realizedPnl', 0] }, 0] }, 1, 0] } },
+          losses: { $sum: { $cond: [{ $lt: [{ $ifNull: ['$realizedPnl', 0] }, 0] }, 1, 0] } },
+          tradeCount: { $sum: 1 },
+          bestTrade: {
+            $max: { $cond: [{ $ne: [{ $ifNull: ['$realizedPnl', 0] }, 0] }, { $ifNull: ['$realizedPnl', 0] }, null] },
+          },
+          worstTrade: {
+            $min: { $cond: [{ $ne: [{ $ifNull: ['$realizedPnl', 0] }, 0] }, { $ifNull: ['$realizedPnl', 0] }, null] },
+          },
+        },
+      },
+    ]),
     // Daily history is kept indefinitely. Intraday history is intentionally
     // bounded by the retention/pruning job and queried separately so a large
     // daily history cannot evict recent chart data.
@@ -1046,9 +1074,18 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
     .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
     .map((p: any) => ({ t: new Date(p.timestamp).getTime(), equity: p.equity }));
 
-  const stats = engine.computeStats(
-    (allTrades as any[]).map((t) => ({ realizedPnl: t.realizedPnl || 0, commission: t.commission || 0 })),
-  );
+  const totals = tradeTotalsRows[0] ?? {
+    realizedTotal: 0,
+    totalCommission: 0,
+    grossProfit: 0,
+    grossLoss: 0,
+    wins: 0,
+    losses: 0,
+    tradeCount: 0,
+    bestTrade: null,
+    worstTrade: null,
+  };
+  const stats = engine.computeStatsFromTotals(totals);
 
   // Drawdown is measured over the whole stored series; the chart gets a thinned
   // copy. Doing it the other way round would let a downsample drop the very

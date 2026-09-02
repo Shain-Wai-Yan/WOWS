@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { getAuth } from "@/lib/better-auth/auth";
-import { headers } from "next/headers";
+import { getCurrentSession } from "@/lib/better-auth/session";
 import LandingHome from "@/components/home/LandingHome";
 import DashboardScreen from "@/components/home/DashboardScreen";
 import { buildMetadata } from "@/lib/seo";
@@ -18,8 +17,7 @@ export const metadata: Metadata = buildMetadata({
 export const dynamic = "force-dynamic";
 
 const Home = async () => {
-  const auth = await getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getCurrentSession();
 
   // A signed-out visitor gets the marketing page here. The dashboard is not
   // withheld from them — it is open at `/dashboard`, which is where the nav

@@ -106,7 +106,7 @@ Create a `.env` in the project root:
 
 ```env
 NODE_ENV=development
-NEXT_PUBLIC_BASE_URL=http://localhost:3000
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 # ANALYTICS — set only in Vercel's Production environment
 # NEXT_PUBLIC_GA_MEASUREMENT_ID=G-XXXXXXXXXX
@@ -121,6 +121,7 @@ MONGODB_URI=
 
 # BETTER AUTH
 BETTER_AUTH_SECRET=
+# Must be an absolute origin with a hostname (no path or trailing auth route).
 BETTER_AUTH_URL=http://localhost:3000
 
 # PUBLIC SIGN-UP PROTECTION — both required in Production

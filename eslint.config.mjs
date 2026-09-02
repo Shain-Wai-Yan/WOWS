@@ -1,18 +1,24 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-import { FlatCompat } from "@eslint/eslintrc";
+import { defineConfig, globalIgnores } from "eslint/config";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
-
-const eslintConfig = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+const eslintConfig = defineConfig([
+  ...nextVitals,
+  ...nextTs,
   {
-    ignores: [
+    // Next 16's config enables React Compiler diagnostics even though this app
+    // does not enable the compiler. Keep the established Hooks/Core Web Vitals
+    // checks without turning a dependency alignment into a 30-component
+    // compiler migration.
+    rules: {
+      "react-hooks/incompatible-library": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/static-components": "off",
+    },
+  },
+  globalIgnores([
       "node_modules/**",
       ".next/**",
       "out/**",
@@ -20,8 +26,7 @@ const eslintConfig = [
       "next-env.d.ts",
       "lib/datafeeds/**",
       "public/charting_library/**",
-    ],
-  },
-];
+  ]),
+]);
 
 export default eslintConfig;

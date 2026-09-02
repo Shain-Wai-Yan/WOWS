@@ -30,7 +30,7 @@ const AlertsPage = async () => {
           Price alerts
         </h1>
         <p className="mt-1.5 text-sm text-gray-400">
-          Checked about every 15 seconds in the background — you don&apos;t need the tab open.
+          Checked about every minute in the background — you don&apos;t need the tab open.
           {activeCount > 0 && ` ${activeCount} of ${MAX_ACTIVE_ALERTS_PER_USER} active.`}
         </p>
       </header>

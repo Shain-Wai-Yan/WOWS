@@ -13,6 +13,7 @@ import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
 import { getCachedMarketCaps } from '../../lib/redis/market-caps.ts';
 import { getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
+import { recordActivity } from '../../lib/observability/store.ts';
 
 const MAX_WATCHLIST_ITEMS = 100;
 const CRYPTO_MARKET_CAP_CONCURRENCY = 4;
@@ -72,6 +73,7 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
     await invalidateAiContextCache(userId);
+    void recordActivity({ actorId: userId, feature: 'watchlist', action: 'item_added' });
     
     return { success: true };
   } catch (err) {
@@ -105,6 +107,7 @@ export async function removeFromWatchlist(symbol: string) {
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
     await invalidateAiContextCache(userId);
+    void recordActivity({ actorId: userId, feature: 'watchlist', action: 'item_removed' });
     
     return { success: true };
   } catch (err) {
@@ -276,6 +279,7 @@ export async function updateWatchlistItem(
 
     revalidatePath('/watchlist');
     await invalidateAiContextCache(userId);
+    void recordActivity({ actorId: userId, feature: 'watchlist', action: 'item_updated' });
     return { success: true };
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };

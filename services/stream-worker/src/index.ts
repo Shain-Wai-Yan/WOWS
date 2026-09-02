@@ -15,7 +15,7 @@
  * to the 60-second poll they used before it existed.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { routeSymbol } from '../../../lib/stream/symbols.ts';
 import { SymbolRegistry } from './registry.ts';
@@ -24,6 +24,7 @@ import { QuoteCache } from './quote-cache.ts';
 import { groupTicksByClient } from './batch.ts';
 import { ConnectionLimiter, clientKey } from './limits.ts';
 import { isValidStreamToken } from './access.ts';
+import { PrometheusDocument } from '../../../lib/observability/prometheus.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const API_KEYS = (process.env.FINNHUB_STREAM_KEYS ?? '')
@@ -36,6 +37,15 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
   .filter(Boolean);
 const STREAM_TOKEN_SECRET = process.env.STREAM_WORKER_TOKEN_SECRET ?? '';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const METRICS_TOKEN = process.env.OBSERVABILITY_METRICS_TOKEN ?? '';
+
+function validMetricsToken(value: string | undefined): boolean {
+  if (!METRICS_TOKEN) return !IS_PRODUCTION;
+  if (!value?.startsWith('Bearer ')) return false;
+  const supplied = Buffer.from(value.slice('Bearer '.length));
+  const expected = Buffer.from(METRICS_TOKEN);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
 
 /** Cap per connection, so one client cannot claim every symbol slot in the pool. */
 const MAX_SYMBOLS_PER_CLIENT = 25;
@@ -353,6 +363,28 @@ const server = createServer((req, res) => {
     }, null, 2);
     res.writeHead(200, { 'Content-Type': 'application/json', ...corsHeaders(req.headers.origin) });
     return res.end(body);
+  }
+
+  if (url.pathname === '/metrics') {
+    if (!validMetricsToken(req.headers.authorization)) {
+      res.writeHead(401);
+      return res.end('Unauthorized');
+    }
+    const upstream = pool.health();
+    const metrics = new PrometheusDocument();
+    metrics.metric('wows_worker_healthy', 'gauge', 'Whether the stream worker process is healthy.', 1, { service: 'stream_worker' });
+    metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy and 0 down.', 1, { service: 'live_streaming' });
+    metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy and 0 down.', upstream.binance.connected ? 1 : 0, { service: 'binance' });
+    metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy and 0 down.', upstream.finnhub.some((item) => item.connected) ? 1 : 0, { service: 'finnhub' });
+    metrics.metric('wows_stream_clients', 'gauge', 'Current connected streaming clients.', clients.size, { service: 'stream_worker' });
+    metrics.metric('wows_stream_symbols', 'gauge', 'Current distinct streamed symbols.', registry.symbolCount, { service: 'stream_worker' });
+    metrics.metric('wows_stream_capacity_slots', 'gauge', 'Equity stream slots by status.', upstream.capacity.equitySlotsTotal, { service: 'stream_worker', status: 'total' });
+    metrics.metric('wows_stream_capacity_slots', 'gauge', 'Equity stream slots by status.', upstream.capacity.equitySlotsUsed, { service: 'stream_worker', status: 'used' });
+    metrics.metric('wows_stream_capacity_slots', 'gauge', 'Equity stream slots by status.', upstream.capacity.equitySlotsLive, { service: 'stream_worker', status: 'live' });
+    metrics.metric('wows_provider_connection_healthy', 'gauge', 'Whether a provider stream is connected.', upstream.binance.connected ? 1 : 0, { provider: 'binance' });
+    metrics.metric('wows_provider_connection_healthy', 'gauge', 'Whether a provider stream is connected.', upstream.finnhub.some((item) => item.connected) ? 1 : 0, { provider: 'finnhub' });
+    res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+    return res.end(metrics.render());
   }
 
   res.writeHead(404, corsHeaders(req.headers.origin));

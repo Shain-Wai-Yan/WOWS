@@ -13,6 +13,7 @@ import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getExchangeRate } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
+import { recordActivity } from '../../lib/observability/store.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -90,6 +91,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<P
     if (!res.ok) return { success: false, error: res.error };
     revalidatePath('/trade');
     await invalidateAiContextCache(userId);
+    void recordActivity({ actorId: userId, feature: 'paper_trading', action: 'order_placed' });
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
@@ -106,6 +108,7 @@ export async function cancelOrder(orderId: string): Promise<ActionResult<Portfol
     if (!res.ok) return { success: false, error: res.error };
     revalidatePath('/trade');
     await invalidateAiContextCache(userId);
+    void recordActivity({ actorId: userId, feature: 'paper_trading', action: 'order_cancelled' });
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
@@ -148,6 +151,7 @@ export async function resetAccount(): Promise<ActionResult<PortfolioSnapshot>> {
     await withWritePermit('paper.reset-account', () => orderEngine.resetAccountForUser(userId));
     revalidatePath('/trade');
     await invalidateAiContextCache(userId);
+    void recordActivity({ actorId: userId, feature: 'paper_trading', action: 'account_reset' });
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };

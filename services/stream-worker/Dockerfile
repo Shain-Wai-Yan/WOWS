@@ -13,6 +13,7 @@ WORKDIR /app
 COPY services/stream-worker/package.json ./services/stream-worker/package.json
 COPY services/stream-worker/src ./services/stream-worker/src
 COPY lib/stream ./lib/stream
+COPY lib/observability ./lib/observability
 
 WORKDIR /app/services/stream-worker
 

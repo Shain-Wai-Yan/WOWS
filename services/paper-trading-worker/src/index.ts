@@ -1,18 +1,28 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connectToDatabase } from '../../../database/mongoose.ts';
-import { getWorkerLoopHealth, startWorkerLoop } from './worker-loop.ts';
+import { getWorkerLoopHealth, getWorkerLoopMetrics, startWorkerLoop } from './worker-loop.ts';
 import { startSessionWatcher } from './session-watcher.ts';
 import { runWelcomeEmail } from '../../../lib/background/welcome-email.ts';
 import { timingSafeEqual } from 'node:crypto';
+import { PrometheusDocument } from '../../../lib/observability/prometheus.ts';
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const WEBHOOK_SECRET = process.env.PAPER_WORKER_WEBHOOK_SECRET || '';
 const MAX_WEBHOOK_BODY_BYTES = 32 * 1024;
+const METRICS_TOKEN = process.env.OBSERVABILITY_METRICS_TOKEN || '';
 
 function validWebhookSecret(value: string | undefined): boolean {
     if (!WEBHOOK_SECRET || !value) return false;
     const provided = Buffer.from(value);
     const expected = Buffer.from(WEBHOOK_SECRET);
+    return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
+function validMetricsToken(value: string | undefined): boolean {
+    if (!METRICS_TOKEN) return process.env.NODE_ENV !== 'production';
+    if (!value?.startsWith('Bearer ')) return false;
+    const provided = Buffer.from(value.slice('Bearer '.length));
+    const expected = Buffer.from(METRICS_TOKEN);
     return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
@@ -34,6 +44,29 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         // not cause Northflank to kill and restart a live worker.
         res.writeHead(worker.healthy ? 200 : 503, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ status: worker.healthy ? 'ok' : 'degraded', time: new Date().toISOString(), worker }));
+        return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/metrics') {
+        if (!validMetricsToken(req.headers.authorization)) {
+            res.writeHead(401);
+            res.end('Unauthorized');
+            return;
+        }
+        const health = getWorkerLoopHealth();
+        const workerMetrics = getWorkerLoopMetrics();
+        const metrics = new PrometheusDocument();
+        metrics.metric('wows_worker_healthy', 'gauge', 'Whether the worker loop is healthy.', health.healthy ? 1 : 0, { service: 'paper_worker' });
+        metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy and 0 down.', health.healthy ? 1 : 0, { service: 'paper_trading' });
+        metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy and 0 down.', health.healthy ? 1 : 0, { service: 'alerts' });
+        metrics.metric('wows_worker_iterations_total', 'counter', 'Completed worker loop iterations.', workerMetrics.totalLoopRuns, { service: 'paper_worker', outcome: 'success' });
+        metrics.metric('wows_worker_iterations_total', 'counter', 'Completed worker loop iterations.', workerMetrics.totalLoopErrors, { service: 'paper_worker', outcome: 'failure' });
+        metrics.metric('wows_worker_accounts_processed_total', 'counter', 'Accounts processed by the paper worker.', workerMetrics.totalAccountsProcessed, { service: 'paper_worker' });
+        metrics.metric('wows_worker_loop_duration_seconds', 'gauge', 'Most recent paper worker loop duration.', workerMetrics.lastLoopDurationSeconds, { service: 'paper_worker' });
+        metrics.metric('wows_worker_alert_sweeps_total', 'counter', 'Alert sweeps by outcome.', workerMetrics.totalAlertRuns, { service: 'paper_worker', outcome: 'success' });
+        metrics.metric('wows_worker_alert_sweeps_total', 'counter', 'Alert sweeps by outcome.', workerMetrics.totalAlertErrors, { service: 'paper_worker', outcome: 'failure' });
+        res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+        res.end(metrics.render());
         return;
     }
 

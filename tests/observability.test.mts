@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { forecastCapacity } from '../lib/observability/forecast.ts';
+import { PrometheusDocument } from '../lib/observability/prometheus.ts';
+import { sanitizeTelemetryAttributes, safeSpanName } from '../lib/observability/privacy.ts';
+import { pseudonymizeActor } from '../lib/observability/store.ts';
+
+test('pseudonyms are deterministic and do not expose the actor id', () => {
+  const actor = 'better-auth-user-123';
+  const first = pseudonymizeActor(actor, 'a-strong-test-secret-value');
+  const second = pseudonymizeActor(actor, 'a-strong-test-secret-value');
+  assert.equal(first, second);
+  assert.equal(first.length, 64);
+  assert.equal(first.includes(actor), false);
+});
+
+test('trace sanitizer drops PII, finance data, URLs, bodies, and raw errors', () => {
+  const safe = sanitizeTelemetryAttributes({
+    email: 'wolf@example.com',
+    user_id: 'user-1',
+    symbol: 'NVDA',
+    portfolio: '$10,000',
+    'http.url': 'https://wows.example/api?token=secret',
+    'http.request.body': '{"prompt":"private"}',
+    'exception.message': 'provider key leaked',
+    'http.request.method': 'POST',
+    'http.route': '/api/ai-analyst',
+    'http.response.status_code': 200,
+  });
+  assert.deepEqual(safe, {
+    'http.request.method': 'POST',
+    'http.route': '/api/ai-analyst',
+    'http.response.status_code': 200,
+  });
+  assert.equal(safeSpanName('POST /api/ai-analyst?token=secret', safe), 'POST /api/ai-analyst');
+});
+
+test('Prometheus output rejects unbounded labels', () => {
+  const document = new PrometheusDocument();
+  document.metric('wows_users', 'gauge', 'Current users.', 12, {
+    service: 'nextjs',
+    user_id: 'must-not-appear',
+  } as never);
+  const output = document.render();
+  assert.match(output, /wows_users\{service="nextjs"\} 12/);
+  assert.doesNotMatch(output, /user_id|must-not-appear/);
+});
+
+test('Prometheus histograms use fixed, bounded buckets', () => {
+  const metrics = new PrometheusDocument();
+  metrics.histogram('wows_worker_loop_duration_seconds', 'loop duration', [{ le: 1, count: 2 }, { le: 2, count: 3 }], 2.5, 3, { service: 'paper_worker' });
+  const rendered = metrics.render();
+  assert.match(rendered, /# TYPE wows_worker_loop_duration_seconds histogram/);
+  assert.match(rendered, /wows_worker_loop_duration_seconds_bucket\{service="paper_worker",le="1"\} 2/);
+});
+
+test('capacity forecasts require fourteen days and ignore non-growing usage', () => {
+  const short = Array.from({ length: 13 }, (_, index) => ({ day: `2026-08-${String(index + 1).padStart(2, '0')}`, value: index }));
+  assert.equal(forecastCapacity(short, 13, 100).status, 'insufficient_history');
+
+  const growing = Array.from({ length: 14 }, (_, index) => ({ day: `2026-08-${String(index + 1).padStart(2, '0')}`, value: 10 + index * 2 }));
+  const result = forecastCapacity(growing, 36, 100);
+  assert.equal(result.status, 'projected');
+  if (result.status === 'projected') assert.equal(Math.round(result.daysToExhaustion), 32);
+});
+
+test('all Grafana dashboards are valid JSON and inventory names every WOWS component', async () => {
+  const directory = join(process.cwd(), 'observability/grafana/dashboards');
+  const files = (await readdir(directory)).filter((file) => file.endsWith('.json'));
+  assert.equal(files.length, 7);
+  for (const file of files) JSON.parse(await readFile(join(directory, file), 'utf8'));
+
+  const inventory = await readFile(join(process.cwd(), 'lib/observability/product-metrics.ts'), 'utf8');
+  for (const component of [
+    'nextjs', 'react', 'typescript', 'mongodb', 'mongoose', 'turso', 'redis', 'tradingview',
+    'finnhub', 'yahoo_finance', 'alpaca', 'binance', 'coingecko', 'cloudflare', 'vercel',
+    'northflank', 'inngest', 'resend', 'gemini', 'groq', 'authentication', 'paper_trading',
+    'alerts', 'live_streaming', 'email_queue', 'warm_cache', 'database_backup',
+  ]) assert.match(inventory, new RegExp(`['"]${component}['"]`));
+});
+
+test('account deletion records its durable count before the destructive cascade', async () => {
+  const source = await readFile(join(process.cwd(), 'lib/actions/profile.actions.ts'), 'utf8');
+  const metric = source.indexOf('recordAccountDeletion(userId)');
+  const cascade = source.indexOf('Watchlist.deleteMany({ userId })');
+  assert.ok(metric > 0 && cascade > metric);
+});

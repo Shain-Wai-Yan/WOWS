@@ -16,6 +16,7 @@ import {
     RESET_SUBMISSION_RATE_LIMIT,
 } from "./password-recovery";
 import { guardedDb, withWritePermit } from '../../database/backup-gate.ts';
+import { incrementDurableCounter, recordActivity } from '../observability/store.ts';
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -66,6 +67,11 @@ const createAuth = (db: any) => {
                     { $set: { welcomeEmailSent: true } },
                 ));
                 if (claim.modifiedCount !== 1) return;
+
+                await Promise.all([
+                    incrementDurableCounter('wows_registrations_total'),
+                    recordActivity({ actorId: user.id, feature: 'authentication', action: 'registration_verified' }),
+                ]);
 
                 const profile = user as typeof user & Record<string, unknown>;
                 try {

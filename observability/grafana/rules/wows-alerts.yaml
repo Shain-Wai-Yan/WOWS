@@ -1,0 +1,83 @@
+groups:
+  - name: wows-critical
+    interval: 1m
+    rules:
+      - alert: WOWSServiceDown
+        expr: wows_service_health{service=~"nextjs|mongodb|redis"} == 0
+        for: 2m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "WOWS critical service is down"
+          description: "{{ $labels.service }} has reported down for more than two minutes."
+      - alert: WOWSWorkerTelemetryMissing
+        expr: |
+          absent_over_time(wows_worker_healthy{service="paper_worker"}[5m])
+          or absent_over_time(wows_worker_healthy{service="stream_worker"}[5m])
+        for: 1m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "WOWS worker telemetry is missing"
+          description: "A required worker has stopped reporting for more than five minutes."
+      - alert: WOWSWorkerDown
+        expr: wows_worker_healthy == 0
+        for: 2m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "WOWS worker is unhealthy"
+          description: "{{ $labels.service }} has reported unhealthy for more than two minutes."
+      - alert: WOWSBackupOverdue
+        expr: wows:backup_age_seconds > 93600
+        for: 5m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "WOWS verified backup is overdue"
+          description: "No verified successful backup has been observed for more than 26 hours."
+      - alert: WOWSCriticalQuota
+        expr: wows:quota_utilization_ratio > 0.90
+        for: 5m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "WOWS provider quota exceeds 90%"
+          description: "{{ $labels.provider }} quota utilization is critical ({{ $labels.quota_confidence }})."
+      - alert: WOWSAllAIProvidersUnavailable
+        expr: |
+          sum(increase(wows_provider_requests_total{provider=~"gemini|groq",outcome="success"}[10m])) == 0
+          and sum(increase(wows_provider_requests_total{provider=~"gemini|groq",outcome=~"failure|timeout|rate_limited|circuit_open"}[10m])) >= 4
+        for: 2m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "All WOWS AI providers appear unavailable"
+          description: "Gemini and Groq have produced no success during sustained failed traffic."
+  - name: wows-warning
+    interval: 1m
+    rules:
+      - alert: WOWSProviderErrorRateHigh
+        expr: |
+          wows:provider_error_ratio:5m > 0.05
+          and on(provider) sum by(provider) (increase(wows_provider_requests_total[5m])) >= 20
+        for: 5m
+        labels: { severity: warning, system: wows }
+        annotations:
+          summary: "WOWS provider error rate is elevated"
+          description: "{{ $labels.provider }} has exceeded a 5% error rate with sufficient traffic."
+      - alert: WOWSCapacityWarning
+        expr: wows_capacity_utilization_ratio > 0.80
+        for: 10m
+        labels: { severity: warning, system: wows }
+        annotations:
+          summary: "WOWS capacity exceeds 80%"
+          description: "{{ $labels.service }} {{ $labels.kind }} is approaching its configured limit."
+      - alert: WOWSQuotaWarning
+        expr: wows:quota_utilization_ratio > 0.70
+        for: 10m
+        labels: { severity: warning, system: wows }
+        annotations:
+          summary: "WOWS provider quota exceeds 70%"
+          description: "{{ $labels.provider }} quota utilization is elevated ({{ $labels.quota_confidence }})."
+      - alert: WOWSEmailBacklog
+        expr: wows_email_queue_depth{status="failed"} > 0
+        for: 15m
+        labels: { severity: warning, system: wows }
+        annotations:
+          summary: "WOWS failed-email backlog is non-zero"
+          description: "Failed outbound emails have remained queued for at least 15 minutes."

@@ -24,6 +24,7 @@ import {
   type AiProvider,
 } from '@/lib/redis/ai-resilience';
 import { z } from 'zod';
+import { recordActivity, recordAiUsage, recordProviderRequest } from '@/lib/observability/store';
 
 export const maxDuration = 60;
 const MAX_REQUEST_BYTES = 256 * 1024;
@@ -259,6 +260,7 @@ export async function POST(req: NextRequest) {
   if (!userId) {
     return NextResponse.json({ error: 'Sign in to use Schema.' }, { status: 401 });
   }
+  void recordActivity({ actorId: userId, feature: 'ai_analyst', action: 'request_started' });
 
   // Rate limit: 10 AI requests per user per 60 seconds. Fail-open when Redis
   // is unavailable — the request proceeds normally without a Redis connection.
@@ -378,6 +380,8 @@ export async function POST(req: NextRequest) {
     if (cacheableConversation) {
       const cached = await getCachedAiResponse(model, cacheableConversation);
       if (cached) {
+        void recordAiUsage({ provider: 'cache', model, outcome: 'cache_hit' });
+        void recordProviderRequest({ provider: 'ai_cache', outcome: 'cache_hit', model });
         // Stream the cached response so the frontend sees the same streaming
         // experience rather than a jarring instant full-text flash.
         const encoder = new TextEncoder();
@@ -420,6 +424,7 @@ export async function POST(req: NextRequest) {
         if (!circuit.allowed) {
           maxRetryAfterMs = Math.max(maxRetryAfterMs, circuit.retryAfterMs || 0);
           console.warn(`[WOWS] ${provider.name} model ${providerModel} circuit open; skipping key #${i + 1}.`);
+          void recordProviderRequest({ provider: provider.name, outcome: 'circuit_open', model: providerModel });
           continue;
         }
 
@@ -488,6 +493,7 @@ export async function POST(req: NextRequest) {
             activeType = provider.name;
             activeModelId = providerModel;
             void recordAiSuccess(provider.name, providerModel, apiKey);
+            void recordProviderRequest({ provider: provider.name, outcome: 'success', model: providerModel });
             break providerLoop;
           }
 
@@ -497,6 +503,11 @@ export async function POST(req: NextRequest) {
 
           if (isRetryableProviderStatus(res.status) || isCredentialProviderStatus(res.status)) {
             void recordAiFailure(provider.name, providerModel, apiKey, res.status, retryAfterMs);
+            void recordProviderRequest({
+              provider: provider.name,
+              outcome: res.status === 429 ? 'rate_limited' : 'failure',
+              model: providerModel,
+            });
           }
 
           if (isRetryableProviderStatus(res.status) || isCredentialProviderStatus(res.status)) {
@@ -510,6 +521,11 @@ export async function POST(req: NextRequest) {
         } catch (e: any) {
           clearTimeout(timeoutId);
           void recordAiFailure(provider.name, providerModel, apiKey, 'network');
+          void recordProviderRequest({
+            provider: provider.name,
+            outcome: e.name === 'AbortError' ? 'timeout' : 'failure',
+            model: providerModel,
+          });
           if (e.name === 'AbortError') console.warn(`[WOWS] ${provider.name} Key #${i + 1} timed out.`);
           await sleep(backoffMs(i));
           continue;
@@ -522,6 +538,7 @@ export async function POST(req: NextRequest) {
         ? Math.max(1, Math.ceil(maxRetryAfterMs / 1000))
         : 10;
       const rateLimited = sawProviderRateLimit || maxRetryAfterMs > 0;
+      void recordAiUsage({ provider: 'none', model, outcome: 'failure' });
       return NextResponse.json(
         {
           error: rateLimited
@@ -546,6 +563,8 @@ export async function POST(req: NextRequest) {
     // after streaming completes (context-free questions only).
     let accumulatedResponse = '';
     const shouldCache = Boolean(cacheableConversation);
+    let inputTokens = 0;
+    let outputTokens = 0;
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -580,6 +599,11 @@ export async function POST(req: NextRequest) {
                   const jsonStr = buffer.substring(start, end + 1);
                   try {
                     const json = JSON.parse(jsonStr);
+                    const usage = json.usageMetadata;
+                    if (usage) {
+                      inputTokens = Math.max(inputTokens, Number(usage.promptTokenCount ?? 0));
+                      outputTokens = Math.max(outputTokens, Number(usage.candidatesTokenCount ?? 0));
+                    }
                     const parts = json.candidates?.[0]?.content?.parts ?? [];
                     for (const part of parts) {
                       if (!part?.text) continue;
@@ -605,6 +629,11 @@ export async function POST(req: NextRequest) {
                 if (trimmed.startsWith('data: ')) {
                   try {
                     const json = JSON.parse(trimmed.slice(6));
+                    const usage = json.usage ?? json.x_groq?.usage;
+                    if (usage) {
+                      inputTokens = Math.max(inputTokens, Number(usage.prompt_tokens ?? 0));
+                      outputTokens = Math.max(outputTokens, Number(usage.completion_tokens ?? 0));
+                    }
                     const delta = json.choices?.[0]?.delta;
 
                     // 1. Capture "Thinking/Searching" tokens
@@ -632,6 +661,13 @@ export async function POST(req: NextRequest) {
           // Closing an already errored stream throws an Invalid StateError and
           // can obscure the provider failure in server logs.
           if (!streamErrored) controller.close();
+          void recordAiUsage({
+            provider: activeType,
+            model: activeModelId || model,
+            outcome: streamErrored ? 'failure' : 'success',
+            inputTokens,
+            outputTokens,
+          });
           // Write the completed response to Redis cache. Fire-and-forget:
           // a Redis failure here must never affect the streaming response.
           if (shouldCache && accumulatedResponse) {

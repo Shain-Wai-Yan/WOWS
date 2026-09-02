@@ -41,6 +41,15 @@ let lastLoopStartedAt: Date | null = null;
 let lastLoopCompletedAt: Date | null = null;
 let lastLoopErrorAt: Date | null = null;
 let lastLoopError: string | null = null;
+let totalLoopRuns = 0;
+let totalLoopErrors = 0;
+let totalAccountsProcessed = 0;
+let lastLoopDurationSeconds = 0;
+let totalLoopDurationSeconds = 0;
+let totalLoopDurationCount = 0;
+const loopDurationBuckets = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30].map((le) => ({ le, count: 0 }));
+let totalAlertRuns = 0;
+let totalAlertErrors = 0;
 
 export interface WorkerLoopHealth {
     started: boolean;
@@ -65,6 +74,20 @@ export function getWorkerLoopHealth(): WorkerLoopHealth {
     };
 }
 
+export function getWorkerLoopMetrics() {
+    return {
+        totalLoopRuns,
+        totalLoopErrors,
+        totalAccountsProcessed,
+        lastLoopDurationSeconds,
+        totalLoopDurationSeconds,
+        totalLoopDurationCount,
+        loopDurationBuckets: loopDurationBuckets.map((bucket) => ({ ...bucket })),
+        totalAlertRuns,
+        totalAlertErrors,
+    };
+}
+
 export interface CompletedWorkResult {
     userId: string;
     positions?: { assetType: string; symbol?: string }[];
@@ -86,8 +109,10 @@ export function startWorkerLoop() {
 async function loop() {
     loopTick += 1;
     lastLoopStartedAt = new Date();
+    const startedAt = performance.now();
     try {
-        await withWritePermit('paper-worker.batch', processBatch);
+        const processed = await withWritePermit('paper-worker.batch', processBatch);
+        totalAccountsProcessed += processed;
 
         // Stuck-job recovery every RECOVER_EVERY_N ticks (≈ 60 s).
         // Stuck jobs are only relevant after the 2-min claim timeout, so
@@ -102,11 +127,19 @@ async function loop() {
         }
         lastLoopCompletedAt = new Date();
         lastLoopError = null;
+        totalLoopRuns += 1;
     } catch (e) {
+        totalLoopErrors += 1;
         lastLoopErrorAt = new Date();
         lastLoopError = e instanceof Error ? e.message : String(e);
         console.error('[worker-loop] iteration failed', e);
     } finally {
+        lastLoopDurationSeconds = (performance.now() - startedAt) / 1_000;
+        totalLoopDurationSeconds += lastLoopDurationSeconds;
+        totalLoopDurationCount += 1;
+        for (const bucket of loopDurationBuckets) {
+            if (lastLoopDurationSeconds <= bucket.le) bucket.count += 1;
+        }
         setTimeout(loop, LOOP_DELAY_MS);
     }
 }
@@ -119,7 +152,9 @@ async function alertLoop() {
         alertGateRunning = true;
         try {
             await withWritePermit('paper-worker.alert-gate', runAlertGate);
+            totalAlertRuns += 1;
         } catch (e) {
+            totalAlertErrors += 1;
             console.error('[alert-loop] iteration failed', e);
         } finally {
             alertGateRunning = false;
@@ -234,9 +269,10 @@ export async function completeWork(workerId: string, results: CompletedWorkResul
 
 async function processBatch() {
     const claimedUserIds = await claimWork(WORKER_ID, BATCH_SIZE);
-    if (claimedUserIds.length === 0) return;
+    if (claimedUserIds.length === 0) return 0;
     const results = await processAccountWork(claimedUserIds);
     await completeWork(WORKER_ID, results);
+    return claimedUserIds.length;
 }
 
 export async function recoverStuckJobs(timeoutMs: number = CLAIM_TIMEOUT_MS) {

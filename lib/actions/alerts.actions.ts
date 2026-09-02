@@ -6,6 +6,7 @@ import * as alertEngine from '../../lib/alerts/alert-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import type { AlertCondition } from '../../database/models/alert.model.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
+import { recordActivity } from '../../lib/observability/store.ts';
 
 const CREATE_ALERT_CONDITIONS = ['above', 'below', 'percentChange', 'volumeSpike'] as const;
 
@@ -66,7 +67,10 @@ export async function createAlert(input: {
       company: input.company.slice(0, 120),
       condition: input.condition,
     }));
-    if (result.success) revalidatePath('/alerts');
+    if (result.success) {
+      revalidatePath('/alerts');
+      void recordActivity({ actorId: userId, feature: 'alerts', action: 'alert_created' });
+    }
     return result;
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
@@ -87,7 +91,10 @@ export async function deleteAlert(alertId: string): Promise<alertEngine.AlertRes
 
   try {
     const result = await withWritePermit('alert.delete', () => alertEngine.deleteAlertForUser(userId, alertId));
-    if (result.success) revalidatePath('/alerts');
+    if (result.success) {
+      revalidatePath('/alerts');
+      void recordActivity({ actorId: userId, feature: 'alerts', action: 'alert_deleted' });
+    }
     return result;
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
@@ -105,7 +112,10 @@ export async function reactivateAlert(alertId: string): Promise<alertEngine.Aler
 
   try {
     const result = await withWritePermit('alert.reactivate', () => alertEngine.reactivateAlertForUser(userId, alertId));
-    if (result.success) revalidatePath('/alerts');
+    if (result.success) {
+      revalidatePath('/alerts');
+      void recordActivity({ actorId: userId, feature: 'alerts', action: 'alert_reactivated' });
+    }
     return result;
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };

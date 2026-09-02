@@ -1,0 +1,18 @@
+groups:
+  - name: wows-recording-rules
+    interval: 1m
+    rules:
+      - record: wows:provider_error_ratio:5m
+        expr: |
+          sum by (provider) (rate(wows_provider_requests_total{outcome=~"failure|timeout|rate_limited"}[5m]))
+          /
+          clamp_min(sum by (provider) (rate(wows_provider_requests_total[5m])), 0.000001)
+      - record: wows:quota_utilization_ratio
+        expr: wows_provider_quota_used / clamp_min(wows_provider_quota_limit, 1)
+      - record: wows:backup_age_seconds
+        expr: time() - wows_backup_last_success_timestamp_seconds
+      - record: wows:stream_capacity_utilization_ratio
+        expr: |
+          wows_stream_capacity_slots{status="used"}
+          /
+          clamp_min(wows_stream_capacity_slots{status="total"}, 1)

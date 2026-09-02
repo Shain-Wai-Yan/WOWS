@@ -18,6 +18,7 @@ import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import { setDailyDigestOptOut, userIdFilter } from '../../lib/user-store.ts';
 import { z } from 'zod';
 import { BACKUP_MAINTENANCE_MESSAGE, guardedDb, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
+import { recordAccountDeletion } from '../../lib/observability/store.ts';
 
 const ProfileSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -193,6 +194,11 @@ export async function deleteAccount(): Promise<ActionResult> {
     // Keep the whole cascade under one permit: a backup must not start after
     // app-owned rows were deleted but before Better Auth rows are removed.
     await withWritePermit('profile.delete-account', async () => {
+      // Persist the anonymous deletion count before the user and every
+      // user-owned row disappear. The observability write shares this permit,
+      // so a backup cannot capture only half of the cascade.
+      const deletionRecorded = await recordAccountDeletion(userId);
+      if (!deletionRecorded) throw new Error('Account deletion accounting could not be persisted');
       await Promise.all([
         Watchlist.deleteMany({ userId }),
         PriceAlertModel.deleteMany({ userId }),

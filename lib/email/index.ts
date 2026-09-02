@@ -9,7 +9,7 @@ import { createUnsubscribeToken } from "../../lib/unsubscribe-token.ts";
 import { sanitizeHtml } from "../sanitize-html.ts";
 import { SITE_URL as CANONICAL_SITE_URL } from "../../lib/seo.ts";
 import type { AlertCondition } from "../../database/models/alert.model.ts";
-import { sendEmail, verificationEmailKey } from './delivery.ts';
+import { passwordResetEmailKey, sendEmail, verificationEmailKey } from './delivery.ts';
 
 /**
  * Re-exported from `lib/seo` rather than read from a second environment
@@ -105,6 +105,34 @@ export const sendVerificationEmail = async ({
             <p>Verify your email address to finish creating your WOWS account.</p>
             <p><a href="${safeUrl}">Verify email address</a></p>
             <p>If you did not create this account, you can ignore this email.</p>
+        `,
+        fromLocalPart: 'hello',
+    });
+};
+
+/** Sends Better Auth's one-time password-reset link through the durable queue. */
+export const sendPasswordResetEmail = async ({
+    email,
+    name,
+    resetUrl,
+}: {
+    email: string;
+    name: string;
+    resetUrl: string;
+}): Promise<void> => {
+    const safeName = escapeHtml(name || 'there');
+    const safeUrl = escapeHtml(resetUrl);
+    await sendEmail({
+        idempotencyKey: passwordResetEmailKey(resetUrl),
+        stream: 'password-reset',
+        to: email,
+        subject: 'Reset your WOWS password',
+        text: `Hi ${name || 'there'}, reset your WOWS password within one hour: ${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+        html: `
+            <p>Hi ${safeName},</p>
+            <p>We received a request to reset your WOWS password.</p>
+            <p><a href="${safeUrl}">Reset your password</a></p>
+            <p>This one-time link expires in one hour. If you did not request a reset, you can safely ignore this email.</p>
         `,
         fromLocalPart: 'hello',
     });

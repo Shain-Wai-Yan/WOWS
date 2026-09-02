@@ -174,7 +174,7 @@ function sender(localPart: string, account: MailAccount): string {
 }
 
 function priorityForStream(stream: EmailStream): number {
-  return stream === 'verification' ? 100 : stream === 'welcome' ? 90 : stream === 'alert' ? 80 : 10;
+  return stream === 'verification' || stream === 'password-reset' ? 100 : stream === 'welcome' ? 90 : stream === 'alert' ? 80 : 10;
 }
 
 async function ready(): Promise<void> {
@@ -377,6 +377,10 @@ export function verificationEmailKey(verificationUrl: string): string {
   return `verification:${createHash('sha256').update(verificationUrl).digest('hex')}`;
 }
 
+export function passwordResetEmailKey(resetUrl: string): string {
+  return `password-reset:${createHash('sha256').update(resetUrl).digest('hex')}`;
+}
+
 export async function recordResendWebhookEvent(accountId: MailAccountId, providerEventId: string, payload: WebhookEventPayload): Promise<void> {
   await ready();
   try {
@@ -412,4 +416,4 @@ export function getWebhookSecret(accountId: string): string | null {
   return account?.webhookSecret ?? null;
 }
 
-export const __test = { accountHealth, canSend, retryAt, health };
+export const __test = { accountHealth, canSend, priorityForStream, retryAt, health };

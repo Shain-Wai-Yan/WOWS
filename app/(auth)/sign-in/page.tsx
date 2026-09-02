@@ -7,6 +7,7 @@ import FooterLink from '@/components/forms/FooterLink';
 import { signInWithEmail } from '@/lib/actions/auth.actions';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 const SignInPage = () => {
     const router = useRouter();
@@ -51,6 +52,12 @@ const SignInPage = () => {
                     error={errors.email}
                     validation={{ required: 'Email is required', pattern: /^\S+@\S+\.\S+$/ }}
                 />
+
+                <div className="-mt-2 text-right">
+                    <Link href="/forgot-password" className="auth-footer-note text-sm">
+                        Forgot password?
+                    </Link>
+                </div>
 
                 <InputField
                     name="password"

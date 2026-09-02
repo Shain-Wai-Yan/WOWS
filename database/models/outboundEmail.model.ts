@@ -2,7 +2,7 @@ import mongoose, { type Document, type Model } from 'mongoose';
 
 const { Schema, model, models } = mongoose;
 
-export const EMAIL_STREAMS = ['verification', 'welcome', 'alert', 'digest'] as const;
+export const EMAIL_STREAMS = ['verification', 'password-reset', 'welcome', 'alert', 'digest'] as const;
 export const OUTBOUND_EMAIL_STATUSES = [
   'queued', 'sending', 'sent', 'delivered', 'bounced', 'complained', 'failed', 'suppressed',
 ] as const;

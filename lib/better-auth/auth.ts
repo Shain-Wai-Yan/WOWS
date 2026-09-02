@@ -4,10 +4,17 @@ import { mongodbAdapter} from "better-auth/adapters/mongodb";
 import { connectToDatabase} from "../../database/mongoose.ts";
 import { nextCookies} from "better-auth/next-js";
 import { captcha } from "better-auth/plugins";
+import { after } from "next/server";
 import { sendVerificationEmail } from "@/lib/email";
+import { sendPasswordResetEmail } from "@/lib/email";
 import { inngest } from "@/lib/inngest/client";
 import { getSignupSecurityConfig } from "./signup-security";
 import { resolveAuthBaseURL } from "./base-url";
+import {
+    RESET_PASSWORD_TOKEN_TTL_SECONDS,
+    RESET_REQUEST_RATE_LIMIT,
+    RESET_SUBMISSION_RATE_LIMIT,
+} from "./password-recovery";
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -30,6 +37,11 @@ const createAuth = (db: any) => {
             minPasswordLength: 8,
             maxPasswordLength: 128,
             autoSignIn: false,
+            resetPasswordTokenExpiresIn: RESET_PASSWORD_TOKEN_TTL_SECONDS,
+            revokeSessionsOnPasswordReset: true,
+            sendResetPassword: async ({ user, url }) => {
+                await sendPasswordResetEmail({ email: user.email, name: user.name, resetUrl: url });
+            },
         },
         emailVerification: {
             sendOnSignUp: true,
@@ -82,6 +94,15 @@ const createAuth = (db: any) => {
             storage: 'database',
             customRules: {
                 '/sign-up/email': { window: 60, max: 5 },
+                '/request-password-reset': RESET_REQUEST_RATE_LIMIT,
+                '/reset-password': RESET_SUBMISSION_RATE_LIMIT,
+            },
+        },
+        advanced: {
+            // Keep auth emails outside the user-visible response while Next's
+            // request lifecycle still waits for durable queueing to finish.
+            backgroundTasks: {
+                handler: (promise) => after(async () => { await promise; }),
             },
         },
         user: {

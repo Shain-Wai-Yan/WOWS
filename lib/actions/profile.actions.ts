@@ -17,6 +17,7 @@ import {
 import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import { setDailyDigestOptOut, userIdFilter } from '../../lib/user-store.ts';
 import { z } from 'zod';
+import { BACKUP_MAINTENANCE_MESSAGE, guardedDb, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 const ProfileSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -87,7 +88,7 @@ export async function updateProfile(input: unknown): Promise<ActionResult> {
     const parsed = ProfileSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: 'Please check your profile details.' };
 
-    await auth.api.updateUser({
+    await withWritePermit('profile.update', () => auth.api.updateUser({
       headers: requestHeaders,
       body: {
         name: parsed.data.name,
@@ -96,11 +97,12 @@ export async function updateProfile(input: unknown): Promise<ActionResult> {
         riskTolerance: parsed.data.riskTolerance,
         preferredIndustry: parsed.data.preferredIndustry,
       },
-    });
+    }));
 
     revalidatePath('/settings');
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('updateProfile error:', err);
     return { success: false, error: 'Could not save your profile. Please try again.' };
   }
@@ -118,11 +120,12 @@ export async function updateEmailPreferences(dailyDigestOptOut: boolean): Promis
     // field is declared `input: false` (it is not a sign-up answer), and the
     // unsubscribe link has to set the same flag with no session, so both paths
     // share `setDailyDigestOptOut` instead of diverging.
-    await setDailyDigestOptOut(session.user.id, dailyDigestOptOut);
+    await withWritePermit('profile.email-preferences', () => setDailyDigestOptOut(session.user.id, dailyDigestOptOut));
 
     revalidatePath('/settings');
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('updateEmailPreferences error:', err);
     return { success: false, error: 'Could not save your email preferences.' };
   }
@@ -143,7 +146,7 @@ export async function changePassword(input: {
       return { success: false, error: 'New password must be at least 8 characters.' };
     }
 
-    await auth.api.changePassword({
+    await withWritePermit('profile.change-password', () => auth.api.changePassword({
       headers: requestHeaders,
       body: {
         currentPassword: input.currentPassword,
@@ -153,10 +156,11 @@ export async function changePassword(input: {
         // someone else got in, leaving their session alive defeats the point.
         revokeOtherSessions: true,
       },
-    });
+    }));
 
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('changePassword error:', err);
     // Better Auth throws on a wrong current password; don't leak which part failed.
     return { success: false, error: 'Could not change your password. Check your current password and try again.' };
@@ -182,40 +186,34 @@ export async function deleteAccount(): Promise<ActionResult> {
 
     const userId = session.user.id;
     const mongoose = await connectToDatabase();
-    const db = mongoose.connection.db;
-    if (!db) throw new Error('MongoDB connection not found');
+    const rawDb = mongoose.connection.db;
+    if (!rawDb) throw new Error('MongoDB connection not found');
+    const db = guardedDb(rawDb);
 
-    // App-owned collections first. If the run dies partway, the account still
-    // exists and the user can retry — the reverse order would leave data
-    // behind with no signed-in user able to reach it.
-    await Promise.all([
-      Watchlist.deleteMany({ userId }),
-      PriceAlertModel.deleteMany({ userId }),
-      PaperAccountModel.deleteMany({ userId }),
-      PaperPositionModel.deleteMany({ userId }),
-      PaperOrderModel.deleteMany({ userId }),
-      PaperTradeModel.deleteMany({ userId }),
-      PaperEquityPointModel.deleteMany({ userId }),
-      PaperWorkModel.deleteMany({ userId }),
-      // Saved AI conversations. Transcripts of what someone asked about their
-      // own finances are the most personal thing this app stores, so leaving
-      // them behind after a delete-my-account would be the worst omission on
-      // this list.
-      ConversationModel.deleteMany({ userId }),
-    ]);
-
-    // Then Better Auth's own collections, via the driver rather than its API:
-    // its delete-user endpoint is gated behind config and an email
-    // verification callback this app does not run.
-    await Promise.all([
-      db.collection('session').deleteMany({ userId }),
-      db.collection('account').deleteMany({ userId }),
-    ]);
-
-    await db.collection('user').deleteOne(await userIdFilter(userId));
+    // Keep the whole cascade under one permit: a backup must not start after
+    // app-owned rows were deleted but before Better Auth rows are removed.
+    await withWritePermit('profile.delete-account', async () => {
+      await Promise.all([
+        Watchlist.deleteMany({ userId }),
+        PriceAlertModel.deleteMany({ userId }),
+        PaperAccountModel.deleteMany({ userId }),
+        PaperPositionModel.deleteMany({ userId }),
+        PaperOrderModel.deleteMany({ userId }),
+        PaperTradeModel.deleteMany({ userId }),
+        PaperEquityPointModel.deleteMany({ userId }),
+        PaperWorkModel.deleteMany({ userId }),
+        ConversationModel.deleteMany({ userId }),
+      ]);
+      await Promise.all([
+        db.collection('session').deleteMany({ userId }),
+        db.collection('account').deleteMany({ userId }),
+      ]);
+      await db.collection('user').deleteOne(await userIdFilter(userId));
+    });
 
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('deleteAccount error:', err);
     return { success: false, error: 'Could not delete your account. Please try again.' };
   }

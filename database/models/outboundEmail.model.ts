@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 
 const { Schema, model, models } = mongoose;
 
@@ -54,6 +55,7 @@ const OutboundEmailSchema = new Schema<OutboundEmail>(
   },
   { timestamps: true },
 );
+OutboundEmailSchema.plugin(backupWriteGuardPlugin);
 
 // The queue worker filters exactly on these fields. A partial index prevents
 // sent history from making scheduled retry scans progressively slower.
@@ -79,6 +81,7 @@ const EmailSuppressionSchema = new Schema<EmailSuppression>(
   },
   { timestamps: true },
 );
+EmailSuppressionSchema.plugin(backupWriteGuardPlugin);
 
 export const EmailSuppressionModel: Model<EmailSuppression> =
   (models?.EmailSuppression as Model<EmailSuppression>) || model<EmailSuppression>('EmailSuppression', EmailSuppressionSchema);
@@ -98,6 +101,7 @@ const ResendWebhookEventSchema = new Schema<ResendWebhookEvent>(
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
+ResendWebhookEventSchema.plugin(backupWriteGuardPlugin);
 
 export const ResendWebhookEventModel: Model<ResendWebhookEvent> =
   (models?.ResendWebhookEvent as Model<ResendWebhookEvent>) || model<ResendWebhookEvent>('ResendWebhookEvent', ResendWebhookEventSchema);

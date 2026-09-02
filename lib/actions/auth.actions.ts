@@ -12,13 +12,15 @@ import {
     validateResetPassword,
 } from "../better-auth/password-recovery.ts";
 import { resolveAuthBaseURL } from "../better-auth/base-url.ts";
+import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 
 async function attempt<T>(label: string, fallbackMessage: string, run: () => Promise<T>): Promise<ActionResult<T>> {
     try {
-        return { success: true, data: await run() };
+        return { success: true, data: await withWritePermit(`auth.${label.toLowerCase().replaceAll(' ', '-')}`, run) };
     } catch (e) {
+        if (isBackupWriteBlockedError(e)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
         console.error(`${label} failed`, e);
         return { success: false, error: fallbackMessage };
     }
@@ -89,17 +91,18 @@ export async function requestPasswordReset(emailInput: unknown): Promise<ActionR
 
     try {
         const auth = await getAuth();
-        await auth.api.requestPasswordReset({
+        await withWritePermit('auth.request-password-reset', async () => auth.api.requestPasswordReset({
             body: {
                 email,
                 redirectTo: `${resolveAuthBaseURL()}/reset-password`,
             },
             headers: await headers(),
-        });
+        }));
         // Better Auth intentionally returns the same success response whether
         // the account exists or not, preventing account enumeration.
         return { success: true, data: undefined };
     } catch (error) {
+        if (isBackupWriteBlockedError(error)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
         console.error('[auth] password reset request failed', error);
         return { success: false, error: 'Could not send a reset email. Please try again later.' };
     }
@@ -118,12 +121,13 @@ export async function completePasswordReset(input: {
 
     try {
         const auth = await getAuth();
-        await auth.api.resetPassword({
+        await withWritePermit('auth.reset-password', async () => auth.api.resetPassword({
             body: { token, newPassword: input.newPassword as string },
             headers: await headers(),
-        });
+        }));
         return { success: true, data: undefined };
-    } catch {
+    } catch (error) {
+        if (isBackupWriteBlockedError(error)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
         // Treat malformed, expired, and previously consumed tokens identically.
         return { success: false, error: 'This password reset link is invalid or expired. Request a new one.' };
     }

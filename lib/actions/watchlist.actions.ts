@@ -12,6 +12,7 @@ import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
 import { getCachedMarketCaps } from '../../lib/redis/market-caps.ts';
 import { getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
+import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 const MAX_WATCHLIST_ITEMS = 100;
 const CRYPTO_MARKET_CAP_CONCURRENCY = 4;
@@ -61,12 +62,12 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
       return { success: false, error: `You can track up to ${MAX_WATCHLIST_ITEMS} symbols.` };
     }
     
-    await Watchlist.create({
+    await withWritePermit('watchlist.add', () => Watchlist.create({
       userId,
       symbol: parsedSymbol.value,
       company: normalizedCompany,
       addedAt: new Date(),
-    });
+    }));
 
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
@@ -74,6 +75,7 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
     
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     // Handle duplicate key error (already in watchlist)
     if (err && typeof err === 'object' && 'code' in err && err.code === 11000) {
       return { success: false, error: 'Already in watchlist' };
@@ -95,10 +97,10 @@ export async function removeFromWatchlist(symbol: string) {
 
     await connectToDatabase();
     
-    await Watchlist.deleteOne({
+    await withWritePermit('watchlist.remove', () => Watchlist.deleteOne({
       userId,
       symbol: parsedSymbol.value,
-    });
+    }));
 
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
@@ -106,6 +108,7 @@ export async function removeFromWatchlist(symbol: string) {
     
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('removeFromWatchlist error:', err);
     return { success: false, error: 'Failed to remove from watchlist' };
   }
@@ -268,13 +271,14 @@ export async function updateWatchlistItem(
 
     // Scoped by userId as well as symbol, so a guessed symbol edits nothing
     // belonging to anyone else.
-    const result = await Watchlist.updateOne({ userId, symbol: normalized }, update);
+    const result = await withWritePermit('watchlist.update', () => Watchlist.updateOne({ userId, symbol: normalized }, update));
     if (result.matchedCount === 0) return { success: false, error: 'Not in your watchlist' };
 
     revalidatePath('/watchlist');
     await invalidateAiContextCache(userId);
     return { success: true };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('updateWatchlistItem error:', err);
     return { success: false, error: 'Could not save those details' };
   }

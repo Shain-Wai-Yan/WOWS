@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 import {
   DEFAULT_LIST_NAME,
@@ -36,6 +37,7 @@ const WatchlistSchema = new Schema<WatchlistItem>(
   },
   { timestamps: false }
 );
+WatchlistSchema.plugin(backupWriteGuardPlugin);
 
 // Prevent duplicate symbols per user
 WatchlistSchema.index({ userId: 1, symbol: 1 }, { unique: true });

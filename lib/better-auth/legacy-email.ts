@@ -1,4 +1,5 @@
 import { connectToDatabase } from '../../database/mongoose.ts';
+import { guardedDb, withWritePermit } from '../../database/backup-gate.ts';
 
 export function legacyEmailVerificationFilter(email: string) {
   return {
@@ -18,10 +19,11 @@ export function legacyEmailVerificationFilter(email: string) {
 export async function verifyLegacyEmailAccount(email: string): Promise<boolean> {
   try {
     const mongoose = await connectToDatabase();
-    const db = mongoose.connection.db;
+    const rawDb = mongoose.connection.db;
+    const db = rawDb && guardedDb(rawDb);
     if (!db) return false;
 
-    const result = await db.collection('user').updateOne(
+    const result = await withWritePermit('better-auth.legacy-email-verification', () => db.collection('user').updateOne(
       legacyEmailVerificationFilter(email),
       {
         $set: {
@@ -31,7 +33,7 @@ export async function verifyLegacyEmailAccount(email: string): Promise<boolean> 
           updatedAt: new Date(),
         },
       },
-    );
+    ));
     return result.modifiedCount === 1;
   } catch (error) {
     console.error('[auth] could not apply legacy email-verification compatibility', error);

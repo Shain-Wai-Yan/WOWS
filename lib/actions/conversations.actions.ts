@@ -5,6 +5,7 @@ import { getAuth } from '../../lib/better-auth/auth.ts';
 import { connectToDatabase } from '../../database/mongoose.ts';
 import { ConversationModel, type ConversationMessage } from '../../database/models/conversation.model.ts';
 import { boundMessages, deriveTitle, type StoredMessage } from '../../lib/conversations/format.ts';
+import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 /**
  * Session-resolving wrappers for Schema Ai chat history.
@@ -119,25 +120,26 @@ export async function saveConversation(input: {
     const now = new Date();
 
     if (input.conversationId) {
-      const result = await ConversationModel.updateOne(
+      const result = await withWritePermit('conversation.update', () => ConversationModel.updateOne(
         { _id: input.conversationId, userId },
         { $set: { messages, updatedAt: now } },
-      );
+      ));
       // A missing match means the conversation was deleted in another tab. Fall
       // through and create a fresh one rather than silently dropping the turn.
       if (result.matchedCount > 0) return { success: true, id: input.conversationId };
     }
 
     const title = deriveTitle(messages.find((m) => m.role === 'user')?.content);
-    const created = await ConversationModel.create({
+    const created = await withWritePermit('conversation.create', () => ConversationModel.create({
       userId,
       title,
       messages,
       createdAt: now,
       updatedAt: now,
-    });
+    }));
     return { success: true, id: String(created._id) };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('saveConversation error:', err);
     return { success: false, error: 'Failed to save conversation' };
   }
@@ -151,10 +153,11 @@ export async function deleteConversation(
 
   try {
     await connectToDatabase();
-    const result = await ConversationModel.deleteOne({ _id: conversationId, userId });
+    const result = await withWritePermit('conversation.delete', () => ConversationModel.deleteOne({ _id: conversationId, userId }));
     if (result.deletedCount === 0) return { success: false, error: 'Conversation not found' };
     return { success: true };
-  } catch {
+  } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     return { success: false, error: 'Conversation not found' };
   }
 }

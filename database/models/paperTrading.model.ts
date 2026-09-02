@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 import { TRADE_NOTE_MAX_LENGTH } from '../../lib/paper-trading/engine.ts';
 import type { AssetType, OrderSide, OrderType, TimeInForce } from '../../lib/paper-trading/engine.ts';
@@ -56,6 +57,7 @@ const PaperAccountSchema = new Schema<PaperAccount>(
   },
   { timestamps: false }
 );
+PaperAccountSchema.plugin(backupWriteGuardPlugin);
 
 export const PaperAccountModel: Model<PaperAccount> =
   (models?.PaperAccount as Model<PaperAccount>) || model<PaperAccount>('PaperAccount', PaperAccountSchema);
@@ -87,6 +89,7 @@ const PaperPositionSchema = new Schema<PaperPosition>(
   },
   { timestamps: false }
 );
+PaperPositionSchema.plugin(backupWriteGuardPlugin);
 PaperPositionSchema.index({ userId: 1, symbol: 1 }, { unique: true });
 
 export const PaperPositionModel: Model<PaperPosition> =
@@ -159,6 +162,7 @@ const PaperOrderSchema = new Schema<PaperOrder>(
   },
   { timestamps: false }
 );
+PaperOrderSchema.plugin(backupWriteGuardPlugin);
 PaperOrderSchema.index({ userId: 1, status: 1 });
 PaperOrderSchema.index({ userId: 1, status: 1, createdAt: -1 });
 PaperOrderSchema.index({ userId: 1, status: 1, type: 1, filledAt: -1 });
@@ -213,6 +217,7 @@ const PaperTradeSchema = new Schema<PaperTrade>(
   },
   { timestamps: false }
 );
+PaperTradeSchema.plugin(backupWriteGuardPlugin);
 PaperTradeSchema.index({ userId: 1, executedAt: -1 });
 
 export const PaperTradeModel: Model<PaperTrade> =
@@ -260,6 +265,7 @@ const PaperEquityPointSchema = new Schema<PaperEquityPoint>(
   },
   { timestamps: false }
 );
+PaperEquityPointSchema.plugin(backupWriteGuardPlugin);
 PaperEquityPointSchema.index({ userId: 1, timestamp: 1 });
 PaperEquityPointSchema.index({ userId: 1, kind: 1, timestamp: 1 });
 // Partial and unique: one daily close per user per day, upserted in place, with

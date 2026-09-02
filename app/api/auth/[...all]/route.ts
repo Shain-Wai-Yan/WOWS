@@ -1,6 +1,7 @@
 import { getAuth } from "@/lib/better-auth/auth";
 import { getSignupSecurityConfig } from "@/lib/better-auth/signup-security";
 import { toNextJsHandler } from "better-auth/next-js";
+import { withWritePermit, BackupWriteBlockedError } from '@/database/backup-gate';
 
 export const { GET, POST } = toNextJsHandler(async (request: Request) => {
   const pathname = new URL(request.url).pathname;
@@ -11,6 +12,18 @@ export const { GET, POST } = toNextJsHandler(async (request: Request) => {
     );
   }
 
-  const auth = await getAuth();
-  return auth.handler(request);
+  try {
+    // Better Auth may mutate for POST flows and for some callback GET flows.
+    // Give the entire handler one permit so multi-document auth operations
+    // cannot be split by a backup freeze.
+    return await withWritePermit('better-auth.route-handler', async () => {
+      const auth = await getAuth();
+      return auth.handler(request);
+    });
+  } catch (error) {
+    if (error instanceof BackupWriteBlockedError) {
+      return Response.json({ error: error.message, code: error.code }, { status: 503, headers: { 'Retry-After': '300' } });
+    }
+    throw error;
+  }
 });

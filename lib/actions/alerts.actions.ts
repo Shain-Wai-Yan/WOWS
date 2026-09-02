@@ -5,6 +5,7 @@ import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import * as alertEngine from '../../lib/alerts/alert-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import type { AlertCondition } from '../../database/models/alert.model.ts';
+import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 const CREATE_ALERT_CONDITIONS = ['above', 'below', 'percentChange', 'volumeSpike'] as const;
 
@@ -60,14 +61,15 @@ export async function createAlert(input: {
       return { success: false, error: 'Choose a valid asset type.' };
     }
 
-    const result = await alertEngine.createAlertForUser(userId, {
+    const result = await withWritePermit('alert.create', () => alertEngine.createAlertForUser(userId, {
       ...input,
       company: input.company.slice(0, 120),
       condition: input.condition,
-    });
+    }));
     if (result.success) revalidatePath('/alerts');
     return result;
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     if (err instanceof Error && err.message === 'DUPLICATE_ACTIVE_ALERT') {
       return { success: false, error: 'You already have that exact alert.' };
     }
@@ -84,10 +86,11 @@ export async function deleteAlert(alertId: string): Promise<alertEngine.AlertRes
   if (!userId) return { success: false, error: 'Sign in to use price alerts.' };
 
   try {
-    const result = await alertEngine.deleteAlertForUser(userId, alertId);
+    const result = await withWritePermit('alert.delete', () => alertEngine.deleteAlertForUser(userId, alertId));
     if (result.success) revalidatePath('/alerts');
     return result;
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('deleteAlert error:', err);
     return { success: false, error: 'Could not delete the alert.' };
   }
@@ -101,10 +104,11 @@ export async function reactivateAlert(alertId: string): Promise<alertEngine.Aler
   if (!userId) return { success: false, error: 'Sign in to use price alerts.' };
 
   try {
-    const result = await alertEngine.reactivateAlertForUser(userId, alertId);
+    const result = await withWritePermit('alert.reactivate', () => alertEngine.reactivateAlertForUser(userId, alertId));
     if (result.success) revalidatePath('/alerts');
     return result;
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('reactivateAlert error:', err);
     return { success: false, error: 'Could not re-arm the alert.' };
   }

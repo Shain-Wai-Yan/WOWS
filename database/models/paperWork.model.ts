@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 
 /**
@@ -51,6 +52,7 @@ const PaperWorkSchema = new Schema<PaperWork>(
   },
   { timestamps: false },
 );
+PaperWorkSchema.plugin(backupWriteGuardPlugin);
 
 // Primary worker query: find eligible work ordered by priority then time
 PaperWorkSchema.index({ status: 1, nextCheckAt: 1, priority: -1 });

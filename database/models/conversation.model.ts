@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 import { MAX_STORED_THOUGHT, TITLE_MAX_LENGTH } from '../../lib/conversations/format.ts';
 
@@ -58,6 +59,7 @@ const ConversationSchema = new Schema<Conversation>(
   },
   { timestamps: false },
 );
+ConversationSchema.plugin(backupWriteGuardPlugin);
 
 // The sidebar's only query: this user's conversations, most recently touched
 // first. Compound and in this order because it filters on userId and sorts on

@@ -1,6 +1,7 @@
 import { exchangeForSymbol, exchangeSessions, getMarketStatus } from '../../../lib/exchange-metadata.ts';
 import { PaperWorkModel } from '../../../database/models/paperWork.model.ts';
 import { PaperPositionModel, PaperAccountModel } from '../../../database/models/paperTrading.model.ts';
+import { withWritePermit } from '../../../database/backup-gate.ts';
 
 const SESSION_POLL_MS = 5 * 60 * 1000;  // check every 5 minutes
 let openStockExchanges = new Set<string>();
@@ -27,7 +28,7 @@ export async function startSessionWatcher() {
     if (openStockExchanges.size > 0) {
         console.log('[session-watcher] market already open on startup — waking accounts');
         try {
-            await wakeStockPositionAccounts();
+            await withWritePermit('paper-worker.startup-wake', wakeStockPositionAccounts);
         } catch (error) {
             console.error('[session-watcher] startup wake failed', error);
         }
@@ -44,7 +45,7 @@ async function checkSession() {
         // A venue just opened — wake stock-position accounts that went idle.
         console.log(`[session-watcher] ${newlyOpen.join(', ')} opened — waking stock-position accounts`);
         try {
-            await wakeStockPositionAccounts();
+            await withWritePermit('paper-worker.market-open-wake', wakeStockPositionAccounts);
         } catch (error) {
             console.error('[session-watcher] market-open wake failed', error);
         }

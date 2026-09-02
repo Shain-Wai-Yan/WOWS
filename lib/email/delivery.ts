@@ -9,6 +9,7 @@ import {
   type EmailStream,
   type OutboundEmail,
 } from '../../database/models/outboundEmail.model.ts';
+import { withWritePermit } from '../../database/backup-gate.ts';
 
 export type MailAccountId = 'email' | 'e-mail';
 
@@ -182,6 +183,10 @@ async function ready(): Promise<void> {
 }
 
 export async function sendEmail(envelope: EmailEnvelope): Promise<OutboundEmail> {
+  return withWritePermit('email.enqueue-or-dispatch', () => sendEmailWithPermit(envelope));
+}
+
+async function sendEmailWithPermit(envelope: EmailEnvelope): Promise<OutboundEmail> {
   await ready();
   let existing: OutboundEmail | null;
   try {
@@ -233,6 +238,10 @@ async function claimOutboundEmail(id: string): Promise<OutboundEmail | null> {
 
 /** Dispatch one persisted email. A second worker cannot send it while leased. */
 export async function dispatchOutboundEmail(id: string): Promise<OutboundEmail> {
+  return withWritePermit('email.dispatch-one', () => dispatchOutboundEmailWithPermit(id));
+}
+
+async function dispatchOutboundEmailWithPermit(id: string): Promise<OutboundEmail> {
   await ready();
   const message = await claimOutboundEmail(id);
   if (!message) {
@@ -343,6 +352,10 @@ function sleep(milliseconds: number): Promise<void> {
 }
 
 export async function dispatchQueuedEmails(limit = 50, streams?: EmailStream[]): Promise<{ attempted: number; sent: number; queued: number }> {
+  return withWritePermit('email.dispatch-queue', () => dispatchQueuedEmailsWithPermit(limit, streams));
+}
+
+async function dispatchQueuedEmailsWithPermit(limit = 50, streams?: EmailStream[]): Promise<{ attempted: number; sent: number; queued: number }> {
   await ready();
   const results: OutboundEmail[] = [];
   // A round is deliberately bounded: it gives the Redis token window time to
@@ -382,6 +395,10 @@ export function passwordResetEmailKey(resetUrl: string): string {
 }
 
 export async function recordResendWebhookEvent(accountId: MailAccountId, providerEventId: string, payload: WebhookEventPayload): Promise<void> {
+  return withWritePermit('email.resend-webhook', () => recordResendWebhookEventWithPermit(accountId, providerEventId, payload));
+}
+
+async function recordResendWebhookEventWithPermit(accountId: MailAccountId, providerEventId: string, payload: WebhookEventPayload): Promise<void> {
   await ready();
   try {
     await ResendWebhookEventModel.create({ providerEventId, accountId, eventType: payload.type });

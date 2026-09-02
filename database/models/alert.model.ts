@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 
 /**
@@ -43,6 +44,7 @@ const AlertSchema = new Schema<PriceAlert>(
   },
   { timestamps: false }
 );
+AlertSchema.plugin(backupWriteGuardPlugin);
 
 // Listing a user's alerts.
 AlertSchema.index({ userId: 1, status: 1 });

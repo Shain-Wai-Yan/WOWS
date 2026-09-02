@@ -11,6 +11,7 @@ import { getPricesForSymbols } from '../../../lib/paper-trading/pricing.ts';
 import { runAlertGate } from './alert-gate.ts';
 import { updateLeaderboardScore } from '../../../lib/redis/leaderboard.ts';
 import type { MarginRisk } from '../../../lib/paper-trading/work-schedule.ts';
+import { withWritePermit } from '../../../database/backup-gate.ts';
 
 const WORKER_ID = randomUUID();
 const BATCH_SIZE = 25;
@@ -86,18 +87,18 @@ async function loop() {
     loopTick += 1;
     lastLoopStartedAt = new Date();
     try {
-        await processBatch();
+        await withWritePermit('paper-worker.batch', processBatch);
 
         // Stuck-job recovery every RECOVER_EVERY_N ticks (≈ 60 s).
         // Stuck jobs are only relevant after the 2-min claim timeout, so
         // running this every 3 s was 40× more often than useful.
         if (loopTick % RECOVER_EVERY_N === 0) {
-            await recoverStuckJobs();
+            await withWritePermit('paper-worker.recover-stuck', () => recoverStuckJobs());
         }
 
         // Prune equity points every PRUNE_EVERY_N ticks (≈ 30 s)
         if (loopTick % PRUNE_EVERY_N === 0) {
-            await pruneIntradayEquityPoints().catch(e => console.error('[worker-loop] Prune failed', e));
+            await withWritePermit('paper-worker.prune-equity', () => pruneIntradayEquityPoints()).catch(e => console.error('[worker-loop] Prune failed', e));
         }
         lastLoopCompletedAt = new Date();
         lastLoopError = null;
@@ -117,7 +118,7 @@ async function alertLoop() {
     if (!alertGateRunning) {
         alertGateRunning = true;
         try {
-            await runAlertGate();
+            await withWritePermit('paper-worker.alert-gate', runAlertGate);
         } catch (e) {
             console.error('[alert-loop] iteration failed', e);
         } finally {

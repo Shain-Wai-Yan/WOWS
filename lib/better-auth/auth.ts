@@ -15,6 +15,7 @@ import {
     RESET_REQUEST_RATE_LIMIT,
     RESET_SUBMISSION_RATE_LIMIT,
 } from "./password-recovery";
+import { guardedDb, withWritePermit } from '../../database/backup-gate.ts';
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -27,7 +28,10 @@ const createAuth = (db: any) => {
     const signupSecurity = getSignupSecurityConfig();
 
     return betterAuth({
-        database: mongodbAdapter(db),
+        // Better Auth owns direct MongoDB mutations (users, sessions,
+        // verification records, rate limits). The guarded facade makes a
+        // missing write permit fail closed during a backup freeze.
+        database: mongodbAdapter(guardedDb(db)),
         secret: process.env.BETTER_AUTH_SECRET,
         baseURL: resolveAuthBaseURL(),
         emailAndPassword: {
@@ -55,12 +59,12 @@ const createAuth = (db: any) => {
             afterEmailVerification: async (user) => {
                 // Claim this once before sending: verification links can be
                 // clicked more than once, but a welcome message must not be.
-                const claim = await db.collection('user').updateOne(
+                const claim = await withWritePermit<{ modifiedCount: number }>('better-auth.email-verification', () => db.collection('user').updateOne(
                     // Better Auth's Mongo adapter persists its public `id`
                     // field as MongoDB's native `_id` field.
                     { _id: user.id, welcomeEmailSent: { $ne: true } },
                     { $set: { welcomeEmailSent: true } },
-                );
+                ));
                 if (claim.modifiedCount !== 1) return;
 
                 const profile = user as typeof user & Record<string, unknown>;
@@ -80,10 +84,10 @@ const createAuth = (db: any) => {
                 } catch (error) {
                     // Let a user retry a still-valid verification link if the
                     // scheduler was temporarily unavailable.
-                    await db.collection('user').updateOne(
+                    await withWritePermit('better-auth.email-verification-retry', () => db.collection('user').updateOne(
                         { _id: user.id },
                         { $set: { welcomeEmailSent: false } },
-                    );
+                    ));
                     console.error('[email-verification] could not enqueue welcome email', error);
                 }
             },

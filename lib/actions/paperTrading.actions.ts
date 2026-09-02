@@ -12,6 +12,7 @@ import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getExchangeRate } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
+import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -45,12 +46,20 @@ export async function getPortfolio(): Promise<PortfolioSnapshot> {
     // `evaluateUserOpenOrders` no longer runs it, and because loading this page
     // used to be the one moment a breached account was *shown* the margin-call
     // banner while nothing acted on it.
-    const account = await orderEngine.getAccountForUser(userId);
-    await orderEngine.evaluateUserOpenOrders(userId, account);
-    await orderEngine.runMarginCall(userId, account);
+    await withWritePermit('paper.portfolio-evaluation', async () => {
+      const account = await orderEngine.getAccountForUser(userId);
+      await orderEngine.evaluateUserOpenOrders(userId, account);
+      await orderEngine.runMarginCall(userId, account);
+    });
+  } catch (err) {
+    // A frozen backup intentionally rejects opportunistic maintenance writes.
+    // The read-only snapshot remains valid and must still be shown to the user.
+    if (!isBackupWriteBlockedError(err)) console.error('getPortfolio evaluation error:', err);
+  }
+  try {
     return await orderEngine.buildSnapshot(userId);
   } catch (err) {
-    console.error('getPortfolio error:', err);
+    console.error('getPortfolio snapshot error:', err);
     return { ...EMPTY, authenticated: true };
   }
 }
@@ -77,12 +86,13 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<P
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
-    const res = await orderEngine.placeOrderForUser(userId, input);
+    const res = await withWritePermit('paper.place-order', () => orderEngine.placeOrderForUser(userId, input));
     if (!res.ok) return { success: false, error: res.error };
     revalidatePath('/trade');
     await invalidateAiContextCache(userId);
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('placeOrder error:', err);
     return { success: false, error: 'Failed to place order' };
   }
@@ -92,12 +102,13 @@ export async function cancelOrder(orderId: string): Promise<ActionResult<Portfol
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
-    const res = await orderEngine.cancelOrderForUser(userId, orderId);
+    const res = await withWritePermit('paper.cancel-order', () => orderEngine.cancelOrderForUser(userId, orderId));
     if (!res.ok) return { success: false, error: res.error };
     revalidatePath('/trade');
     await invalidateAiContextCache(userId);
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('cancelOrder error:', err);
     return { success: false, error: 'Failed to cancel order' };
   }
@@ -120,10 +131,11 @@ export async function annotateTrade(
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
-    const res = await orderEngine.annotateTradeForUser(userId, tradeId, note);
+    const res = await withWritePermit('paper.annotate-trade', () => orderEngine.annotateTradeForUser(userId, tradeId, note));
     if (!res.ok) return { success: false, error: res.error };
     return { success: true, data: { note: res.note } };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('annotateTrade error:', err);
     return { success: false, error: 'Failed to save note' };
   }
@@ -133,11 +145,12 @@ export async function resetAccount(): Promise<ActionResult<PortfolioSnapshot>> {
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
-    await orderEngine.resetAccountForUser(userId);
+    await withWritePermit('paper.reset-account', () => orderEngine.resetAccountForUser(userId));
     revalidatePath('/trade');
     await invalidateAiContextCache(userId);
     return { success: true, data: await orderEngine.buildSnapshot(userId) };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('resetAccount error:', err);
     return { success: false, error: 'Failed to reset account' };
   }

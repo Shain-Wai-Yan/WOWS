@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model } from 'mongoose';
+import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 
 /**
@@ -30,6 +31,7 @@ const MarketStateSchema = new Schema<MarketState>(
   },
   { timestamps: false },
 );
+MarketStateSchema.plugin(backupWriteGuardPlugin);
 
 export const MarketStateModel: Model<MarketState> =
   (models?.MarketState as Model<MarketState>) ||

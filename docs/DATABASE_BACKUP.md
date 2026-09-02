@@ -1,0 +1,69 @@
+# Database backup and recovery
+
+WOWS creates a consistent logical backup by blocking application writes while
+`mongodump` runs. It is not point-in-time recovery: data written after the last
+successful archive can be lost.
+
+Set `BACKUP_GATE_ENABLED=true` in every production process that can write the
+application database: the Next.js app, paper worker, Inngest job host, backup
+job, and watchdog. Keep R2 credentials and the `age` recipient limited to the
+backup job; keep the `age` identity offline for restore drills only.
+
+## Read availability during a freeze
+
+The portfolio page skips its opportunistic order and margin evaluation when a
+write permit is denied, then serves its read-only snapshot normally. All user
+mutations instead return a short maintenance message that asks the user to
+retry. Do not enable Better Auth rolling sessions (for example, a session
+`updateAge`) without first making session reads degrade safely during a freeze:
+rolling sessions can turn a page read into a guarded database write.
+
+## Northflank jobs
+
+Create two independent cron jobs from `services/database-backup-job/Dockerfile`:
+
+| Job | Command | Schedule | Required policy |
+| --- | --- | --- | --- |
+| Database backup | `npm start` | `30 17 * * *` UTC (`00:00` Myanmar time) | `activeDeadlineSeconds: 360`, forbid concurrency |
+| Backup watchdog | `npm run watchdog` | `* * * * *` UTC | Separate job/service and credentials |
+
+The backup lease is 300 seconds. The extra 60 seconds in the job deadline is
+only for process cleanup and status reporting. Do not enable the daily job until
+measured full frozen duration—including dump, encryption, staging upload,
+verification, and promotion—has comfortable margin below five minutes.
+
+Daily, Sunday-weekly, and first-of-month-monthly tier selection uses the
+`Asia/Yangon` calendar. The UTC cron runs at 17:30 on the preceding UTC day so
+that the job begins at midnight in Myanmar.
+
+## R2 setup
+
+Use one private bucket with final prefixes `daily/`, `weekly/`, and `monthly/`.
+Configure Bucket Lock minimum retention of 35, 91, and 731 days respectively,
+then lifecycle expiration for the same prefixes. Keep `staging/` unlocked with a
+short lifecycle. Test overwrite/delete denial and short-retention expiry in a
+disposable bucket first.
+
+The backup job never deletes final objects. It only removes its local temporary
+directory; failed staging objects are isolated below their run ID and expire by
+lifecycle policy.
+
+Set `BACKUP_ALERT_WEBHOOK_URL` to the operations alert endpoint. Northflank
+failed-job notifications remain enabled as a second, independent signal.
+
+## Restore drill
+
+Use an isolated Atlas target and an offline `age` identity:
+
+```bash
+npm run restore:database -- \
+  --snapshot=daily/2026-09-02/<run-id> \
+  --target-uri='mongodb+srv://…/wows_restore' \
+  --identity=/secure/offline/wows-backup.agekey \
+  --commit
+```
+
+The command rejects the configured production URI and target URIs containing
+`prod` or `production`. Follow it with collection/index comparisons, Better
+Auth test login, and paper-trading balance, position, order, fill, P&L, and
+ledger-invariant checks.

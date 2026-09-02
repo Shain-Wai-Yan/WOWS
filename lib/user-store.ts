@@ -1,5 +1,6 @@
 import { connectToDatabase } from '../database/mongoose.ts';
 import type { Filter, Document } from 'mongodb';
+import { guardedDb, withWritePermit } from '../database/backup-gate.ts';
 
 /**
  * Direct access to Better Auth's `user` collection.
@@ -29,14 +30,15 @@ export async function userIdFilter(userId: string): Promise<Filter<Document>> {
 /** Sets the daily-digest opt-out flag. Returns false when no user matched. */
 export async function setDailyDigestOptOut(userId: string, optOut: boolean): Promise<boolean> {
   const mongoose = await connectToDatabase();
-  const db = mongoose.connection.db;
-  if (!db) throw new Error('MongoDB connection not found');
+  const rawDb = mongoose.connection.db;
+  if (!rawDb) throw new Error('MongoDB connection not found');
+  const db = guardedDb(rawDb);
 
-  const result = await db
+  const result = await withWritePermit('user.daily-digest-preference', async () => db
     .collection('user')
     .updateOne(await userIdFilter(userId), {
       $set: { dailyDigestOptOut: optOut, updatedAt: new Date() },
-    });
+    }));
 
   return result.matchedCount > 0;
 }

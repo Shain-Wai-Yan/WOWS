@@ -136,7 +136,10 @@ export async function withWritePermit<T>(operation: string, run: () => Promise<T
   }, Math.max(1_000, Math.floor(permitMs / 2)));
 
   try {
-    return await context.run(localContext, run);
+    // Mongoose update/delete operations return lazy thenables rather than
+    // native promises. Adopt the result while the AsyncLocalStorage scope is
+    // still active so their pre-write middleware can see this permit.
+    return await context.run(localContext, async () => await run());
   } finally {
     clearInterval(heartbeat);
     await control.collection<WritePermit>(BACKUP_PERMIT_COLLECTION).deleteOne({ _id: permit._id }).catch(() => {});

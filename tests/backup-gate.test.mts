@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   BACKUP_MAINTENANCE_MESSAGE,
@@ -31,4 +32,17 @@ test('backup maintenance errors have a stable, action-safe identity and message'
   assert.equal(isBackupWriteBlockedError({ code: 'BACKUP_MAINTENANCE' }), true);
   assert.equal(isBackupWriteBlockedError(new Error('unrelated')), false);
   assert.match(BACKUP_MAINTENANCE_MESSAGE, /brief maintenance/i);
+});
+
+test('lazy database thenables are adopted inside the write-permit context', async () => {
+  const source = await readFile(new URL('../database/backup-gate.ts', import.meta.url), 'utf8');
+
+  // Mongoose update/delete queries do not start until their `then` method is
+  // consumed. Calling `context.run(localContext, run)` directly would restore
+  // the outer context first, causing their write guard to reject a valid
+  // operation as backup maintenance.
+  assert.match(
+    source,
+    /context\.run\(localContext,\s*async \(\) => await run\(\)\)/,
+  );
 });

@@ -19,7 +19,8 @@
     "migrate:db-name": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/migrate-database-name.ts",
     "drop:sample-db": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/drop-sample-database.ts",
     "repair:paper-equity": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/repair-paper-equity-outlier.ts",
-    "restore:database": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/restore-database-backup.ts"
+    "restore:database": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/restore-database-backup.ts",
+    "configure:r2-backup-lifecycle": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/configure-r2-backup-lifecycle.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.10",
@@ -80,7 +81,7 @@
     "kerberos": "latest",
     "lightweight-charts": "^5.2.1",
     "lucide-react": "^0.542.0",
-    "mongodb": "^6.19.0",
+    "mongodb": "^6.21.0",
     "mongodb-client-encryption": "latest",
     "mongoose": "^8.18.0",
     "next": "^16.3.0",

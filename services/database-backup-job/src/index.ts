@@ -15,6 +15,7 @@ import {
   snapshotApplicationCollections,
   updateBackupRun,
 } from '../../../database/backup-gate.ts';
+import { disconnectFromDatabase } from '../../../database/mongoose.ts';
 import { backupFinalPrefix, backupTiers } from '../../../lib/backup/schedule.ts';
 import { sendBackupAlert } from '../../../lib/backup/alert.ts';
 
@@ -215,6 +216,7 @@ async function main(): Promise<void> {
   } finally {
     await observer?.close().catch(() => {});
     await releaseBackupGate().catch(() => {});
+    await disconnectFromDatabase().catch(() => {});
     await fs.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
   }
 }

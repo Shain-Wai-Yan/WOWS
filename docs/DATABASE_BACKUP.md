@@ -48,6 +48,21 @@ The backup job never deletes final objects. It only removes its local temporary
 directory; failed staging objects are isolated below their run ID and expire by
 lifecycle policy.
 
+### Apply lifecycle rules atomically
+
+If the Cloudflare dashboard replaces a lifecycle rule instead of adding one,
+use `npm run configure:r2-backup-lifecycle -- --commit`. It applies and then
+verifies all five rules together: abort incomplete multipart uploads after 7
+days, expire `daily/` after 35 days, `weekly/` after 91 days, `monthly/` after
+731 days, and `staging/` after 7 days.
+
+Create a temporary Cloudflare **Account → Workers R2 Storage → Edit/Write**
+token scoped to this account and set `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_R2_CONFIG_TOKEN` only for this command. Run the command once with
+no `--commit` to inspect its plan, then with `--commit`; revoke the temporary
+token immediately after its verification succeeds. Do not put this token in a
+production service.
+
 Set `BACKUP_ALERT_WEBHOOK_URL` to the operations alert endpoint. Northflank
 failed-job notifications remain enabled as a second, independent signal.
 

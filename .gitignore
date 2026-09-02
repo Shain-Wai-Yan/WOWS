@@ -33,3 +33,6 @@ graphify-out/
 
 # local database exports and restore scratch files
 /scratch/
+
+# Ignore age encryption keys
+*.agekey

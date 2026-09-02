@@ -54,3 +54,16 @@ export const connectToDatabase = async () => {
 
     return cached.conn;
 }
+
+/**
+ * One-shot processes (backup jobs, CLI scripts) must explicitly close the
+ * shared Mongoose connection. Otherwise Node keeps the socket alive after the
+ * work completed and a scheduler eventually marks the run as timed out.
+ */
+export const disconnectFromDatabase = async (): Promise<void> => {
+    if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+    }
+    cached.conn = null;
+    cached.promise = null;
+}

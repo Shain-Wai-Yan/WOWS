@@ -62,7 +62,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         metrics.metric('wows_worker_iterations_total', 'counter', 'Completed worker loop iterations.', workerMetrics.totalLoopRuns, { service: 'paper_worker', outcome: 'success' });
         metrics.metric('wows_worker_iterations_total', 'counter', 'Completed worker loop iterations.', workerMetrics.totalLoopErrors, { service: 'paper_worker', outcome: 'failure' });
         metrics.metric('wows_worker_accounts_processed_total', 'counter', 'Accounts processed by the paper worker.', workerMetrics.totalAccountsProcessed, { service: 'paper_worker' });
-        metrics.metric('wows_worker_loop_duration_seconds', 'gauge', 'Most recent paper worker loop duration.', workerMetrics.lastLoopDurationSeconds, { service: 'paper_worker' });
+        metrics.metric('wows_worker_loop_last_duration_seconds', 'gauge', 'Most recent paper worker loop duration.', workerMetrics.lastLoopDurationSeconds, { service: 'paper_worker' });
+        metrics.histogram('wows_worker_loop_duration_seconds', 'Paper worker loop duration distribution.', workerMetrics.loopDurationBuckets, workerMetrics.totalLoopDurationSeconds, workerMetrics.totalLoopDurationCount, { service: 'paper_worker' });
         metrics.metric('wows_worker_alert_sweeps_total', 'counter', 'Alert sweeps by outcome.', workerMetrics.totalAlertRuns, { service: 'paper_worker', outcome: 'success' });
         metrics.metric('wows_worker_alert_sweeps_total', 'counter', 'Alert sweeps by outcome.', workerMetrics.totalAlertErrors, { service: 'paper_worker', outcome: 'failure' });
         res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });

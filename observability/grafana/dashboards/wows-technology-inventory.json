@@ -9,7 +9,7 @@
   "links": [],
   "panels": [
     {
-      "id": 50,
+      "id": 55,
       "title": "All Components",
       "type": "table",
       "datasource": {
@@ -25,6 +25,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_component_info",
           "instant": true,
           "range": false,
@@ -63,7 +67,7 @@
       }
     },
     {
-      "id": 51,
+      "id": 56,
       "title": "Configuration Status",
       "type": "table",
       "datasource": {
@@ -79,6 +83,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_component_configured",
           "instant": true,
           "range": false,
@@ -117,7 +125,7 @@
       }
     },
     {
-      "id": 52,
+      "id": 57,
       "title": "Runtime Status",
       "type": "table",
       "datasource": {
@@ -133,6 +141,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_service_health",
           "instant": true,
           "range": false,
@@ -183,8 +195,22 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
-        "label": "Metrics",
+        "label": "WOWS Metrics",
         "current": {}
+      },
+      {
+        "name": "DS_GRAFANA_USAGE",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/grafanacloud-usage/",
+        "label": "Grafana Usage",
+        "current": {}
+      },
+      {
+        "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",
+        "type": "constant",
+        "query": "10000",
+        "hide": 2
       }
     ]
   },

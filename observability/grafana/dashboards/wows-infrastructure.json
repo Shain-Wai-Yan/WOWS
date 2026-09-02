@@ -9,7 +9,7 @@
   "links": [],
   "panels": [
     {
-      "id": 35,
+      "id": 37,
       "title": "Service Health",
       "type": "table",
       "datasource": {
@@ -25,6 +25,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_service_health",
           "instant": true,
           "range": false,
@@ -63,7 +67,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 38,
       "title": "Worker Health",
       "type": "table",
       "datasource": {
@@ -79,6 +83,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_worker_healthy",
           "instant": true,
           "range": false,
@@ -117,7 +125,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 39,
       "title": "MongoDB Storage",
       "type": "stat",
       "datasource": {
@@ -133,6 +141,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_storage_bytes{service=\"mongodb\"}",
           "instant": true,
           "range": false,
@@ -171,7 +183,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 40,
       "title": "Email Queue",
       "type": "timeseries",
       "datasource": {
@@ -187,6 +199,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_email_queue_depth",
           "instant": false,
           "range": true,
@@ -225,7 +241,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 41,
       "title": "Stream Capacity",
       "type": "bargauge",
       "datasource": {
@@ -241,6 +257,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_stream_capacity_slots",
           "instant": true,
           "range": false,
@@ -279,7 +299,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 42,
       "title": "Collector Freshness",
       "type": "stat",
       "datasource": {
@@ -295,6 +315,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "time() - wows_observability_scrape_timestamp_seconds",
           "instant": true,
           "range": false,
@@ -333,7 +357,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 43,
       "title": "Backup Freshness",
       "type": "stat",
       "datasource": {
@@ -349,6 +373,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "time() - wows_backup_last_success_timestamp_seconds",
           "instant": true,
           "range": false,
@@ -387,7 +415,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 44,
       "title": "Latest Backup State",
       "type": "stat",
       "datasource": {
@@ -403,6 +431,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_backup_last_run_status",
           "instant": true,
           "range": false,
@@ -453,8 +485,22 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
-        "label": "Metrics",
+        "label": "WOWS Metrics",
         "current": {}
+      },
+      {
+        "name": "DS_GRAFANA_USAGE",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/grafanacloud-usage/",
+        "label": "Grafana Usage",
+        "current": {}
+      },
+      {
+        "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",
+        "type": "constant",
+        "query": "10000",
+        "hide": 2
       }
     ]
   },

@@ -9,7 +9,7 @@
   "links": [],
   "panels": [
     {
-      "id": 20,
+      "id": 22,
       "title": "Paper Accounts",
       "type": "stat",
       "datasource": {
@@ -25,6 +25,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_paper_accounts",
           "instant": true,
           "range": false,
@@ -63,7 +67,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 23,
       "title": "Open Orders",
       "type": "stat",
       "datasource": {
@@ -79,6 +83,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_paper_open_orders",
           "instant": true,
           "range": false,
@@ -117,7 +125,7 @@
       }
     },
     {
-      "id": 22,
+      "id": 24,
       "title": "Active Traders · 24h",
       "type": "stat",
       "datasource": {
@@ -133,6 +141,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_paper_active_traders{window=\"24h\"}",
           "instant": true,
           "range": false,
@@ -171,7 +183,7 @@
       }
     },
     {
-      "id": 23,
+      "id": 25,
       "title": "Active Alerts",
       "type": "stat",
       "datasource": {
@@ -187,6 +199,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_alerts{status=\"active\"}",
           "instant": true,
           "range": false,
@@ -225,7 +241,7 @@
       }
     },
     {
-      "id": 24,
+      "id": 26,
       "title": "Worker Processing",
       "type": "timeseries",
       "datasource": {
@@ -241,6 +257,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum(rate(wows_worker_accounts_processed_total[5m])) by (service)",
           "instant": false,
           "range": true,
@@ -279,7 +299,7 @@
       }
     },
     {
-      "id": 25,
+      "id": 27,
       "title": "Worker Queue",
       "type": "timeseries",
       "datasource": {
@@ -295,6 +315,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum(wows_worker_queue_depth) by (status)",
           "instant": false,
           "range": true,
@@ -333,7 +357,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 28,
       "title": "Worker Health",
       "type": "table",
       "datasource": {
@@ -349,6 +373,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_worker_healthy",
           "instant": true,
           "range": false,
@@ -387,7 +415,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 29,
       "title": "Alert Sweeps",
       "type": "timeseries",
       "datasource": {
@@ -403,6 +431,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum(increase(wows_worker_alert_sweeps_total[24h])) by (outcome)",
           "instant": false,
           "range": true,
@@ -453,8 +485,22 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
-        "label": "Metrics",
+        "label": "WOWS Metrics",
         "current": {}
+      },
+      {
+        "name": "DS_GRAFANA_USAGE",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/grafanacloud-usage/",
+        "label": "Grafana Usage",
+        "current": {}
+      },
+      {
+        "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",
+        "type": "constant",
+        "query": "10000",
+        "hide": 2
       }
     ]
   },

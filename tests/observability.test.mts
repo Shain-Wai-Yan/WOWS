@@ -48,6 +48,14 @@ test('Prometheus output rejects unbounded labels', () => {
   assert.doesNotMatch(output, /user_id|must-not-appear/);
 });
 
+test('Prometheus histograms use fixed, bounded buckets', () => {
+  const metrics = new PrometheusDocument();
+  metrics.histogram('wows_worker_loop_duration_seconds', 'loop duration', [{ le: 1, count: 2 }, { le: 2, count: 3 }], 2.5, 3, { service: 'paper_worker' });
+  const rendered = metrics.render();
+  assert.match(rendered, /# TYPE wows_worker_loop_duration_seconds histogram/);
+  assert.match(rendered, /wows_worker_loop_duration_seconds_bucket\{service="paper_worker",le="1"\} 2/);
+});
+
 test('capacity forecasts require fourteen days and ignore non-growing usage', () => {
   const short = Array.from({ length: 13 }, (_, index) => ({ day: `2026-08-${String(index + 1).padStart(2, '0')}`, value: index }));
   assert.equal(forecastCapacity(short, 13, 100).status, 'insufficient_history');

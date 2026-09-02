@@ -45,6 +45,9 @@ let totalLoopRuns = 0;
 let totalLoopErrors = 0;
 let totalAccountsProcessed = 0;
 let lastLoopDurationSeconds = 0;
+let totalLoopDurationSeconds = 0;
+let totalLoopDurationCount = 0;
+const loopDurationBuckets = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30].map((le) => ({ le, count: 0 }));
 let totalAlertRuns = 0;
 let totalAlertErrors = 0;
 
@@ -77,6 +80,9 @@ export function getWorkerLoopMetrics() {
         totalLoopErrors,
         totalAccountsProcessed,
         lastLoopDurationSeconds,
+        totalLoopDurationSeconds,
+        totalLoopDurationCount,
+        loopDurationBuckets: loopDurationBuckets.map((bucket) => ({ ...bucket })),
         totalAlertRuns,
         totalAlertErrors,
     };
@@ -129,6 +135,11 @@ async function loop() {
         console.error('[worker-loop] iteration failed', e);
     } finally {
         lastLoopDurationSeconds = (performance.now() - startedAt) / 1_000;
+        totalLoopDurationSeconds += lastLoopDurationSeconds;
+        totalLoopDurationCount += 1;
+        for (const bucket of loopDurationBuckets) {
+            if (lastLoopDurationSeconds <= bucket.le) bucket.count += 1;
+        }
         setTimeout(loop, LOOP_DELAY_MS);
     }
 }

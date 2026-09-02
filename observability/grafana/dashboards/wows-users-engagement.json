@@ -9,7 +9,7 @@
   "links": [],
   "panels": [
     {
-      "id": 14,
+      "id": 16,
       "title": "Users",
       "type": "stat",
       "datasource": {
@@ -25,6 +25,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_users",
           "instant": true,
           "range": false,
@@ -63,7 +67,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 17,
       "title": "Verified Registrations",
       "type": "stat",
       "datasource": {
@@ -79,6 +83,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_registrations_total",
           "instant": true,
           "range": false,
@@ -117,7 +125,7 @@
       }
     },
     {
-      "id": 16,
+      "id": 18,
       "title": "Account Deletions",
       "type": "stat",
       "datasource": {
@@ -133,6 +141,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_account_deletions_total",
           "instant": true,
           "range": false,
@@ -171,7 +183,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 19,
       "title": "Signed-in Activity",
       "type": "stat",
       "datasource": {
@@ -187,6 +199,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_sessions_active{window=\"24h\"}",
           "instant": true,
           "range": false,
@@ -225,7 +241,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 20,
       "title": "Meaningful Active Users",
       "type": "timeseries",
       "datasource": {
@@ -241,6 +257,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_product_active_users{window=\"24h\"}",
           "instant": false,
           "range": true,
@@ -279,7 +299,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 21,
       "title": "Feature Adoption · 24h",
       "type": "bargauge",
       "datasource": {
@@ -295,6 +315,10 @@
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "wows_feature_active_users{window=\"24h\"}",
           "instant": true,
           "range": false,
@@ -345,8 +369,22 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
-        "label": "Metrics",
+        "label": "WOWS Metrics",
         "current": {}
+      },
+      {
+        "name": "DS_GRAFANA_USAGE",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/grafanacloud-usage/",
+        "label": "Grafana Usage",
+        "current": {}
+      },
+      {
+        "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",
+        "type": "constant",
+        "query": "10000",
+        "hide": 2
       }
     ]
   },

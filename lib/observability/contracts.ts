@@ -11,6 +11,9 @@ export const ALLOWED_METRIC_LABELS = [
   'kind',
   'component',
   'version',
+  // Prometheus histogram bucket boundary. This is bounded by the fixed bucket
+  // list in code, never by request data.
+  'le',
 ] as const;
 
 export type AllowedMetricLabel = (typeof ALLOWED_METRIC_LABELS)[number];

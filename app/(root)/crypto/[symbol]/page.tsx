@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -59,13 +60,13 @@ interface StockDetailsPageProps {
  *  fields (sector, IPO date, market cap, P/E) on foreign listings — a page
  *  with fewer, right numbers, instead of more, wrong ones — and saves two
  *  upstream requests that could only ever have returned something misleading. */
-async function loadSymbolData(apiSymbol: string) {
+const loadSymbolData = cache(async (apiSymbol: string) => {
   const [quote, cryptoMarketData] = await Promise.all([
     getStockQuote(apiSymbol).catch(() => null),
     getCryptoMarketCap(apiSymbol).catch(() => null),
   ]);
   return { quote, cryptoMarketData };
-}
+});
 
 export async function generateMetadata({ params }: StockDetailsPageProps): Promise<Metadata> {
   const raw = (await params)?.symbol;

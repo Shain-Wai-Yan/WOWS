@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -80,7 +81,7 @@ export async function generateStaticParams() {
  *  fields (sector, IPO date, market cap, P/E) on foreign listings — a page
  *  with fewer, right numbers, instead of more, wrong ones — and saves two
  *  upstream requests that could only ever have returned something misleading. */
-async function loadSymbolData(apiSymbol: string) {
+const loadSymbolData = cache(async (apiSymbol: string) => {
   const ticker = tickerFor(apiSymbol);
   // `tickerFor` strips a recognised exchange suffix; an unchanged symbol means
   // there was none, which is what "US listing" means everywhere in this app.
@@ -92,7 +93,7 @@ async function loadSymbolData(apiSymbol: string) {
     isUsListing ? getKeyMetrics(ticker).catch(() => null) : null,
   ]);
   return { quote, profile, metrics };
-}
+});
 
 export async function generateMetadata({ params }: StockDetailsPageProps): Promise<Metadata> {
   const raw = (await params)?.symbol;

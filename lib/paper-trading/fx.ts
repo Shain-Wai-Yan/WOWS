@@ -1,8 +1,10 @@
 import { getStockQuote } from '../actions/finnhub.actions.ts';
 import { getLiveQuotes } from '../live-price-cache.ts';
+import { mapWithConcurrency } from '../async/concurrency.ts';
 
 const fxCache = new Map<string, { rate: number; expiresAt: number }>();
 const FX_CACHE_TTL_MS = 60_000;
+const FX_FALLBACK_CONCURRENCY = 4;
 
 function normalizeCurrency(value: string): string {
   const currency = String(value || '').trim().toUpperCase();
@@ -87,15 +89,17 @@ export async function getExchangeRates(
 
   // Fetch missing individually from Yahoo
   if (missingCurrencies.length > 0) {
-    await Promise.all(
-      missingCurrencies.map(async (c) => {
+    await mapWithConcurrency(
+      missingCurrencies,
+      FX_FALLBACK_CONCURRENCY,
+      async (c) => {
         try {
           const rate = await getExchangeRate(c, base);
           rates[c] = rate;
         } catch {
           // Leave undefined if missing, let the engine handle the failure
         }
-      })
+      },
     );
   }
 

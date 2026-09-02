@@ -18,7 +18,7 @@ const LOOP_DELAY_MS = 3_000;
 /** Price alerts have their own timer so paper-trading work cannot starve them. */
 // Alerts still run much faster than the old three-minute cron, while giving
 // Yahoo/Alpaca-backed free tiers enough time for their short-lived caches to be
-// reused instead of issuing a fresh quote sweep every 15 seconds.
+// reused instead of issuing a fresh quote sweep every minute.
 const ALERT_GATE_DELAY_MS = 60_000;
 /** Prune intraday equity points every Nth loop tick (≈ every 30 s at 3 s/tick). */
 const PRUNE_EVERY_N = 10;

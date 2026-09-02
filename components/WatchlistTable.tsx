@@ -81,7 +81,7 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
 }
 
 function WatchlistTable({ watchlist }: WatchlistTableProps) {
-  const { isWatched } = useWatchlist();
+  const { ready: watchlistReady, isWatched } = useWatchlist();
   const { openTicket } = usePaperTrading();
   const router = useRouter();
 
@@ -94,8 +94,8 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
 
   // Only show rows that are still in the watchlist (reactive to optimistic removals).
   const visible = useMemo(
-    () => watchlist.filter((stock) => isWatched(stock.symbol)),
-    [watchlist, isWatched]
+    () => watchlistReady ? watchlist.filter((stock) => isWatched(stock.symbol)) : watchlist,
+    [watchlist, watchlistReady, isWatched]
   );
 
   // Unique list names extracted from visible items

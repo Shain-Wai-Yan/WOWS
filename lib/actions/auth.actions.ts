@@ -3,6 +3,10 @@
 import { getAuth } from "../../lib/better-auth/auth.ts";
 import { headers } from "next/headers";
 import { getSignupSecurityConfig } from "../better-auth/signup-security.ts";
+import {
+    isEmailNotVerifiedError,
+    verifyLegacyEmailAccount,
+} from "../better-auth/legacy-email.ts";
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 
@@ -42,9 +46,30 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
 };
 
 export const signInWithEmail = async ({ email, password }: SignInFormData) =>
-    attempt('Sign in', 'Could not sign in. If you just created an account, verify your email and try again.', async () => {
+    attempt('Sign in', 'Could not sign in. If you just created an account, check your inbox to verify your email.', async () => {
         const auth = await getAuth();
-        return auth.api.signInEmail({ body: { email, password } });
+        const credentials = { email, password };
+
+        try {
+            return await auth.api.signInEmail({ body: credentials });
+        } catch (error) {
+            if (!isEmailNotVerifiedError(error)) throw error;
+
+            // Better Auth reaches EMAIL_NOT_VERIFIED only after validating the
+            // credential password. That makes this a safe point to grandfather
+            // accounts created before mandatory verification was introduced.
+            if (await verifyLegacyEmailAccount(email)) {
+                return auth.api.signInEmail({ body: credentials });
+            }
+
+            // A genuinely new, unverified account remains blocked but receives
+            // a fresh link. sendOnSignIn is disabled in auth.ts to avoid first
+            // emailing legacy accounts that are immediately upgraded above.
+            await auth.api.sendVerificationEmail({
+                body: { email, callbackURL: '/' },
+            });
+            throw error;
+        }
     });
 
 export const signOut = async () => {

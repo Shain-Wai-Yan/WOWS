@@ -29,14 +29,24 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = realFetch;
   delete process.env.STREAM_WORKER_URL;
+  delete process.env.NEXT_PUBLIC_STREAM_URL;
 });
 
 describe('getLiveQuotes — disabled by default', () => {
   test('returns {} and never calls fetch when STREAM_WORKER_URL is unset', async () => {
     delete process.env.STREAM_WORKER_URL;
+    delete process.env.NEXT_PUBLIC_STREAM_URL;
     const result = await getLiveQuotes(['AAPL']);
     assert.deepEqual(result, {});
     assert.equal(calls.length, 0, 'an unconfigured worker must not cost a network call');
+  });
+
+  test('uses the public stream URL as a server-side local-development fallback', async () => {
+    delete process.env.STREAM_WORKER_URL;
+    process.env.NEXT_PUBLIC_STREAM_URL = 'http://public-worker.test';
+    respondWith = () => ({});
+    await getLiveQuotes(['AAPL']);
+    assert.match(calls[0], /^http:\/\/public-worker\.test\/quote\?/);
   });
 
   test('returns {} and never calls fetch for an empty symbol list', async () => {

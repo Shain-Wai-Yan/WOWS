@@ -19,6 +19,7 @@ import {
   computeDrawdown,
   computeFillPrice,
   computeStats,
+  computeStatsFromTotals,
   downsampleEquitySeries,
   normalizeNote,
   shouldFill,
@@ -322,6 +323,27 @@ describe('valuePortfolio', () => {
 // ── New behaviour ────────────────────────────────────────────────────────────
 
 describe('computeStats', () => {
+  test('pre-aggregated database totals preserve the exact public calculation', () => {
+    const trades = [
+      { realizedPnl: 0, commission: 1 },
+      { realizedPnl: 125.555, commission: 2 },
+      { realizedPnl: -25.111, commission: 3 },
+    ];
+    const fromRows = computeStats(trades);
+    const fromAggregate = computeStatsFromTotals({
+      realizedTotal: 100.444,
+      totalCommission: 6,
+      grossProfit: 125.555,
+      grossLoss: 25.111,
+      wins: 1,
+      losses: 1,
+      tradeCount: 3,
+      bestTrade: 125.555,
+      worstTrade: -25.111,
+    });
+    assert.deepEqual(fromAggregate, fromRows);
+  });
+
   test('an all-losing account reports its least-bad trade, not zero', () => {
     // The bug this replaces: bestTrade seeded at 0 meant a trader who had only
     // ever lost saw "—" where their best result should be.

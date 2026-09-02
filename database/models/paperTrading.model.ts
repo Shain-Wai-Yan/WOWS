@@ -160,6 +160,8 @@ const PaperOrderSchema = new Schema<PaperOrder>(
   { timestamps: false }
 );
 PaperOrderSchema.index({ userId: 1, status: 1 });
+PaperOrderSchema.index({ userId: 1, status: 1, createdAt: -1 });
+PaperOrderSchema.index({ userId: 1, status: 1, type: 1, filledAt: -1 });
 
 export const PaperOrderModel: Model<PaperOrder> =
   (models?.PaperOrder as Model<PaperOrder>) || model<PaperOrder>('PaperOrder', PaperOrderSchema);
@@ -211,6 +213,7 @@ const PaperTradeSchema = new Schema<PaperTrade>(
   },
   { timestamps: false }
 );
+PaperTradeSchema.index({ userId: 1, executedAt: -1 });
 
 export const PaperTradeModel: Model<PaperTrade> =
   (models?.PaperTrade as Model<PaperTrade>) || model<PaperTrade>('PaperTrade', PaperTradeSchema);
@@ -258,6 +261,7 @@ const PaperEquityPointSchema = new Schema<PaperEquityPoint>(
   { timestamps: false }
 );
 PaperEquityPointSchema.index({ userId: 1, timestamp: 1 });
+PaperEquityPointSchema.index({ userId: 1, kind: 1, timestamp: 1 });
 // Partial and unique: one daily close per user per day, upserted in place, with
 // intraday rows (which have no `day`) excluded rather than colliding on null.
 PaperEquityPointSchema.index(

@@ -6,17 +6,8 @@ import LegalNav from "@/components/legal/LegalNav";
 /**
  * Shared shell for the terms / privacy / disclaimer pages.
  *
- * Note there is deliberately no `export const dynamic` here. These pages are
- * static content and would happily prerender, but the `(root)` layout above
- * resolves the session for the header, which reads `headers()` — so every route
- * beneath it renders dynamically, and a child segment cannot be more static
- * than its parent. Declaring `force-static` would read as an optimisation while
- * doing nothing.
- *
- * (The parent's explicit `force-dynamic` is gone, but the `headers()` call that
- * made it dynamic in the first place is not. Making these genuinely static
- * means moving the session out of the shared layout — a change to how the whole
- * app renders, not something to smuggle in under the legal pages.)
+ * The shared root shell no longer reads the session on the server, so these
+ * content-only pages can be prerendered and served directly from the CDN.
  */
 const LegalLayout = ({ children }: { children: React.ReactNode }) => (
   <div className="mx-auto w-full max-w-3xl px-4 py-8 pb-16 sm:px-6 sm:py-12">

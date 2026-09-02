@@ -1,9 +1,9 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
- * Worth having: `getWatchlistItems` fans out one Yahoo quote plus one Finnhub
- * profile request per tracked symbol, so a large watchlist keeps the server
- * busy long enough that an unstyled wait is noticeable.
+ * Worth having: the batched quote request and cached metadata are much faster
+ * than the old per-row fan-out, but a cold provider or Atlas free-tier wake-up
+ * can still take long enough that an unstyled wait is noticeable.
  */
 export default function Loading() {
   return (

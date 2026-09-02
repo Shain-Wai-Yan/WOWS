@@ -375,6 +375,40 @@ export interface TradeStats {
   expectancy: number;
 }
 
+export interface TradeStatTotals {
+  realizedTotal: number;
+  totalCommission: number;
+  grossProfit: number;
+  grossLoss: number;
+  wins: number;
+  losses: number;
+  tradeCount: number;
+  bestTrade: number | null;
+  worstTrade: number | null;
+}
+
+/** Format pre-aggregated trade totals using the same rounding as computeStats. */
+export function computeStatsFromTotals(totals: TradeStatTotals): TradeStats {
+  const closes = totals.wins + totals.losses;
+  return {
+    realizedTotal: round2(totals.realizedTotal),
+    netRealizedTotal: round2(totals.realizedTotal - totals.totalCommission),
+    totalCommission: round2(totals.totalCommission),
+    winRate: closes > 0 ? round2((totals.wins / closes) * 100) : 0,
+    wins: totals.wins,
+    losses: totals.losses,
+    tradeCount: totals.tradeCount,
+    bestTrade: totals.bestTrade === null ? null : round2(totals.bestTrade),
+    worstTrade: totals.worstTrade === null ? null : round2(totals.worstTrade),
+    grossProfit: round2(totals.grossProfit),
+    grossLoss: round2(totals.grossLoss),
+    profitFactor: totals.grossLoss > 0 ? round2(totals.grossProfit / totals.grossLoss) : null,
+    avgWin: totals.wins > 0 ? round2(totals.grossProfit / totals.wins) : 0,
+    avgLoss: totals.losses > 0 ? round2(totals.grossLoss / totals.losses) : 0,
+    expectancy: closes > 0 ? round2(totals.realizedTotal / closes) : 0,
+  };
+}
+
 /**
  * Summarise realized performance from a trade history.
  *
@@ -414,27 +448,17 @@ export function computeStats(trades: { realizedPnl: number; commission?: number 
     if (worstTrade === null || pnl < worstTrade) worstTrade = pnl;
   }
 
-  const closes = wins + losses;
-
-  return {
-    realizedTotal: round2(realizedTotal),
-    netRealizedTotal: round2(realizedTotal - totalCommission),
-    totalCommission: round2(totalCommission),
-    winRate: closes > 0 ? round2((wins / closes) * 100) : 0,
+  return computeStatsFromTotals({
+    realizedTotal,
+    totalCommission,
+    grossProfit,
+    grossLoss,
     wins,
     losses,
     tradeCount: trades.length,
-    bestTrade: bestTrade === null ? null : round2(bestTrade),
-    worstTrade: worstTrade === null ? null : round2(worstTrade),
-    grossProfit: round2(grossProfit),
-    grossLoss: round2(grossLoss),
-    profitFactor: grossLoss > 0 ? round2(grossProfit / grossLoss) : null,
-    avgWin: wins > 0 ? round2(grossProfit / wins) : 0,
-    avgLoss: losses > 0 ? round2(grossLoss / losses) : 0,
-    // Taken as a direct mean rather than winRate × avgWin − lossRate × avgLoss:
-    // the identity holds, but the long form compounds four rounded inputs.
-    expectancy: closes > 0 ? round2(realizedTotal / closes) : 0,
-  };
+    bestTrade,
+    worstTrade,
+  });
 }
 
 // ── Equity series ────────────────────────────────────────────────────────────

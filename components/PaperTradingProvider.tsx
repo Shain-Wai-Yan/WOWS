@@ -4,7 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import {
-  getPortfolio,
+  getPortfolioSnapshot,
   placeOrder,
   cancelOrder,
   resetAccount,
@@ -107,7 +107,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     refreshInFlight.current = true;
     startTransition(async () => {
       try {
-        applySnapshot(await getPortfolio());
+        applySnapshot(await getPortfolioSnapshot());
       } catch {
         /* keep last snapshot */
       } finally {

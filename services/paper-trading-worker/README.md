@@ -10,7 +10,7 @@ This worker runs a continuous internal event loop to process tasks asynchronousl
    - Sweeps the database every **3 seconds** for unfilled resting orders and margin calls.
    - Fetches current live prices, evaluates the orders, and executes trades almost instantly.
 2. **Price Alert Engine (`alert-gate.ts`)**
-   - Sweeps the database every **15 seconds** for active price/volume alerts.
+   - Sweeps the database every **60 seconds** for active price/volume alerts.
    - Identifies triggered conditions and fires off Resend emails to users instantly.
 3. **Legacy welcome-email webhook (`index.ts` & `welcome-email.ts`)**
    - Retains an internal `POST /trigger/signup` endpoint for manual/legacy deployments.
@@ -20,7 +20,7 @@ This worker runs a continuous internal event loop to process tasks asynchronousl
 
 Previously, these tasks were handled by **Inngest** scheduled cron jobs running on Vercel's serverless infrastructure. That architecture had major flaws for a trading app:
 
-*   **Latency:** A high-frequency serverless cron is a poor fit for paper trading. This worker brings resting-order and margin-check cadence down to about 3 seconds, with alerts gated at about 15 seconds.
+*   **Latency:** A high-frequency serverless cron is a poor fit for paper trading. This worker brings resting-order and margin-check cadence down to about 3 seconds, with alerts gated at about 60 seconds.
 *   **Timeouts & Costs:** Sweeping thousands of accounts and alerts takes time. Vercel Hobby tier aggressively terminates functions after 10-60 seconds. Furthermore, Inngest charges per invocation step. A 3-second loop on serverless would cost thousands of dollars a month. 
 *   **The Fix:** By moving this to a standalone micro-container (e.g., Northflank), the process can run an infinite `while(true)` loop holding a persistent MongoDB connection for a flat monthly rate of a few dollars.
 

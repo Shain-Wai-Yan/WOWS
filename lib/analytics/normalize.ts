@@ -1,4 +1,4 @@
-import { OHLCV } from './types';
+import type { OHLCV } from './types.ts';
 
 interface UdfPayload {
   s?: unknown;

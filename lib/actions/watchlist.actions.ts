@@ -2,25 +2,32 @@
 
 import { connectToDatabase } from '../../database/mongoose.ts';
 import { Watchlist } from '../../database/models/watchlist.model.ts';
-import { getAuth } from '../../lib/better-auth/auth.ts';
-import { headers } from 'next/headers';
+import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '../../types/watchlist.types.ts';
-import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getCryptoMarketCap } from '../../lib/actions/coingecko.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
+import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
+import { getCachedMarketCaps } from '../../lib/redis/market-caps.ts';
+import { getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
 
 const MAX_WATCHLIST_ITEMS = 100;
+const CRYPTO_MARKET_CAP_CONCURRENCY = 4;
+
+function isCryptoSymbol(symbol: string): boolean {
+  return symbol.endsWith('USDT') || symbol.endsWith('USD');
+}
 
 /**
  * Returns the watchlist symbols for an already-authenticated user.
  * The caller supplies the user id so server layouts do not resolve the same
  * Better Auth session twice. A null id represents a logged-out visitor.
  */
-export async function getWatchlistSymbols(userId: string | null): Promise<string[]> {
+export async function getMyWatchlistSymbols(): Promise<string[]> {
   try {
+    const userId = await getSessionUserId();
     if (!userId) return [];
 
     await connectToDatabase();
@@ -28,17 +35,15 @@ export async function getWatchlistSymbols(userId: string | null): Promise<string
     const items = await Watchlist.find({ userId }, { symbol: 1 }).lean();
     return items.map((i) => String(i.symbol).toUpperCase());
   } catch (err) {
-    console.error('getWatchlistSymbols error:', err);
+    console.error('getMyWatchlistSymbols error:', err);
     return [];
   }
 }
 
 export async function addToWatchlist(symbol: unknown, company: unknown) {
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-    
-    if (!session?.user) {
+    const userId = await getSessionUserId();
+    if (!userId) {
       return { success: false, error: 'Not authenticated' };
     }
 
@@ -51,13 +56,13 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
 
     await connectToDatabase();
 
-    const count = await Watchlist.countDocuments({ userId: session.user.id });
+    const count = await Watchlist.countDocuments({ userId });
     if (count >= MAX_WATCHLIST_ITEMS) {
       return { success: false, error: `You can track up to ${MAX_WATCHLIST_ITEMS} symbols.` };
     }
     
     await Watchlist.create({
-      userId: session.user.id,
+      userId,
       symbol: parsedSymbol.value,
       company: normalizedCompany,
       addedAt: new Date(),
@@ -65,7 +70,7 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
 
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
-    await invalidateAiContextCache(session.user.id);
+    await invalidateAiContextCache(userId);
     
     return { success: true };
   } catch (err) {
@@ -80,10 +85,8 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
 
 export async function removeFromWatchlist(symbol: string) {
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-    
-    if (!session?.user) {
+    const userId = await getSessionUserId();
+    if (!userId) {
       return { success: false, error: 'Not authenticated' };
     }
 
@@ -93,13 +96,13 @@ export async function removeFromWatchlist(symbol: string) {
     await connectToDatabase();
     
     await Watchlist.deleteOne({
-      userId: session.user.id,
+      userId,
       symbol: parsedSymbol.value,
     });
 
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
-    await invalidateAiContextCache(session.user.id);
+    await invalidateAiContextCache(userId);
     
     return { success: true };
   } catch (err) {
@@ -113,10 +116,8 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
   if (!symbol || typeof symbol !== 'string') return false;
 
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-    
-    if (!session?.user) return false;
+    const userId = await getSessionUserId();
+    if (!userId) return false;
 
     await connectToDatabase();
     
@@ -124,7 +125,7 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
     if ('error' in parsedSymbol) return false;
 
     const item = await Watchlist.findOne({
-      userId: session.user.id,
+      userId,
       symbol: parsedSymbol.value,
     });
 
@@ -137,84 +138,65 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
 
 export async function getWatchlistItems(): Promise<StockWithData[]> {
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-
-    if (!session?.user) return [];
+    const userId = await getSessionUserId();
+    if (!userId) return [];
 
     await connectToDatabase();
 
     const items = await Watchlist.find({
-      userId: session.user.id,
+      userId,
     }).sort({ addedAt: -1 }).limit(MAX_WATCHLIST_ITEMS).lean();
 
     if (items.length === 0) return [];
 
-    const FINNHUB_API_KEY = process.env.FINNHUB_API_KEY ?? '';
+    const symbols = items.map((item) => String(item.symbol).toUpperCase());
+    const equitySymbols = symbols.filter((symbol) => !isCryptoSymbol(symbol));
+    const cryptoSymbols = Array.from(new Set(symbols.filter(isCryptoSymbol)));
 
-    // Enrich each symbol: Yahoo quote (reliable price/change, intl support) plus a
-    // single Finnhub profile call for market cap. Both fail gracefully to 'N/A'.
-    const enrichedItems = await Promise.all(
-      items.map(async (item) => {
-        const symbol = String(item.symbol);
-        const base: StockWithData = {
-          userId: String(item.userId),
-          symbol,
-          company: String(item.company),
-          addedAt: item.addedAt,
-          priceFormatted: 'N/A',
-          changeFormatted: 'N/A',
-          marketCap: 'N/A',
-          targetPrice: typeof item.targetPrice === 'number' ? item.targetPrice : undefined,
-          note: item.note || undefined,
-          listName: normalizeListName(item.listName),
-        };
+    // US equities are fetched through Alpaca's snapshots endpoint in chunks of
+    // 100, turning the common 100-row watchlist from 100 Yahoo calls into one
+    // provider request. International/crypto symbols and Alpaca misses retain
+    // the bounded Yahoo fallback in getQuotesForSymbols.
+    const [quotes, cachedMarketCaps, cryptoMarketCapEntries] = await Promise.all([
+      getQuotesForSymbols(symbols.map((symbol) => ({
+        symbol,
+        assetType: isCryptoSymbol(symbol) ? 'crypto' as const : 'stock' as const,
+      }))),
+      getCachedMarketCaps(equitySymbols),
+      mapWithConcurrency(cryptoSymbols, CRYPTO_MARKET_CAP_CONCURRENCY, async (symbol) => {
+        const data = await getCryptoMarketCap(symbol).catch(() => null);
+        return [symbol, data?.marketCap ?? 0] as const;
+      }),
+    ]);
+    const cryptoMarketCaps = Object.fromEntries(cryptoMarketCapEntries);
 
-        try {
-          const isCrypto = symbol.endsWith('USDT') || symbol.endsWith('USD');
+    const enrichedItems = items.map((item) => {
+      const symbol = String(item.symbol).toUpperCase();
+      const quote = quotes[symbol];
+      const currentPrice = quote?.price ?? 0;
+      const changePercent = quote?.changePercent ?? 0;
+      const marketCap = isCryptoSymbol(symbol)
+        ? cryptoMarketCaps[symbol] ?? 0
+        : cachedMarketCaps[symbol] ?? 0;
 
-          const [quote, profile, cryptoMarketData] = await Promise.all([
-            getStockQuote(symbol).catch(() => null),
-            FINNHUB_API_KEY && !isCrypto
-              ? fetch(
-                  `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(symbol)}&token=${FINNHUB_API_KEY}`,
-                  { next: { revalidate: 3600 } }
-                )
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null)
-              : Promise.resolve(null),
-            isCrypto ? getCryptoMarketCap(symbol).catch(() => null) : Promise.resolve(null),
-          ]);
-
-          const currentPrice = quote?.price ?? 0;
-          const changePercent = quote?.changePercent ?? 0;
-          
-          let marketCapMillions = 0;
-          if (cryptoMarketData && typeof cryptoMarketData.marketCap === 'number') {
-            marketCapMillions = cryptoMarketData.marketCap / 1_000_000;
-          } else if (profile?.marketCapitalization) {
-            marketCapMillions = profile.marketCapitalization;
-          } else if (quote?.marketCap) {
-            marketCapMillions = quote.marketCap / 1_000_000;
-          }
-
-          return {
-            ...base,
-            currentPrice,
-            changePercent,
-            priceFormatted: currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : 'N/A',
-            changeFormatted:
-              changePercent !== 0
-                ? `${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}%`
-                : 'N/A',
-            marketCap: marketCapMillions > 0 ? `$${(marketCapMillions / 1000).toFixed(2)}B` : 'N/A',
-          } as StockWithData;
-        } catch (err) {
-          console.error('Error enriching', symbol, err);
-          return base;
-        }
-      })
-    );
+      return {
+        userId: String(item.userId),
+        symbol,
+        company: String(item.company),
+        addedAt: item.addedAt,
+        currentPrice,
+        changePercent,
+        priceFormatted: currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : 'N/A',
+        changeFormatted:
+          changePercent !== 0
+            ? `${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}%`
+            : 'N/A',
+        marketCap: marketCap > 0 ? `$${(marketCap / 1_000_000_000).toFixed(2)}B` : 'N/A',
+        targetPrice: typeof item.targetPrice === 'number' ? item.targetPrice : undefined,
+        note: item.note || undefined,
+        listName: normalizeListName(item.listName),
+      } satisfies StockWithData;
+    });
 
     return enrichedItems;
   } catch (err) {
@@ -239,9 +221,8 @@ export async function updateWatchlistItem(
   patch: unknown,
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const auth = await getAuth();
-    const session = await auth.api.getSession({ headers: await headers() });
-    if (!session?.user) return { success: false, error: 'Not authenticated' };
+    const userId = await getSessionUserId();
+    if (!userId) return { success: false, error: 'Not authenticated' };
 
     const parsedSymbol = parseSymbol(symbol);
     if ('error' in parsedSymbol) return { success: false, error: parsedSymbol.error };
@@ -287,11 +268,11 @@ export async function updateWatchlistItem(
 
     // Scoped by userId as well as symbol, so a guessed symbol edits nothing
     // belonging to anyone else.
-    const result = await Watchlist.updateOne({ userId: session.user.id, symbol: normalized }, update);
+    const result = await Watchlist.updateOne({ userId, symbol: normalized }, update);
     if (result.matchedCount === 0) return { success: false, error: 'Not in your watchlist' };
 
     revalidatePath('/watchlist');
-    await invalidateAiContextCache(session.user.id);
+    await invalidateAiContextCache(userId);
     return { success: true };
   } catch (err) {
     console.error('updateWatchlistItem error:', err);

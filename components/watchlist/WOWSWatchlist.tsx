@@ -95,7 +95,7 @@ export default function WOWSWatchlist({
   mobileFullBleed = false,
   className = "",
 }: WOWSWatchlistProps) {
-  const { isWatched } = useWatchlist();
+  const { ready: watchlistReady, isWatched } = useWatchlist();
   const { openTicket } = usePaperTrading();
   const router = useRouter();
 
@@ -114,8 +114,8 @@ export default function WOWSWatchlist({
 
   // Only show rows that are still in the watchlist (reactive to optimistic removals).
   const visible = useMemo(
-    () => watchlist.filter((stock) => isWatched(stock.symbol)),
-    [watchlist, isWatched]
+    () => watchlistReady ? watchlist.filter((stock) => isWatched(stock.symbol)) : watchlist,
+    [watchlist, watchlistReady, isWatched]
   );
 
   // Active symbol resolution

@@ -4,6 +4,9 @@ import { generatePositionAnalytics, generateFullPortfolioAnalytics } from './coo
 import { ValuedPosition } from '../paper-trading/engine';
 import { fundamentalsProvider } from './fundamentals';
 import { fetchBarsCached } from './cache';
+import { mapWithConcurrency } from '../async/concurrency';
+
+const ANALYTICS_FETCH_CONCURRENCY = 8;
 
 export function usePositionAnalytics(positions: ValuedPosition[]) {
   const [analytics, setAnalytics] = useState<PortfolioAnalytics | null>(null);
@@ -34,9 +37,10 @@ export function usePositionAnalytics(positions: ValuedPosition[]) {
       const posAnalyticsMap: Record<string, PositionAnalytics> = {};
       const historyMap: Record<string, OHLCV[]> = {};
 
-      // We use Promise.all to fetch them in parallel.
-      await Promise.all(
-        positions.map(async (pos) => {
+      await mapWithConcurrency(
+        positions,
+        ANALYTICS_FETCH_CONCURRENCY,
+        async (pos) => {
           try {
             const bars = await fetchBarsCached(pos.symbol, '1D', oneYearAgo, now);
             historyMap[pos.symbol] = bars;
@@ -46,7 +50,7 @@ export function usePositionAnalytics(positions: ValuedPosition[]) {
           } catch (err) {
             console.error(`Failed to generate analytics for ${pos.symbol}:`, err);
           }
-        })
+        },
       );
 
       if (isMounted) {
@@ -69,7 +73,11 @@ export function usePositionAnalytics(positions: ValuedPosition[]) {
     return () => {
       isMounted = false;
     };
-  }, [portfolioSignature, positions]);
+    // `portfolioSignature` contains every position field used above. Provider
+    // refreshes create a new array even when its values are unchanged, so
+    // depending on `positions` as well caused duplicate analytics runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [portfolioSignature]);
 
   return { analytics, loading };
 }

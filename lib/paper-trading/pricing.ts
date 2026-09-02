@@ -8,6 +8,9 @@ import { getLiveQuotes, resolvePrice } from '../../lib/live-price-cache.ts';
 import { averageVolume } from '../../lib/alerts/engine.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
+import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
+
+const PROVIDER_FALLBACK_CONCURRENCY = 8;
 
 /** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BINANCE:BTCUSDT → BTC-USD). */
 function toYahooCrypto(symbol: string): string {
@@ -94,8 +97,10 @@ export async function getQuotesForSymbols(
 
   // 2. Fetch others (crypto, international) via Yahoo fallback
   if (otherSymbols.length > 0) {
-    const entries = await Promise.all(
-      otherSymbols.map(async (symbol) => {
+    const entries = await mapWithConcurrency(
+      otherSymbols,
+      PROVIDER_FALLBACK_CONCURRENCY,
+      async (symbol) => {
         const assetType = unique.get(symbol)!;
         const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
         try {
@@ -108,7 +113,7 @@ export async function getQuotesForSymbols(
           /* skip */
         }
         return [symbol, null] as const;
-      }),
+      },
     );
     for (const [symbol, q] of entries) if (q) map[symbol] = q;
   }
@@ -173,8 +178,10 @@ export async function getPricesForSymbols(
 
   // 2. Fetch missing others via Yahoo fallback
   if (missingOthers.length > 0) {
-    const entries = await Promise.all(
-      missingOthers.map(async (symbol) => {
+    const entries = await mapWithConcurrency(
+      missingOthers,
+      PROVIDER_FALLBACK_CONCURRENCY,
+      async (symbol) => {
         const assetType = unique.get(symbol)!;
         const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
         try {
@@ -184,7 +191,7 @@ export async function getPricesForSymbols(
         } catch {
           return [symbol, null] as const;
         }
-      }),
+      },
     );
     for (const [symbol, price] of entries) {
       if (price !== null) map[symbol] = price;
@@ -228,8 +235,10 @@ export async function getVolumeStats(
   const unique = new Map<string, AssetType>();
   for (const it of items) if (!unique.has(it.symbol)) unique.set(it.symbol, it.assetType);
 
-  const entries = await Promise.all(
-    Array.from(unique.entries()).map(async ([symbol, assetType]) => {
+  const entries = await mapWithConcurrency(
+    Array.from(unique.entries()),
+    PROVIDER_FALLBACK_CONCURRENCY,
+    async ([symbol, assetType]) => {
       const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
       try {
         const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=3mo`;
@@ -252,7 +261,7 @@ export async function getVolumeStats(
       } catch {
         return [symbol, null] as const;
       }
-    }),
+    },
   );
 
   const map: Record<string, VolumeStats> = {};

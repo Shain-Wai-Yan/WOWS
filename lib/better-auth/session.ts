@@ -1,5 +1,18 @@
 import { headers } from 'next/headers';
+import { cache } from 'react';
 import { getAuth } from '../../lib/better-auth/auth.ts';
+
+/**
+ * Resolve the current Better Auth session once per Server Component render.
+ *
+ * Layouts and pages commonly need the same answer. React's request-scoped
+ * cache lets them share the one database-backed lookup without extending the
+ * lifetime past the request or sharing a session between users.
+ */
+export const getCurrentSession = cache(async () => {
+    const auth = await getAuth();
+    return auth.api.getSession({ headers: await headers() });
+});
 
 /**
  * The signed-in user's id, or null.
@@ -20,8 +33,7 @@ import { getAuth } from '../../lib/better-auth/auth.ts';
  */
 export async function getSessionUserId(): Promise<string | null> {
     try {
-        const auth = await getAuth();
-        const session = await auth.api.getSession({ headers: await headers() });
+        const session = await getCurrentSession();
         return session?.user?.id ?? null;
     } catch (error) {
         // A database blip must read as "not signed in" rather than throwing an

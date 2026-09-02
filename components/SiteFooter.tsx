@@ -81,7 +81,7 @@ const FooterArt = () => (
             alt=""
             fill
             sizes="100vw"
-            loading="eager"
+            loading="lazy"
             className="object-cover object-[center_42%] dark:hidden"
         />
         <Image
@@ -89,7 +89,7 @@ const FooterArt = () => (
             alt=""
             fill
             sizes="100vw"
-            loading="eager"
+            loading="lazy"
             className="hidden object-cover object-[center_38%] dark:block"
         />
 

@@ -1,0 +1,53 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { authClient } from "@/lib/better-auth/client";
+import { getMyWatchlistSymbols } from "@/lib/actions/watchlist.actions";
+import { WatchlistProvider } from "@/components/WatchlistProvider";
+import { PaperTradingProvider } from "@/components/PaperTradingProvider";
+
+/**
+ * Session-aware client providers live below the static app shell. This lets
+ * public routes prerender while retaining live auth changes and personalized
+ * watchlist/trading behavior after hydration.
+ */
+export default function AppProviders({ children }: { children: React.ReactNode }) {
+  const { data: session, isPending: sessionPending } = authClient.useSession();
+  const userId = session?.user?.id;
+  const [watchlistSymbols, setWatchlistSymbols] = useState<string[]>([]);
+  const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    if (!userId) {
+      setWatchlistSymbols([]);
+      setLoadedForUserId(null);
+      return () => { current = false; };
+    }
+
+    getMyWatchlistSymbols()
+      .then((symbols) => {
+        if (!current) return;
+        setWatchlistSymbols(symbols);
+        setLoadedForUserId(userId);
+      })
+      .catch(() => {
+        if (!current) return;
+        setWatchlistSymbols([]);
+        setLoadedForUserId(userId);
+      });
+
+    return () => { current = false; };
+  }, [userId]);
+
+  return (
+    <WatchlistProvider
+      initialSymbols={watchlistSymbols}
+      ready={!sessionPending && (!userId || loadedForUserId === userId)}
+    >
+      <PaperTradingProvider authenticated={Boolean(userId)} userId={userId}>
+        {children}
+      </PaperTradingProvider>
+    </WatchlistProvider>
+  );
+}

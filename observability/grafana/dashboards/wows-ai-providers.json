@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 30,
+      "id": 36,
       "title": "AI Requests · 24h",
       "type": "stat",
       "datasource": {
@@ -60,7 +60,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -71,7 +71,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -85,7 +85,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 37,
       "title": "AI Tokens · 24h",
       "type": "stat",
       "datasource": {
@@ -123,7 +123,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -134,7 +134,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -148,7 +148,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 38,
       "title": "Provider Failures · 24h",
       "type": "stat",
       "datasource": {
@@ -186,7 +186,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -197,7 +197,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -211,7 +211,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 39,
       "title": "Connected Feeds",
       "type": "stat",
       "datasource": {
@@ -264,7 +264,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -278,7 +278,7 @@
       }
     },
     {
-      "id": 34,
+      "id": 40,
       "title": "AI by Provider & Outcome",
       "type": "timeseries",
       "datasource": {
@@ -315,11 +315,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -327,7 +357,7 @@
       "options": {}
     },
     {
-      "id": 35,
+      "id": 41,
       "title": "Provider Requests",
       "type": "timeseries",
       "datasource": {
@@ -364,11 +394,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -376,7 +436,7 @@
       "options": {}
     },
     {
-      "id": 36,
+      "id": 42,
       "title": "Quota Confidence",
       "type": "table",
       "datasource": {
@@ -413,7 +473,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },

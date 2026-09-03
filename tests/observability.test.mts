@@ -141,16 +141,19 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
 
   const panels = Object.fromEntries(dashboard.panels.map((item: { title: string }) => [item.title, item]));
   assert.equal(panels['Services Healthy'].targets[0].expr, 'count(max by (service) (wows_service_health) == 1)');
-  assert.equal(panels['Active Alerts'].fieldConfig.defaults.thresholds.steps[0].color, 'blue');
+  assert.equal(panels['Active Alerts'].fieldConfig.defaults.thresholds.steps[0].color, 'purple');
+  assert.equal(panels['Active Alerts'].options.colorMode, 'value');
   assert.deepEqual(
     panels['Backup Age'].fieldConfig.defaults.thresholds.steps.map((step: { color: string }) => step.color),
     ['green', 'orange', 'red'],
   );
   assert.deepEqual(
-    panels['Service Catalog'].transformations.map((transformation: { id: string }) => transformation.id),
-    ['labelsToFields', 'organize'],
+    panels['Service Health · 24h'].fieldConfig.defaults.mappings[0].options['-1'].text,
+    'Unavailable',
   );
   assert.equal(panels['Provider Quota Confidence'].transformations[1].options.excludeByName.Value, true);
+  assert.equal(panels['Provider Quota Confidence'].fieldConfig.overrides[0].properties[2].value.type, 'color-background');
+  assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 5);
 });
 
 test('account deletion records its durable count before the destructive cascade', async () => {

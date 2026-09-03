@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 37,
+      "id": 43,
       "title": "Service Health",
       "type": "table",
       "datasource": {
@@ -126,7 +126,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 44,
       "title": "Worker Health",
       "type": "table",
       "datasource": {
@@ -230,7 +230,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 45,
       "title": "MongoDB Storage",
       "type": "stat",
       "datasource": {
@@ -268,7 +268,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -279,7 +279,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -293,7 +293,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 46,
       "title": "Email Queue",
       "type": "timeseries",
       "datasource": {
@@ -330,11 +330,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -342,7 +372,7 @@
       "options": {}
     },
     {
-      "id": 41,
+      "id": 47,
       "title": "Stream Capacity",
       "type": "bargauge",
       "datasource": {
@@ -405,7 +435,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 48,
       "title": "Collector Freshness",
       "type": "stat",
       "datasource": {
@@ -462,7 +492,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -476,7 +506,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 49,
       "title": "Backup Freshness",
       "type": "stat",
       "datasource": {
@@ -533,7 +563,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -547,7 +577,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 50,
       "title": "Latest Backup State",
       "type": "stat",
       "datasource": {
@@ -622,7 +652,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [

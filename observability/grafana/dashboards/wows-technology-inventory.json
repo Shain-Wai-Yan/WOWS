@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 55,
+      "id": 61,
       "title": "All Components",
       "type": "table",
       "datasource": {
@@ -59,7 +59,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -96,7 +96,7 @@
       }
     },
     {
-      "id": 56,
+      "id": 62,
       "title": "Configuration Status",
       "type": "table",
       "datasource": {
@@ -133,7 +133,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -184,7 +184,7 @@
       }
     },
     {
-      "id": 57,
+      "id": 63,
       "title": "Runtime Status",
       "type": "table",
       "datasource": {

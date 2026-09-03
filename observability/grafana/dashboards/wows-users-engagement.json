@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 16,
+      "id": 22,
       "title": "Users",
       "type": "stat",
       "datasource": {
@@ -60,7 +60,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -71,7 +71,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -85,7 +85,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 23,
       "title": "Verified Registrations",
       "type": "stat",
       "datasource": {
@@ -123,7 +123,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -134,7 +134,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -148,7 +148,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 24,
       "title": "Account Deletions",
       "type": "stat",
       "datasource": {
@@ -186,7 +186,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -197,7 +197,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -211,7 +211,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 25,
       "title": "Signed-in Activity",
       "type": "stat",
       "datasource": {
@@ -249,7 +249,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -260,7 +260,7 @@
       "transformations": [],
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
@@ -274,7 +274,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 26,
       "title": "Meaningful Active Users",
       "type": "timeseries",
       "datasource": {
@@ -311,11 +311,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -323,7 +353,7 @@
       "options": {}
     },
     {
-      "id": 21,
+      "id": 27,
       "title": "Feature Adoption · 24h",
       "type": "bargauge",
       "datasource": {

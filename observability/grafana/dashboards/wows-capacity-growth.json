@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 45,
+      "id": 51,
       "title": "Capacity Utilization",
       "type": "bargauge",
       "datasource": {
@@ -85,7 +85,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 52,
       "title": "Projected Days Remaining",
       "type": "table",
       "datasource": {
@@ -122,7 +122,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -159,7 +159,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 53,
       "title": "Current vs Limit",
       "type": "timeseries",
       "datasource": {
@@ -196,11 +196,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -208,7 +238,7 @@
       "options": {}
     },
     {
-      "id": 48,
+      "id": 54,
       "title": "Forecast Confidence",
       "type": "table",
       "datasource": {
@@ -245,7 +275,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
@@ -282,7 +312,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 55,
       "title": "User Growth · 14d",
       "type": "timeseries",
       "datasource": {
@@ -319,11 +349,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -331,7 +391,7 @@
       "options": {}
     },
     {
-      "id": 50,
+      "id": 56,
       "title": "Trading Growth · 14d",
       "type": "timeseries",
       "datasource": {
@@ -368,11 +428,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -380,7 +470,7 @@
       "options": {}
     },
     {
-      "id": 51,
+      "id": 57,
       "title": "AI Growth · 14d",
       "type": "timeseries",
       "datasource": {
@@ -417,11 +507,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -429,7 +549,7 @@
       "options": {}
     },
     {
-      "id": 52,
+      "id": 58,
       "title": "Grafana Active Series",
       "type": "timeseries",
       "datasource": {
@@ -466,11 +586,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },
@@ -478,7 +628,7 @@
       "options": {}
     },
     {
-      "id": 53,
+      "id": 59,
       "title": "Grafana Series Allowance Used",
       "type": "bargauge",
       "datasource": {
@@ -541,7 +691,7 @@
       }
     },
     {
-      "id": 54,
+      "id": 60,
       "title": "Grafana Trace Ingestion",
       "type": "timeseries",
       "datasource": {
@@ -578,11 +728,41 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "purple"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
         },
         "overrides": []
       },

@@ -228,7 +228,9 @@ export async function collectProductMetrics(): Promise<string> {
       const reportedQuotaAt = providerGauge('wows_provider_quota_reported_timestamp_seconds', provider)?.value;
       const requestEstimate = dailyRequests.get(provider);
       const state = resolveProviderEvidence({
-        configured: configured(provider) || lastAttempt !== undefined,
+        // The collector intentionally does not receive every application
+        // secret. Durable request evidence still proves the provider is in use.
+        configured: configured(provider) || lastAttempt !== undefined || requestEstimate !== undefined,
         lastAttemptSeconds: lastAttempt,
         lastSuccessSeconds: lastSuccess,
         lastFailureSeconds: lastFailure,

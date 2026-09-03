@@ -22,16 +22,51 @@
   ],
   "panels": [
     {
-      "id": 51,
+      "id": 86,
+      "title": "",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "# Capacity & Growth\nResource headroom, trustworthy limits, exhaustion forecasts, and product growth.",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 87,
+      "title": "01 · Capacity Posture",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 88,
       "title": "Capacity Utilization",
       "type": "bargauge",
+      "description": "The two highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "w": 12,
         "h": 7
       },
@@ -42,16 +77,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_capacity_utilization_ratio",
+          "expr": "topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{provider}} · {{kind}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "No capacity evidence",
           "color": {
             "mode": "thresholds"
           },
@@ -59,42 +97,87 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#3FC16A"
+                "color": "green"
               },
               {
-                "color": "#F2994A",
+                "color": "orange",
                 "value": 0.7
               },
               {
-                "color": "#FF5C57",
+                "color": "red",
                 "value": 0.9
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
-      "transformations": [],
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^resend · requests_per_second_email$/",
+            "renamePattern": "Resend Email API · Account A"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^resend · requests_per_second_e_mail$/",
+            "renamePattern": "Resend Email API · Account B"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^resend · emails_daily_email$/",
+            "renamePattern": "Resend Daily Email Allowance · Account A"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^resend · emails_daily_e_mail$/",
+            "renamePattern": "Resend Daily Email Allowance · Account B"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^resend · emails_monthly_email$/",
+            "renamePattern": "Resend Monthly Email Allowance · Account A"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^resend · emails_monthly_e_mail$/",
+            "renamePattern": "Resend Monthly Email Allowance · Account B"
+          }
+        }
+      ],
       "options": {
         "displayMode": "gradient",
-        "orientation": "horizontal",
-        "showUnfilled": true,
         "minVizHeight": 10,
-        "minVizWidth": 0
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
       }
     },
     {
-      "id": 52,
+      "id": 89,
       "title": "Projected Days Remaining",
       "type": "table",
+      "description": "Evidence-backed projected days to exhaustion.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 4,
         "w": 12,
         "h": 7
       },
@@ -109,9 +192,11 @@
           "instant": true,
           "range": false,
           "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "d",
@@ -122,7 +207,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -154,21 +239,22 @@
         }
       ],
       "options": {
-        "cellHeight": "md",
+        "cellHeight": "sm",
         "showHeader": true
       }
     },
     {
-      "id": 53,
+      "id": 90,
       "title": "Current vs Limit",
       "type": "timeseries",
+      "description": "Current consumption compared with configured limits.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 7,
+        "y": 11,
         "w": 12,
         "h": 7
       },
@@ -183,9 +269,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}} · {{kind}} · {{__name__}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -196,7 +284,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -236,28 +324,32 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
         }
       }
     },
     {
-      "id": 54,
+      "id": 91,
       "title": "Forecast Confidence",
       "type": "table",
+      "description": "Forecast availability and confidence state.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 12,
-        "y": 7,
+        "y": 11,
         "w": 12,
         "h": 7
       },
@@ -272,9 +364,11 @@
           "instant": true,
           "range": false,
           "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -285,71 +379,13 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
           "mappings": []
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Confidence"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "reported": {
-                        "text": "REPORTED",
-                        "color": "#3FC16A"
-                      },
-                      "estimated": {
-                        "text": "ESTIMATED",
-                        "color": "#F2994A"
-                      },
-                      "unavailable": {
-                        "text": "UNAVAILABLE",
-                        "color": "#6B7280"
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 160
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background",
-                  "mode": "basic"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Provider"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 200
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "transformations": [
         {
@@ -369,32 +405,43 @@
             },
             "indexByName": {},
             "renameByName": {
-              "Value": "Value"
+              "Value": "Available"
             }
           }
         }
       ],
       "options": {
-        "cellHeight": "md",
-        "showHeader": true,
-        "footer": {
-          "show": false
-        }
+        "cellHeight": "sm",
+        "showHeader": true
       }
     },
     {
-      "id": 55,
-      "title": "User Growth · 14d",
+      "id": 92,
+      "title": "02 · Product Growth",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 93,
+      "title": "Users",
       "type": "timeseries",
+      "description": "Authoritative user-count trend.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 19,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -407,9 +454,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "users",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -420,7 +469,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -460,30 +509,34 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
         }
       }
     },
     {
-      "id": 56,
-      "title": "Trading Growth · 14d",
+      "id": 94,
+      "title": "Paper Trades",
       "type": "timeseries",
+      "description": "Cumulative paper-trade growth.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 8,
-        "y": 14,
+        "y": 19,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -496,9 +549,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "paper trades",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -509,7 +564,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -549,30 +604,34 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
         }
       }
     },
     {
-      "id": 57,
-      "title": "AI Growth · 14d",
+      "id": 95,
+      "title": "AI Requests · Daily",
       "type": "timeseries",
+      "description": "Daily AI request volume.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 16,
-        "y": 14,
+        "y": 19,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -585,9 +644,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "AI requests",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -598,7 +659,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -638,34 +699,47 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "last",
-            "max",
-            "mean"
-          ]
         }
       }
     },
     {
-      "id": 58,
-      "title": "Grafana Active Series",
+      "id": 96,
+      "title": "03 · Grafana Cloud Budget",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 97,
+      "title": "Active Series",
       "type": "timeseries",
+      "description": "Grafana Cloud active-series usage.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_GRAFANA_USAGE}"
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 27,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -678,9 +752,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "active series",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -691,7 +767,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -731,30 +807,34 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
         }
       }
     },
     {
-      "id": 59,
-      "title": "Grafana Series Allowance Used",
+      "id": 98,
+      "title": "Series Allowance Used",
       "type": "bargauge",
+      "description": "Share of the configured active-series allowance.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_GRAFANA_USAGE}"
       },
       "gridPos": {
         "x": 8,
-        "y": 20,
+        "y": 27,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -767,9 +847,11 @@
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
@@ -780,14 +862,14 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#3FC16A"
+                "color": "green"
               },
               {
-                "color": "#F2994A",
+                "color": "orange",
                 "value": 0.7
               },
               {
-                "color": "#FF5C57",
+                "color": "red",
                 "value": 0.9
               }
             ]
@@ -799,25 +881,26 @@
       "transformations": [],
       "options": {
         "displayMode": "gradient",
-        "orientation": "horizontal",
-        "showUnfilled": true,
         "minVizHeight": 10,
-        "minVizWidth": 0
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
       }
     },
     {
-      "id": 60,
-      "title": "Grafana Trace Ingestion",
+      "id": 99,
+      "title": "Trace Ingestion",
       "type": "timeseries",
+      "description": "Five-minute trace ingestion rate.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_GRAFANA_USAGE}"
       },
       "gridPos": {
         "x": 16,
-        "y": 20,
+        "y": 27,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -830,9 +913,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "spans / second",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
@@ -843,7 +928,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -883,14 +968,17 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
         }
       }
     }
@@ -899,7 +987,8 @@
   "schemaVersion": 41,
   "tags": [
     "wows",
-    "founder-control-center"
+    "observability",
+    "wows-capacity-growth"
   ],
   "templating": {
     "list": [
@@ -944,6 +1033,5 @@
   "timezone": "browser",
   "title": "WOWS · Capacity & Growth",
   "uid": "wows-capacity-growth",
-  "version": 1,
-  "style": "dark"
+  "version": 1
 }

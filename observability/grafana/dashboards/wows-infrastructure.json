@@ -22,304 +22,53 @@
   ],
   "panels": [
     {
-      "id": 43,
-      "title": "Service Health",
-      "type": "table",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
+      "id": 70,
+      "title": "",
+      "type": "text",
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 12,
-        "h": 8
+        "w": 24,
+        "h": 3
       },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "max by (service) (wows_service_health)",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#FF5C57"
-              },
-              {
-                "color": "#F2994A",
-                "value": 0
-              },
-              {
-                "color": "#3FC16A",
-                "value": 1
-              }
-            ]
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Down",
-                  "color": "#FF5C57"
-                },
-                "1": {
-                  "text": "Healthy",
-                  "color": "#3FC16A"
-                },
-                "-2": {
-                  "text": "Not configured",
-                  "color": "#6B7280"
-                },
-                "-1": {
-                  "text": "Unavailable",
-                  "color": "#6B7280"
-                }
-              }
-            }
-          ]
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "State"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background",
-                  "mode": "basic"
-                }
-              },
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 120
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "service"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 200
-              }
-            ]
-          }
-        ]
-      },
-      "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "mode": "columns"
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "__name__": true,
-              "instance": true,
-              "job": true
-            },
-            "indexByName": {},
-            "renameByName": {
-              "Value": "State"
-            }
-          }
-        }
-      ],
       "options": {
-        "cellHeight": "md",
-        "showHeader": true,
-        "footer": {
-          "show": false
+        "mode": "markdown",
+        "content": "# Infrastructure & Delivery\nRuntime state, dependency probes, queues, storage, streaming, and recovery readiness.",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
         }
-      }
+      },
+      "transparent": true
     },
     {
-      "id": 44,
-      "title": "Worker Health",
-      "type": "table",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
+      "id": 71,
+      "title": "01 · Runtime Snapshot",
+      "type": "row",
+      "collapsed": false,
       "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 12,
-        "h": 8
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 1
       },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "max by (service) (wows_worker_healthy)",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#FF5C57"
-              },
-              {
-                "color": "#F2994A",
-                "value": 0
-              },
-              {
-                "color": "#3FC16A",
-                "value": 1
-              }
-            ]
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Down",
-                  "color": "#FF5C57"
-                },
-                "1": {
-                  "text": "Healthy",
-                  "color": "#3FC16A"
-                },
-                "-2": {
-                  "text": "Not configured",
-                  "color": "#6B7280"
-                },
-                "-1": {
-                  "text": "Unavailable",
-                  "color": "#6B7280"
-                }
-              }
-            }
-          ]
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "State"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background",
-                  "mode": "basic"
-                }
-              },
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 120
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "service"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 200
-              }
-            ]
-          }
-        ]
-      },
-      "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "mode": "columns"
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "__name__": true,
-              "instance": true,
-              "job": true
-            },
-            "indexByName": {},
-            "renameByName": {
-              "Value": "State"
-            }
-          }
-        }
-      ],
-      "options": {
-        "cellHeight": "md",
-        "showHeader": true,
-        "footer": {
-          "show": false
-        }
-      }
+      "panels": []
     },
     {
-      "id": 45,
-      "title": "MongoDB Storage",
+      "id": 72,
+      "title": "Healthy Services",
       "type": "stat",
+      "description": "Services with fresh healthy evidence.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
-        "w": 8,
-        "h": 5
+        "y": 4,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -328,38 +77,44 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_storage_bytes{service=\"mongodb\"}",
+          "expr": "count(max by (service) (wows_service_health) == 1)",
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
-          "noValue": "0",
+          "unit": "short",
+          "noValue": "No data",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "rgb(153, 102, 255)"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "red"
+              },
+              {
+                "color": "green",
+                "value": 1
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
       "transformations": [],
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "center",
+        "graphMode": "none",
+        "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -372,18 +127,19 @@
       }
     },
     {
-      "id": 46,
-      "title": "Email Queue",
-      "type": "timeseries",
+      "id": 73,
+      "title": "Healthy Workers",
+      "type": "stat",
+      "description": "Workers reporting healthy.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 8,
-        "y": 8,
-        "w": 8,
-        "h": 5
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -392,13 +148,232 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_email_queue_depth",
+          "expr": "count(max by (service) (wows_worker_healthy) == 1)",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red"
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 74,
+      "title": "MongoDB Storage",
+      "type": "stat",
+      "description": "Observed MongoDB storage consumption.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_storage_bytes{service=\"mongodb\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 75,
+      "title": "Stream Clients",
+      "type": "stat",
+      "description": "Current connected streaming clients.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(wows_stream_clients)",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 76,
+      "title": "02 · Dependency Evidence",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 77,
+      "title": "Service Health · 24h",
+      "type": "state-timeline",
+      "description": "Observed runtime and dependency state history.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (service) (wows_service_health)",
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -409,313 +384,14 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
-              }
-            ]
-          },
-          "mappings": [],
-          "custom": {
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 12,
-            "gradientMode": "opacity",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "normal"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "transformations": [],
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "last",
-            "max",
-            "mean"
-          ]
-        }
-      }
-    },
-    {
-      "id": 47,
-      "title": "Stream Capacity",
-      "type": "bargauge",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 8,
-        "w": 8,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "wows_stream_capacity_slots",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#3FC16A"
+                "color": "dark-red"
               },
               {
-                "color": "#F2994A",
-                "value": 0.7
-              },
-              {
-                "color": "#FF5C57",
-                "value": 0.9
-              }
-            ]
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "transformations": [],
-      "options": {
-        "displayMode": "gradient",
-        "orientation": "horizontal",
-        "showUnfilled": true,
-        "minVizHeight": 10,
-        "minVizWidth": 0
-      }
-    },
-    {
-      "id": 48,
-      "title": "Collector Freshness",
-      "type": "stat",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 13,
-        "w": 8,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "time() - wows_observability_scrape_timestamp_seconds",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "noValue": "No telemetry",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#3FC16A"
-              },
-              {
-                "color": "#F2994A",
-                "value": 300
-              },
-              {
-                "color": "#FF5C57",
-                "value": 900
-              }
-            ]
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "transformations": [],
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "auto",
-        "wideLayout": true,
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 49,
-      "title": "Backup Freshness",
-      "type": "stat",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 13,
-        "w": 8,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "time() - wows_backup_last_success_timestamp_seconds",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "noValue": "No verified backup",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#3FC16A"
-              },
-              {
-                "color": "#F2994A",
-                "value": 86400
-              },
-              {
-                "color": "#FF5C57",
-                "value": 129600
-              }
-            ]
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "transformations": [],
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "auto",
-        "wideLayout": true,
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 50,
-      "title": "Latest Backup State",
-      "type": "stat",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 13,
-        "w": 8,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "wows_backup_last_run_status",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "Unavailable",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#FF5C57"
-              },
-              {
-                "color": "#F2994A",
+                "color": "red",
                 "value": 0
               },
               {
-                "color": "#3FC16A",
+                "color": "green",
                 "value": 1
               }
             ]
@@ -725,16 +401,20 @@
               "type": "value",
               "options": {
                 "0": {
-                  "text": "Failed",
-                  "color": "#FF5C57"
+                  "text": "Down",
+                  "color": "red"
                 },
                 "1": {
-                  "text": "Completed",
-                  "color": "#3FC16A"
+                  "text": "Healthy",
+                  "color": "green"
+                },
+                "-2": {
+                  "text": "Not configured",
+                  "color": "gray"
                 },
                 "-1": {
-                  "text": "In progress / unavailable",
-                  "color": "#F2994A"
+                  "text": "Unavailable",
+                  "color": "gray"
                 }
               }
             }
@@ -744,47 +424,36 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "auto",
-        "wideLayout": true,
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "alignValue": "left",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "mergeValues": true,
+        "rowHeight": 0.72,
+        "showValue": "never",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
         }
       }
     },
     {
-      "id": 51,
-      "title": "Probe Evidence",
-      "type": "row",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 18,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "id": 52,
+      "id": 78,
       "title": "Dependency Probe Duration",
       "type": "timeseries",
-      "description": "Latency of the bounded Next.js, MongoDB, Redis, and Turso checks. Every probe has an independent five-second deadline.",
+      "description": "Latency of bounded Next.js, MongoDB, Redis, and Turso checks.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 0,
-        "y": 19,
+        "x": 12,
+        "y": 9,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "targets": [
         {
@@ -797,9 +466,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}"
+          "legendFormat": "{{service}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "s",
@@ -810,7 +481,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "yellow"
+                "color": "blue"
               }
             ]
           },
@@ -849,20 +520,33 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     },
     {
-      "id": 53,
+      "id": 79,
       "title": "Dependency Last Check Age",
       "type": "table",
-      "description": "Age of the latest active dependency check. Missing rows mean the dependency is not configured.",
+      "description": "Age of the latest active dependency check.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 12,
-        "y": 19,
+        "x": 0,
+        "y": 17,
         "w": 12,
         "h": 7
       },
@@ -877,9 +561,11 @@
           "instant": true,
           "range": false,
           "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "s",
@@ -933,13 +619,435 @@
         "cellHeight": "sm",
         "showHeader": true
       }
+    },
+    {
+      "id": 80,
+      "title": "Worker Health",
+      "type": "table",
+      "description": "Current worker health by service.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (service) (wows_worker_healthy)",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "dark-red"
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Healthy",
+                  "color": "green"
+                },
+                "-2": {
+                  "text": "Not configured",
+                  "color": "gray"
+                },
+                "-1": {
+                  "text": "Unavailable",
+                  "color": "gray"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "State"
+            }
+          }
+        }
+      ],
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true
+      }
+    },
+    {
+      "id": 81,
+      "title": "03 · Capacity & Recovery",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 82,
+      "title": "Queue Pressure",
+      "type": "timeseries",
+      "description": "Worker and outbound-email queue depth.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (service,status) (wows_worker_queue_depth) or sum by (status) (wows_email_queue_depth)",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "{{service}} · {{status}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 600,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 83,
+      "title": "Stream Capacity",
+      "type": "bargauge",
+      "description": "Used and available streaming capacity slots.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 25,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (status) (wows_stream_capacity_slots)",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{status}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
+      }
+    },
+    {
+      "id": 84,
+      "title": "Collector Freshness",
+      "type": "stat",
+      "description": "Age of the latest authoritative scrape.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 25,
+        "w": 4,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "time() - wows_observability_scrape_timestamp_seconds",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No telemetry",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "orange",
+                "value": 300
+              },
+              {
+                "color": "red",
+                "value": 900
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 85,
+      "title": "Backup Age",
+      "type": "stat",
+      "description": "Age of the most recent verified backup.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 25,
+        "w": 4,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows:backup_age_seconds",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No backup",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "orange",
+                "value": 86400
+              },
+              {
+                "color": "red",
+                "value": 129600
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
     }
   ],
   "refresh": "1m",
   "schemaVersion": 41,
   "tags": [
     "wows",
-    "founder-control-center"
+    "observability",
+    "wows-infrastructure"
   ],
   "templating": {
     "list": [
@@ -984,6 +1092,5 @@
   "timezone": "browser",
   "title": "WOWS · Infrastructure & Delivery",
   "uid": "wows-infrastructure",
-  "version": 1,
-  "style": "dark"
+  "version": 1
 }

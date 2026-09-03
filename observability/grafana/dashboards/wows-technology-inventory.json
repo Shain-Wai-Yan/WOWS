@@ -22,18 +22,53 @@
   ],
   "panels": [
     {
-      "id": 61,
+      "id": 100,
+      "title": "",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "# Technology Inventory\nDeployed components, configuration posture, and observed runtime state.",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 101,
+      "title": "01 · Component Catalog",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 102,
       "title": "All Components",
       "type": "table",
+      "description": "Current bounded WOWS component inventory.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "w": 24,
-        "h": 12
+        "h": 10
       },
       "targets": [
         {
@@ -46,9 +81,11 @@
           "instant": true,
           "range": false,
           "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -59,7 +96,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -85,29 +122,43 @@
             },
             "indexByName": {},
             "renameByName": {
-              "Value": "Value"
+              "Value": "Present"
             }
           }
         }
       ],
       "options": {
-        "cellHeight": "md",
+        "cellHeight": "sm",
         "showHeader": true
       }
     },
     {
-      "id": 62,
+      "id": 103,
+      "title": "02 · Configuration & Runtime",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 104,
       "title": "Configuration Status",
       "type": "table",
+      "description": "Configuration presence by component.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 15,
         "w": 12,
-        "h": 8
+        "h": 9
       },
       "targets": [
         {
@@ -120,9 +171,11 @@
           "instant": true,
           "range": false,
           "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -133,7 +186,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -179,23 +232,24 @@
         }
       ],
       "options": {
-        "cellHeight": "md",
+        "cellHeight": "sm",
         "showHeader": true
       }
     },
     {
-      "id": 63,
+      "id": 105,
       "title": "Runtime Status",
       "type": "table",
+      "description": "Observed runtime state for components with health evidence.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 15,
         "w": 12,
-        "h": 8
+        "h": 9
       },
       "targets": [
         {
@@ -208,9 +262,11 @@
           "instant": true,
           "range": false,
           "format": "table",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -283,7 +339,7 @@
         }
       ],
       "options": {
-        "cellHeight": "md",
+        "cellHeight": "sm",
         "showHeader": true
       }
     }
@@ -292,7 +348,8 @@
   "schemaVersion": 41,
   "tags": [
     "wows",
-    "founder-control-center"
+    "observability",
+    "wows-technology-inventory"
   ],
   "templating": {
     "list": [
@@ -337,6 +394,5 @@
   "timezone": "browser",
   "title": "WOWS · Technology Inventory",
   "uid": "wows-technology-inventory",
-  "version": 1,
-  "style": "dark"
+  "version": 1
 }

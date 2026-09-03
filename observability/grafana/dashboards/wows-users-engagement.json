@@ -22,16 +22,51 @@
   ],
   "panels": [
     {
-      "id": 22,
+      "id": 27,
+      "title": "",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "# Users & Engagement\nAudience growth, authenticated activity, meaningful use, and feature adoption.",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 28,
+      "title": "01 · Audience Snapshot",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 29,
       "title": "Users",
       "type": "stat",
+      "description": "Current authoritative user count.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "w": 6,
         "h": 4
       },
@@ -46,34 +81,36 @@
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "0",
+          "noValue": "No data",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "rgb(153, 102, 255)"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
       "transformations": [],
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "center",
+        "graphMode": "none",
+        "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -86,16 +123,17 @@
       }
     },
     {
-      "id": 23,
+      "id": 30,
       "title": "Verified Registrations",
       "type": "stat",
+      "description": "Cumulative verified registrations.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 6,
-        "y": 0,
+        "y": 4,
         "w": 6,
         "h": 4
       },
@@ -110,34 +148,36 @@
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "0",
+          "noValue": "No data",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "rgb(153, 102, 255)"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
       "transformations": [],
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "center",
+        "graphMode": "none",
+        "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -150,80 +190,17 @@
       }
     },
     {
-      "id": 24,
-      "title": "Account Deletions",
+      "id": 31,
+      "title": "Signed In · 24h",
       "type": "stat",
+      "description": "Recently active authenticated sessions.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
-        "w": 6,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "wows_account_deletions_total",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "0",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "rgb(153, 102, 255)"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "purple"
-              }
-            ]
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "transformations": [],
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto",
-        "wideLayout": true
-      }
-    },
-    {
-      "id": 25,
-      "title": "Signed-in Activity",
-      "type": "stat",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 0,
+        "y": 4,
         "w": 6,
         "h": 4
       },
@@ -238,34 +215,36 @@
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "0",
+          "noValue": "No data",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "rgb(153, 102, 255)"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
       "transformations": [],
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "center",
+        "graphMode": "none",
+        "justifyMode": "auto",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -278,18 +257,99 @@
       }
     },
     {
-      "id": 26,
-      "title": "Meaningful Active Users",
+      "id": 32,
+      "title": "Meaningful Users · 24h",
+      "type": "stat",
+      "description": "Distinct privacy-safe actors using a meaningful feature.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_product_active_users{window=\"24h\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 33,
+      "title": "02 · Engagement Mix",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 34,
+      "title": "Meaningful Users Trend",
       "type": "timeseries",
+      "description": "Rolling meaningful-user population.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
-        "w": 8,
-        "h": 6
+        "y": 9,
+        "w": 10,
+        "h": 7
       },
       "targets": [
         {
@@ -302,9 +362,11 @@
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "active users",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 600,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -315,7 +377,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "blue"
               }
             ]
           },
@@ -355,30 +417,34 @@
       },
       "transformations": [],
       "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
         }
       }
     },
     {
-      "id": 27,
+      "id": 35,
       "title": "Feature Adoption · 24h",
       "type": "bargauge",
+      "description": "Distinct users per bounded product feature.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 8,
-        "y": 4,
-        "w": 16,
-        "h": 6
+        "x": 10,
+        "y": 9,
+        "w": 14,
+        "h": 7
       },
       "targets": [
         {
@@ -387,25 +453,26 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_feature_active_users{window=\"24h\"}",
+          "expr": "max by (feature) (wows_feature_active_users{window=\"24h\"})",
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
+          "legendFormat": "{{feature}}",
+          "interval": "1m"
         }
       ],
+      "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "rgb(153, 102, 255)"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "rgb(153, 102, 255)"
+                "color": "blue"
               }
             ]
           },
@@ -416,10 +483,213 @@
       "transformations": [],
       "options": {
         "displayMode": "gradient",
-        "orientation": "horizontal",
-        "showUnfilled": true,
         "minVizHeight": 10,
-        "minVizWidth": 0
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
+      }
+    },
+    {
+      "id": 36,
+      "title": "03 · Account Lifecycle",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 37,
+      "title": "Registrations Trend",
+      "type": "timeseries",
+      "description": "Hourly registration additions.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "increase(wows_registrations_total[1h])",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "registrations / hour",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 600,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 38,
+      "title": "Account Deletions Trend",
+      "type": "timeseries",
+      "description": "Hourly completed account deletions.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "increase(wows_account_deletions_total[1h])",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "deletions / hour",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 600,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     }
   ],
@@ -427,7 +697,8 @@
   "schemaVersion": 41,
   "tags": [
     "wows",
-    "founder-control-center"
+    "observability",
+    "wows-users-engagement"
   ],
   "templating": {
     "list": [
@@ -472,6 +743,5 @@
   "timezone": "browser",
   "title": "WOWS · Users & Engagement",
   "uid": "wows-users-engagement",
-  "version": 1,
-  "style": "dark"
+  "version": 1
 }

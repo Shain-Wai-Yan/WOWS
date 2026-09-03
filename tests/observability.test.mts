@@ -217,6 +217,53 @@ test('all Grafana dashboards are valid JSON and inventory names every WOWS compo
   ]) assert.match(inventory, new RegExp(`['"]${component}['"]`));
 });
 
+test('professional Grafana suite has bounded queries and collision-free layouts', async () => {
+  const directory = join(process.cwd(), 'observability/grafana/dashboards');
+  const files = (await readdir(directory)).filter((file) => file.endsWith('.json'));
+  const metricSources = (await Promise.all([
+    'lib/observability/product-metrics.ts',
+    'lib/observability/store.ts',
+    'lib/better-auth/auth.ts',
+    'services/paper-trading-worker/src/index.ts',
+    'services/stream-worker/src/index.ts',
+    'observability/grafana/rules/wows-recording-rules.yaml',
+  ].map((file) => readFile(join(process.cwd(), file), 'utf8')))).join('\n');
+
+  for (const file of files) {
+    const dashboard = JSON.parse(await readFile(join(directory, file), 'utf8'));
+    const ids = new Set<number>();
+    const variables = new Set(dashboard.templating.list.map((item: { name: string }) => item.name));
+    assert.ok(variables.has('DS_PROMETHEUS'));
+    assert.ok(variables.has('DS_GRAFANA_USAGE'));
+
+    for (const panel of dashboard.panels) {
+      assert.ok(!ids.has(panel.id), `${file} repeats panel id ${panel.id}`);
+      ids.add(panel.id);
+      assert.ok(panel.gridPos.x >= 0 && panel.gridPos.x + panel.gridPos.w <= 24);
+      if (!panel.targets?.length) continue;
+      assert.equal(panel.targets.length, 1, `${file}/${panel.title} should use one query`);
+      assert.ok(panel.description, `${file}/${panel.title} needs a description`);
+      if (panel.type === 'timeseries' || panel.type === 'state-timeline') {
+        assert.ok(panel.maxDataPoints <= 600);
+        assert.equal(panel.targets[0].interval, '1m');
+      }
+      for (const metric of panel.targets[0].expr.match(/\b(?:wows(?:_|:)[a-zA-Z0-9_:]+|grafanacloud_[a-zA-Z0-9_:]+)\b/g) ?? []) {
+        if (metric.startsWith('grafanacloud_')) continue;
+        assert.ok(metricSources.includes(metric), `${file}/${panel.title} references unknown metric ${metric}`);
+      }
+    }
+
+    for (let left = 0; left < dashboard.panels.length; left += 1) {
+      const a = dashboard.panels[left].gridPos;
+      for (let right = left + 1; right < dashboard.panels.length; right += 1) {
+        const b = dashboard.panels[right].gridPos;
+        const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+        assert.equal(overlap, false, `${file} has overlapping panels`);
+      }
+    }
+  }
+});
+
 test('founder dashboard has stable data sources and semantic presentation', async () => {
   const path = join(process.cwd(), 'observability/grafana/dashboards/wows-control-center.json');
   const dashboard = JSON.parse(await readFile(path, 'utf8'));
@@ -235,11 +282,12 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
   assert.ok(backupSteps.length >= 3, 'Backup Age needs at least 3 threshold steps');
   assert.ok(['green', '#3FC16A'].includes(backupSteps[0].color), 'First step (fresh) should be green');
   assert.deepEqual(
-    panels['Service Health · 24h'].fieldConfig.defaults.mappings[0].options['-1'].text,
+    panels['Operational Service Status'].fieldConfig.defaults.mappings[0].options['-1'].text,
     'Unavailable',
   );
-  // Provider Quota Confidence table: colour-background cells, Value column excluded.
-  const confPanel = panels['Provider Quota Confidence'];
+  // Quota Evidence table shows only usable quota evidence, not a provider health verdict.
+  const confPanel = panels['Quota Evidence'];
+  assert.match(confPanel.targets[0].expr, /quota_confidence=~"reported\|estimated"/);
   assert.equal(confPanel.transformations[1].options.excludeByName.Value, true);
   const cellOptions = confPanel.fieldConfig.overrides[0].properties.find(
     (p: { id: string }) => p.id === 'custom.cellOptions',
@@ -248,7 +296,7 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
   assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 6);
   assert.equal(
     panels['Provider Health Evidence · 24h'].targets[0].expr,
-    'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"})',
+    'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"}) > -2',
   );
   assert.match(panels['Provider Last Success Age'].targets[0].expr, /wows_provider_last_success_timestamp_seconds/);
   assert.match(panels['Provider Requests · UTC Day'].targets[0].expr, /wows_provider_requests_window/);

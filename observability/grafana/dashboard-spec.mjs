@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,8 +11,8 @@ const usageDatasource = { type: 'prometheus', uid: '${DS_GRAFANA_USAGE}' };
 let panelId = 0;
 
 const palette = {
-  brand: [{ color: 'yellow' }],
-  neutral: [{ color: 'yellow' }],
+  brand: [{ color: 'purple' }],
+  neutral: [{ color: 'blue' }],
   healthyCount: [{ color: 'red' }, { color: 'green', value: 1 }],
   health: [{ color: 'dark-red' }, { color: 'red', value: 0 }, { color: 'green', value: 1 }],
   utilization: [{ color: 'green' }, { color: 'orange', value: 0.7 }, { color: 'red', value: 0.9 }],
@@ -38,15 +38,6 @@ const healthMappings = [{
     '-1': { text: 'Unavailable', color: 'gray' },
     0: { text: 'Down', color: 'red' },
     1: { text: 'Healthy', color: 'green' },
-  },
-}];
-
-const backupMappings = [{
-  type: 'value',
-  options: {
-    '-1': { text: 'In progress / unavailable', color: 'orange' },
-    0: { text: 'Failed', color: 'red' },
-    1: { text: 'Completed', color: 'green' },
   },
 }];
 
@@ -78,13 +69,24 @@ function quotaTransformations() {
   ];
 }
 
+function capacityLegendTransformations() {
+  return [
+    { id: 'renameByRegex', options: { regex: '/^resend · requests_per_second_email$/', renamePattern: 'Resend Email API · Account A' } },
+    { id: 'renameByRegex', options: { regex: '/^resend · requests_per_second_e_mail$/', renamePattern: 'Resend Email API · Account B' } },
+    { id: 'renameByRegex', options: { regex: '/^resend · emails_daily_email$/', renamePattern: 'Resend Daily Email Allowance · Account A' } },
+    { id: 'renameByRegex', options: { regex: '/^resend · emails_daily_e_mail$/', renamePattern: 'Resend Daily Email Allowance · Account B' } },
+    { id: 'renameByRegex', options: { regex: '/^resend · emails_monthly_email$/', renamePattern: 'Resend Monthly Email Allowance · Account A' } },
+    { id: 'renameByRegex', options: { regex: '/^resend · emails_monthly_e_mail$/', renamePattern: 'Resend Monthly Email Allowance · Account B' } },
+  ];
+}
+
 function panel(title, expr, x, y, w = 6, h = 5, type = 'stat', unit = 'short', config = {}, source = datasource) {
   panelId += 1;
   const {
     description,
     thresholds = type === 'bargauge' ? palette.utilization : palette.neutral,
     mappings = [],
-    noValue = type === 'stat' ? '0' : undefined,
+    noValue = type === 'stat' ? 'No data' : undefined,
     transformations = type === 'table' ? tableTransformations() : [],
     legendFormat = '{{service}}{{provider}}{{status}}{{feature}}{{outcome}}',
     colorMode = type === 'stat' ? 'background' : undefined,
@@ -111,7 +113,9 @@ function panel(title, expr, x, y, w = 6, h = 5, type = 'stat', unit = 'short', c
       range: isTimeSeries,
       format: isTable ? 'table' : 'time_series',
       legendFormat,
+      interval: '1m',
     }],
+    maxDataPoints: isTimeSeries ? 600 : 100,
     fieldConfig: {
       defaults: {
         unit,
@@ -120,7 +124,7 @@ function panel(title, expr, x, y, w = 6, h = 5, type = 'stat', unit = 'short', c
         thresholds: { mode: 'absolute', steps: thresholds },
         mappings,
         decimals,
-        ...(type === 'timeseries' ? {
+      ...(type === 'timeseries' ? {
           custom: {
             axisCenteredZero: false,
             axisColorMode: 'text',
@@ -164,6 +168,10 @@ function panel(title, expr, x, y, w = 6, h = 5, type = 'stat', unit = 'short', c
         rowHeight: 0.72,
         showValue: 'never',
         tooltip: { mode: 'single', sort: 'none' },
+      } : {}),
+      ...(type === 'timeseries' ? {
+        legend: { calcs: ['lastNotNull'], displayMode: 'table', placement: 'bottom', showLegend: true },
+        tooltip: { mode: 'multi', sort: 'desc' },
       } : {}),
       ...panelOptions,
     },
@@ -218,7 +226,7 @@ function dashboard(uid, title, panels) {
     panels,
     refresh: '1m',
     schemaVersion: 41,
-    tags: ['wows', 'founder-control-center'],
+    tags: ['wows', 'observability', uid],
     templating: {
       list: [
         {
@@ -250,6 +258,34 @@ function dashboard(uid, title, panels) {
   };
 }
 
+function validateDashboard(document) {
+  const ids = new Set();
+  for (const item of document.panels) {
+    if (!Number.isInteger(item.id) || ids.has(item.id)) throw new Error(`${document.uid}: duplicate or invalid panel id ${item.id}`);
+    ids.add(item.id);
+    const position = item.gridPos;
+    if (!position || ![position.x, position.y, position.w, position.h].every(Number.isInteger)) {
+      throw new Error(`${document.uid}: invalid grid position for ${item.title || item.type}`);
+    }
+    if (position.x < 0 || position.y < 0 || position.w < 1 || position.h < 1 || position.x + position.w > 24) {
+      throw new Error(`${document.uid}: out-of-bounds panel ${item.title || item.type}`);
+    }
+    if (item.targets?.length) {
+      if (item.targets.length !== 1) throw new Error(`${document.uid}: panels must use one bounded query`);
+      if (!item.description) throw new Error(`${document.uid}: missing description for ${item.title}`);
+    }
+  }
+
+  for (let left = 0; left < document.panels.length; left += 1) {
+    const a = document.panels[left].gridPos;
+    for (let right = left + 1; right < document.panels.length; right += 1) {
+      const b = document.panels[right].gridPos;
+      const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      if (overlap) throw new Error(`${document.uid}: overlapping panels ${document.panels[left].title} and ${document.panels[right].title}`);
+    }
+  }
+}
+
 const definitions = [
   ['wows-control-center', 'WOWS Control Center', [
     textPanel('# WOWS Control Center\nLive product, dependency, provider, capacity, and telemetry evidence. **Green means observed healthy—not merely configured.**', 0),
@@ -264,12 +300,16 @@ const definitions = [
     panel('Paper Trades', 'wows_paper_trades_total', 16, 4, 4, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Authoritative cumulative paper-trade count.' }),
     panel('Active Alerts', 'wows_alerts{status="active"}', 20, 4, 4, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'User-created price alerts currently active. Zero is a valid state.' }),
 
-    row('02 · Runtime & Provider Evidence', 8),
-    panel('Service Health · 24h', 'max by (service) (wows_service_health)', 0, 9, 16, 8, 'state-timeline', 'short', {
-      thresholds: palette.health, mappings: healthMappings, legendFormat: '{{service}}',
-      description: 'A 24-hour state matrix. Each row shows when a service was Healthy, Down, Unavailable, or Not configured.',
+    row('02 · Runtime Health', 8),
+    panel('Operational Service Status', 'max by (service) (wows_service_health{service=~"nextjs|mongodb|redis|turso|paper_worker|stream_worker|observability_collector"})', 0, 9, 12, 8, 'table', 'short', {
+      thresholds: palette.health, mappings: healthMappings, transformations: tableTransformations('State'),
+      description: 'Current state of services that actively run WOWS. Component inventory and quota evidence are intentionally excluded.',
     }),
-    panel('Provider Quota Confidence', 'max by (provider, quota_confidence) (wows_provider_quota_confidence)', 16, 9, 8, 8, 'table', 'short', {
+    panel('Provider Observations', 'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"}) > -2', 12, 9, 6, 8, 'table', 'short', {
+      thresholds: palette.health, mappings: healthMappings, transformations: tableTransformations('State'),
+      description: 'Providers with observed request evidence. Providers with no evidence are omitted, rather than presented as broken.',
+    }),
+    panel('Quota Evidence', 'max by (provider, quota_confidence) (wows_provider_quota_confidence{quota_confidence=~"reported|estimated"})', 18, 9, 6, 8, 'table', 'short', {
       transformations: quotaTransformations(),
       fieldOverrides: [{
         matcher: { id: 'byName', options: 'Confidence' },
@@ -279,7 +319,7 @@ const definitions = [
           { id: 'custom.cellOptions', value: { type: 'color-background', mode: 'basic' } },
         ],
       }],
-      description: 'Reported is authoritative, estimated is calculated from WOWS accounting, and unavailable means no reliable provider value exists.',
+      description: 'Only providers with reported or estimated quota evidence are shown. This is not a service-health check.',
     }),
 
     row('03 · Product Activity', 17),
@@ -295,9 +335,9 @@ const definitions = [
     }),
 
     row('04 · Reliability & Freshness', 24),
-    panel('Provider Health Evidence · 24h', 'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"})', 0, 25, 12, 7, 'state-timeline', 'short', {
+    panel('Provider Health Evidence · 24h', 'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"}) > -2', 0, 25, 12, 7, 'state-timeline', 'short', {
       thresholds: palette.health, mappings: healthMappings, legendFormat: '{{service}}',
-      description: 'Evidence-derived provider state. Old evidence becomes Unavailable instead of remaining falsely green.',
+      description: 'Evidence-derived provider state. Providers with no request evidence are omitted.',
     }),
     panel('Provider Last Success Age', 'time() - max by (provider) (wows_provider_last_success_timestamp_seconds)', 12, 25, 6, 7, 'table', 's', {
       transformations: tableTransformations('Age'), thresholds: palette.providerFreshness,
@@ -312,9 +352,9 @@ const definitions = [
     panel('What Will Break First?', 'wows_capacity_projected_days_to_exhaustion', 0, 33, 12, 7, 'table', 'd', {
       description: 'Projected exhaustion requires an explicit configured limit and at least 14 daily observations.',
     }),
-    panel('Capacity Utilization', 'wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio', 12, 33, 12, 7, 'bargauge', 'percentunit', {
-      thresholds: palette.utilization,
-      description: 'Infrastructure and trustworthy provider-reported utilization. Empty means no reliable limit is available.',
+    panel('Capacity Utilization', 'topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 12, 33, 12, 7, 'bargauge', 'percentunit', {
+      thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
+      description: 'The two highest known infrastructure or provider quota utilizations. Per-resource detail is on Capacity & Growth.',
     }),
 
     row('06 · Telemetry Budget', 40),
@@ -327,206 +367,110 @@ const definitions = [
     }, usageDatasource),
   ]],
   ['wows-users-engagement', 'WOWS · Users & Engagement', [
-    panel('Users', 'wows_users', 0, 0, 6, 4),
-    panel('Verified Registrations', 'wows_registrations_total', 6, 0, 6, 4),
-    panel('Account Deletions', 'wows_account_deletions_total', 12, 0, 6, 4),
-    panel('Signed-in Activity', 'wows_sessions_active{window="24h"}', 18, 0, 6, 4),
-    panel('Meaningful Active Users', 'wows_product_active_users{window="24h"}', 0, 4, 8, 6, 'timeseries'),
-    panel('Feature Adoption · 24h', 'wows_feature_active_users{window="24h"}', 8, 4, 16, 6, 'bargauge'),
+    textPanel('# Users & Engagement\nAudience growth, authenticated activity, meaningful use, and feature adoption.', 0),
+    row('01 · Audience Snapshot', 3),
+    panel('Users', 'wows_users', 0, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current authoritative user count.' }),
+    panel('Verified Registrations', 'wows_registrations_total', 6, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Cumulative verified registrations.' }),
+    panel('Signed In · 24h', 'wows_sessions_active{window="24h"}', 12, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Recently active authenticated sessions.' }),
+    panel('Meaningful Users · 24h', 'wows_product_active_users{window="24h"}', 18, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Distinct privacy-safe actors using a meaningful feature.' }),
+    row('02 · Engagement Mix', 8),
+    panel('Meaningful Users Trend', 'wows_product_active_users{window="24h"}', 0, 9, 10, 7, 'timeseries', 'short', { legendFormat: 'active users', description: 'Rolling meaningful-user population.' }),
+    panel('Feature Adoption · 24h', 'max by (feature) (wows_feature_active_users{window="24h"})', 10, 9, 14, 7, 'bargauge', 'short', { thresholds: palette.info, legendFormat: '{{feature}}', description: 'Distinct users per bounded product feature.' }),
+    row('03 · Account Lifecycle', 16),
+    panel('Registrations Trend', 'increase(wows_registrations_total[1h])', 0, 17, 12, 7, 'timeseries', 'short', { legendFormat: 'registrations / hour', description: 'Hourly registration additions.' }),
+    panel('Account Deletions Trend', 'increase(wows_account_deletions_total[1h])', 12, 17, 12, 7, 'timeseries', 'short', { legendFormat: 'deletions / hour', description: 'Hourly completed account deletions.' }),
   ]],
   ['wows-trading-alerts', 'WOWS · Paper Trading & Alerts', [
-    panel('Paper Accounts', 'wows_paper_accounts', 0, 0, 6, 4),
-    panel('Open Orders', 'wows_paper_open_orders', 6, 0, 6, 4),
-    panel('Active Traders · 24h', 'wows_paper_active_traders{window="24h"}', 12, 0, 6, 4),
-    panel('Active Alerts', 'wows_alerts{status="active"}', 18, 0, 6, 4),
-    panel('Worker Processing', 'sum(rate(wows_worker_accounts_processed_total[5m])) by (service)', 0, 4, 12, 6, 'timeseries', 'ops'),
-    panel('Worker Queue', 'sum(wows_worker_queue_depth) by (status)', 12, 4, 12, 6, 'timeseries'),
-    panel('Worker Health', 'max by (service) (wows_worker_healthy)', 0, 10, 12, 5, 'table', 'short', {
-      thresholds: palette.health,
-      mappings: healthMappings,
-      transformations: tableTransformations('State'),
-    }),
-    panel('Alert Sweeps', 'sum(increase(wows_worker_alert_sweeps_total[24h])) by (outcome)', 12, 10, 12, 5, 'timeseries'),
+    textPanel('# Paper Trading & Alerts\nAccount activity, orders, worker throughput, queues, and alert processing.', 0),
+    row('01 · Trading Snapshot', 3),
+    panel('Paper Accounts', 'wows_paper_accounts', 0, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current paper-trading accounts.' }),
+    panel('Open Orders', 'wows_paper_open_orders', 6, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current open paper orders.' }),
+    panel('Active Traders · 24h', 'wows_paper_active_traders{window="24h"}', 12, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Distinct traders active during the last day.' }),
+    panel('Active Alerts', 'wows_alerts{status="active"}', 18, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Price alerts currently armed.' }),
+    row('02 · Worker Operations', 8),
+    panel('Accounts Processed Rate', 'sum by (service) (rate(wows_worker_accounts_processed_total[5m]))', 0, 9, 8, 7, 'timeseries', 'ops', { legendFormat: '{{service}}', description: 'Five-minute account processing rate.' }),
+    panel('Queue Depth', 'sum by (service,status) (wows_worker_queue_depth)', 8, 9, 8, 7, 'timeseries', 'short', { legendFormat: '{{service}} · {{status}}', custom: { stacking: { group: 'queue', mode: 'normal' } }, description: 'Ready and claimed work by service.' }),
+    panel('Worker Loop Duration', 'max by (service) (wows_worker_loop_last_duration_seconds)', 16, 9, 8, 7, 'timeseries', 's', { legendFormat: '{{service}}', description: 'Duration of the most recent worker loop.' }),
+    row('03 · Alert Delivery', 16),
+    panel('Worker Health', 'max by (service) (wows_worker_healthy)', 0, 17, 8, 7, 'table', 'short', { thresholds: palette.health, mappings: healthMappings, transformations: tableTransformations('State'), description: 'Latest worker liveness state.' }),
+    panel('Alert Sweeps · 24h', 'sum by (outcome) (increase(wows_worker_alert_sweeps_total[24h]))', 8, 17, 8, 7, 'timeseries', 'short', { legendFormat: '{{outcome}}', description: 'Alert scanning outcomes over the selected period.' }),
+    panel('Triggered Alerts', 'wows_alerts{status="triggered"}', 16, 17, 8, 7, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Alerts currently recorded as triggered.' }),
   ]],
   ['wows-ai-providers', 'WOWS · AI & Providers', [
-    panel('AI Requests · 24h', 'sum(increase(wows_ai_requests_total[24h]))', 0, 0, 6, 4),
-    panel('AI Tokens · 24h', 'sum(increase(wows_ai_tokens_total[24h]))', 6, 0, 6, 4),
-    panel('Provider Failures · 24h', 'sum(increase(wows_provider_requests_total{outcome=~"failure|timeout|rate_limited"}[24h]))', 12, 0, 6, 4),
-    panel('Connected Feeds', 'sum(wows_provider_connection_healthy == 1)', 18, 0, 6, 4, 'stat', 'short', { thresholds: palette.healthyCount }),
-    panel('AI by Provider & Outcome', 'sum(increase(wows_ai_requests_total[24h])) by (provider,outcome,model_family)', 0, 4, 12, 7, 'timeseries'),
-    panel('Provider Requests', 'sum(rate(wows_provider_requests_total[5m])) by (provider,outcome)', 12, 4, 12, 7, 'timeseries', 'reqps'),
-    panel('Quota Confidence', 'max by (provider, quota_confidence) (wows_provider_quota_confidence)', 0, 11, 24, 7, 'table', 'short', {
-      transformations: quotaTransformations(),
-    }),
-    panel('Observed Provider Health · 24h', 'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"})', 0, 18, 12, 7, 'state-timeline', 'short', {
-      thresholds: palette.health,
-      mappings: healthMappings,
-      legendFormat: '{{service}}',
-      description: 'Recent request evidence. Healthy and Down expire to Unavailable after the evidence freshness window.',
-    }),
-    panel('Last Successful Request Age', 'time() - max by (provider) (wows_provider_last_success_timestamp_seconds)', 12, 18, 12, 7, 'table', 's', {
-      transformations: tableTransformations('Age'),
-      thresholds: palette.providerFreshness,
-    }),
-    panel('Requests · Current UTC Day', 'sum by (provider) (wows_provider_requests_window{window="utc_day"})', 0, 25, 12, 7, 'bargauge', 'short', {
-      thresholds: palette.neutral,
-      description: 'Request estimates reconstructed from durable daily rollups.',
-    }),
-    panel('Reported Quota Utilization', 'max by (provider,kind) (wows_provider_quota_utilization_ratio)', 12, 25, 12, 7, 'bargauge', 'percentunit', {
-      thresholds: palette.utilization,
-      noValue: 'No reported limit',
-      legendFormat: '{{provider}} · {{kind}}',
-      description: 'Only appears when an authoritative provider response supplied both used and limit values.',
-    }),
+    textPanel('# AI & Providers\nModel demand, upstream reliability, evidence freshness, and trustworthy quota visibility.', 0),
+    row('01 · Provider Snapshot', 3),
+    panel('AI Requests · 24h', 'sum(increase(wows_ai_requests_total[24h]))', 0, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'AI requests during the last 24 hours.' }),
+    panel('AI Tokens · 24h', 'sum(increase(wows_ai_tokens_total[24h]))', 6, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Observed input and output tokens.' }),
+    panel('Provider Failures · 24h', 'sum(increase(wows_provider_requests_total{outcome=~"failure|timeout|rate_limited"}[24h]))', 12, 4, 6, 4, 'stat', 'short', { thresholds: [{ color: 'green' }, { color: 'red', value: 1 }], colorMode: 'value', decimals: 0, description: 'Upstream failures, timeouts, and rate limits.' }),
+    panel('Connected Feeds', 'sum(wows_provider_connection_healthy == 1)', 18, 4, 6, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Healthy live market-data connections.' }),
+    row('02 · Demand & Outcomes', 8),
+    panel('AI Requests by Provider', 'sum by (provider,outcome) (increase(wows_ai_requests_total[1h]))', 0, 9, 12, 7, 'timeseries', 'short', { legendFormat: '{{provider}} · {{outcome}}', description: 'Hourly AI request outcomes by normalized provider.' }),
+    panel('Provider Request Rate', 'sum by (provider,outcome) (rate(wows_provider_requests_total[5m]))', 12, 9, 12, 7, 'timeseries', 'reqps', { legendFormat: '{{provider}} · {{outcome}}', description: 'Five-minute upstream request rate.' }),
+    panel('Token Flow', 'sum by (provider,status) (increase(wows_ai_tokens_total[1h]))', 0, 16, 12, 7, 'timeseries', 'short', { legendFormat: '{{provider}} · {{status}}', custom: { stacking: { group: 'tokens', mode: 'normal' } }, description: 'Hourly input and output token consumption.' }),
+    panel('Requests · Current UTC Day', 'sum by (provider) (wows_provider_requests_window{window="utc_day"})', 12, 16, 12, 7, 'bargauge', 'short', { thresholds: palette.info, legendFormat: '{{provider}}', description: 'Durable request accounting for the current UTC day.' }),
+    row('03 · Evidence & Quotas', 23),
+    panel('Observed Provider Health · 24h', 'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"}) > -2', 0, 24, 12, 8, 'state-timeline', 'short', { thresholds: palette.health, mappings: healthMappings, legendFormat: '{{service}}', description: 'Evidence expires to Unavailable when observations become stale. Providers with no request evidence are omitted.' }),
+    panel('Last Successful Request Age', 'time() - max by (provider) (wows_provider_last_success_timestamp_seconds)', 12, 24, 6, 8, 'table', 's', { transformations: tableTransformations('Age'), thresholds: palette.providerFreshness, description: 'Age of the most recent successful provider request.' }),
+    panel('Quota Confidence', 'max by (provider,quota_confidence) (wows_provider_quota_confidence)', 18, 24, 6, 8, 'table', 'short', { transformations: quotaTransformations(), fieldOverrides: [{ matcher: { id: 'byName', options: 'Confidence' }, properties: [{ id: 'mappings', value: quotaMappings }, { id: 'custom.cellOptions', value: { type: 'color-background', mode: 'basic' } }] }], description: 'Whether quota evidence is reported, estimated, or unavailable.' }),
+    panel('Reported Quota Utilization', 'max by (provider,kind) (wows_provider_quota_utilization_ratio)', 0, 32, 12, 7, 'bargauge', 'percentunit', { thresholds: palette.utilization, noValue: 'No reported limit', legendFormat: '{{provider}} · {{kind}}', description: 'Utilization only where a provider supplied used and limit values.' }),
+    panel('Provider Error Ratio · 5m', 'wows:provider_error_ratio:5m', 12, 32, 12, 7, 'timeseries', 'percentunit', { legendFormat: '{{provider}}', description: 'Recent failures divided by all provider requests.' }),
   ]],
   ['wows-infrastructure', 'WOWS · Infrastructure & Delivery', [
-    panel('Service Health', 'max by (service) (wows_service_health)', 0, 0, 12, 8, 'table', 'short', {
-      thresholds: palette.health,
-      mappings: healthMappings,
-      transformations: tableTransformations('State'),
-    }),
-    panel('Worker Health', 'max by (service) (wows_worker_healthy)', 12, 0, 12, 8, 'table', 'short', {
-      thresholds: palette.health,
-      mappings: healthMappings,
-      transformations: tableTransformations('State'),
-    }),
-    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 0, 8, 8, 5, 'stat', 'bytes'),
-    panel('Email Queue', 'wows_email_queue_depth', 8, 8, 8, 5, 'timeseries'),
-    panel('Stream Capacity', 'wows_stream_capacity_slots', 16, 8, 8, 5, 'bargauge'),
-    panel('Collector Freshness', 'time() - wows_observability_scrape_timestamp_seconds', 0, 13, 8, 5, 'stat', 's', {
-      thresholds: palette.collectorFreshness,
-      noValue: 'No telemetry',
-    }),
-    panel('Backup Freshness', 'time() - wows_backup_last_success_timestamp_seconds', 8, 13, 8, 5, 'stat', 's', {
-      thresholds: palette.freshness,
-      noValue: 'No verified backup',
-    }),
-    panel('Latest Backup State', 'wows_backup_last_run_status', 16, 13, 8, 5, 'stat', 'short', {
-      thresholds: palette.health,
-      mappings: backupMappings,
-      noValue: 'Unavailable',
-    }),
-    panel('Dependency Probe Duration', 'max by (service) (wows_service_probe_duration_seconds)', 0, 18, 12, 7, 'timeseries', 's', {
-      legendFormat: '{{service}}',
-      description: 'Latency of the bounded Next.js, MongoDB, Redis, and Turso checks. Every probe has an independent five-second deadline.',
-    }),
-    panel('Dependency Last Check Age', 'time() - max by (service) (wows_service_last_checked_timestamp_seconds)', 12, 18, 12, 7, 'table', 's', {
-      transformations: tableTransformations('Age'),
-      thresholds: palette.collectorFreshness,
-      description: 'Age of the latest active dependency check. Missing rows mean the dependency is not configured.',
-    }),
+    textPanel('# Infrastructure & Delivery\nRuntime state, dependency probes, queues, storage, streaming, and recovery readiness.', 0),
+    row('01 · Runtime Snapshot', 3),
+    panel('Healthy Services', 'count(max by (service) (wows_service_health) == 1)', 0, 4, 6, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Services with fresh healthy evidence.' }),
+    panel('Healthy Workers', 'count(max by (service) (wows_worker_healthy) == 1)', 6, 4, 6, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Workers reporting healthy.' }),
+    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 12, 4, 6, 4, 'stat', 'bytes', { thresholds: palette.info, colorMode: 'value', description: 'Observed MongoDB storage consumption.' }),
+    panel('Stream Clients', 'sum(wows_stream_clients)', 18, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current connected streaming clients.' }),
+    row('02 · Dependency Evidence', 8),
+    panel('Service Health · 24h', 'max by (service) (wows_service_health)', 0, 9, 12, 8, 'state-timeline', 'short', { thresholds: palette.health, mappings: healthMappings, legendFormat: '{{service}}', description: 'Observed runtime and dependency state history.' }),
+    panel('Dependency Probe Duration', 'max by (service) (wows_service_probe_duration_seconds)', 12, 9, 12, 8, 'timeseries', 's', { legendFormat: '{{service}}', description: 'Latency of bounded Next.js, MongoDB, Redis, and Turso checks.' }),
+    panel('Dependency Last Check Age', 'time() - max by (service) (wows_service_last_checked_timestamp_seconds)', 0, 17, 12, 7, 'table', 's', { transformations: tableTransformations('Age'), thresholds: palette.collectorFreshness, description: 'Age of the latest active dependency check.' }),
+    panel('Worker Health', 'max by (service) (wows_worker_healthy)', 12, 17, 12, 7, 'table', 'short', { thresholds: palette.health, mappings: healthMappings, transformations: tableTransformations('State'), description: 'Current worker health by service.' }),
+    row('03 · Capacity & Recovery', 24),
+    panel('Queue Pressure', 'sum by (service,status) (wows_worker_queue_depth) or sum by (status) (wows_email_queue_depth)', 0, 25, 8, 7, 'timeseries', 'short', { legendFormat: '{{service}} · {{status}}', description: 'Worker and outbound-email queue depth.' }),
+    panel('Stream Capacity', 'max by (status) (wows_stream_capacity_slots)', 8, 25, 8, 7, 'bargauge', 'short', { thresholds: palette.info, legendFormat: '{{status}}', description: 'Used and available streaming capacity slots.' }),
+    panel('Collector Freshness', 'time() - wows_observability_scrape_timestamp_seconds', 16, 25, 4, 7, 'stat', 's', { thresholds: palette.collectorFreshness, colorMode: 'value', noValue: 'No telemetry', description: 'Age of the latest authoritative scrape.' }),
+    panel('Backup Age', 'wows:backup_age_seconds', 20, 25, 4, 7, 'stat', 's', { thresholds: palette.freshness, colorMode: 'value', noValue: 'No backup', description: 'Age of the most recent verified backup.' }),
   ]],
   ['wows-capacity-growth', 'WOWS · Capacity & Growth', [
-    panel('Capacity Utilization', 'wows_capacity_utilization_ratio', 0, 0, 12, 7, 'bargauge', 'percentunit'),
-    panel('Projected Days Remaining', 'wows_capacity_projected_days_to_exhaustion', 12, 0, 12, 7, 'table', 'd'),
-    panel('Current vs Limit', 'wows_capacity_current or wows_capacity_limit', 0, 7, 12, 7, 'timeseries'),
-    panel('Forecast Confidence', 'wows_capacity_forecast_status', 12, 7, 12, 7, 'table'),
-    panel('User Growth · 14d', 'wows_users', 0, 14, 8, 6, 'timeseries'),
-    panel('Trading Growth · 14d', 'wows_paper_trades_total', 8, 14, 8, 6, 'timeseries'),
-    panel('AI Growth · 14d', 'sum(increase(wows_ai_requests_total[1d]))', 16, 14, 8, 6, 'timeseries'),
-    panel('Grafana Active Series', 'grafanacloud_instance_active_series', 0, 20, 8, 6, 'timeseries', 'short', {}, usageDatasource),
-    panel('Grafana Series Allowance Used', 'grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}', 8, 20, 8, 6, 'bargauge', 'percentunit', {}, usageDatasource),
-    panel('Grafana Trace Ingestion', 'grafanacloud_traces_instance_spans_received_total:rate5m', 16, 20, 8, 6, 'timeseries', 'ops', {}, usageDatasource),
+    textPanel('# Capacity & Growth\nResource headroom, trustworthy limits, exhaustion forecasts, and product growth.', 0),
+    row('01 · Capacity Posture', 3),
+    panel('Capacity Utilization', 'topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 0, 4, 12, 7, 'bargauge', 'percentunit', {
+      thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
+      description: 'The two highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.',
+    }),
+    panel('Projected Days Remaining', 'wows_capacity_projected_days_to_exhaustion', 12, 4, 12, 7, 'table', 'd', { description: 'Evidence-backed projected days to exhaustion.' }),
+    panel('Current vs Limit', 'wows_capacity_current or wows_capacity_limit', 0, 11, 12, 7, 'timeseries', 'short', { legendFormat: '{{service}} · {{kind}} · {{__name__}}', description: 'Current consumption compared with configured limits.' }),
+    panel('Forecast Confidence', 'wows_capacity_forecast_status', 12, 11, 12, 7, 'table', 'short', { transformations: tableTransformations('Available'), description: 'Forecast availability and confidence state.' }),
+    row('02 · Product Growth', 18),
+    panel('Users', 'wows_users', 0, 19, 8, 7, 'timeseries', 'short', { legendFormat: 'users', description: 'Authoritative user-count trend.' }),
+    panel('Paper Trades', 'wows_paper_trades_total', 8, 19, 8, 7, 'timeseries', 'short', { legendFormat: 'paper trades', description: 'Cumulative paper-trade growth.' }),
+    panel('AI Requests · Daily', 'sum(increase(wows_ai_requests_total[1d]))', 16, 19, 8, 7, 'timeseries', 'short', { legendFormat: 'AI requests', description: 'Daily AI request volume.' }),
+    row('03 · Grafana Cloud Budget', 26),
+    panel('Active Series', 'grafanacloud_instance_active_series', 0, 27, 8, 7, 'timeseries', 'short', { legendFormat: 'active series', description: 'Grafana Cloud active-series usage.' }, usageDatasource),
+    panel('Series Allowance Used', 'grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}', 8, 27, 8, 7, 'bargauge', 'percentunit', { thresholds: palette.utilization, description: 'Share of the configured active-series allowance.' }, usageDatasource),
+    panel('Trace Ingestion', 'grafanacloud_traces_instance_spans_received_total:rate5m', 16, 27, 8, 7, 'timeseries', 'ops', { legendFormat: 'spans / second', description: 'Five-minute trace ingestion rate.' }, usageDatasource),
   ]],
   ['wows-technology-inventory', 'WOWS · Technology Inventory', [
-    panel('All Components', 'wows_component_info', 0, 0, 24, 12, 'table'),
-    panel('Configuration Status', 'max by (component) (wows_component_configured)', 0, 12, 12, 8, 'table', 'short', {
+    textPanel('# Technology Inventory\nDeployed components, configuration posture, and observed runtime state.', 0),
+    row('01 · Component Catalog', 3),
+    panel('All Components', 'wows_component_info', 0, 4, 24, 10, 'table', 'short', { transformations: tableTransformations('Present'), description: 'Current bounded WOWS component inventory.' }),
+    row('02 · Configuration & Runtime', 14),
+    panel('Configuration Status', 'max by (component) (wows_component_configured)', 0, 15, 12, 9, 'table', 'short', {
       mappings: [{ type: 'value', options: { 0: { text: 'Not configured', color: 'gray' }, 1: { text: 'Configured', color: 'green' } } }],
-      transformations: tableTransformations('Status'),
+      transformations: tableTransformations('Status'), description: 'Configuration presence by component.',
     }),
-    panel('Runtime Status', 'max by (service) (wows_service_health)', 12, 12, 12, 8, 'table', 'short', {
-      thresholds: palette.health,
-      mappings: healthMappings,
-      transformations: tableTransformations('State'),
+    panel('Runtime Status', 'max by (service) (wows_service_health)', 12, 15, 12, 9, 'table', 'short', {
+      thresholds: palette.health, mappings: healthMappings, transformations: tableTransformations('State'),
+      description: 'Observed runtime state for components with health evidence.',
     }),
   ]],
 ];
 
-const phase2Sections = {
-  'wows-control-center': {
-    rowTitle: '06 · Engine Evidence',
-    titles: ['Provider Health Evidence · 24h', 'Provider Last Success Age', 'Provider Requests · UTC Day'],
-    layout: [
-      { x: 0, w: 12, h: 7 },
-      { x: 12, w: 6, h: 7 },
-      { x: 18, w: 6, h: 7 },
-    ],
-    expressions: {
-      'Capacity Utilization': 'wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio',
-    },
-  },
-  'wows-ai-providers': {
-    rowTitle: 'Provider Evidence',
-    titles: ['Observed Provider Health · 24h', 'Last Successful Request Age', 'Requests · Current UTC Day', 'Reported Quota Utilization'],
-    layout: [
-      { x: 0, w: 12, h: 7 },
-      { x: 12, w: 12, h: 7 },
-      { x: 0, w: 12, h: 7, nextRow: true },
-      { x: 12, w: 12, h: 7 },
-    ],
-  },
-  'wows-infrastructure': {
-    rowTitle: 'Probe Evidence',
-    titles: ['Dependency Probe Duration', 'Dependency Last Check Age'],
-    layout: [
-      { x: 0, w: 12, h: 7 },
-      { x: 12, w: 12, h: 7 },
-    ],
-  },
-};
-
-function mergePhase2Panels(existing, generatedPanels, section) {
-  const replaceTitles = new Set([section.rowTitle, ...section.titles]);
-  existing.panels = existing.panels.filter((item) => !replaceTitles.has(item.title));
-
-  for (const [title, expr] of Object.entries(section.expressions ?? {})) {
-    const current = existing.panels.find((item) => item.title === title);
-    if (current?.targets?.[0]) current.targets[0].expr = expr;
-  }
-
-  let nextId = Math.max(0, ...existing.panels.map((item) => item.id ?? 0)) + 1;
-  const bottom = Math.max(0, ...existing.panels.map((item) => (item.gridPos?.y ?? 0) + (item.gridPos?.h ?? 0)));
-  const existingRow = [...existing.panels].reverse().find((item) => item.type === 'row');
-  const sectionRow = existingRow
-    ? structuredClone(existingRow)
-    : row(section.rowTitle, bottom);
-  sectionRow.id = nextId++;
-  sectionRow.title = section.rowTitle;
-  sectionRow.gridPos = { x: 0, y: bottom, w: 24, h: 1 };
-  sectionRow.collapsed = false;
-  sectionRow.panels = [];
-  existing.panels.push(sectionRow);
-
-  let y = bottom + 1;
-  section.titles.forEach((title, index) => {
-    const source = generatedPanels.find((item) => item.title === title);
-    if (!source) throw new Error(`Missing generated Phase 2 panel: ${title}`);
-    const position = section.layout[index];
-    if (position.nextRow) y += section.layout[index - 1].h;
-    const item = structuredClone(source);
-    item.id = nextId++;
-    item.gridPos = { x: position.x, y, w: position.w, h: position.h };
-    existing.panels.push(item);
-  });
-
-  return existing;
-}
-
 for (const [uid, title, panels] of definitions) {
   const path = join(output, `${uid}.json`);
-  if (uid === 'wows-control-center') {
-    writeFileSync(path, `${JSON.stringify(dashboard(uid, title, panels), null, 2)}\n`);
-    continue;
-  }
-  if (!existsSync(path)) {
-    panelId = 0;
-    writeFileSync(path, `${JSON.stringify(dashboard(uid, title, panels), null, 2)}\n`);
-    continue;
-  }
-
-  const section = phase2Sections[uid];
-  if (!section) continue;
-  const existing = JSON.parse(readFileSync(path, 'utf8'));
-  const merged = mergePhase2Panels(existing, panels, section);
-  writeFileSync(path, `${JSON.stringify(merged, null, 2)}\n`);
+  const document = dashboard(uid, title, panels);
+  validateDashboard(document);
+  writeFileSync(path, `${JSON.stringify(document, null, 2)}\n`);
 }

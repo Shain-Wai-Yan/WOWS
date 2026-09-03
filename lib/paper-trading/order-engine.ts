@@ -994,6 +994,11 @@ export async function resetAccountForUser(userId: string): Promise<EngineResult>
   } finally {
     await session.endSession();
   }
+
+  // A reset deletes every fill and position, making the account ineligible for
+  // the active-trader leaderboard until it trades again.
+  const { removeFromLeaderboard } = await import('../redis/leaderboard.ts');
+  await removeFromLeaderboard(userId);
   return { ok: true };
 }
 
@@ -1130,13 +1135,45 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
 export async function getLeaderboard(currentUserId: string | null): Promise<LeaderboardEntry[]> {
   const mongoose = await connectToDatabase();
 
-  // ── Fast path: Redis Sorted Set is kept warm by the worker after every sweep ──
-  // This avoids re-fetching every account, every position, and calling Yahoo/Alpaca
-  // on every page load. Falls back to the full MongoDB valuation only when cold.
+  // ── Eligible population: MongoDB is the source of truth ──────────────────
+  // A trader enters after a filled order or while holding an open position.
+  // Redis only stores the scores for that population; it never decides who is
+  // eligible to appear.
   const { getTopLeaderboard: redisLeaderboard } = await import('../redis/leaderboard.ts');
-  const redisRows = await redisLeaderboard(50);
+  const [allAccounts, tradedUserIds, positionedUserIds, redisRows] = await Promise.all([
+    PaperAccountModel.find().select('userId cash startingCash').lean(),
+    PaperTradeModel.distinct('userId'),
+    PaperPositionModel.distinct('userId'),
+    redisLeaderboard(50),
+  ]);
 
-  if (redisRows.length > 0) {
+  const activeUserIds = new Set([
+    ...tradedUserIds.map(String),
+    ...positionedUserIds.map(String),
+  ]);
+  const accounts = (allAccounts as any[]).filter((account) => activeUserIds.has(String(account.userId)));
+  if (accounts.length === 0) {
+    const { removeFromLeaderboard } = await import('../redis/leaderboard.ts');
+    await Promise.all(redisRows.map((row) => removeFromLeaderboard(row.userId)));
+    return [];
+  }
+
+  const accountUserIds = new Set((accounts as any[]).map((a) => String(a.userId)));
+  const activeRedisRows = redisRows.filter((row) => accountUserIds.has(row.userId));
+  const inactiveCachedUserIds = redisRows
+    .filter((row) => !activeUserIds.has(row.userId))
+    .map((row) => row.userId);
+  if (inactiveCachedUserIds.length > 0) {
+    const { removeFromLeaderboard } = await import('../redis/leaderboard.ts');
+    await Promise.all(inactiveCachedUserIds.map(removeFromLeaderboard));
+  }
+  const cachedUserIds = new Set(activeRedisRows.map((r) => r.userId));
+  const cacheCoversEveryActiveAccount =
+    accounts.length <= 50 &&
+    activeRedisRows.length === accounts.length &&
+    [...accountUserIds].every((userId) => cachedUserIds.has(userId));
+
+  if (cacheCoversEveryActiveAccount) {
     // Resolve display names for the returned userIds — one targeted query, not a full scan.
     const nameById = new Map<string, string>();
     try {
@@ -1144,7 +1181,7 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
       if (db) {
         // Better Auth uses MongoDB's native ObjectId for `_id` in the user collection.
         // Convert the string userIds from Redis back to ObjectIds.
-        const objectIds = redisRows.map((r) => {
+        const objectIds = activeRedisRows.map((r) => {
           try {
             return new mongoose.Types.ObjectId(r.userId);
           } catch {
@@ -1166,7 +1203,7 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
       /* names are best-effort */
     }
 
-    return redisRows.map((r, i) => ({
+    return activeRedisRows.map((r, i) => ({
       rank: i + 1,
       name: nameById.get(r.userId) || 'Trader',
       equity: engine.STARTING_CASH * (1 + (r.score / 100)),
@@ -1175,12 +1212,8 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     }));
   }
 
-  // ── Cold path: Redis is empty (first run or cache miss) — full MongoDB valuation ──
-  const [accounts, allPositions] = await Promise.all([
-    PaperAccountModel.find().lean(),
-    PaperPositionModel.find().lean(),
-  ]);
-  if (accounts.length === 0) return [];
+  // ── Cache miss: value the eligible database population, then repair Redis ──
+  const allPositions = await PaperPositionModel.find({ userId: { $in: [...accountUserIds] } }).lean();
 
   const positionsByUser = new Map<string, engine.PositionState[]>();
   for (const p of allPositions as any[]) {
@@ -1227,6 +1260,12 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   }));
 
   rows.sort((a, b) => b.totalReturnPercent - a.totalReturnPercent);
+
+  // Repair a cold or partial cache so the next request can take the fast path.
+  // `updateLeaderboardScore` is fail-open, so an unavailable Redis instance
+  // cannot make the authoritative MongoDB leaderboard unavailable.
+  const { updateLeaderboardScore } = await import('../redis/leaderboard.ts');
+  await Promise.all(rows.map((row) => updateLeaderboardScore(row.userId, row.totalReturnPercent)));
 
   return rows.slice(0, 50).map((r, i) => ({
     rank: i + 1,

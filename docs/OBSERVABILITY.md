@@ -52,6 +52,11 @@ never exported as labels. Emails, IPs, symbols, account/order/request IDs,
 prompts, responses, portfolios, watchlists, request bodies, query-string URLs,
 tokens, and raw error messages are prohibited.
 
+`OBSERVABILITY_PSEUDONYM_KEY` is the preferred independent HMAC key. If it is
+temporarily absent, the application falls back to the already-required
+`BETTER_AUTH_SECRET` so meaningful activity is not silently stored without an
+actor pseudonym. Configure the dedicated key for stable long-term identities.
+
 Next.js tracing uses a 10% parent-based sample by default. The privacy processor
 uses a strict allowlist before the exporter sees a completed span. Do not add a
 trace attribute without adding a privacy test first.

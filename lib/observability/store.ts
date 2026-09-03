@@ -19,10 +19,15 @@ export function pseudonymizeActor(actorId: string, secret: string): string {
   return createHmac('sha256', secret).update(actorId).digest('hex');
 }
 
-function actorHash(actorId?: string): string | undefined {
+export function pseudonymizeConfiguredActor(
+  actorId?: string,
+  observabilitySecret = process.env.OBSERVABILITY_PSEUDONYM_KEY,
+  authenticationSecret = process.env.BETTER_AUTH_SECRET,
+): string | undefined {
   if (!actorId) return undefined;
-  const secret = process.env.OBSERVABILITY_PSEUDONYM_KEY;
-  if (!secret || secret.length < 16) return undefined;
+  const secret = [observabilitySecret, authenticationSecret]
+    .find((candidate): candidate is string => Boolean(candidate && candidate.length >= 16));
+  if (!secret) return undefined;
   return pseudonymizeActor(actorId, secret);
 }
 
@@ -49,7 +54,7 @@ export async function recordActivity(input: {
     await connectToDatabase();
     const now = new Date();
     await withWritePermit('observability.activity', () => ObservabilityEventModel.create({
-      actorHash: actorHash(input.actorId),
+      actorHash: pseudonymizeConfiguredActor(input.actorId),
       feature: input.feature,
       action: input.action.slice(0, 64),
       outcome: input.outcome ?? 'success',

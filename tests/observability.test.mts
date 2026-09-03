@@ -5,7 +5,7 @@ import test from 'node:test';
 import { forecastCapacity } from '../lib/observability/forecast.ts';
 import { PrometheusDocument } from '../lib/observability/prometheus.ts';
 import { sanitizeTelemetryAttributes, safeSpanName } from '../lib/observability/privacy.ts';
-import { pseudonymizeActor } from '../lib/observability/store.ts';
+import { pseudonymizeActor, pseudonymizeConfiguredActor } from '../lib/observability/store.ts';
 import { PrometheusSnapshotCache } from '../lib/observability/snapshot-cache.ts';
 import { numericHeader, normalizeProvider, normalizeQuotaKind, resolveProviderEvidence } from '../lib/observability/provider-evidence.ts';
 import { runBoundedProbe } from '../lib/observability/probe.ts';
@@ -17,6 +17,11 @@ test('pseudonyms are deterministic and do not expose the actor id', () => {
   assert.equal(first, second);
   assert.equal(first.length, 64);
   assert.equal(first.includes(actor), false);
+  assert.equal(
+    pseudonymizeConfiguredActor(actor, undefined, 'a-strong-auth-secret-value'),
+    pseudonymizeActor(actor, 'a-strong-auth-secret-value'),
+  );
+  assert.equal(pseudonymizeConfiguredActor(actor, undefined, 'too-short'), undefined);
 });
 
 test('trace sanitizer drops PII, finance data, URLs, bodies, and raw errors', () => {

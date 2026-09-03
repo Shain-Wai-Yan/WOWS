@@ -9,7 +9,7 @@ import { PaperAccountModel, PaperOrderModel, PaperTradeModel } from '../../datab
 import { getRedis } from '../redis/client.ts';
 import { warmStore } from '../warm-cache/store.ts';
 import { PrometheusDocument } from './prometheus.ts';
-import { setDurableGauge } from './store.ts';
+import { pseudonymizeConfiguredActor, setDurableGauge } from './store.ts';
 import { forecastCapacity } from './forecast.ts';
 import { OBSERVED_PROVIDERS, resolveProviderEvidence } from './provider-evidence.ts';
 import { runBoundedProbe, type ProbeResult } from './probe.ts';
@@ -232,6 +232,15 @@ export async function collectProductMetrics(): Promise<string> {
     const providerGauge = (metric: string, provider: string) => durableCounters.find((item) => (
       item.metric === metric && item.labels?.provider === provider
     ));
+    const activeTraderHashes = activeTraders
+      .map((userId) => pseudonymizeConfiguredActor(String(userId)))
+      .filter((actorHash): actorHash is string => Boolean(actorHash));
+    // A configured pseudonym key lets us compute the true union. If this
+    // collector has neither secret, paper-trade evidence still supplies a
+    // conservative lower bound instead of incorrectly reporting zero.
+    const productActiveUsers = activeTraderHashes.length === activeTraders.length
+      ? new Set([...meaningfulUsers.map(String), ...activeTraderHashes]).size
+      : Math.max(meaningfulUsers.length, activeTraders.length);
     const dailyRequests = new Map<string, number>();
     for (const item of dailyProviderUsage) {
       const provider = item.labels?.provider;
@@ -299,7 +308,7 @@ export async function collectProductMetrics(): Promise<string> {
 
     metrics.metric('wows_users', 'gauge', 'Current authoritative WOWS user count.', users);
     metrics.metric('wows_sessions_active', 'gauge', 'Recently active authenticated sessions.', activeSessions, { window: '24h' });
-    metrics.metric('wows_product_active_users', 'gauge', 'Pseudonymous users with meaningful product activity.', meaningfulUsers.length, { window: '24h' });
+    metrics.metric('wows_product_active_users', 'gauge', 'Distinct users with meaningful product activity or executed paper trades.', productActiveUsers, { window: '24h' });
     for (const feature of featureUsers) {
       metrics.metric('wows_feature_active_users', 'gauge', 'Distinct pseudonymous users by bounded feature.', feature.count, {
         feature: feature._id,
@@ -336,7 +345,7 @@ export async function collectProductMetrics(): Promise<string> {
     await Promise.all([
       setDurableGauge('wows_users', users),
       setDurableGauge('wows_sessions_active', activeSessions, { window: '24h' }),
-      setDurableGauge('wows_product_active_users', meaningfulUsers.length, { window: '24h' }),
+      setDurableGauge('wows_product_active_users', productActiveUsers, { window: '24h' }),
     ]);
 
     const mongoBytes = typeof health.mongodb.value === 'number' ? health.mongodb.value : undefined;

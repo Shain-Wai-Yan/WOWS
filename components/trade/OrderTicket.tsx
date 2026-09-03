@@ -671,12 +671,12 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : (
                   <>
-                    <div className="flex items-center gap-1.5 leading-tight">
-                      <span className="text-[15px] font-bold">{actionTitle}</span>
-                      <span className="text-[11px] font-mono opacity-90">{getButtonText()}</span>
+                    <div className="flex flex-col items-center leading-tight w-full px-1">
+                      <span className="text-[15px] font-bold text-center truncate w-full">{actionTitle}</span>
+                      <span className="text-[11px] font-mono opacity-90 mt-0.5 text-center truncate w-full">{getButtonText()}</span>
                     </div>
                     {actionExplanation && (
-                      <span className="text-[10px] font-medium tracking-tight opacity-80 mt-0.5">
+                      <span className="text-[10px] font-medium tracking-tight opacity-80 mt-1 text-center truncate w-full px-1">
                         {actionExplanation}
                       </span>
                     )}

@@ -6,7 +6,20 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "wows"
+      ],
+      "targetBlank": false,
+      "title": "WOWS dashboards",
+      "type": "dashboards"
+    }
+  ],
   "panels": [
     {
       "id": 16,
@@ -32,12 +45,14 @@
           "expr": "wows_users",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -45,25 +60,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -90,12 +108,14 @@
           "expr": "wows_registrations_total",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -103,25 +123,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -148,12 +171,14 @@
           "expr": "wows_account_deletions_total",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -161,25 +186,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -206,12 +234,14 @@
           "expr": "wows_sessions_active{window=\"24h\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -219,25 +249,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -264,39 +297,30 @@
           "expr": "wows_product_active_users{window=\"24h\"}",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 21,
@@ -322,7 +346,8 @@
           "expr": "wows_feature_active_users{window=\"24h\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -335,25 +360,29 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
+                "color": "green"
               },
               {
                 "color": "orange",
                 "value": 0.7
               },
               {
-                "color": "green",
-                "value": 1
+                "color": "red",
+                "value": 0.9
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
       }
     }
   ],
@@ -369,8 +398,14 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
+        "regex": "/grafanacloud-wows-prom/",
         "label": "WOWS Metrics",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-wows-prom",
+          "value": "grafanacloud-wows-prom"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "DS_GRAFANA_USAGE",
@@ -378,7 +413,12 @@
         "query": "prometheus",
         "regex": "/grafanacloud-usage/",
         "label": "Grafana Usage",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-usage",
+          "value": "grafanacloud-usage"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",

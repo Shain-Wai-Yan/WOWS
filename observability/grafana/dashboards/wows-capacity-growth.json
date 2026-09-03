@@ -6,7 +6,20 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "wows"
+      ],
+      "targetBlank": false,
+      "title": "WOWS dashboards",
+      "type": "dashboards"
+    }
+  ],
   "panels": [
     {
       "id": 45,
@@ -32,7 +45,8 @@
           "expr": "wows_capacity_utilization_ratio",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -45,25 +59,29 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
+                "color": "green"
               },
               {
                 "color": "orange",
                 "value": 0.7
               },
               {
-                "color": "green",
-                "value": 1
+                "color": "red",
+                "value": 0.9
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
       }
     },
     {
@@ -90,7 +108,8 @@
           "expr": "wows_capacity_projected_days_to_exhaustion",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -103,25 +122,40 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "Value"
+            }
+          }
+        }
+      ],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "cellHeight": "sm",
+        "showHeader": true
       }
     },
     {
@@ -148,39 +182,30 @@
           "expr": "wows_capacity_current or wows_capacity_limit",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 48,
@@ -206,7 +231,8 @@
           "expr": "wows_capacity_forecast_status",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -219,25 +245,40 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "Value"
+            }
+          }
+        }
+      ],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "cellHeight": "sm",
+        "showHeader": true
       }
     },
     {
@@ -264,39 +305,30 @@
           "expr": "wows_users",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 50,
@@ -322,39 +354,30 @@
           "expr": "wows_paper_trades_total",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 51,
@@ -380,39 +403,30 @@
           "expr": "sum(increase(wows_ai_requests_total[1d]))",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 52,
@@ -438,39 +452,30 @@
           "expr": "grafanacloud_instance_active_series",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 53,
@@ -496,7 +501,8 @@
           "expr": "grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -509,25 +515,29 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
+                "color": "green"
               },
               {
                 "color": "orange",
                 "value": 0.7
               },
               {
-                "color": "green",
-                "value": 1
+                "color": "red",
+                "value": 0.9
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "showUnfilled": true
       }
     },
     {
@@ -554,39 +564,30 @@
           "expr": "grafanacloud_traces_instance_spans_received_total:rate5m",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     }
   ],
   "refresh": "1m",
@@ -601,8 +602,14 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
+        "regex": "/grafanacloud-wows-prom/",
         "label": "WOWS Metrics",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-wows-prom",
+          "value": "grafanacloud-wows-prom"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "DS_GRAFANA_USAGE",
@@ -610,7 +617,12 @@
         "query": "prometheus",
         "regex": "/grafanacloud-usage/",
         "label": "Grafana Usage",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-usage",
+          "value": "grafanacloud-usage"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",

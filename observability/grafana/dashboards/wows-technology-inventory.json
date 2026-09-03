@@ -6,7 +6,20 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "wows"
+      ],
+      "targetBlank": false,
+      "title": "WOWS dashboards",
+      "type": "dashboards"
+    }
+  ],
   "panels": [
     {
       "id": 55,
@@ -32,7 +45,8 @@
           "expr": "wows_component_info",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -45,25 +59,40 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "Value"
+            }
+          }
+        }
+      ],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "cellHeight": "sm",
+        "showHeader": true
       }
     },
     {
@@ -87,10 +116,11 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_component_configured",
+          "expr": "max by (component) (wows_component_configured)",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -103,25 +133,54 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not configured",
+                  "color": "gray"
+                },
+                "1": {
+                  "text": "Configured",
+                  "color": "green"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "Status"
+            }
+          }
+        }
+      ],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "cellHeight": "sm",
+        "showHeader": true
       }
     },
     {
@@ -145,10 +204,11 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_service_health",
+          "expr": "max by (service) (wows_service_health)",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -161,25 +221,70 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
+                "color": "dark-red"
               },
               {
-                "color": "orange",
-                "value": 0.7
+                "color": "red",
+                "value": 0
               },
               {
                 "color": "green",
                 "value": 1
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Healthy",
+                  "color": "green"
+                },
+                "-2": {
+                  "text": "Not configured",
+                  "color": "gray"
+                },
+                "-1": {
+                  "text": "Unavailable",
+                  "color": "gray"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "State"
+            }
+          }
+        }
+      ],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "cellHeight": "sm",
+        "showHeader": true
       }
     }
   ],
@@ -195,8 +300,14 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
+        "regex": "/grafanacloud-wows-prom/",
         "label": "WOWS Metrics",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-wows-prom",
+          "value": "grafanacloud-wows-prom"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "DS_GRAFANA_USAGE",
@@ -204,7 +315,12 @@
         "query": "prometheus",
         "regex": "/grafanacloud-usage/",
         "label": "Grafana Usage",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-usage",
+          "value": "grafanacloud-usage"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",

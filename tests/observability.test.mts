@@ -100,6 +100,7 @@ test('Northflank free-tier image embeds Alloy without enabling it by default', a
   assert.match(supervisor, /GOMEMLIMIT/);
   assert.match(supervisor, /paper trading remains online while telemetry restarts/);
   assert.match(alloy, /metrics_path = "\/metrics\/product"/);
+  assert.equal((alloy.match(/honor_labels = true/g) ?? []).length, 3);
   assert.match(worker, /url\.pathname === '\/metrics\/product'/);
 });
 
@@ -129,6 +130,27 @@ test('all Grafana dashboards are valid JSON and inventory names every WOWS compo
     'northflank', 'inngest', 'resend', 'gemini', 'groq', 'authentication', 'paper_trading',
     'alerts', 'live_streaming', 'email_queue', 'warm_cache', 'database_backup',
   ]) assert.match(inventory, new RegExp(`['"]${component}['"]`));
+});
+
+test('founder dashboard has stable data sources and semantic presentation', async () => {
+  const path = join(process.cwd(), 'observability/grafana/dashboards/wows-control-center.json');
+  const dashboard = JSON.parse(await readFile(path, 'utf8'));
+  const variables = Object.fromEntries(dashboard.templating.list.map((item: { name: string }) => [item.name, item]));
+  assert.equal(variables.DS_PROMETHEUS.current.value, 'grafanacloud-wows-prom');
+  assert.equal(variables.DS_GRAFANA_USAGE.current.value, 'grafanacloud-usage');
+
+  const panels = Object.fromEntries(dashboard.panels.map((item: { title: string }) => [item.title, item]));
+  assert.equal(panels['Services Healthy'].targets[0].expr, 'count(max by (service) (wows_service_health) == 1)');
+  assert.equal(panels['Active Alerts'].fieldConfig.defaults.thresholds.steps[0].color, 'blue');
+  assert.deepEqual(
+    panels['Backup Age'].fieldConfig.defaults.thresholds.steps.map((step: { color: string }) => step.color),
+    ['green', 'orange', 'red'],
+  );
+  assert.deepEqual(
+    panels['Service Catalog'].transformations.map((transformation: { id: string }) => transformation.id),
+    ['labelsToFields', 'organize'],
+  );
+  assert.equal(panels['Provider Quota Confidence'].transformations[1].options.excludeByName.Value, true);
 });
 
 test('account deletion records its durable count before the destructive cascade', async () => {

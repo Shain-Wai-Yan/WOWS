@@ -4,6 +4,7 @@
 
 prometheus.scrape "wows_product" {
   targets = [{ "__address__" = sys.env("WOWS_PAPER_WORKER_METRICS_TARGET"), "service" = "observability_collector" }]
+  honor_labels = true
   scheme = "http"
   metrics_path = "/metrics/product"
   scrape_interval = "60s"
@@ -16,6 +17,7 @@ prometheus.scrape "wows_product" {
 
 prometheus.scrape "wows_paper_worker" {
   targets = [{ "__address__" = sys.env("WOWS_PAPER_WORKER_METRICS_TARGET"), "service" = "paper_worker" }]
+  honor_labels = true
   scheme = "http"
   scrape_interval = "15s"
   authorization {
@@ -27,6 +29,7 @@ prometheus.scrape "wows_paper_worker" {
 
 prometheus.scrape "wows_stream_worker" {
   targets = [{ "__address__" = sys.env("WOWS_STREAM_WORKER_METRICS_TARGET"), "service" = "stream_worker" }]
+  honor_labels = true
   scheme = sys.env("WOWS_STREAM_WORKER_METRICS_SCHEME")
   scrape_interval = "15s"
   authorization {

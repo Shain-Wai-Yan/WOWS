@@ -6,7 +6,20 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "wows"
+      ],
+      "targetBlank": false,
+      "title": "WOWS dashboards",
+      "type": "dashboards"
+    }
+  ],
   "panels": [
     {
       "id": 22,
@@ -32,12 +45,14 @@
           "expr": "wows_paper_accounts",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -45,25 +60,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -90,12 +108,14 @@
           "expr": "wows_paper_open_orders",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -103,25 +123,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -148,12 +171,14 @@
           "expr": "wows_paper_active_traders{window=\"24h\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -161,25 +186,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -206,12 +234,14 @@
           "expr": "wows_alerts{status=\"active\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "thresholds"
           },
@@ -219,25 +249,28 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
+      "transformations": [],
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
       }
     },
     {
@@ -264,39 +297,30 @@
           "expr": "sum(rate(wows_worker_accounts_processed_total[5m])) by (service)",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 27,
@@ -322,39 +346,30 @@
           "expr": "sum(wows_worker_queue_depth) by (status)",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     },
     {
       "id": 28,
@@ -377,10 +392,11 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_worker_healthy",
+          "expr": "max by (service) (wows_worker_healthy)",
           "instant": true,
           "range": false,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "table",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -393,25 +409,70 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
+                "color": "dark-red"
               },
               {
-                "color": "orange",
-                "value": 0.7
+                "color": "red",
+                "value": 0
               },
               {
                 "color": "green",
                 "value": 1
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Healthy",
+                  "color": "green"
+                },
+                "-2": {
+                  "text": "Not configured",
+                  "color": "gray"
+                },
+                "-1": {
+                  "text": "Unavailable",
+                  "color": "gray"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "State"
+            }
+          }
+        }
+      ],
       "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
+        "cellHeight": "sm",
+        "showHeader": true
       }
     },
     {
@@ -438,39 +499,30 @@
           "expr": "sum(increase(wows_worker_alert_sweeps_total[24h])) by (outcome)",
           "instant": false,
           "range": true,
-          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}"
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
-              },
-              {
-                "color": "orange",
-                "value": 0.7
-              },
-              {
-                "color": "green",
-                "value": 1
+                "color": "blue"
               }
             ]
-          }
+          },
+          "mappings": []
         },
         "overrides": []
       },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto"
-      }
+      "transformations": [],
+      "options": {}
     }
   ],
   "refresh": "1m",
@@ -485,8 +537,14 @@
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
+        "regex": "/grafanacloud-wows-prom/",
         "label": "WOWS Metrics",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-wows-prom",
+          "value": "grafanacloud-wows-prom"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "DS_GRAFANA_USAGE",
@@ -494,7 +552,12 @@
         "query": "prometheus",
         "regex": "/grafanacloud-usage/",
         "label": "Grafana Usage",
-        "current": {}
+        "current": {
+          "selected": true,
+          "text": "grafanacloud-usage",
+          "value": "grafanacloud-usage"
+        },
+        "skipUrlSync": false
       },
       {
         "name": "GRAFANA_ACTIVE_SERIES_ALLOWANCE",

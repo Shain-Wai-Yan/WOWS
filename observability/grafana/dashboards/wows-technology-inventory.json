@@ -91,7 +91,7 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
+        "cellHeight": "md",
         "showHeader": true
       }
     },
@@ -179,7 +179,7 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
+        "cellHeight": "md",
         "showHeader": true
       }
     },
@@ -283,7 +283,7 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
+        "cellHeight": "md",
         "showHeader": true
       }
     }
@@ -337,5 +337,6 @@
   "timezone": "browser",
   "title": "WOWS · Technology Inventory",
   "uid": "wows-technology-inventory",
-  "version": 1
+  "version": 1,
+  "style": "dark"
 }

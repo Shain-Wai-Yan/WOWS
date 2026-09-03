@@ -54,7 +54,8 @@
           "unit": "short",
           "noValue": "0",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "rgb(153, 102, 255)"
           },
           "thresholds": {
             "mode": "absolute",
@@ -70,9 +71,9 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -117,7 +118,8 @@
           "unit": "short",
           "noValue": "0",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "rgb(153, 102, 255)"
           },
           "thresholds": {
             "mode": "absolute",
@@ -133,9 +135,9 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -186,7 +188,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "purple"
+                "color": "#3FC16A"
+              },
+              {
+                "color": "#FF5C57",
+                "value": 1
               }
             ]
           },
@@ -196,18 +202,18 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "wideLayout": true,
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ],
           "fields": "",
           "values": false
-        },
-        "textMode": "auto",
-        "wideLayout": true
+        }
       }
     },
     {
@@ -249,10 +255,14 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red"
+                "color": "#FF5C57"
               },
               {
-                "color": "green",
+                "color": "#F2994A",
+                "value": 0
+              },
+              {
+                "color": "#3FC16A",
                 "value": 1
               }
             ]
@@ -263,18 +273,18 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
+        "colorMode": "value",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "wideLayout": true,
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ],
           "fields": "",
           "values": false
-        },
-        "textMode": "auto",
-        "wideLayout": true
+        }
       }
     },
     {
@@ -354,7 +364,21 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last",
+            "max",
+            "mean"
+          ]
+        }
+      }
     },
     {
       "id": 41,
@@ -433,7 +457,21 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last",
+            "max",
+            "mean"
+          ]
+        }
+      }
     },
     {
       "id": 42,
@@ -479,7 +517,65 @@
           },
           "mappings": []
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Confidence"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "reported": {
+                        "text": "REPORTED",
+                        "color": "#3FC16A"
+                      },
+                      "estimated": {
+                        "text": "ESTIMATED",
+                        "color": "#F2994A"
+                      },
+                      "unavailable": {
+                        "text": "UNAVAILABLE",
+                        "color": "#6B7280"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 160
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Provider"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          }
+        ]
       },
       "transformations": [
         {
@@ -510,8 +606,11 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
-        "showHeader": true
+        "cellHeight": "md",
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
       }
     }
   ],
@@ -564,5 +663,6 @@
   "timezone": "browser",
   "title": "WOWS · AI & Providers",
   "uid": "wows-ai-providers",
-  "version": 1
+  "version": 1,
+  "style": "dark"
 }

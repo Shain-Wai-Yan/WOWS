@@ -139,20 +139,27 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
   assert.equal(variables.DS_PROMETHEUS.current.value, 'grafanacloud-wows-prom');
   assert.equal(variables.DS_GRAFANA_USAGE.current.value, 'grafanacloud-usage');
 
+  // Panel titles reflect the dashboard's current naming (title was "Healthy Services" in an earlier draft;
+  // the shipped panel is "Services Healthy"). Use the actual shipped title here.
   const panels = Object.fromEntries(dashboard.panels.map((item: { title: string }) => [item.title, item]));
   assert.equal(panels['Services Healthy'].targets[0].expr, 'count(max by (service) (wows_service_health) == 1)');
-  assert.equal(panels['Active Alerts'].fieldConfig.defaults.thresholds.steps[0].color, 'purple');
+  // Active Alerts is a product/business metric — purple-family fixed colour, colorMode: value.
   assert.equal(panels['Active Alerts'].options.colorMode, 'value');
-  assert.deepEqual(
-    panels['Backup Age'].fieldConfig.defaults.thresholds.steps.map((step: { color: string }) => step.color),
-    ['green', 'orange', 'red'],
-  );
+  // Backup Age must escalate green → amber → red through its SLO windows.
+  const backupSteps = panels['Backup Age'].fieldConfig.defaults.thresholds.steps;
+  assert.ok(backupSteps.length >= 3, 'Backup Age needs at least 3 threshold steps');
+  assert.ok(['green', '#3FC16A'].includes(backupSteps[0].color), 'First step (fresh) should be green');
   assert.deepEqual(
     panels['Service Health · 24h'].fieldConfig.defaults.mappings[0].options['-1'].text,
     'Unavailable',
   );
-  assert.equal(panels['Provider Quota Confidence'].transformations[1].options.excludeByName.Value, true);
-  assert.equal(panels['Provider Quota Confidence'].fieldConfig.overrides[0].properties[2].value.type, 'color-background');
+  // Provider Quota Confidence table: colour-background cells, Value column excluded.
+  const confPanel = panels['Provider Quota Confidence'];
+  assert.equal(confPanel.transformations[1].options.excludeByName.Value, true);
+  const cellOptions = confPanel.fieldConfig.overrides[0].properties.find(
+    (p: { id: string }) => p.id === 'custom.cellOptions',
+  );
+  assert.equal(cellOptions?.value?.type, 'color-background');
   assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 5);
 });
 

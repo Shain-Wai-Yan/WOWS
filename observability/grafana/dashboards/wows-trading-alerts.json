@@ -54,7 +54,8 @@
           "unit": "short",
           "noValue": "0",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "rgb(153, 102, 255)"
           },
           "thresholds": {
             "mode": "absolute",
@@ -70,9 +71,9 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -117,7 +118,8 @@
           "unit": "short",
           "noValue": "0",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "rgb(153, 102, 255)"
           },
           "thresholds": {
             "mode": "absolute",
@@ -133,9 +135,9 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -180,7 +182,8 @@
           "unit": "short",
           "noValue": "0",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "rgb(153, 102, 255)"
           },
           "thresholds": {
             "mode": "absolute",
@@ -196,9 +199,9 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -243,7 +246,8 @@
           "unit": "short",
           "noValue": "0",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "rgb(153, 102, 255)"
           },
           "thresholds": {
             "mode": "absolute",
@@ -259,9 +263,9 @@
       },
       "transformations": [],
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -350,7 +354,21 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last",
+            "max",
+            "mean"
+          ]
+        }
+      }
     },
     {
       "id": 33,
@@ -419,7 +437,7 @@
             "spanNulls": false,
             "stacking": {
               "group": "A",
-              "mode": "none"
+              "mode": "normal"
             },
             "thresholdsStyle": {
               "mode": "off"
@@ -429,7 +447,17 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
     },
     {
       "id": 34,
@@ -469,14 +497,14 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "dark-red"
+                "color": "#FF5C57"
               },
               {
-                "color": "red",
+                "color": "#F2994A",
                 "value": 0
               },
               {
-                "color": "green",
+                "color": "#3FC16A",
                 "value": 1
               }
             ]
@@ -487,25 +515,61 @@
               "options": {
                 "0": {
                   "text": "Down",
-                  "color": "red"
+                  "color": "#FF5C57"
                 },
                 "1": {
                   "text": "Healthy",
-                  "color": "green"
+                  "color": "#3FC16A"
                 },
                 "-2": {
                   "text": "Not configured",
-                  "color": "gray"
+                  "color": "#6B7280"
                 },
                 "-1": {
                   "text": "Unavailable",
-                  "color": "gray"
+                  "color": "#6B7280"
                 }
               }
             }
           ]
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "service"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          }
+        ]
       },
       "transformations": [
         {
@@ -531,8 +595,11 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
-        "showHeader": true
+        "cellHeight": "md",
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
       }
     },
     {
@@ -612,7 +679,21 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last",
+            "max",
+            "mean"
+          ]
+        }
+      }
     }
   ],
   "refresh": "1m",
@@ -664,5 +745,6 @@
   "timezone": "browser",
   "title": "WOWS · Paper Trading & Alerts",
   "uid": "wows-trading-alerts",
-  "version": 1
+  "version": 1,
+  "style": "dark"
 }

@@ -11,7 +11,8 @@ const usageDatasource = { type: 'prometheus', uid: '${DS_GRAFANA_USAGE}' };
 let panelId = 0;
 
 const palette = {
-  neutral: [{ color: 'purple' }],
+  brand: [{ color: 'yellow' }],
+  neutral: [{ color: 'yellow' }],
   healthyCount: [{ color: 'red' }, { color: 'green', value: 1 }],
   health: [{ color: 'dark-red' }, { color: 'red', value: 0 }, { color: 'green', value: 1 }],
   utilization: [{ color: 'green' }, { color: 'orange', value: 0.7 }, { color: 'red', value: 0.9 }],
@@ -179,23 +180,6 @@ function row(title, y, collapsed = false) {
   };
 }
 
-function header(y = 0) {
-  panelId += 1;
-  return {
-    id: panelId,
-    title: 'WOWS Founder Control Center',
-    type: 'text',
-    transparent: true,
-    gridPos: { x: 0, y, w: 24, h: 3 },
-    options: {
-      mode: 'markdown',
-      code: { language: 'plaintext', showLineNumbers: false, showMiniMap: false },
-      content: '# WOWS Founder Control Center\n\n**Live product truth, platform health, and capacity risk — one view.**  \nPurple = product activity · Green/amber/red = operational state · Refreshes every minute',
-    },
-    fieldConfig: { defaults: {}, overrides: [] },
-  };
-}
-
 function dashboard(uid, title, panels) {
   return {
     annotations: { list: [] },
@@ -250,27 +234,26 @@ function dashboard(uid, title, panels) {
 
 const definitions = [
   ['wows-control-center', 'WOWS Control Center', [
-    header(0),
-    row('01 · Founder Snapshot', 3),
-    panel('Services Healthy', 'count(max by (service) (wows_service_health) == 1)', 0, 4, 4, 4, 'stat', 'short', {
+    row('Founder Snapshot', 0),
+    panel('Healthy Services', 'count(max by (service) (wows_service_health) == 1)', 0, 1, 4, 4, 'stat', 'short', {
       thresholds: palette.healthyCount,
       colorMode: 'background',
       decimals: 0,
       description: 'Runtime and external services currently reporting a healthy state.',
     }),
-    panel('Users', 'wows_users', 4, 4, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Authoritative user count from Better Auth records in MongoDB.' }),
-    panel('Signed In · 24h', 'wows_sessions_active{window="24h"}', 8, 4, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Authenticated sessions created or refreshed during the last 24 hours.' }),
-    panel('Active Users · 24h', 'wows_product_active_users{window="24h"}', 12, 4, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Privacy-safe distinct actors who used a meaningful WOWS feature. Zero is not an outage.' }),
-    panel('Paper Trades', 'wows_paper_trades_total', 16, 4, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Authoritative cumulative paper-trade count.' }),
-    panel('Active Alerts', 'wows_alerts{status="active"}', 20, 4, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'User-created price alerts currently active. Zero is a valid state.' }),
-    row('02 · Health & Providers', 8),
-    panel('Service Health · 24h', 'max by (service) (wows_service_health)', 0, 9, 14, 8, 'state-timeline', 'short', {
+    panel('Users', 'wows_users', 4, 1, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Authoritative user count from Better Auth records in MongoDB.' }),
+    panel('Signed In · 24h', 'wows_sessions_active{window="24h"}', 8, 1, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Authenticated sessions created or refreshed during the last 24 hours.' }),
+    panel('Active Users · 24h', 'wows_product_active_users{window="24h"}', 12, 1, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Privacy-safe distinct actors who used a meaningful WOWS feature. Zero is not an outage.' }),
+    panel('Paper Trades', 'wows_paper_trades_total', 16, 1, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'Authoritative cumulative paper-trade count.' }),
+    panel('Active Alerts', 'wows_alerts{status="active"}', 20, 1, 4, 4, 'stat', 'short', { colorMode: 'value', decimals: 0, description: 'User-created price alerts currently active. Zero is a valid state.' }),
+    row('Operations', 5),
+    panel('Service Health · 24h', 'max by (service) (wows_service_health)', 0, 6, 15, 8, 'state-timeline', 'short', {
       thresholds: palette.health,
       mappings: healthMappings,
       legendFormat: '{{service}}',
       description: 'A 24-hour state matrix. Each row shows when a service was Healthy, Down, Unavailable, or Not configured.',
     }),
-    panel('Provider Quota Confidence', 'max by (provider, quota_confidence) (wows_provider_quota_confidence)', 14, 9, 10, 8, 'table', 'short', {
+    panel('Provider Confidence', 'max by (provider, quota_confidence) (wows_provider_quota_confidence)', 15, 6, 9, 8, 'table', 'short', {
       transformations: quotaTransformations(),
       fieldOverrides: [{
         matcher: { id: 'byName', options: 'Confidence' },
@@ -282,17 +265,17 @@ const definitions = [
       }],
       description: 'Reported is authoritative, estimated is calculated from WOWS accounting, and unavailable means no reliable provider value exists.',
     }),
-    row('03 · Load & Reliability', 17),
-    panel('AI Requests · 24h', 'sum(increase(wows_ai_requests_total[24h])) by (provider,outcome)', 0, 18, 8, 6, 'timeseries', 'short', {
+    row('Workload & Reliability', 14),
+    panel('AI Requests · 24h', 'sum(increase(wows_ai_requests_total[24h])) by (provider,outcome)', 0, 15, 8, 6, 'timeseries', 'short', {
       legendFormat: '{{provider}} · {{outcome}}',
       description: 'AI request volume split by normalized provider and outcome. No user content enters telemetry.',
     }),
-    panel('Worker Queue', 'sum(wows_worker_queue_depth) by (service,status)', 8, 18, 8, 6, 'timeseries', 'short', {
+    panel('Worker Queue', 'sum(wows_worker_queue_depth) by (service,status)', 8, 15, 8, 6, 'timeseries', 'short', {
       legendFormat: '{{service}} · {{status}}',
       custom: { stacking: { group: 'A', mode: 'normal' } },
       description: 'Ready and claimed work shown as a stacked queue. Sustained growth indicates processing pressure.',
     }),
-    panel('Backup Age', 'time() - wows_backup_last_success_timestamp_seconds', 16, 18, 8, 6, 'stat', 's', {
+    panel('Backup Age', 'time() - wows_backup_last_success_timestamp_seconds', 16, 15, 8, 6, 'stat', 's', {
       thresholds: palette.freshness,
       colorMode: 'background',
       graphMode: 'none',
@@ -300,21 +283,21 @@ const definitions = [
       noValue: 'No verified backup',
       description: 'Time since the most recent successfully completed backup.',
     }),
-    row('04 · Capacity Risk', 24),
-    panel('What Will Break First?', 'wows_capacity_projected_days_to_exhaustion', 0, 25, 12, 8, 'table', 'd', {
+    row('Capacity Risk', 21),
+    panel('What Will Break First?', 'wows_capacity_projected_days_to_exhaustion', 0, 22, 12, 7, 'table', 'd', {
       description: 'Projected exhaustion requires an explicit configured limit and at least 14 daily observations. Empty means the forecast is not yet evidence-backed.',
     }),
-    panel('Capacity Utilization', 'wows_capacity_utilization_ratio', 12, 25, 12, 8, 'bargauge', 'percentunit', {
+    panel('Capacity Utilization', 'wows_capacity_utilization_ratio', 12, 22, 12, 7, 'bargauge', 'percentunit', {
       thresholds: palette.utilization,
       description: 'Current usage divided by an explicitly configured resource limit. Empty means no trustworthy limit is configured yet.',
     }),
-    row('05 · Grafana Cloud Budget', 33),
-    panel('Grafana Active Series', 'grafanacloud_instance_active_series', 0, 34, 12, 5, 'stat', 'short', {
+    row('Telemetry Budget', 29),
+    panel('Grafana Active Series', 'grafanacloud_instance_active_series', 0, 30, 12, 5, 'stat', 'short', {
       colorMode: 'value',
       decimals: 0,
       description: 'Current active metric series billed by Grafana Cloud.',
     }, usageDatasource),
-    panel('Grafana Series Allowance Used', 'grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}', 12, 34, 12, 5, 'bargauge', 'percentunit', {
+    panel('Series Allowance Used', 'grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}', 12, 30, 12, 5, 'bargauge', 'percentunit', {
       thresholds: palette.utilization,
       description: 'Active series divided by the configured 10,000-series allowance.',
     }, usageDatasource),

@@ -59,14 +59,14 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "#3FC16A"
               },
               {
-                "color": "orange",
+                "color": "#F2994A",
                 "value": 0.7
               },
               {
-                "color": "red",
+                "color": "#FF5C57",
                 "value": 0.9
               }
             ]
@@ -78,10 +78,10 @@
       "transformations": [],
       "options": {
         "displayMode": "gradient",
-        "minVizHeight": 10,
-        "minVizWidth": 0,
         "orientation": "horizontal",
-        "showUnfilled": true
+        "showUnfilled": true,
+        "minVizHeight": 10,
+        "minVizWidth": 0
       }
     },
     {
@@ -154,7 +154,7 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
+        "cellHeight": "md",
         "showHeader": true
       }
     },
@@ -235,7 +235,17 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
     },
     {
       "id": 54,
@@ -281,7 +291,65 @@
           },
           "mappings": []
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Confidence"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "reported": {
+                        "text": "REPORTED",
+                        "color": "#3FC16A"
+                      },
+                      "estimated": {
+                        "text": "ESTIMATED",
+                        "color": "#F2994A"
+                      },
+                      "unavailable": {
+                        "text": "UNAVAILABLE",
+                        "color": "#6B7280"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 160
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Provider"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          }
+        ]
       },
       "transformations": [
         {
@@ -307,8 +375,11 @@
         }
       ],
       "options": {
-        "cellHeight": "sm",
-        "showHeader": true
+        "cellHeight": "md",
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
       }
     },
     {
@@ -388,7 +459,17 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
     },
     {
       "id": 56,
@@ -467,7 +548,17 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
     },
     {
       "id": 57,
@@ -546,7 +637,21 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last",
+            "max",
+            "mean"
+          ]
+        }
+      }
     },
     {
       "id": 58,
@@ -625,7 +730,17 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
     },
     {
       "id": 59,
@@ -665,14 +780,14 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "#3FC16A"
               },
               {
-                "color": "orange",
+                "color": "#F2994A",
                 "value": 0.7
               },
               {
-                "color": "red",
+                "color": "#FF5C57",
                 "value": 0.9
               }
             ]
@@ -684,10 +799,10 @@
       "transformations": [],
       "options": {
         "displayMode": "gradient",
-        "minVizHeight": 10,
-        "minVizWidth": 0,
         "orientation": "horizontal",
-        "showUnfilled": true
+        "showUnfilled": true,
+        "minVizHeight": 10,
+        "minVizWidth": 0
       }
     },
     {
@@ -767,7 +882,17 @@
         "overrides": []
       },
       "transformations": [],
-      "options": {}
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        }
+      }
     }
   ],
   "refresh": "1m",
@@ -819,5 +944,6 @@
   "timezone": "browser",
   "title": "WOWS · Capacity & Growth",
   "uid": "wows-capacity-growth",
-  "version": 1
+  "version": 1,
+  "style": "dark"
 }

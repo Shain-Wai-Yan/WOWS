@@ -257,6 +257,10 @@ export async function collectProductMetrics(): Promise<string> {
 
     for (const counter of durableCounters) {
       if (!/^wows_[a-z0-9_:]+$/.test(counter.metric)) continue;
+      // Older documents predate metricType. Prometheus counters conventionally
+      // end in `_total`, so this keeps legacy counters while preventing durable
+      // gauge snapshots from being emitted a second time as counters.
+      if (counter.metricType !== 'counter' && !counter.metric.endsWith('_total')) continue;
       metrics.metric(counter.metric, 'counter', 'Durable WOWS operational counter.', counter.value, counter.labels);
     }
 

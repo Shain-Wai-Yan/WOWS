@@ -112,7 +112,9 @@ without changing the metric contract.
   `OBSERVABILITY_METRICS_TOKEN`, `WOWS_STREAM_WORKER_METRICS_TARGET`,
   `WOWS_STREAM_WORKER_METRICS_SCHEME=http`, the three Grafana remote-write
   variables, public app URL, Redis/Turso variables when monitored, and explicit
-  capacity limits. Its existing trading/email/provider variables remain intact.
+  capacity limits. `ALLOY_GOMEMLIMIT=160MiB` reserves most of the 512 MB free
+  service for the Node paper worker. Its existing trading/email/provider
+  variables remain intact.
 - Do not put a Grafana token on the stream worker, either scheduled job, or
   Vercel. Do not deploy the standalone collector or Alloy image in this mode.
 - Grafana: dashboards, recording rules, alert rules, native MongoDB

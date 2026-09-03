@@ -97,9 +97,23 @@ test('Northflank free-tier image embeds Alloy without enabling it by default', a
   assert.match(dockerfile, /FROM grafana\/alloy:/);
   assert.match(dockerfile, /src\/supervisor\.mjs/);
   assert.match(supervisor, /OBSERVABILITY_EMBEDDED_ENABLED/);
+  assert.match(supervisor, /GOMEMLIMIT/);
   assert.match(supervisor, /paper trading remains online while telemetry restarts/);
   assert.match(alloy, /metrics_path = "\/metrics\/product"/);
   assert.match(worker, /url\.pathname === '\/metrics\/product'/);
+});
+
+test('durable gauges are typed and cannot be re-emitted as Prometheus counters', async () => {
+  const [model, store, exporter] = await Promise.all([
+    readFile(join(process.cwd(), 'database/models/observability.model.ts'), 'utf8'),
+    readFile(join(process.cwd(), 'lib/observability/store.ts'), 'utf8'),
+    readFile(join(process.cwd(), 'lib/observability/product-metrics.ts'), 'utf8'),
+  ]);
+  assert.match(model, /metricType: 'counter' \| 'gauge'/);
+  assert.match(store, /metricType: 'counter'/);
+  assert.match(store, /metricType: 'gauge'/);
+  assert.match(exporter, /counter\.metricType !== 'counter'/);
+  assert.match(exporter, /counter\.metric\.endsWith\('_total'\)/);
 });
 
 test('all Grafana dashboards are valid JSON and inventory names every WOWS component', async () => {

@@ -63,6 +63,7 @@ For the Northflank two-service observability deployment, also configure:
 *   `GRAFANA_PROMETHEUS_REMOTE_WRITE_URL`
 *   `GRAFANA_PROMETHEUS_USERNAME`
 *   `GRAFANA_CLOUD_API_TOKEN` (the metrics-write token; paper worker only)
+*   `ALLOY_GOMEMLIMIT=160MiB` (optional override; the image defaults to this safe value)
 
 The Grafana credentials never belong on the stream worker, Vercel, or scheduled
 jobs. Embedded observability is disabled by default, so the updated image keeps

@@ -79,7 +79,7 @@ export async function incrementDurableCounter(
     await withWritePermit('observability.counter', () => Promise.all([
       ObservabilityCounterModel.updateOne(
         { key: counterKey },
-        { $setOnInsert: { key: counterKey, metric, labels }, $inc: { value: amount }, $set: { updatedAt: now } },
+        { $setOnInsert: { key: counterKey, metric, labels }, $inc: { value: amount }, $set: { metricType: 'counter', updatedAt: now } },
         { upsert: true },
       ),
       ObservabilityDailyRollupModel.updateOne(
@@ -120,7 +120,7 @@ export async function setDurableGauge(
     await withWritePermit('observability.gauge', () => Promise.all([
       ObservabilityCounterModel.updateOne(
         { key: counterKey },
-        { $set: { key: counterKey, metric, labels, value, updatedAt: now } },
+        { $set: { key: counterKey, metric, metricType: 'gauge', labels, value, updatedAt: now } },
         { upsert: true },
       ),
       ObservabilityDailyRollupModel.updateOne(

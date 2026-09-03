@@ -46,6 +46,9 @@ const alloy = {
   cwd: '/app',
   env: {
     ...process.env,
+    // Alloy otherwise derives ~90% of the container limit. On Northflank's
+    // 512 MB free service that would starve the paper-trading Node process.
+    GOMEMLIMIT: process.env.ALLOY_GOMEMLIMIT || '160MiB',
     WOWS_PAPER_WORKER_METRICS_TARGET: `127.0.0.1:${paperPort}`,
   },
 };

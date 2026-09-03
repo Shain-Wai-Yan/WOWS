@@ -43,6 +43,7 @@ export const ObservabilityEventModel: Model<ObservabilityEvent> =
 export interface ObservabilityCounter extends Document {
   key: string;
   metric: string;
+  metricType: 'counter' | 'gauge';
   labels: Record<string, string>;
   value: number;
   updatedAt: Date;
@@ -51,6 +52,7 @@ export interface ObservabilityCounter extends Document {
 const ObservabilityCounterSchema = new Schema<ObservabilityCounter>({
   key: { type: String, required: true, unique: true },
   metric: { type: String, required: true, index: true },
+  metricType: { type: String, enum: ['counter', 'gauge'], required: true, default: 'counter', index: true },
   labels: { type: Schema.Types.Mixed, default: {} },
   value: { type: Number, required: true, default: 0 },
   updatedAt: { type: Date, required: true, default: Date.now },

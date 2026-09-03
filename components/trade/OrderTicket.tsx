@@ -196,7 +196,18 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
         stopLossPrice,
         thesis: thesis.trim() || undefined,
       });
-      if (ok) closeTicket();
+      if (ok) {
+        if (mode === "modal") {
+          closeTicket();
+        } else {
+          setQuantity("1");
+          setAmount("");
+          setPercent("");
+          setLimitPrice("");
+          setStopPrice("");
+          setThesis("");
+        }
+      }
     } finally {
       setSubmitting(false);
     }

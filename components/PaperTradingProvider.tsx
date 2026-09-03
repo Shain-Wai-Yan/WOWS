@@ -232,12 +232,17 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       open: true,
       symbol: symbol.toUpperCase(),
       assetType,
-      presentation: options.presentation ?? "modal",
+      // A native fullscreen session can only display descendants of its
+      // fullscreen element. The dashboard owns a dock inside that element,
+      // whereas the global modal is portalled at the document root. Prefer the
+      // dock whenever it is registered so trade buttons in the watchlist (and
+      // other workstation controls) cannot open a portal outside fullscreen.
+      presentation: options.presentation ?? (orderDockCount > 0 ? "dock" : "modal"),
       side: options.side,
       initialQuantity: options.initialQuantity,
       initialType: options.initialType,
     }),
-    [],
+    [orderDockCount],
   );
   const closeTicket = useCallback(() => setTicket((t) => ({ ...t, open: false })), []);
   const setTicketPresentation = useCallback((presentation: TicketPresentation) => {

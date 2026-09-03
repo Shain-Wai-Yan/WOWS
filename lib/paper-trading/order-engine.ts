@@ -172,7 +172,7 @@ export async function getAccountForUser(userId: string): Promise<PaperAccount> {
 async function loadPositionStates(userId: string): Promise<engine.PositionState[]> {
   const docs = await PaperPositionModel.find({ userId }).lean();
   return docs.map((d: any) => ({
-    symbol: String(d.symbol),
+    symbol: engine.canonicalPaperSymbol(String(d.symbol), d.assetType),
     assetType: d.assetType,
     quantity: d.quantity,
     currency: String(d.currency || 'USD').toUpperCase(),
@@ -712,8 +712,8 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
     return { ok: false, error: 'Invalid time in force' };
   }
 
-  const symbol = parsedSymbol.value;
   const assetType = raw.assetType;
+  const symbol = engine.canonicalPaperSymbol(parsedSymbol.value, assetType);
   const side = raw.side;
   const orderType = raw.type;
   const quantity = Number(raw.quantity);

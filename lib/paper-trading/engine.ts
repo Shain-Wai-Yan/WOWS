@@ -43,6 +43,25 @@ export const SLIPPAGE_BPS = 5; // 5 basis points (0.05%) adverse slippage
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+// ── Symbol normalization ─────────────────────────────────────────────────────
+/**
+ * Canonicalizes a ticker for paper trading.
+ * Stocks preserve their exchange suffix (e.g. `0700.HK`, `UBI.PA`, `AAPL`).
+ * Crypto pairs (BTC, BTC-USD, BTCUSD, BTC-USDT) all normalize to `<BASE>USDT`
+ * matching Binance and the terminal's watchlist.
+ */
+export function canonicalPaperSymbol(rawSymbol: string, assetType: AssetType = 'stock'): string {
+  const sym = String(rawSymbol ?? '').trim().toUpperCase();
+  if (!sym) return '';
+  if (assetType !== 'crypto') return sym;
+
+  let clean = sym.replace(/^(BINANCE|COINBASE|BITSTAMP):/i, '').replace(/[-/]/g, '');
+  if (clean.endsWith('USDT')) return clean;
+  if (clean.endsWith('USD')) return `${clean.slice(0, -3)}USDT`;
+  if (clean.endsWith('EUR') || clean.endsWith('GBP')) return clean;
+  return `${clean}USDT`;
+}
+
 // ── Fill pricing ─────────────────────────────────────────────────────────────
 /**
  * Price a fill. Market orders take the live price plus adverse slippage (buys

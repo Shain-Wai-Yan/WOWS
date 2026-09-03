@@ -31,6 +31,7 @@ import {
   SLIPPAGE_BPS,
   STARTING_CASH,
   TRADE_NOTE_MAX_LENGTH,
+  canonicalPaperSymbol,
   type PositionState,
 } from '../lib/paper-trading/engine.ts';
 import {
@@ -39,6 +40,7 @@ import {
   normalizeLegacyPrice,
   normalizeQuote,
 } from '../lib/paper-trading/currency.ts';
+import { toYahooCrypto } from '../lib/paper-trading/pricing.ts';
 
 const long = (quantity: number, avgCost: number): PositionState => ({
   symbol: 'AAPL',
@@ -627,3 +629,36 @@ describe('normalizeNote', () => {
     assert.equal(note?.length, TRADE_NOTE_MAX_LENGTH * 2);
   });
 });
+
+describe('canonicalPaperSymbol and toYahooCrypto', () => {
+  test('canonicalPaperSymbol normalizes diverse crypto ticker notations to <BASE>USDT', () => {
+    assert.equal(canonicalPaperSymbol('BTC', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BTCUSDT', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BTC-USDT', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BTCUSD', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BTC-USD', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BINANCE:BTCUSDT', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('COINBASE:BTC-USD', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('ETH', 'crypto'), 'ETHUSDT');
+    assert.equal(canonicalPaperSymbol('SOL-USD', 'crypto'), 'SOLUSDT');
+  });
+
+  test('canonicalPaperSymbol leaves stocks untouched', () => {
+    assert.equal(canonicalPaperSymbol('AAPL', 'stock'), 'AAPL');
+    assert.equal(canonicalPaperSymbol('NVDA', 'stock'), 'NVDA');
+    assert.equal(canonicalPaperSymbol('0700.HK', 'stock'), '0700.HK');
+    assert.equal(canonicalPaperSymbol('UBI.PA', 'stock'), 'UBI.PA');
+    assert.equal(canonicalPaperSymbol('BRK.B', 'stock'), 'BRK.B');
+  });
+
+  test('toYahooCrypto maps all crypto formats cleanly to Yahoo <BASE>-USD', () => {
+    assert.equal(toYahooCrypto('BTC'), 'BTC-USD');
+    assert.equal(toYahooCrypto('BTCUSDT'), 'BTC-USD');
+    assert.equal(toYahooCrypto('BTC-USDT'), 'BTC-USD');
+    assert.equal(toYahooCrypto('BTCUSD'), 'BTC-USD');
+    assert.equal(toYahooCrypto('BTC-USD'), 'BTC-USD');
+    assert.equal(toYahooCrypto('BINANCE:BTCUSDT'), 'BTC-USD');
+    assert.equal(toYahooCrypto('ETHUSDT'), 'ETH-USD');
+  });
+});
+

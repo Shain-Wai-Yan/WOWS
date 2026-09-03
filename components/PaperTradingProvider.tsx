@@ -11,7 +11,7 @@ import {
   annotateTrade,
 } from "@/lib/actions/paperTrading.actions";
 import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/types";
-import type { AssetType, OrderSide } from "@/lib/paper-trading/engine";
+import type { AssetType, OrderSide, OrderType } from "@/lib/paper-trading/engine";
 import OrderTicket from "@/components/trade/OrderTicket";
 import { fmtQty } from "@/components/trade/format";
 
@@ -19,6 +19,8 @@ export type TicketPresentation = "modal" | "dock";
 export type OpenTicketOptions = {
   presentation?: TicketPresentation;
   side?: OrderSide;
+  initialQuantity?: number;
+  initialType?: OrderType;
 };
 
 type TicketState = {
@@ -27,6 +29,8 @@ type TicketState = {
   assetType: AssetType;
   presentation: TicketPresentation;
   side?: OrderSide;
+  initialQuantity?: number;
+  initialType?: OrderType;
 };
 
 type PaperTradingContextValue = {
@@ -230,6 +234,8 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       assetType,
       presentation: options.presentation ?? "modal",
       side: options.side,
+      initialQuantity: options.initialQuantity,
+      initialType: options.initialType,
     }),
     [],
   );

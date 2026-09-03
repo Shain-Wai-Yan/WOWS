@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import { getLiveQuoteAndFx } from "@/lib/actions/paperTrading.actions";
-import { TRADE_NOTE_MAX_LENGTH } from "@/lib/paper-trading/engine";
+import { TRADE_NOTE_MAX_LENGTH, canonicalPaperSymbol } from "@/lib/paper-trading/engine";
 import type { AssetType, OrderSide, OrderType, TimeInForce } from "@/lib/paper-trading/engine";
 import { fmtUSD, fmtQty } from "@/components/trade/format";
 import {
@@ -101,16 +101,19 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
 
   useEffect(() => {
     if (ticket.open) {
-      setSymbol(ticket.symbol);
+      const canonical = canonicalPaperSymbol(ticket.symbol, ticket.assetType);
+      setSymbol(canonical);
       setAssetType(ticket.assetType);
-      setSide(ticket.side ?? "buy"); setType("limit"); setUnitMode("units");
-      setQuantity(ticket.assetType === "crypto" ? "0.1" : "1");
+      setSide(ticket.side ?? "buy");
+      setType(ticket.initialType ?? "limit");
+      setUnitMode("units");
+      setQuantity(ticket.initialQuantity != null && ticket.initialQuantity > 0 ? String(ticket.initialQuantity) : (ticket.assetType === "crypto" ? "0.1" : "1"));
       setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis(""); setPercent("");
       setShowExits(false); setTpEnabled(false); setSlEnabled(false); setShowExtra(false); setTif("day");
       setTpMode("Price"); setSlMode("Price"); setTpValue(""); setSlValue("");
       if (!snapshot) refresh();
     }
-  }, [ticket.open, ticket.symbol, ticket.assetType, ticket.side, snapshot, refresh]);
+  }, [ticket.open, ticket.symbol, ticket.assetType, ticket.side, ticket.initialQuantity, ticket.initialType, snapshot, refresh]);
 
   useEffect(() => {
     if (!ticket.open || !authenticated || !symbol.trim()) {
@@ -143,6 +146,14 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   }, [authenticated, ticket.open, symbol, assetType]);
 
   const buyingPower = snapshot?.valuation?.buyingPower ?? 0;
+  const canonicalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
+  const activePosition = snapshot?.valuation?.positions?.find(
+    (p) => canonicalPaperSymbol(p.symbol, p.assetType) === canonicalSymbol
+  );
+  const isLong = (activePosition?.quantity ?? 0) > 0;
+  const isShort = (activePosition?.quantity ?? 0) < 0;
+  const posQty = Math.abs(activePosition?.quantity ?? 0);
+
   const refPrice = type === "limit" ? parseFloat(limitPrice) || live : type === "stop" ? parseFloat(stopPrice) || live : live;
 
   // Canonical quantity to submit
@@ -162,12 +173,11 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const notionalUsd = notionalNative ? notionalNative * fxRate : null;
   const initialMarginUsd = notionalUsd ? notionalUsd * (assetType === 'crypto' ? 1.0 : 0.5) : null;
   // WOWS has 1:2 leverage (50% initial margin) for stocks, 1:1 for crypto.
-  const estCost = notionalUsd ? notionalUsd + COMMISSION : null; // For buying power check, we check against estCost.
-  // Wait, if it's margin, they only need initialMargin + commission? The old engine used estCost = effectiveQty * refPrice + COMMISSION.
-  // Let's stick with the old buying power math visually, but display Notional / Initial Margin.
+  const estCost = notionalUsd ? notionalUsd + COMMISSION : null;
 
   const onSubmit = async () => {
-    if (!symbol.trim() || effectiveQty <= 0) return;
+    const finalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
+    if (!finalSymbol || effectiveQty <= 0) return;
     const takeProfitPrice = tpEnabled ? parseExitValue(tpMode, tpValue, refPrice, "take-profit", side) : undefined;
     const stopLossPrice = slEnabled ? parseExitValue(slMode, slValue, refPrice, "stop-loss", side) : undefined;
     if ((tpEnabled && !takeProfitPrice) || (slEnabled && !stopLossPrice)) {
@@ -177,7 +187,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
     setSubmitting(true);
     try {
       const ok = await submitOrder({
-        symbol: symbol.trim(), assetType, side, type,
+        symbol: finalSymbol, assetType, side, type,
         quantity: effectiveQty,
         limitPrice: type === "limit" ? parseFloat(limitPrice) || undefined : undefined,
         stopPrice: type === "stop" ? parseFloat(stopPrice) || undefined : undefined,
@@ -193,15 +203,61 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   };
 
   const getButtonText = () => {
-    // Fractional shares are supported for stocks as well as crypto. Rounding
-    // every stock quantity to zero decimals made 0.1 shares appear as "Buy 0"
-    // even though the order calculation correctly used 0.1.
     const qty = effectiveQty > 0 ? fmtQty(effectiveQty) : 0;
-    const sym = symbol || "";
+    const sym = canonicalSymbol || symbol || "";
     const p = type === "market" ? "MARKET" : type === "limit" ? (limitPrice || live?.toFixed(2)) : (stopPrice || live?.toFixed(2));
     const typ = type === "limit" ? "LIMIT" : type === "stop" ? "STOP" : "";
     return `${qty} ${sym} @ ${p} ${typ}`.trim();
   };
+
+  const getActionDetails = () => {
+    let title = side === "buy" ? "Buy" : "Sell";
+    let explanation = "";
+
+    if (side === "sell") {
+      if (isLong) {
+        if (effectiveQty < posQty - 1e-6) {
+          title = "Sell (Reduce Long)";
+          explanation = `Reduces Long from ${fmtQty(posQty)} to ${fmtQty(posQty - effectiveQty)}`;
+        } else if (Math.abs(effectiveQty - posQty) <= 1e-6) {
+          title = "Sell (Close Position)";
+          explanation = "Closes entire Long position";
+        } else {
+          title = "Sell (Flip to Short)";
+          explanation = `Closes Long, opens ${fmtQty(effectiveQty - posQty)} Short`;
+        }
+      } else if (isShort) {
+        title = "Sell (Increase Short)";
+        explanation = `Increases Short to ${fmtQty(posQty + effectiveQty)}`;
+      } else {
+        title = "Sell (Open Short)";
+        explanation = "Opens new Short position";
+      }
+    } else {
+      if (isShort) {
+        if (effectiveQty < posQty - 1e-6) {
+          title = "Buy (Reduce Short)";
+          explanation = `Covers Short, ${fmtQty(posQty - effectiveQty)} remaining`;
+        } else if (Math.abs(effectiveQty - posQty) <= 1e-6) {
+          title = "Buy (Close Short)";
+          explanation = "Covers and closes entire Short position";
+        } else {
+          title = "Buy (Flip to Long)";
+          explanation = `Covers Short, opens ${fmtQty(effectiveQty - posQty)} Long`;
+        }
+      } else if (isLong) {
+        title = "Buy (Increase Long)";
+        explanation = `Increases Long to ${fmtQty(posQty + effectiveQty)}`;
+      } else {
+        title = "Buy (Open Long)";
+        explanation = "Opens new Long position";
+      }
+    }
+
+    return { title, explanation };
+  };
+
+  const { title: actionTitle, explanation: actionExplanation } = getActionDetails();
 
   const toggleUnitMode = () => setUnitMode((prev) => prev === "units" ? "dollars" : prev === "dollars" ? "percent" : "units");
 
@@ -239,10 +295,18 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                   onChange={(e) => {
                     const val = e.target.value.toUpperCase();
                     setSymbol(val);
-                    if (/(?:USD|USDT|BTC|ETH)$/i.test(val.trim())) {
+                    if (/(?:USD|USDT|BTC|ETH|SOL|BNB|XRP|ADA|DOGE)$/i.test(val.trim())) {
                       setAssetType('crypto');
                     } else {
                       setAssetType('stock');
+                    }
+                  }}
+                  onBlur={() => {
+                    if (assetType === 'crypto' && symbol.trim()) {
+                      const canonical = canonicalPaperSymbol(symbol, 'crypto');
+                      if (canonical && canonical !== symbol) {
+                        setSymbol(canonical);
+                      }
                     }
                   }}
                   placeholder="SYMBOL"
@@ -296,6 +360,45 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
 
             {/* Scrollable Middle Content */}
             <div className="flex-1 overflow-y-auto relative">
+              {/* Active Position Badge */}
+              {activePosition && Math.abs(activePosition.quantity) > 1e-6 ? (
+                <div className="mx-4 mt-3 p-2.5 rounded-lg border border-hairline bg-surface-2/70 flex items-center justify-between text-[12px]">
+                  <div className="flex flex-col min-w-0 pr-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Position:</span>
+                      <span className={`font-bold font-mono text-[13px] ${isLong ? "text-blue-400" : "text-rose-400"}`}>
+                        {isLong ? "LONG" : "SHORT"} {fmtQty(posQty)} {activePosition.symbol}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-2">
+                      <span>Avg: <span className="font-mono text-zinc-300">${((activePosition.avgCostNative ?? activePosition.avgCost) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span></span>
+                      <span>•</span>
+                      <span>P&L: <span className={`font-mono font-semibold ${activePosition.unrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        {activePosition.unrealizedPnl >= 0 ? "+" : ""}{fmtUSD(activePosition.unrealizedPnl)}
+                      </span></span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSide(isLong ? "sell" : "buy");
+                      setType("market");
+                      setUnitMode("units");
+                      setQuantity(String(posQty));
+                    }}
+                    className="shrink-0 px-2.5 py-1 text-[11px] font-semibold rounded bg-surface-3 hover:bg-surface-4 text-zinc-200 hover:text-white border border-hairline transition-colors"
+                    title="Fill ticket to close full position at market"
+                  >
+                    Close Position
+                  </button>
+                </div>
+              ) : (
+                <div className="mx-4 mt-3 px-3 py-1.5 rounded-md border border-hairline/60 bg-surface-2/30 flex items-center justify-between text-[11px] text-zinc-500">
+                  <span>Position: <strong className="text-zinc-400 font-normal">None (Flat)</strong></span>
+                  <span>Selling opens a Short</span>
+                </div>
+              )}
+
               {/* Buy/Sell Split Button */}
               <div className="px-4 py-3">
                 <div className="flex w-full rounded-lg overflow-hidden relative border border-hairline">
@@ -562,16 +665,21 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
               <Button
                 onClick={onSubmit}
                 disabled={submitting || !symbol.trim() || effectiveQty <= 0}
-                className={`w-full h-14 rounded-lg flex flex-col justify-center items-center shadow-sm transition-all border-0 ${side === "buy" ? "bg-[#2962ff] hover:bg-[#1e4ebd] text-white" : "bg-[#f23645] hover:bg-[#d62835] text-white"}`}
+                className={`w-full min-h-[56px] py-2 px-3 rounded-lg flex flex-col justify-center items-center shadow-sm transition-all border-0 ${side === "buy" ? "bg-[#2962ff] hover:bg-[#1e4ebd] text-white" : "bg-[#f23645] hover:bg-[#d62835] text-white"}`}
               >
                 {submitting ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : (
                   <>
-                    <span className="text-[16px] font-bold">{side === "buy" ? "Buy" : "Sell"}</span>
-                    <span className="text-[11px] font-medium tracking-wide opacity-90 font-mono">
-                      {getButtonText()}
-                    </span>
+                    <div className="flex items-center gap-1.5 leading-tight">
+                      <span className="text-[15px] font-bold">{actionTitle}</span>
+                      <span className="text-[11px] font-mono opacity-90">{getButtonText()}</span>
+                    </div>
+                    {actionExplanation && (
+                      <span className="text-[10px] font-medium tracking-tight opacity-80 mt-0.5">
+                        {actionExplanation}
+                      </span>
+                    )}
                   </>
                 )}
               </Button>

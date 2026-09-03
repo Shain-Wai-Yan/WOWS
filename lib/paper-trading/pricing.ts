@@ -12,12 +12,13 @@ import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
 
 const PROVIDER_FALLBACK_CONCURRENCY = 8;
 
-/** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BINANCE:BTCUSDT → BTC-USD). */
-function toYahooCrypto(symbol: string): string {
+/** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BTC-USDT, BINANCE:BTCUSDT → BTC-USD). */
+export function toYahooCrypto(symbol: string): string {
   let t = symbol.toUpperCase().trim().replace(/^(BINANCE|BITSTAMP|COINBASE):/g, '');
+  t = t.replace(/[-/]/g, '');
   if (t.endsWith('USDT')) t = t.slice(0, -4);
-  if (!t.includes('-')) t = `${t}-USD`;
-  return t;
+  else if (t.endsWith('USD')) t = t.slice(0, -3);
+  return `${t}-USD`;
 }
 
 /**

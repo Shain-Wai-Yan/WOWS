@@ -10,6 +10,7 @@ import ExportTradesButton from "@/components/trade/ExportTradesButton";
 import type { PortfolioSnapshot } from "@/lib/paper-trading/types";
 import type { ValuedPosition } from "@/lib/paper-trading/engine";
 import type { PortfolioAnalytics } from "@/lib/analytics/types";
+import type { OpenTicketOptions } from "@/components/PaperTradingProvider";
 
 export type HoldingsTab = "position" | "price" | "performance" | "financials" | "risk" | "technicals";
 
@@ -19,7 +20,7 @@ interface PortfolioSidebarProps {
   sortedPositions: ValuedPosition[];
   activeHoldingsTab: HoldingsTab;
   setActiveHoldingsTab: (tab: HoldingsTab) => void;
-  openTicket: (symbol?: string, assetType?: "stock" | "crypto") => void;
+  openTicket: (symbol?: string, assetType?: "stock" | "crypto", options?: OpenTicketOptions) => void;
   cancel: (id: string) => void;
   totalGainDollar: number;
   totalReturnPct: number;
@@ -214,6 +215,7 @@ export default function PortfolioSidebar({
                         <th className="font-normal py-2 font-medium text-right">Allocation</th>
                         <th className="font-normal py-2 font-medium text-right">Qty</th>
                         <th className="font-normal py-2 font-medium text-right">Avg price</th>
+                        <th className="font-normal py-2 font-medium text-right pr-1">Action</th>
                       </>
                     )}
                     {activeHoldingsTab === "price" && (
@@ -272,10 +274,29 @@ export default function PortfolioSidebar({
                           {p.portfolioWeight.toFixed(2)}%
                         </td>
                         <td className="py-2.5 text-right font-medium text-foreground">
-                          {fmtQty(p.quantity)}
+                          <span className={p.quantity < 0 ? "text-rose-400 font-mono" : "text-foreground font-mono"}>
+                            {p.quantity < 0 ? "SHORT " : ""}{fmtQty(Math.abs(p.quantity))}
+                          </span>
                         </td>
                         <td className="py-2.5 text-right font-medium text-foreground">
                           {(p.avgCostNative ?? p.avgCost ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-[10px] text-muted-foreground">{p.currency ?? "USD"}</span>
+                        </td>
+                        <td className="py-2.5 text-right pr-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openTicket(p.symbol, p.assetType, {
+                                side: p.quantity > 0 ? "sell" : "buy",
+                                initialQuantity: Math.abs(p.quantity),
+                                initialType: "market",
+                              });
+                            }}
+                            className="rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-semibold px-2 py-0.5 border border-rose-500/30 transition-colors"
+                            title={`Close ${p.symbol} position at market`}
+                          >
+                            Close
+                          </button>
                         </td>
                       </>
                     )}

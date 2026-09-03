@@ -1,0 +1,47 @@
+// Northflank free-tier topology: Alloy shares the paper-worker container.
+// Product metrics are generated inside that worker process on a separate path;
+// the stream worker remains the project's second service.
+
+prometheus.scrape "wows_product" {
+  targets = [{ "__address__" = sys.env("WOWS_PAPER_WORKER_METRICS_TARGET"), "service" = "observability_collector" }]
+  scheme = "http"
+  metrics_path = "/metrics/product"
+  scrape_interval = "60s"
+  authorization {
+    type = "Bearer"
+    credentials = sys.env("OBSERVABILITY_METRICS_TOKEN")
+  }
+  forward_to = [prometheus.remote_write.grafana.receiver]
+}
+
+prometheus.scrape "wows_paper_worker" {
+  targets = [{ "__address__" = sys.env("WOWS_PAPER_WORKER_METRICS_TARGET"), "service" = "paper_worker" }]
+  scheme = "http"
+  scrape_interval = "15s"
+  authorization {
+    type = "Bearer"
+    credentials = sys.env("OBSERVABILITY_METRICS_TOKEN")
+  }
+  forward_to = [prometheus.remote_write.grafana.receiver]
+}
+
+prometheus.scrape "wows_stream_worker" {
+  targets = [{ "__address__" = sys.env("WOWS_STREAM_WORKER_METRICS_TARGET"), "service" = "stream_worker" }]
+  scheme = sys.env("WOWS_STREAM_WORKER_METRICS_SCHEME")
+  scrape_interval = "15s"
+  authorization {
+    type = "Bearer"
+    credentials = sys.env("OBSERVABILITY_METRICS_TOKEN")
+  }
+  forward_to = [prometheus.remote_write.grafana.receiver]
+}
+
+prometheus.remote_write "grafana" {
+  endpoint {
+    url = sys.env("GRAFANA_PROMETHEUS_REMOTE_WRITE_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_PROMETHEUS_USERNAME")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+  }
+}

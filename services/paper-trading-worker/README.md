@@ -15,6 +15,10 @@ This worker runs a continuous internal event loop to process tasks asynchronousl
 3. **Legacy welcome-email webhook (`index.ts` & `welcome-email.ts`)**
    - Retains an internal `POST /trigger/signup` endpoint for manual/legacy deployments.
    - The canonical signup path now emits `app/user.created` to Inngest, so a frontend signup does not depend on this worker's public URL.
+4. **Optional embedded observability (`OBSERVABILITY_EMBEDDED_ENABLED=true`)**
+   - Exposes authoritative aggregate product metrics at `/metrics/product` from the same Node process.
+   - Runs Grafana Alloy as a supervised, non-critical companion process in this container. An Alloy crash restarts telemetry only; paper trading stays online.
+   - Scrapes this worker plus the separate stream worker and remotely writes to Grafana Cloud without requiring a third Northflank service.
 
 ## 2. Why this exists as a separate service
 
@@ -49,6 +53,20 @@ To run this worker in production, the container MUST have these injected:
 *   `FINNHUB_API_KEY` (Required by shared pricing libs)
 *   `STREAM_WORKER_URL` *(Optional, but highly recommended for fast-path pricing)*
 *   `PAPER_WORKER_WEBHOOK_SECRET` (Only required if the legacy `/trigger/signup` webhook is enabled)
+
+For the Northflank two-service observability deployment, also configure:
+
+*   `OBSERVABILITY_EMBEDDED_ENABLED=true`
+*   `OBSERVABILITY_METRICS_TOKEN` (the same private bearer value on both workers)
+*   `WOWS_STREAM_WORKER_METRICS_TARGET` (private `host:port`, without a scheme or path)
+*   `WOWS_STREAM_WORKER_METRICS_SCHEME=http`
+*   `GRAFANA_PROMETHEUS_REMOTE_WRITE_URL`
+*   `GRAFANA_PROMETHEUS_USERNAME`
+*   `GRAFANA_CLOUD_API_TOKEN` (the metrics-write token; paper worker only)
+
+The Grafana credentials never belong on the stream worker, Vercel, or scheduled
+jobs. Embedded observability is disabled by default, so the updated image keeps
+the original single-worker behavior until all required variables are present.
 
 ## 6. Deployment Instructions (Docker)
 

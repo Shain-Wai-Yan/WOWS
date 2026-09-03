@@ -7,21 +7,37 @@ MongoDB and the existing WOWS stores.
 
 ## Data paths
 
+The production deployment fits Northflank's two-service free-project limit:
+
 ```text
-Next.js ── sampled + sanitized OTLP traces ───────────────► Grafana Cloud
+Vercel / Next.js ── sampled + sanitized OTLP traces ─────► Grafana Cloud
 
-Paper worker ── /metrics ──┐
-Stream worker ── /metrics ─┼── Grafana Alloy ────────────► Grafana Metrics
-Product exporter ─ /metrics┘
-
-MongoDB / provider APIs ── product exporter or poller ───► Grafana Metrics
+Northflank service 1
+  Paper worker ─────────────── /metrics ──┐
+  Product exporter (same Node process) /metrics/product ─┼─► embedded Alloy ─► Grafana Metrics
+                                                        │
+Northflank service 2                                    │
+  Stream worker ────────────── /metrics ────────────────┘
 ```
 
-The product exporter runs as `services/observability-collector`. It polls only
-authoritative stores and systems that cannot push. It keeps producing durable
-daily rollups even when Grafana is unavailable. Every telemetry write is
-fail-open so monitoring can never block authentication, paper trading, alerts,
-email, or backups.
+The product exporter is embedded in the paper worker process to avoid a third
+service and a second Node runtime. Alloy is a separately supervised process in
+the same container. The paper worker is the critical process: if it exits,
+Northflank restarts the container. If Alloy exits, the supervisor restarts only
+Alloy with bounded backoff, leaving trading and alerts online. The feature is
+opt-in through `OBSERVABILITY_EMBEDDED_ENABLED=true`; without that flag, the
+paper-worker image starts only the original worker.
+
+The standalone collector and standalone Alloy image remain supported for a
+future paid/dedicated topology. They must not be deployed in addition to the
+embedded copies, because that would duplicate every scraped series.
+
+The exporter implementation remains reusable through
+`services/observability-collector`, while the free-tier deployment exposes the
+same implementation from the paper worker. It polls only authoritative stores
+and systems that cannot push. It keeps producing durable daily rollups even
+when Grafana is unavailable. Every telemetry write is fail-open so monitoring
+can never block authentication, paper trading, alerts, email, or backups.
 
 Grafana plan limits were rechecked against the official pricing and usage
 documentation on 2026-09-02. The dashboard reads active-series usage from the
@@ -45,13 +61,15 @@ trace attribute without adding a privacy test first.
 1. Create a Grafana Cloud Free stack and an email contact point.
 2. From the OpenTelemetry connection tile, copy the OTLP endpoint and Basic
    authorization header into the Vercel variables shown in `.env.example`.
-3. Create a metrics-publisher access policy token and configure the Alloy
-   remote-write variables on Northflank.
+3. Create a `metrics:write` access-policy token. Put its remote-write URL,
+   username, and token only on the Northflank paper-worker service.
 4. Generate one strong pseudonym key and one separate metrics bearer token.
-   Add both to the Next.js app and relevant Northflank services.
-5. Deploy the observability collector with its Dockerfile, then deploy Alloy
-   with `observability/alloy/Dockerfile`. Targets are `host:port`, without a URL
-   path; Alloy automatically requests `/metrics`.
+   Put the pseudonym key on Vercel. Put the same metrics bearer token on both
+   Northflank workers; it is unrelated to the Grafana access-policy token.
+5. Redeploy the existing paper-worker image with embedded observability enabled.
+   Its Dockerfile already contains Alloy. Set the stream-worker target to the
+   second service's private `host:port` and keep its scheme as `http`. Do not
+   create additional Northflank services or run Grafana's Linux install script.
 6. Create a Grafana service-account token with dashboard write permission and
    run `npm run observability:provision`.
    When prompted by a dashboard, map `Grafana Usage` to the built-in
@@ -85,16 +103,21 @@ Quota panels use exactly one confidence value: `reported`, `estimated`, or
 fabricated percentage. Account-specific provider adapters can be added later
 without changing the metric contract.
 
-## Deployment checklist
+## Northflank two-service deployment checklist
 
 - Vercel: OTLP variables and `OBSERVABILITY_PSEUDONYM_KEY`.
-- Paper and stream workers: `OBSERVABILITY_METRICS_TOKEN`.
-- Product exporter: MongoDB, Redis/Turso when monitored, pseudonym key, metrics
-  token, public app URL, and explicitly configured capacity limits.
-- Alloy: three scrape targets, metrics token, and Grafana remote-write values.
+- Stream worker: `OBSERVABILITY_METRICS_TOKEN` only. Its existing provider and
+  streaming variables remain unchanged.
+- Paper worker: `OBSERVABILITY_EMBEDDED_ENABLED=true`, the same
+  `OBSERVABILITY_METRICS_TOKEN`, `WOWS_STREAM_WORKER_METRICS_TARGET`,
+  `WOWS_STREAM_WORKER_METRICS_SCHEME=http`, the three Grafana remote-write
+  variables, public app URL, Redis/Turso variables when monitored, and explicit
+  capacity limits. Its existing trading/email/provider variables remain intact.
+- Do not put a Grafana token on the stream worker, either scheduled job, or
+  Vercel. Do not deploy the standalone collector or Alloy image in this mode.
 - Grafana: dashboards, recording rules, alert rules, native MongoDB
   Atlas/Redis/Cloudflare integrations, and a tested email contact point.
 
-The collector's `/health` must be healthy, all three scrape jobs must be up,
-and a controlled test alert must reach email before the dashboard is considered
-production-ready.
+The Prometheus targets `wows_product`, `wows_paper_worker`, and
+`wows_stream_worker` must all report `up == 1`, and a controlled test alert must
+reach email before the dashboard is considered production-ready.

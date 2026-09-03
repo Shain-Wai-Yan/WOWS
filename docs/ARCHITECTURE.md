@@ -19,6 +19,7 @@ The app is organized around a handful of largely independent subsystems that sha
 - **Price alerts** — a layered engine (mirroring paper trading's shape) evaluated by the always-on paper worker about every 60 seconds.
 - **Content & SEO surface** — a curated symbol directory, glossary, blog (headless CMS), and a centralized structured-data/canonicalization layer, built for organic search rather than app functionality per se.
 - **Background jobs** — the paper worker handles order processing and alert sweeps; Inngest handles bar warming and lifecycle/digest email.
+- **Founder observability** — sampled, sanitized Next.js traces go directly to Grafana Cloud. On Northflank's two-service tier, the paper-worker container also runs the authoritative aggregate exporter and a supervised Alloy process; the stream worker remains the second service. This monitoring path is opt-in and fail-open with respect to trading and product requests.
 
 ---
 

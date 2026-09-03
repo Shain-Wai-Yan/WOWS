@@ -5,11 +5,16 @@ import { startSessionWatcher } from './session-watcher.ts';
 import { runWelcomeEmail } from '../../../lib/background/welcome-email.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { PrometheusDocument } from '../../../lib/observability/prometheus.ts';
+import { collectProductMetrics } from '../../../lib/observability/product-metrics.ts';
+import { PrometheusSnapshotCache } from '../../../lib/observability/snapshot-cache.ts';
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const WEBHOOK_SECRET = process.env.PAPER_WORKER_WEBHOOK_SECRET || '';
 const MAX_WEBHOOK_BODY_BYTES = 32 * 1024;
 const METRICS_TOKEN = process.env.OBSERVABILITY_METRICS_TOKEN || '';
+const EMBEDDED_OBSERVABILITY = /^(1|true|yes)$/i.test(process.env.OBSERVABILITY_EMBEDDED_ENABLED || '');
+const OBSERVABILITY_SCRAPE_INTERVAL_MS = Math.max(15_000, Number(process.env.OBSERVABILITY_SCRAPE_INTERVAL_MS || 60_000));
+const productMetrics = new PrometheusSnapshotCache(collectProductMetrics, OBSERVABILITY_SCRAPE_INTERVAL_MS);
 
 function validWebhookSecret(value: string | undefined): boolean {
     if (!WEBHOOK_SECRET || !value) return false;
@@ -68,6 +73,23 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         metrics.metric('wows_worker_alert_sweeps_total', 'counter', 'Alert sweeps by outcome.', workerMetrics.totalAlertErrors, { service: 'paper_worker', outcome: 'failure' });
         res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
         res.end(metrics.render());
+        return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/metrics/product') {
+        if (!EMBEDDED_OBSERVABILITY) {
+            res.writeHead(404);
+            res.end('Not found');
+            return;
+        }
+        if (!validMetricsToken(req.headers.authorization)) {
+            res.writeHead(401);
+            res.end('Unauthorized');
+            return;
+        }
+        const metrics = await productMetrics.snapshot();
+        res.writeHead(metrics ? 200 : 503, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+        res.end(metrics || '# product metrics snapshot is not available\n');
         return;
     }
 
@@ -140,8 +162,14 @@ async function main() {
         console.log(`[worker] listening on port ${PORT}`);
     });
 
+    if (EMBEDDED_OBSERVABILITY) {
+        productMetrics.start();
+        console.log('[observability] authoritative product exporter enabled at /metrics/product');
+    }
+
     process.on('SIGTERM', () => {
         console.log('[worker] SIGTERM received, shutting down gracefully');
+        productMetrics.stop();
         server.close(() => process.exit(0));
     });
 }

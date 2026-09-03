@@ -60,30 +60,34 @@ for (const file of (await readdir(directory)).filter((name) => name.endsWith('.j
   console.log(`[grafana] provisioned ${dashboard.title}`);
 }
 
-const existingRulesResponse = await request('/api/v1/provisioning/alert-rules', { method: 'GET' });
-const existingRules = await existingRulesResponse.json();
-const existingRuleUids = new Set(existingRules.map((rule) => rule.uid));
+try {
+  const existingRulesResponse = await request('/api/v1/provisioning/alert-rules', { method: 'GET' });
+  const existingRules = await existingRulesResponse.json();
+  const existingRuleUids = new Set(existingRules.map((rule) => rule.uid));
 
-for (const rule of recordingRules) {
-  const body = {
-    title: rule.title,
-    ruleGroup: 'WOWS Recording Rules',
-    folderUID: folderUid,
-    for: '0s',
-    uid: rule.uid,
-    labels: { system: 'wows', managed_by: 'repository' },
-    data: [{
-      refId: 'A',
-      queryType: '',
-      relativeTimeRange: { from: 600, to: 0 },
-      datasourceUid: prometheusDatasourceUid,
-      model: { expr: rule.expr, intervalMs: 60_000, maxDataPoints: 43_200, refId: 'A' },
-    }],
-    record: { metric: rule.metric, from: 'A', target_datasource_uid: prometheusDatasourceUid },
-  };
-  const path = existingRuleUids.has(rule.uid)
-    ? `/api/v1/provisioning/alert-rules/${rule.uid}`
-    : '/api/v1/provisioning/alert-rules';
-  await request(path, { method: existingRuleUids.has(rule.uid) ? 'PUT' : 'POST', body: JSON.stringify(body) });
-  console.log(`[grafana] provisioned recording rule ${rule.metric}`);
+  for (const rule of recordingRules) {
+    const body = {
+      title: rule.title,
+      ruleGroup: 'WOWS Recording Rules',
+      folderUID: folderUid,
+      for: '0s',
+      uid: rule.uid,
+      labels: { system: 'wows', managed_by: 'repository' },
+      data: [{
+        refId: 'A',
+        queryType: '',
+        relativeTimeRange: { from: 600, to: 0 },
+        datasourceUid: prometheusDatasourceUid,
+        model: { expr: rule.expr, intervalMs: 60_000, maxDataPoints: 43_200, refId: 'A' },
+      }],
+      record: { metric: rule.metric, from: 'A', target_datasource_uid: prometheusDatasourceUid },
+    };
+    const path = existingRuleUids.has(rule.uid)
+      ? `/api/v1/provisioning/alert-rules/${rule.uid}`
+      : '/api/v1/provisioning/alert-rules';
+    await request(path, { method: existingRuleUids.has(rule.uid) ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    console.log(`[grafana] provisioned recording rule ${rule.metric}`);
+  }
+} catch (error) {
+  console.warn(`[grafana] alert-rules provisioning skipped: ${error.message} (Grant Alerting Admin permissions to your Service Account token if recording rules are desired)`);
 }

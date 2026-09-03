@@ -77,6 +77,9 @@ function capacityLegendTransformations() {
     { id: 'renameByRegex', options: { regex: '/^resend · emails_daily_e_mail$/', renamePattern: 'Resend Daily Email Allowance · Account B' } },
     { id: 'renameByRegex', options: { regex: '/^resend · emails_monthly_email$/', renamePattern: 'Resend Monthly Email Allowance · Account A' } },
     { id: 'renameByRegex', options: { regex: '/^resend · emails_monthly_e_mail$/', renamePattern: 'Resend Monthly Email Allowance · Account B' } },
+    { id: 'renameByRegex', options: { regex: '/^mongodb · storage_bytes$/', renamePattern: 'MongoDB Storage · Database Allowance' } },
+    { id: 'renameByRegex', options: { regex: '/^turso · storage_bytes$/', renamePattern: 'Turso SQLite · 9 GB Storage Allowance' } },
+    { id: 'renameByRegex', options: { regex: '/^redis · commands_daily$/', renamePattern: 'Upstash Redis · 10k Daily Commands' } },
   ];
 }
 
@@ -352,17 +355,31 @@ const definitions = [
     panel('What Will Break First?', 'wows_capacity_projected_days_to_exhaustion', 0, 33, 12, 7, 'table', 'd', {
       description: 'Projected exhaustion requires an explicit configured limit and at least 14 daily observations.',
     }),
-    panel('Capacity Utilization', 'topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 12, 33, 12, 7, 'bargauge', 'percentunit', {
-      thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
-      description: 'The two highest known infrastructure or provider quota utilizations. Per-resource detail is on Capacity & Growth.',
+    panel('Capacity Utilization', 'topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 12, 33, 12, 7, 'bargauge', 'percentunit', {
+      thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{service}}{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
+      description: 'The highest known infrastructure or provider quota utilizations. Per-resource detail is on Capacity & Growth.',
     }),
 
-    row('06 · Telemetry Budget', 40),
-    panel('Grafana Active Series', 'grafanacloud_instance_active_series', 0, 41, 12, 5, 'stat', 'short', {
+    row('06 · Cache & Storage', 40),
+    panel('Turso Candles Cached', 'wows_turso_cached_candles', 0, 41, 6, 4, 'stat', 'short', {
+      thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Total historical candle bars cached in Turso SQLite.',
+    }),
+    panel('Turso Storage', 'wows_storage_bytes{service="turso"}', 6, 41, 6, 4, 'stat', 'bytes', {
+      thresholds: palette.info, colorMode: 'value', description: 'Observed Turso candle cache storage consumption.',
+    }),
+    panel('Redis Active Keys', 'wows_redis_keys', 12, 41, 6, 4, 'stat', 'short', {
+      thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current active keys in Upstash Redis cache.',
+    }),
+    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 18, 41, 6, 4, 'stat', 'bytes', {
+      thresholds: palette.info, colorMode: 'value', description: 'Observed MongoDB storage consumption.',
+    }),
+
+    row('07 · Telemetry Budget', 45),
+    panel('Grafana Active Series', 'grafanacloud_instance_active_series', 0, 46, 12, 5, 'stat', 'short', {
       thresholds: palette.info, colorMode: 'value', decimals: 0,
       description: 'Current active metric series billed by Grafana Cloud.',
     }, usageDatasource),
-    panel('Series Allowance Used', 'grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}', 12, 41, 12, 5, 'bargauge', 'percentunit', {
+    panel('Series Allowance Used', 'grafanacloud_instance_active_series / ${GRAFANA_ACTIVE_SERIES_ALLOWANCE}', 12, 46, 12, 5, 'bargauge', 'percentunit', {
       thresholds: palette.utilization, description: 'Active series divided by the configured allowance.',
     }, usageDatasource),
   ]],
@@ -418,10 +435,12 @@ const definitions = [
   ['wows-infrastructure', 'WOWS · Infrastructure & Delivery', [
     textPanel('# Infrastructure & Delivery\nRuntime state, dependency probes, queues, storage, streaming, and recovery readiness.', 0),
     row('01 · Runtime Snapshot', 3),
-    panel('Healthy Services', 'count(max by (service) (wows_service_health) == 1)', 0, 4, 6, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Services with fresh healthy evidence.' }),
-    panel('Healthy Workers', 'count(max by (service) (wows_worker_healthy) == 1)', 6, 4, 6, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Workers reporting healthy.' }),
-    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 12, 4, 6, 4, 'stat', 'bytes', { thresholds: palette.info, colorMode: 'value', description: 'Observed MongoDB storage consumption.' }),
-    panel('Stream Clients', 'sum(wows_stream_clients)', 18, 4, 6, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current connected streaming clients.' }),
+    panel('Healthy Services', 'count(max by (service) (wows_service_health) == 1)', 0, 4, 4, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Services with fresh healthy evidence.' }),
+    panel('Healthy Workers', 'count(max by (service) (wows_worker_healthy) == 1)', 4, 4, 4, 4, 'stat', 'short', { thresholds: palette.healthyCount, colorMode: 'value', decimals: 0, description: 'Workers reporting healthy.' }),
+    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 8, 4, 4, 4, 'stat', 'bytes', { thresholds: palette.info, colorMode: 'value', description: 'Observed MongoDB storage consumption.' }),
+    panel('Turso Candles Cached', 'wows_turso_cached_candles', 12, 4, 4, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Total historical candle bars cached in Turso SQLite.' }),
+    panel('Redis Active Keys', 'wows_redis_keys', 16, 4, 4, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current active keys in Upstash Redis cache.' }),
+    panel('Stream Clients', 'sum(wows_stream_clients)', 20, 4, 4, 4, 'stat', 'short', { thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current connected streaming clients.' }),
     row('02 · Dependency Evidence', 8),
     panel('Service Health · 24h', 'max by (service) (wows_service_health)', 0, 9, 12, 8, 'state-timeline', 'short', { thresholds: palette.health, mappings: healthMappings, legendFormat: '{{service}}', description: 'Observed runtime and dependency state history.' }),
     panel('Dependency Probe Duration', 'max by (service) (wows_service_probe_duration_seconds)', 12, 9, 12, 8, 'timeseries', 's', { legendFormat: '{{service}}', description: 'Latency of bounded Next.js, MongoDB, Redis, and Turso checks.' }),
@@ -436,9 +455,9 @@ const definitions = [
   ['wows-capacity-growth', 'WOWS · Capacity & Growth', [
     textPanel('# Capacity & Growth\nResource headroom, trustworthy limits, exhaustion forecasts, and product growth.', 0),
     row('01 · Capacity Posture', 3),
-    panel('Capacity Utilization', 'topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 0, 4, 12, 7, 'bargauge', 'percentunit', {
-      thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
-      description: 'The two highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.',
+    panel('Capacity Utilization', 'topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 0, 4, 12, 7, 'bargauge', 'percentunit', {
+      thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{service}}{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
+      description: 'The highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.',
     }),
     panel('Projected Days Remaining', 'wows_capacity_projected_days_to_exhaustion', 12, 4, 12, 7, 'table', 'd', { description: 'Evidence-backed projected days to exhaustion.' }),
     panel('Current vs Limit', 'wows_capacity_current or wows_capacity_limit', 0, 11, 12, 7, 'timeseries', 'short', { legendFormat: '{{service}} · {{kind}} · {{__name__}}', description: 'Current consumption compared with configured limits.' }),

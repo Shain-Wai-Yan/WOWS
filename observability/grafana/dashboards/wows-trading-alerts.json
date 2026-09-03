@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 39,
+      "id": 44,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 40,
+      "id": 45,
       "title": "01 · Trading Snapshot",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 41,
+      "id": 46,
       "title": "Paper Accounts",
       "type": "stat",
       "description": "Current paper-trading accounts.",
@@ -123,7 +123,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 47,
       "title": "Open Orders",
       "type": "stat",
       "description": "Current open paper orders.",
@@ -190,7 +190,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 48,
       "title": "Active Traders · 24h",
       "type": "stat",
       "description": "Distinct traders active during the last day.",
@@ -257,7 +257,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 49,
       "title": "Active Alerts",
       "type": "stat",
       "description": "Price alerts currently armed.",
@@ -324,7 +324,7 @@
       }
     },
     {
-      "id": 45,
+      "id": 50,
       "title": "02 · Worker Operations",
       "type": "row",
       "collapsed": false,
@@ -337,7 +337,7 @@
       "panels": []
     },
     {
-      "id": 46,
+      "id": 51,
       "title": "Accounts Processed Rate",
       "type": "timeseries",
       "description": "Five-minute account processing rate.",
@@ -432,7 +432,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 52,
       "title": "Queue Depth",
       "type": "timeseries",
       "description": "Ready and claimed work by service.",
@@ -527,7 +527,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 53,
       "title": "Worker Loop Duration",
       "type": "timeseries",
       "description": "Duration of the most recent worker loop.",
@@ -622,7 +622,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 54,
       "title": "03 · Alert Delivery",
       "type": "row",
       "collapsed": false,
@@ -635,7 +635,7 @@
       "panels": []
     },
     {
-      "id": 50,
+      "id": 55,
       "title": "Worker Health",
       "type": "table",
       "description": "Latest worker liveness state.",
@@ -742,7 +742,7 @@
       }
     },
     {
-      "id": 51,
+      "id": 56,
       "title": "Alert Sweeps · 24h",
       "type": "timeseries",
       "description": "Alert scanning outcomes over the selected period.",
@@ -837,7 +837,7 @@
       }
     },
     {
-      "id": 52,
+      "id": 57,
       "title": "Triggered Alerts",
       "type": "stat",
       "description": "Alerts currently recorded as triggered.",

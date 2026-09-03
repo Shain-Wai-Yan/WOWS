@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 100,
+      "id": 107,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 101,
+      "id": 108,
       "title": "01 · Component Catalog",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 102,
+      "id": 109,
       "title": "All Components",
       "type": "table",
       "description": "Current bounded WOWS component inventory.",
@@ -133,7 +133,7 @@
       }
     },
     {
-      "id": 103,
+      "id": 110,
       "title": "02 · Configuration & Runtime",
       "type": "row",
       "collapsed": false,
@@ -146,7 +146,7 @@
       "panels": []
     },
     {
-      "id": 104,
+      "id": 111,
       "title": "Configuration Status",
       "type": "table",
       "description": "Configuration presence by component.",
@@ -237,7 +237,7 @@
       }
     },
     {
-      "id": 105,
+      "id": 112,
       "title": "Runtime Status",
       "type": "table",
       "description": "Observed runtime state for components with health evidence.",

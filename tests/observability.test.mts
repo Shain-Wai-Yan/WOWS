@@ -293,7 +293,9 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
     (p: { id: string }) => p.id === 'custom.cellOptions',
   );
   assert.equal(cellOptions?.value?.type, 'color-background');
-  assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 6);
+  assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 7);
+  assert.equal(panels['Turso Candles Cached'].targets[0].expr, 'wows_turso_cached_candles');
+  assert.equal(panels['Redis Active Keys'].targets[0].expr, 'wows_redis_keys');
   assert.equal(
     panels['Provider Health Evidence · 24h'].targets[0].expr,
     'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"}) > -2',
@@ -312,6 +314,8 @@ test('specialized dashboards expose Phase 2 provider and probe evidence', async 
   assert.ok(aiExpressions.some((expr: string) => expr.includes('wows_provider_last_success_timestamp_seconds')));
   assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_service_probe_duration_seconds')));
   assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_service_last_checked_timestamp_seconds')));
+  assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_turso_cached_candles')));
+  assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_redis_keys')));
 });
 
 test('account deletion records its durable count before the destructive cascade', async () => {

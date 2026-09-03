@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 86,
+      "id": 93,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 87,
+      "id": 94,
       "title": "01 · Capacity Posture",
       "type": "row",
       "collapsed": false,
@@ -56,10 +56,10 @@
       "panels": []
     },
     {
-      "id": 88,
+      "id": 95,
       "title": "Capacity Utilization",
       "type": "bargauge",
-      "description": "The two highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.",
+      "description": "The highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -77,11 +77,11 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
+          "expr": "topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{provider}} · {{kind}}",
+          "legendFormat": "{{service}}{{provider}} · {{kind}}",
           "interval": "1m"
         }
       ],
@@ -156,6 +156,27 @@
             "regex": "/^resend · emails_monthly_e_mail$/",
             "renamePattern": "Resend Monthly Email Allowance · Account B"
           }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^mongodb · storage_bytes$/",
+            "renamePattern": "MongoDB Storage · Database Allowance"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^turso · storage_bytes$/",
+            "renamePattern": "Turso SQLite · 9 GB Storage Allowance"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^redis · commands_daily$/",
+            "renamePattern": "Upstash Redis · 10k Daily Commands"
+          }
         }
       ],
       "options": {
@@ -167,7 +188,7 @@
       }
     },
     {
-      "id": 89,
+      "id": 96,
       "title": "Projected Days Remaining",
       "type": "table",
       "description": "Evidence-backed projected days to exhaustion.",
@@ -244,7 +265,7 @@
       }
     },
     {
-      "id": 90,
+      "id": 97,
       "title": "Current vs Limit",
       "type": "timeseries",
       "description": "Current consumption compared with configured limits.",
@@ -339,7 +360,7 @@
       }
     },
     {
-      "id": 91,
+      "id": 98,
       "title": "Forecast Confidence",
       "type": "table",
       "description": "Forecast availability and confidence state.",
@@ -416,7 +437,7 @@
       }
     },
     {
-      "id": 92,
+      "id": 99,
       "title": "02 · Product Growth",
       "type": "row",
       "collapsed": false,
@@ -429,7 +450,7 @@
       "panels": []
     },
     {
-      "id": 93,
+      "id": 100,
       "title": "Users",
       "type": "timeseries",
       "description": "Authoritative user-count trend.",
@@ -524,7 +545,7 @@
       }
     },
     {
-      "id": 94,
+      "id": 101,
       "title": "Paper Trades",
       "type": "timeseries",
       "description": "Cumulative paper-trade growth.",
@@ -619,7 +640,7 @@
       }
     },
     {
-      "id": 95,
+      "id": 102,
       "title": "AI Requests · Daily",
       "type": "timeseries",
       "description": "Daily AI request volume.",
@@ -714,7 +735,7 @@
       }
     },
     {
-      "id": 96,
+      "id": 103,
       "title": "03 · Grafana Cloud Budget",
       "type": "row",
       "collapsed": false,
@@ -727,7 +748,7 @@
       "panels": []
     },
     {
-      "id": 97,
+      "id": 104,
       "title": "Active Series",
       "type": "timeseries",
       "description": "Grafana Cloud active-series usage.",
@@ -822,7 +843,7 @@
       }
     },
     {
-      "id": 98,
+      "id": 105,
       "title": "Series Allowance Used",
       "type": "bargauge",
       "description": "Share of the configured active-series allowance.",
@@ -888,7 +909,7 @@
       }
     },
     {
-      "id": 99,
+      "id": 106,
       "title": "Trace Ingestion",
       "type": "timeseries",
       "description": "Five-minute trace ingestion rate.",

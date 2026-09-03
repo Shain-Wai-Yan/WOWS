@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 70,
+      "id": 75,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 71,
+      "id": 76,
       "title": "01 · Runtime Snapshot",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 72,
+      "id": 77,
       "title": "Healthy Services",
       "type": "stat",
       "description": "Services with fresh healthy evidence.",
@@ -67,7 +67,7 @@
       "gridPos": {
         "x": 0,
         "y": 4,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -127,7 +127,7 @@
       }
     },
     {
-      "id": 73,
+      "id": 78,
       "title": "Healthy Workers",
       "type": "stat",
       "description": "Workers reporting healthy.",
@@ -136,9 +136,9 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 6,
+        "x": 4,
         "y": 4,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -198,7 +198,7 @@
       }
     },
     {
-      "id": 74,
+      "id": 79,
       "title": "MongoDB Storage",
       "type": "stat",
       "description": "Observed MongoDB storage consumption.",
@@ -207,9 +207,9 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 4,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -264,7 +264,141 @@
       }
     },
     {
-      "id": 75,
+      "id": 80,
+      "title": "Turso Candles Cached",
+      "type": "stat",
+      "description": "Total historical candle bars cached in Turso SQLite.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_turso_cached_candles",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 81,
+      "title": "Redis Active Keys",
+      "type": "stat",
+      "description": "Current active keys in Upstash Redis cache.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_redis_keys",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 82,
       "title": "Stream Clients",
       "type": "stat",
       "description": "Current connected streaming clients.",
@@ -273,9 +407,9 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 18,
+        "x": 20,
         "y": 4,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -331,7 +465,7 @@
       }
     },
     {
-      "id": 76,
+      "id": 83,
       "title": "02 · Dependency Evidence",
       "type": "row",
       "collapsed": false,
@@ -344,7 +478,7 @@
       "panels": []
     },
     {
-      "id": 77,
+      "id": 84,
       "title": "Service Health · 24h",
       "type": "state-timeline",
       "description": "Observed runtime and dependency state history.",
@@ -441,7 +575,7 @@
       }
     },
     {
-      "id": 78,
+      "id": 85,
       "title": "Dependency Probe Duration",
       "type": "timeseries",
       "description": "Latency of bounded Next.js, MongoDB, Redis, and Turso checks.",
@@ -536,7 +670,7 @@
       }
     },
     {
-      "id": 79,
+      "id": 86,
       "title": "Dependency Last Check Age",
       "type": "table",
       "description": "Age of the latest active dependency check.",
@@ -621,7 +755,7 @@
       }
     },
     {
-      "id": 80,
+      "id": 87,
       "title": "Worker Health",
       "type": "table",
       "description": "Current worker health by service.",
@@ -728,7 +862,7 @@
       }
     },
     {
-      "id": 81,
+      "id": 88,
       "title": "03 · Capacity & Recovery",
       "type": "row",
       "collapsed": false,
@@ -741,7 +875,7 @@
       "panels": []
     },
     {
-      "id": 82,
+      "id": 89,
       "title": "Queue Pressure",
       "type": "timeseries",
       "description": "Worker and outbound-email queue depth.",
@@ -836,7 +970,7 @@
       }
     },
     {
-      "id": 83,
+      "id": 90,
       "title": "Stream Capacity",
       "type": "bargauge",
       "description": "Used and available streaming capacity slots.",
@@ -894,7 +1028,7 @@
       }
     },
     {
-      "id": 84,
+      "id": 91,
       "title": "Collector Freshness",
       "type": "stat",
       "description": "Age of the latest authoritative scrape.",
@@ -968,7 +1102,7 @@
       }
     },
     {
-      "id": 85,
+      "id": 92,
       "title": "Backup Age",
       "type": "stat",
       "description": "Age of the most recent verified backup.",

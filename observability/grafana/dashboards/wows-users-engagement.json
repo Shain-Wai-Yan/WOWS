@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 27,
+      "id": 32,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 28,
+      "id": 33,
       "title": "01 · Audience Snapshot",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 29,
+      "id": 34,
       "title": "Users",
       "type": "stat",
       "description": "Current authoritative user count.",
@@ -123,7 +123,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 35,
       "title": "Verified Registrations",
       "type": "stat",
       "description": "Cumulative verified registrations.",
@@ -190,7 +190,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 36,
       "title": "Signed In · 24h",
       "type": "stat",
       "description": "Recently active authenticated sessions.",
@@ -257,7 +257,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 37,
       "title": "Meaningful Users · 24h",
       "type": "stat",
       "description": "Distinct privacy-safe actors using a meaningful feature.",
@@ -324,7 +324,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 38,
       "title": "02 · Engagement Mix",
       "type": "row",
       "collapsed": false,
@@ -337,7 +337,7 @@
       "panels": []
     },
     {
-      "id": 34,
+      "id": 39,
       "title": "Meaningful Users Trend",
       "type": "timeseries",
       "description": "Rolling meaningful-user population.",
@@ -432,7 +432,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 40,
       "title": "Feature Adoption · 24h",
       "type": "bargauge",
       "description": "Distinct users per bounded product feature.",
@@ -490,7 +490,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 41,
       "title": "03 · Account Lifecycle",
       "type": "row",
       "collapsed": false,
@@ -503,7 +503,7 @@
       "panels": []
     },
     {
-      "id": 37,
+      "id": 42,
       "title": "Registrations Trend",
       "type": "timeseries",
       "description": "Hourly registration additions.",
@@ -598,7 +598,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 43,
       "title": "Account Deletions Trend",
       "type": "timeseries",
       "description": "Hourly completed account deletions.",

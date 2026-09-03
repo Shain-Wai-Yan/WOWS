@@ -1437,7 +1437,7 @@
       "id": 23,
       "title": "Capacity Utilization",
       "type": "bargauge",
-      "description": "The two highest known infrastructure or provider quota utilizations. Per-resource detail is on Capacity & Growth.",
+      "description": "The highest known infrastructure or provider quota utilizations. Per-resource detail is on Capacity & Growth.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -1455,11 +1455,11 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "topk(2, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
+          "expr": "topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
           "instant": true,
           "range": false,
           "format": "time_series",
-          "legendFormat": "{{provider}} · {{kind}}",
+          "legendFormat": "{{service}}{{provider}} · {{kind}}",
           "interval": "1m"
         }
       ],
@@ -1534,6 +1534,27 @@
             "regex": "/^resend · emails_monthly_e_mail$/",
             "renamePattern": "Resend Monthly Email Allowance · Account B"
           }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^mongodb · storage_bytes$/",
+            "renamePattern": "MongoDB Storage · Database Allowance"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^turso · storage_bytes$/",
+            "renamePattern": "Turso SQLite · 9 GB Storage Allowance"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/^redis · commands_daily$/",
+            "renamePattern": "Upstash Redis · 10k Daily Commands"
+          }
         }
       ],
       "options": {
@@ -1546,7 +1567,7 @@
     },
     {
       "id": 24,
-      "title": "06 · Telemetry Budget",
+      "title": "06 · Cache & Storage",
       "type": "row",
       "collapsed": false,
       "gridPos": {
@@ -1559,6 +1580,285 @@
     },
     {
       "id": 25,
+      "title": "Turso Candles Cached",
+      "type": "stat",
+      "description": "Total historical candle bars cached in Turso SQLite.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_turso_cached_candles",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 26,
+      "title": "Turso Storage",
+      "type": "stat",
+      "description": "Observed Turso candle cache storage consumption.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_storage_bytes{service=\"turso\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 27,
+      "title": "Redis Active Keys",
+      "type": "stat",
+      "description": "Current active keys in Upstash Redis cache.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_redis_keys",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 28,
+      "title": "MongoDB Storage",
+      "type": "stat",
+      "description": "Observed MongoDB storage consumption.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_storage_bytes{service=\"mongodb\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 29,
+      "title": "07 · Telemetry Budget",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 30,
       "title": "Grafana Active Series",
       "type": "stat",
       "description": "Current active metric series billed by Grafana Cloud.",
@@ -1568,7 +1868,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 46,
         "w": 12,
         "h": 5
       },
@@ -1625,7 +1925,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 31,
       "title": "Series Allowance Used",
       "type": "bargauge",
       "description": "Active series divided by the configured allowance.",
@@ -1635,7 +1935,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 41,
+        "y": 46,
         "w": 12,
         "h": 5
       },

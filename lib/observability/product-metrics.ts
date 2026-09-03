@@ -128,11 +128,24 @@ async function dependencyHealth(): Promise<DependencyHealth> {
     }),
     runBoundedProbe(Boolean(redisClient), 5_000, async () => {
       await redisClient!.ping();
-      return true;
+      const keys = await redisClient!.dbsize().catch(() => 0);
+      return { keys: Number(keys ?? 0) };
     }),
     runBoundedProbe(Boolean(tursoClient), 5_000, async () => {
-      await tursoClient!.execute('SELECT 1');
-      return true;
+      try {
+        const stats = await tursoClient!.execute(
+          'SELECT count(*) as series, coalesce(sum(bar_count), 0) as candles, coalesce(sum(length(payload)), 0) as bytes FROM warm_bars'
+        );
+        const row = stats.rows[0];
+        return {
+          series: Number(row?.series ?? 0),
+          candles: Number(row?.candles ?? 0),
+          bytes: Number(row?.bytes ?? 0),
+        };
+      } catch {
+        await tursoClient!.execute('SELECT 1');
+        return { series: 0, candles: 0, bytes: 0 };
+      }
     }),
   ]);
   return { nextjs, mongodb, redis, turso };
@@ -363,6 +376,59 @@ export async function collectProductMetrics(): Promise<string> {
 
   const grafanaSeriesLimit = Number(process.env.GRAFANA_ACTIVE_SERIES_LIMIT ?? 10_000);
   metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', grafanaSeriesLimit, { service: 'grafana', kind: 'active_series_monthly' });
+
+  const tursoData = health.turso.health === 1 && typeof health.turso.value === 'object' && health.turso.value !== null
+    ? (health.turso.value as { series: number; candles: number; bytes: number })
+    : undefined;
+
+  if (tursoData) {
+    metrics.metric('wows_turso_cached_candles', 'gauge', 'Total cached candle bars stored in Turso.', tursoData.candles);
+    metrics.metric('wows_turso_cached_symbols', 'gauge', 'Total distinct symbol series stored in Turso.', tursoData.series);
+    metrics.metric('wows_storage_bytes', 'gauge', 'Observed storage consumption in bytes.', tursoData.bytes, { service: 'turso' });
+    if (health.mongodb.health === 1) {
+      await Promise.all([
+        setDurableGauge('wows_storage_bytes', tursoData.bytes, { service: 'turso' }),
+        setDurableGauge('wows_turso_cached_candles', tursoData.candles),
+        setDurableGauge('wows_turso_cached_symbols', tursoData.series),
+      ]);
+    }
+
+    const tursoLimit = Number(process.env.WOWS_TURSO_STORAGE_LIMIT_BYTES ?? 9 * 1024 * 1024 * 1024); // 9 GB
+    if (tursoLimit > 0) {
+      metrics.metric('wows_capacity_current', 'gauge', 'Current use of a configured capacity.', tursoData.bytes, { service: 'turso', kind: 'storage_bytes' });
+      metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', tursoLimit, { service: 'turso', kind: 'storage_bytes' });
+      metrics.metric('wows_capacity_utilization_ratio', 'gauge', 'Current capacity utilization from zero to one.', tursoData.bytes / tursoLimit, { service: 'turso', kind: 'storage_bytes' });
+      if (health.mongodb.health === 1) {
+        const history = await ObservabilityDailyRollupModel.find({ metric: 'wows_storage_bytes', 'labels.service': 'turso' })
+          .sort({ day: 1 })
+          .limit(30)
+          .select('day value')
+          .lean();
+        const forecast = forecastCapacity(history.map((item) => ({ day: item.day, value: item.value })), tursoData.bytes, tursoLimit);
+        metrics.metric('wows_capacity_forecast_status', 'gauge', 'Capacity forecast status marker.', 1, { service: 'turso', kind: 'storage_bytes', status: forecast.status });
+        if (forecast.daysToExhaustion !== null) {
+          metrics.metric('wows_capacity_projected_days_to_exhaustion', 'gauge', 'Projected days until configured capacity is exhausted.', forecast.daysToExhaustion, { service: 'turso', kind: 'storage_bytes' });
+        }
+      }
+    }
+  }
+
+  const redisData = health.redis.health === 1 && typeof health.redis.value === 'object' && health.redis.value !== null
+    ? (health.redis.value as { keys: number })
+    : undefined;
+
+  if (redisData) {
+    metrics.metric('wows_redis_keys', 'gauge', 'Total active keys stored in Upstash Redis.', redisData.keys);
+    if (health.mongodb.health === 1) {
+      await setDurableGauge('wows_redis_keys', redisData.keys);
+    }
+  }
+
+  const redisDailyLimit = Number(process.env.WOWS_REDIS_DAILY_COMMAND_LIMIT ?? 10_000);
+  metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', redisDailyLimit, { service: 'redis', kind: 'commands_daily' });
+  const redisStorageLimit = Number(process.env.WOWS_REDIS_STORAGE_LIMIT_BYTES ?? 256 * 1024 * 1024);
+  metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', redisStorageLimit, { service: 'redis', kind: 'storage_bytes' });
+
   metrics.metric('wows_observability_scrape_timestamp_seconds', 'gauge', 'Unix timestamp of the latest authoritative snapshot.', Date.now() / 1_000, { service: 'observability_collector' });
   return metrics.render();
 }

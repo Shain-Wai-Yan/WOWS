@@ -11,6 +11,8 @@ import { warmStore } from '../warm-cache/store.ts';
 import { PrometheusDocument } from './prometheus.ts';
 import { setDurableGauge } from './store.ts';
 import { forecastCapacity } from './forecast.ts';
+import { OBSERVED_PROVIDERS, resolveProviderEvidence } from './provider-evidence.ts';
+import { runBoundedProbe, type ProbeResult } from './probe.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -74,28 +76,22 @@ const CONFIG_KEYS: Record<string, string[]> = {
   groq: ['GROQ_API_KEYS'],
 };
 
-const QUOTA_CONFIDENCE: Record<string, 'reported' | 'estimated' | 'unavailable'> = {
-  finnhub: 'estimated',
-  yahoo_finance: 'unavailable',
-  alpaca: 'unavailable',
-  binance: 'reported',
-  coingecko: 'reported',
-  cloudflare: 'reported',
-  inngest: 'reported',
-  resend: 'reported',
-  gemini: 'estimated',
-  groq: 'estimated',
-  turso: 'reported',
-  redis: 'reported',
-  grafana: 'reported',
-};
-
 // These services publish their own live state from the worker that owns the
 // connection. Emitting a second "unavailable" series here would make the
 // service catalog ambiguous after Prometheus adds its scrape-job labels.
 const WORKER_OWNED_HEALTH = new Set(['nextjs', 'finnhub', 'binance', 'paper_trading', 'alerts', 'live_streaming']);
+const EVIDENCE_OWNED_HEALTH = new Set(['yahoo_finance', 'alpaca', 'coingecko', 'cloudflare', 'inngest', 'resend', 'gemini', 'groq']);
+
+const CONFIG_ANY_KEYS: Record<string, string[]> = {
+  finnhub: ['FINNHUB_API_KEY', 'FINNHUB_STREAM_KEYS'],
+  coingecko: ['COINGECKO_API_KEY', 'COINGEKO_API_KEY'],
+  resend: ['RESEND_EMAIL_API_KEY', 'RESEND_E_MAIL_API_KEY', 'RESEND_API_KEY'],
+  gemini: ['GOOGLE_API_KEYS', 'GEMINI_API_KEY'],
+};
 
 function configured(component: string): boolean {
+  const anyKeys = CONFIG_ANY_KEYS[component];
+  if (anyKeys?.some((key) => Boolean(process.env[key]))) return true;
   const keys = CONFIG_KEYS[component];
   if (!keys) return true;
   if (keys.length === 0) return true;
@@ -107,59 +103,39 @@ function versionOf(packageName: string, pkg: PackageManifest): string {
   return (pkg.dependencies?.[packageName] ?? pkg.devDependencies?.[packageName] ?? 'unknown').replace(/^[^0-9]*/, '') || 'unknown';
 }
 
-async function dependencyHealth(): Promise<{ nextjs: number; mongodb: number; redis: number; turso: number; mongoBytes?: number }> {
-  let nextjs = configured('nextjs') ? 0 : -2;
-  let mongodb = 0;
-  let redis = configured('redis') ? 0 : -2;
-  let turso = configured('turso') ? 0 : -2;
-  let mongoBytes: number | undefined;
+type DependencyHealth = Record<'nextjs' | 'mongodb' | 'redis' | 'turso', ProbeResult<unknown>>;
 
-  if (configured('nextjs')) {
-    try {
+async function dependencyHealth(): Promise<DependencyHealth> {
+  const redisClient = getRedis();
+  const tursoClient = warmStore();
+  const [nextjs, mongodb, redis, turso] = await Promise.all([
+    runBoundedProbe(configured('nextjs'), 5_000, async (signal) => {
       const response = await fetch(process.env.WOWS_PUBLIC_HEALTH_URL!, {
         method: 'HEAD',
-        signal: AbortSignal.timeout(5_000),
+        signal,
         redirect: 'follow',
       });
-      nextjs = response.ok ? 1 : 0;
-    } catch {
-      nextjs = 0;
-    }
-  }
-
-  try {
-    const mongoose = await connectToDatabase();
-    const db = mongoose.connection.db;
-    if (!db) throw new Error('not connected');
-    await db.command({ ping: 1 });
-    const stats = await db.command({ dbStats: 1, scale: 1 }).catch(() => null);
-    mongoBytes = typeof stats?.storageSize === 'number' ? stats.storageSize : undefined;
-    mongodb = 1;
-  } catch {
-    mongodb = 0;
-  }
-
-  const redisClient = getRedis();
-  if (redisClient) {
-    try {
-      await redisClient.ping();
-      redis = 1;
-    } catch {
-      redis = 0;
-    }
-  }
-
-  const tursoClient = warmStore();
-  if (tursoClient) {
-    try {
-      await tursoClient.execute('SELECT 1');
-      turso = 1;
-    } catch {
-      turso = 0;
-    }
-  }
-
-  return { nextjs, mongodb, redis, turso, mongoBytes };
+      if (!response.ok) throw new Error('unhealthy response');
+      return true;
+    }),
+    runBoundedProbe(configured('mongodb'), 5_000, async () => {
+      const mongoose = await connectToDatabase();
+      const db = mongoose.connection.db;
+      if (!db) throw new Error('not connected');
+      await db.command({ ping: 1 });
+      const stats = await db.command({ dbStats: 1, scale: 1 }).catch(() => null);
+      return typeof stats?.storageSize === 'number' ? stats.storageSize : undefined;
+    }),
+    runBoundedProbe(Boolean(redisClient), 5_000, async () => {
+      await redisClient!.ping();
+      return true;
+    }),
+    runBoundedProbe(Boolean(tursoClient), 5_000, async () => {
+      await tursoClient!.execute('SELECT 1');
+      return true;
+    }),
+  ]);
+  return { nextjs, mongodb, redis, turso };
 }
 
 export async function collectProductMetrics(): Promise<string> {
@@ -169,10 +145,15 @@ export async function collectProductMetrics(): Promise<string> {
   const dayAgo = new Date(now.getTime() - DAY_MS);
 
   const health = await dependencyHealth();
-  metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 unavailable, -2 not configured.', health.nextjs, { service: 'nextjs' });
-  metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 unavailable, -2 not configured.', health.mongodb, { service: 'mongodb' });
-  metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 unavailable, -2 not configured.', health.redis, { service: 'redis' });
-  metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 unavailable, -2 not configured.', health.turso, { service: 'turso' });
+  for (const [service, probe] of Object.entries(health)) {
+    metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 unavailable, -2 not configured.', probe.health, { service });
+    if (probe.checkedAtSeconds !== undefined) {
+      metrics.metric('wows_service_last_checked_timestamp_seconds', 'gauge', 'Unix timestamp of the latest bounded dependency check.', probe.checkedAtSeconds, { service });
+    }
+    if (probe.durationSeconds !== undefined) {
+      metrics.metric('wows_service_probe_duration_seconds', 'gauge', 'Duration of the latest bounded dependency check.', probe.durationSeconds, { service });
+    }
+  }
 
   for (const [component, category, kind, packageName] of COMPONENTS) {
     metrics.metric('wows_component_info', 'gauge', 'WOWS deployed component inventory.', 1, {
@@ -182,19 +163,12 @@ export async function collectProductMetrics(): Promise<string> {
       version: versionOf(packageName, pkg),
     });
     metrics.metric('wows_component_configured', 'gauge', 'Whether a WOWS component is configured.', configured(component) ? 1 : 0, { component });
-    if (!(component in health) && !WORKER_OWNED_HEALTH.has(component) && ['runtime', 'external'].includes(kind)) {
+    if (!(component in health) && !WORKER_OWNED_HEALTH.has(component) && !EVIDENCE_OWNED_HEALTH.has(component) && ['runtime', 'external'].includes(kind)) {
       metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 unavailable, -2 not configured.', configured(component) ? -1 : -2, { service: component });
     }
   }
 
-  for (const [provider, confidence] of Object.entries(QUOTA_CONFIDENCE)) {
-    metrics.metric('wows_provider_quota_confidence', 'gauge', 'Quota confidence marker; the label is authoritative.', 1, {
-      provider,
-      quota_confidence: confidence,
-    });
-  }
-
-  if (health.mongodb === 1) {
+  if (health.mongodb.health === 1) {
     const mongoose = await connectToDatabase();
     const db = mongoose.connection.db!;
     const [
@@ -213,6 +187,7 @@ export async function collectProductMetrics(): Promise<string> {
       queuedEmails,
       failedEmails,
       durableCounters,
+      dailyProviderUsage,
     ] = await Promise.all([
       db.collection('user').countDocuments(),
       db.collection('session').countDocuments({ $or: [{ updatedAt: { $gte: dayAgo } }, { createdAt: { $gte: dayAgo } }] }),
@@ -233,7 +208,72 @@ export async function collectProductMetrics(): Promise<string> {
       OutboundEmailModel.countDocuments({ status: { $in: ['queued', 'sending'] } }),
       OutboundEmailModel.countDocuments({ status: 'failed' }),
       ObservabilityCounterModel.find().lean(),
+      ObservabilityDailyRollupModel.find({ day: now.toISOString().slice(0, 10), metric: 'wows_provider_requests_total' }).lean(),
     ]);
+
+    const providerGauge = (metric: string, provider: string) => durableCounters.find((item) => (
+      item.metric === metric && item.labels?.provider === provider
+    ));
+    const dailyRequests = new Map<string, number>();
+    for (const item of dailyProviderUsage) {
+      const provider = item.labels?.provider;
+      if (!provider) continue;
+      dailyRequests.set(provider, (dailyRequests.get(provider) ?? 0) + item.value);
+    }
+
+    for (const provider of OBSERVED_PROVIDERS) {
+      const lastAttempt = providerGauge('wows_provider_last_attempt_timestamp_seconds', provider)?.value;
+      const lastSuccess = providerGauge('wows_provider_last_success_timestamp_seconds', provider)?.value;
+      const lastFailure = providerGauge('wows_provider_last_failure_timestamp_seconds', provider)?.value;
+      const reportedQuotaAt = providerGauge('wows_provider_quota_reported_timestamp_seconds', provider)?.value;
+      const requestEstimate = dailyRequests.get(provider);
+      const state = resolveProviderEvidence({
+        configured: configured(provider) || lastAttempt !== undefined,
+        lastAttemptSeconds: lastAttempt,
+        lastSuccessSeconds: lastSuccess,
+        lastFailureSeconds: lastFailure,
+        reportedQuotaAtSeconds: reportedQuotaAt,
+        estimatedRequests: requestEstimate,
+      }, now.getTime() / 1_000);
+
+      if (EVIDENCE_OWNED_HEALTH.has(provider)) {
+        metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 stale or unavailable, -2 not configured.', state.health, { service: provider });
+      }
+      metrics.metric('wows_provider_quota_confidence', 'gauge', 'Quota confidence derived from fresh provider reports or durable request accounting.', 1, {
+        provider,
+        quota_confidence: state.quotaConfidence,
+      });
+      if (requestEstimate !== undefined) {
+        metrics.metric('wows_provider_requests_window', 'gauge', 'Durable provider requests observed in the current UTC window.', requestEstimate, {
+          provider,
+          window: 'utc_day',
+        });
+      }
+    }
+
+    const providerGaugeMetrics = new Set([
+      'wows_provider_last_attempt_timestamp_seconds',
+      'wows_provider_last_success_timestamp_seconds',
+      'wows_provider_last_failure_timestamp_seconds',
+      'wows_provider_quota_reported_timestamp_seconds',
+      'wows_provider_quota_used',
+      'wows_provider_quota_limit',
+    ]);
+    for (const gauge of durableCounters) {
+      if (gauge.metricType !== 'gauge' || !providerGaugeMetrics.has(gauge.metric)) continue;
+      metrics.metric(gauge.metric, 'gauge', 'Durable bounded provider observation.', gauge.value, gauge.labels);
+    }
+
+    const quotaGauges = durableCounters.filter((item) => item.metricType === 'gauge' && item.metric === 'wows_provider_quota_used');
+    for (const used of quotaGauges) {
+      const limit = durableCounters.find((item) => item.metricType === 'gauge'
+        && item.metric === 'wows_provider_quota_limit'
+        && item.labels?.provider === used.labels?.provider
+        && item.labels?.kind === used.labels?.kind);
+      if (limit && limit.value > 0) {
+        metrics.metric('wows_provider_quota_utilization_ratio', 'gauge', 'Provider-reported quota utilization from zero to one.', used.value / limit.value, used.labels);
+      }
+    }
 
     metrics.metric('wows_users', 'gauge', 'Current authoritative WOWS user count.', users);
     metrics.metric('wows_sessions_active', 'gauge', 'Recently active authenticated sessions.', activeSessions, { window: '24h' });
@@ -270,20 +310,21 @@ export async function collectProductMetrics(): Promise<string> {
       setDurableGauge('wows_product_active_users', meaningfulUsers.length, { window: '24h' }),
     ]);
 
-    if (health.mongoBytes !== undefined) {
-      metrics.metric('wows_storage_bytes', 'gauge', 'Observed storage consumption in bytes.', health.mongoBytes, { service: 'mongodb' });
-      await setDurableGauge('wows_storage_bytes', health.mongoBytes, { service: 'mongodb' });
+    const mongoBytes = typeof health.mongodb.value === 'number' ? health.mongodb.value : undefined;
+    if (mongoBytes !== undefined) {
+      metrics.metric('wows_storage_bytes', 'gauge', 'Observed storage consumption in bytes.', mongoBytes, { service: 'mongodb' });
+      await setDurableGauge('wows_storage_bytes', mongoBytes, { service: 'mongodb' });
       const mongoLimit = Number(process.env.WOWS_MONGODB_STORAGE_LIMIT_BYTES ?? 0);
       if (mongoLimit > 0) {
-        metrics.metric('wows_capacity_current', 'gauge', 'Current use of a configured capacity.', health.mongoBytes, { service: 'mongodb', kind: 'storage_bytes' });
+        metrics.metric('wows_capacity_current', 'gauge', 'Current use of a configured capacity.', mongoBytes, { service: 'mongodb', kind: 'storage_bytes' });
         metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', mongoLimit, { service: 'mongodb', kind: 'storage_bytes' });
-        metrics.metric('wows_capacity_utilization_ratio', 'gauge', 'Current capacity utilization from zero to one.', health.mongoBytes / mongoLimit, { service: 'mongodb', kind: 'storage_bytes' });
+        metrics.metric('wows_capacity_utilization_ratio', 'gauge', 'Current capacity utilization from zero to one.', mongoBytes / mongoLimit, { service: 'mongodb', kind: 'storage_bytes' });
         const history = await ObservabilityDailyRollupModel.find({ metric: 'wows_storage_bytes', 'labels.service': 'mongodb' })
           .sort({ day: 1 })
           .limit(30)
           .select('day value')
           .lean();
-        const forecast = forecastCapacity(history.map((item) => ({ day: item.day, value: item.value })), health.mongoBytes, mongoLimit);
+        const forecast = forecastCapacity(history.map((item) => ({ day: item.day, value: item.value })), mongoBytes, mongoLimit);
         metrics.metric('wows_capacity_forecast_status', 'gauge', 'Capacity forecast status marker.', 1, { service: 'mongodb', kind: 'storage_bytes', status: forecast.status });
         if (forecast.daysToExhaustion !== null) {
           metrics.metric('wows_capacity_projected_days_to_exhaustion', 'gauge', 'Projected days until configured capacity is exhausted.', forecast.daysToExhaustion, { service: 'mongodb', kind: 'storage_bytes' });
@@ -303,6 +344,18 @@ export async function collectProductMetrics(): Promise<string> {
       metrics.metric('wows_backup_last_run_status', 'gauge', 'Latest backup result: 1 completed, 0 failed, -1 in progress.', latest?.status === 'completed' ? 1 : latest?.status === 'failed' ? 0 : -1);
     } catch {
       metrics.metric('wows_backup_last_run_status', 'gauge', 'Latest backup result: 1 completed, 0 failed, -1 in progress.', -1);
+    }
+  }
+
+  if (health.mongodb.health !== 1) {
+    for (const provider of OBSERVED_PROVIDERS) {
+      metrics.metric('wows_provider_quota_confidence', 'gauge', 'Quota confidence derived from fresh provider reports or durable request accounting.', 1, {
+        provider,
+        quota_confidence: 'unavailable',
+      });
+      if (EVIDENCE_OWNED_HEALTH.has(provider)) {
+        metrics.metric('wows_service_health', 'gauge', 'Service health: 1 healthy, 0 down, -1 stale or unavailable, -2 not configured.', configured(provider) ? -1 : -2, { service: provider });
+      }
     }
   }
 

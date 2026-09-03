@@ -193,6 +193,11 @@ function ChartPane({
             'iframe_loading_same_origin',
             'show_symbol_logos',
             'show_symbol_logo_in_legend',
+            // When an individual chart is viewed or maximized in fullscreen mode,
+            // keep the header (indicators, chart types) and side toolbar (drawings) visible.
+            'header_in_fullscreen_mode',
+            'side_toolbar_in_fullscreen_mode',
+            'header_fullscreen_button',
           ],
           overrides: {
             ...chartingLibraryOverrides(theme),

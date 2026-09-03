@@ -103,6 +103,22 @@ Quota panels use exactly one confidence value: `reported`, `estimated`, or
 fabricated percentage. Account-specific provider adapters can be added later
 without changing the metric contract.
 
+Provider state is evidence-driven. Application adapters durably record bounded
+request counts plus last-attempt, last-success, and last-failure timestamps in
+MongoDB. A recent success reports healthy, a newer recent failure reports down,
+and old evidence becomes unavailable instead of pretending the provider is
+still healthy. The exporter publishes current-UTC-day request accounting as an
+estimate. It uses `reported` quota confidence only when a fresh authoritative
+provider response supplied quota data; Resend quota and rate headers are the
+first such adapter. Each write is fail-open and each provider is isolated from
+the product request it observes.
+
+Direct checks for the public app, MongoDB, Redis, and Turso run concurrently
+behind independent five-second deadlines. Their last-check timestamp and probe
+duration are exported, so one hung dependency cannot hold the whole scrape
+open. Alert rules treat a product snapshot older than five minutes as critical,
+and quota alerts consume only fresh provider-reported utilization.
+
 ## Northflank two-service deployment checklist
 
 - Vercel: OTLP variables and `OBSERVABILITY_PSEUDONYM_KEY`.

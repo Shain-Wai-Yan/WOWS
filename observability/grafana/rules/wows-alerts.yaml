@@ -25,6 +25,15 @@ groups:
         annotations:
           summary: "WOWS worker is unhealthy"
           description: "{{ $labels.service }} has reported unhealthy for more than two minutes."
+      - alert: WOWSProductTelemetryStale
+        expr: |
+          absent_over_time(wows_observability_scrape_timestamp_seconds[5m])
+          or time() - max(wows_observability_scrape_timestamp_seconds) > 300
+        for: 2m
+        labels: { severity: critical, system: wows }
+        annotations:
+          summary: "WOWS product telemetry is stale"
+          description: "The authoritative product snapshot has not refreshed for more than five minutes."
       - alert: WOWSBackupOverdue
         expr: wows:backup_age_seconds > 93600
         for: 5m
@@ -60,6 +69,13 @@ groups:
         annotations:
           summary: "WOWS provider error rate is elevated"
           description: "{{ $labels.provider }} has exceeded a 5% error rate with sufficient traffic."
+      - alert: WOWSObservedProviderDown
+        expr: wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"} == 0
+        for: 5m
+        labels: { severity: warning, system: wows }
+        annotations:
+          summary: "A recently used WOWS provider is failing"
+          description: "{{ $labels.service }} has newer failure evidence than success evidence."
       - alert: WOWSCapacityWarning
         expr: wows_capacity_utilization_ratio > 0.80
         for: 10m

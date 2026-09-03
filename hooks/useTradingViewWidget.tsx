@@ -151,6 +151,8 @@ const useTradingViewWidget = (
                 // a relative path — worker startup then fails silently.
                 enabled_features: [
                   'iframe_loading_same_origin',
+                  'header_in_fullscreen_mode',
+                  'side_toolbar_in_fullscreen_mode',
                   ...(config.enabled_features || []),
                 ],
               };

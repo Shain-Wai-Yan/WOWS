@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { recordProviderRequest } from '../observability/store.ts';
 
 const STATIC_COIN_MAP: Record<string, string> = {
   'BTC': 'bitcoin',
@@ -68,9 +69,12 @@ export const resolveCoinId = cache(async (symbol: string): Promise<string | null
     const res = await fetch(url, { headers });
 
     if (!res.ok) {
+      void recordProviderRequest({ provider: 'coingecko', outcome: res.status === 429 ? 'rate_limited' : 'failure' });
       console.error(`[CoinGecko] Search failed for ${baseAsset}: ${res.status}`);
       return null;
     }
+
+    void recordProviderRequest({ provider: 'coingecko', outcome: 'success' });
 
     const data = await res.json();
     if (!data || !Array.isArray(data.coins) || data.coins.length === 0) {
@@ -103,6 +107,7 @@ export const resolveCoinId = cache(async (symbol: string): Promise<string | null
 
     return null;
   } catch (e) {
+    void recordProviderRequest({ provider: 'coingecko', outcome: 'failure' });
     console.error(`[CoinGecko] Error resolving coin ID for ${baseAsset}:`, e);
     return null;
   }
@@ -131,9 +136,12 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
     });
 
     if (!res.ok) {
+      void recordProviderRequest({ provider: 'coingecko', outcome: res.status === 429 ? 'rate_limited' : 'failure' });
       console.error(`[CoinGecko] Price fetch failed for ${coinId}: ${res.status}`);
       return null;
     }
+
+    void recordProviderRequest({ provider: 'coingecko', outcome: 'success' });
 
     const data = await res.json();
     const coinData = data[coinId];
@@ -147,6 +155,7 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
       currency: 'USD',
     };
   } catch (e) {
+    void recordProviderRequest({ provider: 'coingecko', outcome: 'failure' });
     console.error(`[CoinGecko] Error fetching market cap for ${coinId}:`, e);
     return null;
   }

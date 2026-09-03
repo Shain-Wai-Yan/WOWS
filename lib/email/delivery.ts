@@ -10,6 +10,8 @@ import {
   type OutboundEmail,
 } from '../../database/models/outboundEmail.model.ts';
 import { withWritePermit } from '../../database/backup-gate.ts';
+import { numericHeader } from '../observability/provider-evidence.ts';
+import { recordProviderRequest, recordReportedProviderQuota } from '../observability/store.ts';
 
 export type MailAccountId = 'email' | 'e-mail';
 
@@ -301,11 +303,23 @@ async function attemptDelivery(message: OutboundEmail, account: MailAccount, att
     }, { idempotencyKey: idempotencyHeader(message.idempotencyKey, account) });
     providerError = response.error;
     providerMessageId = response.data?.id;
+    const dailyUsed = numericHeader(response.headers, 'x-resend-daily-quota');
+    const monthlyUsed = numericHeader(response.headers, 'x-resend-monthly-quota');
+    const rateLimit = numericHeader(response.headers, 'ratelimit-limit');
+    const rateRemaining = numericHeader(response.headers, 'ratelimit-remaining');
+    const quotaWrites: Promise<void>[] = [];
+    if (dailyUsed !== undefined) quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `emails_daily_${account.id.replace('-', '_')}`, used: dailyUsed }));
+    if (monthlyUsed !== undefined) quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `emails_monthly_${account.id.replace('-', '_')}`, used: monthlyUsed }));
+    if (rateLimit !== undefined && rateRemaining !== undefined) {
+      quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `requests_per_second_${account.id.replace('-', '_')}`, used: Math.max(0, rateLimit - rateRemaining), limit: rateLimit }));
+    }
+    void Promise.all(quotaWrites);
   } catch (error) {
     providerError = error;
   }
 
   if (!providerError) {
+    void recordProviderRequest({ provider: 'resend', outcome: 'success' });
     recordSuccess(account);
     const sent = await OutboundEmailModel.findByIdAndUpdate(message._id, {
       $set: { status: 'sent', providerMessageId, leaseExpiresAt: null, nextAttemptAt: null, lastFailureReason: null, selectedAccount: account.id, from },
@@ -316,12 +330,15 @@ async function attemptDelivery(message: OutboundEmail, account: MailAccount, att
 
   const reason = errorText(providerError);
   if (isRateLimited(providerError)) {
+    void recordProviderRequest({ provider: 'resend', outcome: 'rate_limited' });
     const queued = await OutboundEmailModel.findByIdAndUpdate(message._id, {
       $set: { status: 'queued', leaseExpiresAt: null, nextAttemptAt: new Date(Date.now() + 60_000), lastFailureReason: reason, selectedAccount: account.id, from },
     }, { new: true });
     if (!queued) throw new Error('Outbound email disappeared after rate limit');
     return queued;
   }
+
+  void recordProviderRequest({ provider: 'resend', outcome: 'failure' });
 
   if (isAccountFailure(providerError)) {
     recordAccountFailure(account);

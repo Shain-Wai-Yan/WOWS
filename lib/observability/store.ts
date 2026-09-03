@@ -9,6 +9,7 @@ import {
   type ObservabilityOutcome,
 } from '../../database/models/observability.model.ts';
 import { normalizeMetricLabels, normalizeModelFamily, type MetricLabels } from './contracts.ts';
+import { normalizeProvider, normalizeQuotaKind } from './provider-evidence.ts';
 
 const EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 const ROLLUP_RETENTION_MS = 396 * 24 * 60 * 60 * 1_000;
@@ -158,11 +159,41 @@ export async function recordProviderRequest(input: {
   outcome: 'success' | 'failure' | 'rate_limited' | 'timeout' | 'circuit_open' | 'cache_hit';
   model?: string;
 }): Promise<void> {
-  await incrementDurableCounter('wows_provider_requests_total', 1, {
-    provider: input.provider,
-    outcome: input.outcome,
-    ...(input.model ? { model_family: normalizeModelFamily(input.model) } : {}),
-  });
+  const nowSeconds = Date.now() / 1_000;
+  const labels = { provider: normalizeProvider(input.provider) } as const;
+  const writes: Promise<boolean>[] = [
+    incrementDurableCounter('wows_provider_requests_total', 1, {
+      ...labels,
+      outcome: input.outcome,
+      ...(input.model ? { model_family: normalizeModelFamily(input.model) } : {}),
+    }),
+    setDurableGauge('wows_provider_last_attempt_timestamp_seconds', nowSeconds, labels),
+  ];
+  if (input.outcome === 'success' || input.outcome === 'cache_hit') {
+    writes.push(setDurableGauge('wows_provider_last_success_timestamp_seconds', nowSeconds, labels));
+  } else {
+    writes.push(setDurableGauge('wows_provider_last_failure_timestamp_seconds', nowSeconds, labels));
+  }
+  await Promise.all(writes);
+}
+
+export async function recordReportedProviderQuota(input: {
+  provider: string;
+  kind: string;
+  used: number;
+  limit?: number;
+}): Promise<void> {
+  if (!Number.isFinite(input.used) || input.used < 0) return;
+  const provider = normalizeProvider(input.provider);
+  const labels = { provider, kind: normalizeQuotaKind(input.kind) } as const;
+  const writes: Promise<boolean>[] = [
+    setDurableGauge('wows_provider_quota_used', input.used, labels),
+    setDurableGauge('wows_provider_quota_reported_timestamp_seconds', Date.now() / 1_000, { provider }),
+  ];
+  if (input.limit !== undefined && Number.isFinite(input.limit) && input.limit > 0) {
+    writes.push(setDurableGauge('wows_provider_quota_limit', input.limit, labels));
+  }
+  await Promise.all(writes);
 }
 
 export async function recordAiUsage(input: {
@@ -172,7 +203,7 @@ export async function recordAiUsage(input: {
   inputTokens?: number;
   outputTokens?: number;
 }): Promise<void> {
-  const labels = { provider: input.provider, model_family: normalizeModelFamily(input.model), outcome: input.outcome } as const;
+  const labels = { provider: normalizeProvider(input.provider), model_family: normalizeModelFamily(input.model), outcome: input.outcome } as const;
   const writes: Promise<boolean>[] = [incrementDurableCounter('wows_ai_requests_total', 1, labels)];
   if (input.inputTokens && input.inputTokens > 0) {
     writes.push(incrementDurableCounter('wows_ai_tokens_total', input.inputTokens, { ...labels, status: 'input' }));

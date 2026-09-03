@@ -1,4 +1,5 @@
 import type { SymbolQuote } from '../paper-trading/pricing.ts';
+import { recordProviderRequest } from '../observability/store.ts';
 
 const ALPACA_BASE_URL = 'https://data.alpaca.markets/v2';
 const API_KEY = process.env.ALPACA_API_KEY ?? '';
@@ -64,9 +65,12 @@ export async function getAlpacaSnapshotsPure(
         signal: AbortSignal.timeout(8000)
       });
       if (!res.ok) {
+        void recordProviderRequest({ provider: 'alpaca', outcome: res.status === 429 ? 'rate_limited' : 'failure' });
         console.error(`[Alpaca] Failed to fetch snapshots: ${res.status}`);
         continue;
       }
+
+      void recordProviderRequest({ provider: 'alpaca', outcome: 'success' });
 
       const data: AlpacaSnapshotsResponse = await res.json();
       
@@ -90,6 +94,7 @@ export async function getAlpacaSnapshotsPure(
         }
       }
     } catch (err) {
+      void recordProviderRequest({ provider: 'alpaca', outcome: err instanceof DOMException && err.name === 'TimeoutError' ? 'timeout' : 'failure' });
       console.error(`[Alpaca] Error fetching snapshot chunk`, err);
     }
   }

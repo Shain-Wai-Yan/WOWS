@@ -134,8 +134,6 @@ const AdvancedStockChart = ({
           disabled_features: [
             "use_localstorage_for_settings",
             "header_saveload",
-            "header_settings",
-            "header_chart_type",
             "save_chart_properties_to_local_storage",
             ...(compact ? COMPACT_DISABLED_FEATURES : []),
           ],
@@ -148,13 +146,17 @@ const AdvancedStockChart = ({
             "iframe_loading_same_origin",
             "show_symbol_logos",
             "show_symbol_logo_in_legend",
+            // Keep header controls (indicators, chart types, settings) and drawing
+            // toolbar visible in fullscreen mode for individual charts.
+            "header_in_fullscreen_mode",
+            "side_toolbar_in_fullscreen_mode",
+            "header_fullscreen_button",
           ],
 
           overrides: {
             ...chartingLibraryOverrides(theme),
             "mainSeriesProperties.style": style,
-            // v32 extends the bar-close countdown to daily/weekly/monthly. Note
-            // `header_settings` is disabled here, so this can't be toggled off in-app.
+            // v32 extends the bar-close countdown to daily/weekly/monthly.
             "mainSeriesProperties.showCountdown": true,
             // No `mainSeriesProperties.priceSource`: the charting library rejects
             // it with "Path ... does not exist" on every chart construction. It

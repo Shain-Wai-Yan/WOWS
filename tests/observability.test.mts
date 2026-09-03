@@ -7,6 +7,8 @@ import { PrometheusDocument } from '../lib/observability/prometheus.ts';
 import { sanitizeTelemetryAttributes, safeSpanName } from '../lib/observability/privacy.ts';
 import { pseudonymizeActor } from '../lib/observability/store.ts';
 import { PrometheusSnapshotCache } from '../lib/observability/snapshot-cache.ts';
+import { numericHeader, normalizeProvider, normalizeQuotaKind, resolveProviderEvidence } from '../lib/observability/provider-evidence.ts';
+import { runBoundedProbe } from '../lib/observability/probe.ts';
 
 test('pseudonyms are deterministic and do not expose the actor id', () => {
   const actor = 'better-auth-user-123';
@@ -87,6 +89,64 @@ test('snapshot cache collapses concurrent refreshes and retains the last good va
   assert.equal(cache.status().lastCollectionSucceeded, false);
 });
 
+test('provider evidence never fabricates health or reported quota confidence', () => {
+  const now = 2_000_000;
+  assert.deepEqual(resolveProviderEvidence({ configured: false }, now), {
+    health: -2,
+    quotaConfidence: 'unavailable',
+  });
+  assert.deepEqual(resolveProviderEvidence({ configured: true, estimatedRequests: 4 }, now), {
+    health: -1,
+    quotaConfidence: 'estimated',
+  });
+  assert.deepEqual(resolveProviderEvidence({
+    configured: true,
+    lastAttemptSeconds: now - 20,
+    lastSuccessSeconds: now - 30,
+    lastFailureSeconds: now - 20,
+    reportedQuotaAtSeconds: now - 60,
+  }, now), {
+    health: 0,
+    quotaConfidence: 'reported',
+  });
+  assert.equal(resolveProviderEvidence({
+    configured: true,
+    lastAttemptSeconds: now - 60,
+    lastSuccessSeconds: now - 60,
+  }, now).health, 1);
+  assert.equal(resolveProviderEvidence({
+    configured: true,
+    lastAttemptSeconds: now - 3_600,
+    lastSuccessSeconds: now - 3_600,
+  }, now).health, -1);
+});
+
+test('provider response headers are parsed case-insensitively and safely', () => {
+  assert.equal(numericHeader({ 'RateLimit-Limit': '10' }, 'ratelimit-limit'), 10);
+  assert.equal(numericHeader({ 'x-resend-daily-quota': '7' }, 'x-resend-daily-quota'), 7);
+  assert.equal(numericHeader({ 'x-resend-daily-quota': 'secret' }, 'x-resend-daily-quota'), undefined);
+  assert.equal(numericHeader(null, 'ratelimit-limit'), undefined);
+});
+
+test('provider and quota labels collapse unexpected values to bounded buckets', () => {
+  assert.equal(normalizeProvider('Gemini'), 'gemini');
+  assert.equal(normalizeProvider('tenant-123-secret-provider'), 'other');
+  assert.equal(normalizeQuotaKind('emails_daily_e_mail'), 'emails_daily_e_mail');
+  assert.equal(normalizeQuotaKind('customer-specific-plan'), 'other');
+});
+
+test('dependency probes are bounded, isolated, and distinguish missing configuration', async () => {
+  assert.deepEqual(await runBoundedProbe(false, 10, async () => true), { health: -2 });
+  const healthy = await runBoundedProbe(true, 50, async () => 'ok');
+  assert.equal(healthy.health, 1);
+  assert.equal(healthy.value, 'ok');
+  const failed = await runBoundedProbe(true, 50, async () => { throw new Error('private upstream error'); });
+  assert.equal(failed.health, 0);
+  const timedOut = await runBoundedProbe(true, 5, () => new Promise(() => {}));
+  assert.equal(timedOut.health, 0);
+  assert.ok((timedOut.durationSeconds ?? 0) < 0.1);
+});
+
 test('Northflank free-tier image embeds Alloy without enabling it by default', async () => {
   const [dockerfile, supervisor, alloy, worker] = await Promise.all([
     readFile(join(process.cwd(), 'services/paper-trading-worker/Dockerfile'), 'utf8'),
@@ -115,6 +175,31 @@ test('durable gauges are typed and cannot be re-emitted as Prometheus counters',
   assert.match(store, /metricType: 'gauge'/);
   assert.match(exporter, /counter\.metricType !== 'counter'/);
   assert.match(exporter, /counter\.metric\.endsWith\('_total'\)/);
+});
+
+test('provider telemetry records durable freshness and reported quota evidence', async () => {
+  const [store, exporter] = await Promise.all([
+    readFile(join(process.cwd(), 'lib/observability/store.ts'), 'utf8'),
+    readFile(join(process.cwd(), 'lib/observability/product-metrics.ts'), 'utf8'),
+  ]);
+  assert.match(store, /wows_provider_last_attempt_timestamp_seconds/);
+  assert.match(store, /wows_provider_last_success_timestamp_seconds/);
+  assert.match(store, /wows_provider_last_failure_timestamp_seconds/);
+  assert.match(store, /wows_provider_quota_reported_timestamp_seconds/);
+  assert.doesNotMatch(exporter, /const QUOTA_CONFIDENCE/);
+  assert.match(exporter, /resolveProviderEvidence/);
+  assert.match(exporter, /wows_provider_requests_window/);
+});
+
+test('quota alerts consume only fresh provider-reported utilization', async () => {
+  const [recordingRules, alerts] = await Promise.all([
+    readFile(join(process.cwd(), 'observability/grafana/rules/wows-recording-rules.yaml'), 'utf8'),
+    readFile(join(process.cwd(), 'observability/grafana/rules/wows-alerts.yaml'), 'utf8'),
+  ]);
+  assert.match(recordingRules, /wows_provider_quota_utilization_ratio/);
+  assert.match(recordingRules, /quota_confidence="reported"/);
+  assert.match(alerts, /WOWSProductTelemetryStale/);
+  assert.match(alerts, /WOWSObservedProviderDown/);
 });
 
 test('all Grafana dashboards are valid JSON and inventory names every WOWS component', async () => {
@@ -160,7 +245,25 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
     (p: { id: string }) => p.id === 'custom.cellOptions',
   );
   assert.equal(cellOptions?.value?.type, 'color-background');
-  assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 5);
+  assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 6);
+  assert.equal(
+    panels['Provider Health Evidence · 24h'].targets[0].expr,
+    'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"})',
+  );
+  assert.match(panels['Provider Last Success Age'].targets[0].expr, /wows_provider_last_success_timestamp_seconds/);
+  assert.match(panels['Provider Requests · UTC Day'].targets[0].expr, /wows_provider_requests_window/);
+});
+
+test('specialized dashboards expose Phase 2 provider and probe evidence', async () => {
+  const directory = join(process.cwd(), 'observability/grafana/dashboards');
+  const ai = JSON.parse(await readFile(join(directory, 'wows-ai-providers.json'), 'utf8'));
+  const infrastructure = JSON.parse(await readFile(join(directory, 'wows-infrastructure.json'), 'utf8'));
+  const aiExpressions = ai.panels.map((item: { targets?: Array<{ expr: string }> }) => item.targets?.[0]?.expr ?? '');
+  const infrastructureExpressions = infrastructure.panels.map((item: { targets?: Array<{ expr: string }> }) => item.targets?.[0]?.expr ?? '');
+  assert.ok(aiExpressions.some((expr: string) => expr.includes('wows_provider_quota_utilization_ratio')));
+  assert.ok(aiExpressions.some((expr: string) => expr.includes('wows_provider_last_success_timestamp_seconds')));
+  assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_service_probe_duration_seconds')));
+  assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_service_last_checked_timestamp_seconds')));
 });
 
 test('account deletion records its durable count before the destructive cascade', async () => {

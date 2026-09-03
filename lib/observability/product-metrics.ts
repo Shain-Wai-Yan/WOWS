@@ -199,6 +199,7 @@ export async function collectProductMetrics(): Promise<string> {
       claimedWork,
       queuedEmails,
       failedEmails,
+      emailsSentToday,
       durableCounters,
       dailyProviderUsage,
     ] = await Promise.all([
@@ -220,6 +221,10 @@ export async function collectProductMetrics(): Promise<string> {
       PaperWorkModel.countDocuments({ status: 'claimed' }),
       OutboundEmailModel.countDocuments({ status: { $in: ['queued', 'sending'] } }),
       OutboundEmailModel.countDocuments({ status: 'failed' }),
+      OutboundEmailModel.countDocuments({
+        status: { $in: ['sent', 'delivered'] },
+        updatedAt: { $gte: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) },
+      }),
       ObservabilityCounterModel.find().lean(),
       ObservabilityDailyRollupModel.find({ day: now.toISOString().slice(0, 10), metric: 'wows_provider_requests_total' }).lean(),
     ]);
@@ -284,7 +289,9 @@ export async function collectProductMetrics(): Promise<string> {
       const limit = durableCounters.find((item) => item.metricType === 'gauge'
         && item.metric === 'wows_provider_quota_limit'
         && item.labels?.provider === used.labels?.provider
-        && item.labels?.kind === used.labels?.kind);
+        && item.labels?.kind === used.labels?.kind) ?? (
+          used.labels?.kind?.startsWith('emails_daily_') ? { value: 100 } : undefined
+        );
       if (limit && limit.value > 0) {
         metrics.metric('wows_provider_quota_utilization_ratio', 'gauge', 'Provider-reported quota utilization from zero to one.', used.value / limit.value, used.labels);
       }
@@ -309,6 +316,13 @@ export async function collectProductMetrics(): Promise<string> {
     metrics.metric('wows_worker_queue_depth', 'gauge', 'Paper worker queue depth by status.', claimedWork, { service: 'paper_worker', status: 'claimed' });
     metrics.metric('wows_email_queue_depth', 'gauge', 'Outbound email queue depth.', queuedEmails, { status: 'pending' });
     metrics.metric('wows_email_queue_depth', 'gauge', 'Outbound email queue depth.', failedEmails, { status: 'failed' });
+    metrics.metric('wows_emails_sent_today', 'gauge', 'Total outbound emails sent during the current UTC day.', emailsSentToday);
+    await setDurableGauge('wows_emails_sent_today', emailsSentToday);
+
+    const resendDailyLimit = Number(process.env.RESEND_DAILY_EMAIL_LIMIT ?? 100);
+    metrics.metric('wows_provider_quota_used', 'gauge', 'Durable bounded provider observation.', emailsSentToday, { provider: 'resend', kind: 'emails_daily' });
+    metrics.metric('wows_provider_quota_limit', 'gauge', 'Durable bounded provider observation.', resendDailyLimit, { provider: 'resend', kind: 'emails_daily' });
+    metrics.metric('wows_provider_quota_utilization_ratio', 'gauge', 'Provider-reported quota utilization from zero to one.', emailsSentToday / resendDailyLimit, { provider: 'resend', kind: 'emails_daily' });
 
     for (const counter of durableCounters) {
       if (!/^wows_[a-z0-9_:]+$/.test(counter.metric)) continue;
@@ -329,7 +343,7 @@ export async function collectProductMetrics(): Promise<string> {
     if (mongoBytes !== undefined) {
       metrics.metric('wows_storage_bytes', 'gauge', 'Observed storage consumption in bytes.', mongoBytes, { service: 'mongodb' });
       await setDurableGauge('wows_storage_bytes', mongoBytes, { service: 'mongodb' });
-      const mongoLimit = Number(process.env.WOWS_MONGODB_STORAGE_LIMIT_BYTES ?? 0);
+      const mongoLimit = Number(process.env.WOWS_MONGODB_STORAGE_LIMIT_BYTES ?? 512 * 1024 * 1024); // 512 MB default for Atlas M0 Free Tier
       if (mongoLimit > 0) {
         metrics.metric('wows_capacity_current', 'gauge', 'Current use of a configured capacity.', mongoBytes, { service: 'mongodb', kind: 'storage_bytes' });
         metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', mongoLimit, { service: 'mongodb', kind: 'storage_bytes' });
@@ -424,6 +438,10 @@ export async function collectProductMetrics(): Promise<string> {
     }
   }
 
+  const mongoDefaultLimit = Number(process.env.WOWS_MONGODB_STORAGE_LIMIT_BYTES ?? 512 * 1024 * 1024);
+  metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', mongoDefaultLimit, { service: 'mongodb', kind: 'storage_bytes' });
+  const resendDailyLimit = Number(process.env.RESEND_DAILY_EMAIL_LIMIT ?? 100);
+  metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', resendDailyLimit, { service: 'resend', kind: 'emails_daily' });
   const redisDailyLimit = Number(process.env.WOWS_REDIS_DAILY_COMMAND_LIMIT ?? 10_000);
   metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', redisDailyLimit, { service: 'redis', kind: 'commands_daily' });
   const redisStorageLimit = Number(process.env.WOWS_REDIS_STORAGE_LIMIT_BYTES ?? 256 * 1024 * 1024);

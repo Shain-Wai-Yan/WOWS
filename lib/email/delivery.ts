@@ -308,8 +308,8 @@ async function attemptDelivery(message: OutboundEmail, account: MailAccount, att
     const rateLimit = numericHeader(response.headers, 'ratelimit-limit');
     const rateRemaining = numericHeader(response.headers, 'ratelimit-remaining');
     const quotaWrites: Promise<void>[] = [];
-    if (dailyUsed !== undefined) quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `emails_daily_${account.id.replace('-', '_')}`, used: dailyUsed }));
-    if (monthlyUsed !== undefined) quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `emails_monthly_${account.id.replace('-', '_')}`, used: monthlyUsed }));
+    if (dailyUsed !== undefined) quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `emails_daily_${account.id.replace('-', '_')}`, used: dailyUsed, limit: 100 }));
+    if (monthlyUsed !== undefined) quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `emails_monthly_${account.id.replace('-', '_')}`, used: monthlyUsed, limit: 3_000 }));
     if (rateLimit !== undefined && rateRemaining !== undefined) {
       quotaWrites.push(recordReportedProviderQuota({ provider: 'resend', kind: `requests_per_second_${account.id.replace('-', '_')}`, used: Math.max(0, rateLimit - rateRemaining), limit: rateLimit }));
     }

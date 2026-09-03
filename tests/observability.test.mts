@@ -296,6 +296,7 @@ test('founder dashboard has stable data sources and semantic presentation', asyn
   assert.equal(dashboard.panels.filter((item: { type: string }) => item.type === 'row').length, 7);
   assert.equal(panels['Turso Candles Cached'].targets[0].expr, 'wows_turso_cached_candles');
   assert.equal(panels['Redis Active Keys'].targets[0].expr, 'wows_redis_keys');
+  assert.equal(panels['Resend Emails Today'].targets[0].expr, 'wows_emails_sent_today');
   assert.equal(
     panels['Provider Health Evidence · 24h'].targets[0].expr,
     'max by (service) (wows_service_health{service=~"alpaca|coingecko|resend|gemini|groq"}) > -2',

@@ -1455,7 +1455,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
+          "expr": "topk(6, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)",
           "instant": true,
           "range": false,
           "format": "time_series",
@@ -1496,63 +1496,70 @@
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^resend · requests_per_second_email$/",
-            "renamePattern": "Resend Email API · Account A"
+            "regex": "/.*requests_per_second_email.*/i",
+            "renamePattern": "Resend Account A · Rate Limit (req/sec)"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^resend · requests_per_second_e_mail$/",
-            "renamePattern": "Resend Email API · Account B"
+            "regex": "/.*requests_per_second_e_mail.*/i",
+            "renamePattern": "Resend Account B · Rate Limit (req/sec)"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^resend · emails_daily_email$/",
-            "renamePattern": "Resend Daily Email Allowance · Account A"
+            "regex": "/.*emails_daily_email.*/i",
+            "renamePattern": "Resend Account A · Daily Emails (100 Allowance)"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^resend · emails_daily_e_mail$/",
-            "renamePattern": "Resend Daily Email Allowance · Account B"
+            "regex": "/.*emails_daily_e_mail.*/i",
+            "renamePattern": "Resend Account B · Daily Emails (100 Allowance)"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^resend · emails_monthly_email$/",
-            "renamePattern": "Resend Monthly Email Allowance · Account A"
+            "regex": "/.*emails_daily.*/i",
+            "renamePattern": "Resend · Daily Email Allowance (100)"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^resend · emails_monthly_e_mail$/",
-            "renamePattern": "Resend Monthly Email Allowance · Account B"
+            "regex": "/.*emails_monthly_email.*/i",
+            "renamePattern": "Resend Account A · Monthly Emails"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^mongodb · storage_bytes$/",
-            "renamePattern": "MongoDB Storage · Database Allowance"
+            "regex": "/.*emails_monthly_e_mail.*/i",
+            "renamePattern": "Resend Account B · Monthly Emails"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^turso · storage_bytes$/",
+            "regex": "/.*mongodb.*storage_bytes.*/i",
+            "renamePattern": "MongoDB Atlas · 512 MB Storage Allowance"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/.*turso.*storage_bytes.*/i",
             "renamePattern": "Turso SQLite · 9 GB Storage Allowance"
           }
         },
         {
           "id": "renameByRegex",
           "options": {
-            "regex": "/^redis · commands_daily$/",
+            "regex": "/.*redis.*commands_daily.*/i",
             "renamePattern": "Upstash Redis · 10k Daily Commands"
           }
         }
@@ -1567,7 +1574,7 @@
     },
     {
       "id": 24,
-      "title": "06 · Cache & Storage",
+      "title": "06 · Storage & Email Allowances",
       "type": "row",
       "collapsed": false,
       "gridPos": {
@@ -1590,7 +1597,7 @@
       "gridPos": {
         "x": 0,
         "y": 41,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -1649,15 +1656,15 @@
       "id": 26,
       "title": "Turso Storage",
       "type": "stat",
-      "description": "Observed Turso candle cache storage consumption.",
+      "description": "Observed Turso candle cache storage consumption vs 9 GB allowance.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 6,
+        "x": 4,
         "y": 41,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -1713,6 +1720,72 @@
     },
     {
       "id": 27,
+      "title": "MongoDB Storage",
+      "type": "stat",
+      "description": "Observed MongoDB storage consumption vs 512 MB free tier allowance.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 41,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "wows_storage_bytes{service=\"mongodb\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "legendFormat": "{{service}}{{provider}}{{status}}{{feature}}{{outcome}}",
+          "interval": "1m"
+        }
+      ],
+      "maxDataPoints": 100,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "transformations": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 28,
       "title": "Redis Active Keys",
       "type": "stat",
       "description": "Current active keys in Upstash Redis cache.",
@@ -1721,9 +1794,9 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 12,
+        "x": 14,
         "y": 41,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -1779,10 +1852,10 @@
       }
     },
     {
-      "id": 28,
-      "title": "MongoDB Storage",
+      "id": 29,
+      "title": "Resend Emails Today",
       "type": "stat",
-      "description": "Observed MongoDB storage consumption.",
+      "description": "Total outbound emails sent today vs 100 daily free tier limit.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -1800,7 +1873,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows_storage_bytes{service=\"mongodb\"}",
+          "expr": "wows_emails_sent_today",
           "instant": true,
           "range": false,
           "format": "time_series",
@@ -1811,7 +1884,7 @@
       "maxDataPoints": 100,
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
+          "unit": "short",
           "noValue": "No data",
           "color": {
             "mode": "thresholds"
@@ -1820,11 +1893,20 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue"
+                "color": "green"
+              },
+              {
+                "color": "orange",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 90
               }
             ]
           },
-          "mappings": []
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
@@ -1845,7 +1927,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 30,
       "title": "07 · Telemetry Budget",
       "type": "row",
       "collapsed": false,
@@ -1858,7 +1940,7 @@
       "panels": []
     },
     {
-      "id": 30,
+      "id": 31,
       "title": "Grafana Active Series",
       "type": "stat",
       "description": "Current active metric series billed by Grafana Cloud.",
@@ -1925,7 +2007,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 32,
       "title": "Series Allowance Used",
       "type": "bargauge",
       "description": "Active series divided by the configured allowance.",

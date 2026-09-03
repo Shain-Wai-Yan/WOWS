@@ -71,15 +71,16 @@ function quotaTransformations() {
 
 function capacityLegendTransformations() {
   return [
-    { id: 'renameByRegex', options: { regex: '/^resend · requests_per_second_email$/', renamePattern: 'Resend Email API · Account A' } },
-    { id: 'renameByRegex', options: { regex: '/^resend · requests_per_second_e_mail$/', renamePattern: 'Resend Email API · Account B' } },
-    { id: 'renameByRegex', options: { regex: '/^resend · emails_daily_email$/', renamePattern: 'Resend Daily Email Allowance · Account A' } },
-    { id: 'renameByRegex', options: { regex: '/^resend · emails_daily_e_mail$/', renamePattern: 'Resend Daily Email Allowance · Account B' } },
-    { id: 'renameByRegex', options: { regex: '/^resend · emails_monthly_email$/', renamePattern: 'Resend Monthly Email Allowance · Account A' } },
-    { id: 'renameByRegex', options: { regex: '/^resend · emails_monthly_e_mail$/', renamePattern: 'Resend Monthly Email Allowance · Account B' } },
-    { id: 'renameByRegex', options: { regex: '/^mongodb · storage_bytes$/', renamePattern: 'MongoDB Storage · Database Allowance' } },
-    { id: 'renameByRegex', options: { regex: '/^turso · storage_bytes$/', renamePattern: 'Turso SQLite · 9 GB Storage Allowance' } },
-    { id: 'renameByRegex', options: { regex: '/^redis · commands_daily$/', renamePattern: 'Upstash Redis · 10k Daily Commands' } },
+    { id: 'renameByRegex', options: { regex: '/.*requests_per_second_email.*/i', renamePattern: 'Resend Account A · Rate Limit (req/sec)' } },
+    { id: 'renameByRegex', options: { regex: '/.*requests_per_second_e_mail.*/i', renamePattern: 'Resend Account B · Rate Limit (req/sec)' } },
+    { id: 'renameByRegex', options: { regex: '/.*emails_daily_email.*/i', renamePattern: 'Resend Account A · Daily Emails (100 Allowance)' } },
+    { id: 'renameByRegex', options: { regex: '/.*emails_daily_e_mail.*/i', renamePattern: 'Resend Account B · Daily Emails (100 Allowance)' } },
+    { id: 'renameByRegex', options: { regex: '/.*emails_daily.*/i', renamePattern: 'Resend · Daily Email Allowance (100)' } },
+    { id: 'renameByRegex', options: { regex: '/.*emails_monthly_email.*/i', renamePattern: 'Resend Account A · Monthly Emails' } },
+    { id: 'renameByRegex', options: { regex: '/.*emails_monthly_e_mail.*/i', renamePattern: 'Resend Account B · Monthly Emails' } },
+    { id: 'renameByRegex', options: { regex: '/.*mongodb.*storage_bytes.*/i', renamePattern: 'MongoDB Atlas · 512 MB Storage Allowance' } },
+    { id: 'renameByRegex', options: { regex: '/.*turso.*storage_bytes.*/i', renamePattern: 'Turso SQLite · 9 GB Storage Allowance' } },
+    { id: 'renameByRegex', options: { regex: '/.*redis.*commands_daily.*/i', renamePattern: 'Upstash Redis · 10k Daily Commands' } },
   ];
 }
 
@@ -355,23 +356,29 @@ const definitions = [
     panel('What Will Break First?', 'wows_capacity_projected_days_to_exhaustion', 0, 33, 12, 7, 'table', 'd', {
       description: 'Projected exhaustion requires an explicit configured limit and at least 14 daily observations.',
     }),
-    panel('Capacity Utilization', 'topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 12, 33, 12, 7, 'bargauge', 'percentunit', {
+    panel('Capacity Utilization', 'topk(6, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 12, 33, 12, 7, 'bargauge', 'percentunit', {
       thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{service}}{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
       description: 'The highest known infrastructure or provider quota utilizations. Per-resource detail is on Capacity & Growth.',
     }),
 
-    row('06 · Cache & Storage', 40),
-    panel('Turso Candles Cached', 'wows_turso_cached_candles', 0, 41, 6, 4, 'stat', 'short', {
+    row('06 · Storage & Email Allowances', 40),
+    panel('Turso Candles Cached', 'wows_turso_cached_candles', 0, 41, 4, 4, 'stat', 'short', {
       thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Total historical candle bars cached in Turso SQLite.',
     }),
-    panel('Turso Storage', 'wows_storage_bytes{service="turso"}', 6, 41, 6, 4, 'stat', 'bytes', {
-      thresholds: palette.info, colorMode: 'value', description: 'Observed Turso candle cache storage consumption.',
+    panel('Turso Storage', 'wows_storage_bytes{service="turso"}', 4, 41, 5, 4, 'stat', 'bytes', {
+      thresholds: palette.info, colorMode: 'value', description: 'Observed Turso candle cache storage consumption vs 9 GB allowance.',
     }),
-    panel('Redis Active Keys', 'wows_redis_keys', 12, 41, 6, 4, 'stat', 'short', {
+    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 9, 41, 5, 4, 'stat', 'bytes', {
+      thresholds: palette.info, colorMode: 'value', description: 'Observed MongoDB storage consumption vs 512 MB free tier allowance.',
+    }),
+    panel('Redis Active Keys', 'wows_redis_keys', 14, 41, 4, 4, 'stat', 'short', {
       thresholds: palette.info, colorMode: 'value', decimals: 0, description: 'Current active keys in Upstash Redis cache.',
     }),
-    panel('MongoDB Storage', 'wows_storage_bytes{service="mongodb"}', 18, 41, 6, 4, 'stat', 'bytes', {
-      thresholds: palette.info, colorMode: 'value', description: 'Observed MongoDB storage consumption.',
+    panel('Resend Emails Today', 'wows_emails_sent_today', 18, 41, 6, 4, 'stat', 'short', {
+      thresholds: [{ color: 'green' }, { color: 'orange', value: 70 }, { color: 'red', value: 90 }],
+      colorMode: 'value',
+      decimals: 0,
+      description: 'Total outbound emails sent today vs 100 daily free tier limit.',
     }),
 
     row('07 · Telemetry Budget', 45),
@@ -455,7 +462,7 @@ const definitions = [
   ['wows-capacity-growth', 'WOWS · Capacity & Growth', [
     textPanel('# Capacity & Growth\nResource headroom, trustworthy limits, exhaustion forecasts, and product growth.', 0),
     row('01 · Capacity Posture', 3),
-    panel('Capacity Utilization', 'topk(4, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 0, 4, 12, 7, 'bargauge', 'percentunit', {
+    panel('Capacity Utilization', 'topk(6, wows_capacity_utilization_ratio or wows_provider_quota_utilization_ratio)', 0, 4, 12, 7, 'bargauge', 'percentunit', {
       thresholds: palette.utilization, decimals: 0, noValue: 'No capacity evidence', legendFormat: '{{service}}{{provider}} · {{kind}}', transformations: capacityLegendTransformations(),
       description: 'The highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.',
     }),

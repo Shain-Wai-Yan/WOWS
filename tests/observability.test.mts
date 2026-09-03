@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { forecastCapacity } from '../lib/observability/forecast.ts';
+import { countMeaningfulUsers } from '../lib/observability/meaningful-users.ts';
 import { PrometheusDocument } from '../lib/observability/prometheus.ts';
 import { sanitizeTelemetryAttributes, safeSpanName } from '../lib/observability/privacy.ts';
 import { pseudonymizeActor, pseudonymizeConfiguredActor } from '../lib/observability/store.ts';
@@ -22,6 +23,48 @@ test('pseudonyms are deterministic and do not expose the actor id', () => {
     pseudonymizeActor(actor, 'a-strong-auth-secret-value'),
   );
   assert.equal(pseudonymizeConfiguredActor(actor, undefined, 'too-short'), undefined);
+});
+
+test('one user performing several meaningful actions and trading counts once', () => {
+  const secret = 'stable-observability-secret-value';
+  const user = pseudonymizeActor('user-1', secret);
+
+  assert.equal(countMeaningfulUsers({
+    // These represent paper order, watchlist add, and watchlist remove events.
+    eventActorHashes: [user, user, user],
+    // The trade collection contains the same user, pseudonymized with the same key.
+    activeTraderHashes: [user],
+    activeTraderCount: 1,
+    registeredUserCount: 19,
+  }), 1);
+});
+
+test('meaningful-user union counts different users and cannot exceed accounts', () => {
+  const secret = 'stable-observability-secret-value';
+  const first = pseudonymizeActor('user-1', secret);
+  const second = pseudonymizeActor('user-2', secret);
+
+  assert.equal(countMeaningfulUsers({
+    eventActorHashes: [first],
+    activeTraderHashes: [second],
+    activeTraderCount: 1,
+    registeredUserCount: 19,
+  }), 2);
+  assert.equal(countMeaningfulUsers({
+    eventActorHashes: [first, second],
+    activeTraderHashes: [first, second],
+    activeTraderCount: 2,
+    registeredUserCount: 1,
+  }), 1);
+});
+
+test('missing trader pseudonyms use a conservative count without double-counting', () => {
+  assert.equal(countMeaningfulUsers({
+    eventActorHashes: ['known-event-user'],
+    activeTraderHashes: [],
+    activeTraderCount: 1,
+    registeredUserCount: 19,
+  }), 1);
 });
 
 test('trace sanitizer drops PII, finance data, URLs, bodies, and raw errors', () => {

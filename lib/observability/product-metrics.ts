@@ -11,6 +11,7 @@ import { warmStore } from '../warm-cache/store.ts';
 import { PrometheusDocument } from './prometheus.ts';
 import { pseudonymizeConfiguredActor, setDurableGauge } from './store.ts';
 import { forecastCapacity } from './forecast.ts';
+import { countMeaningfulUsers } from './meaningful-users.ts';
 import { OBSERVED_PROVIDERS, resolveProviderEvidence } from './provider-evidence.ts';
 import { runBoundedProbe, type ProbeResult } from './probe.ts';
 
@@ -238,9 +239,12 @@ export async function collectProductMetrics(): Promise<string> {
     // A configured pseudonym key lets us compute the true union. If this
     // collector has neither secret, paper-trade evidence still supplies a
     // conservative lower bound instead of incorrectly reporting zero.
-    const productActiveUsers = activeTraderHashes.length === activeTraders.length
-      ? new Set([...meaningfulUsers.map(String), ...activeTraderHashes]).size
-      : Math.max(meaningfulUsers.length, activeTraders.length);
+    const productActiveUsers = countMeaningfulUsers({
+      eventActorHashes: meaningfulUsers,
+      activeTraderHashes,
+      activeTraderCount: activeTraders.length,
+      registeredUserCount: users,
+    });
     const dailyRequests = new Map<string, number>();
     for (const item of dailyProviderUsage) {
       const provider = item.labels?.provider;

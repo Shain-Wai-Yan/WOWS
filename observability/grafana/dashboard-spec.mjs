@@ -457,7 +457,7 @@ const definitions = [
     panel('Queue Pressure', 'sum by (service,status) (wows_worker_queue_depth) or sum by (status) (wows_email_queue_depth)', 0, 25, 8, 7, 'timeseries', 'short', { legendFormat: '{{service}} · {{status}}', description: 'Worker and outbound-email queue depth.' }),
     panel('Stream Capacity', 'max by (status) (wows_stream_capacity_slots)', 8, 25, 8, 7, 'bargauge', 'short', { thresholds: palette.info, legendFormat: '{{status}}', description: 'Used and available streaming capacity slots.' }),
     panel('Collector Freshness', 'time() - wows_observability_scrape_timestamp_seconds', 16, 25, 4, 7, 'stat', 's', { thresholds: palette.collectorFreshness, colorMode: 'value', noValue: 'No telemetry', description: 'Age of the latest authoritative scrape.' }),
-    panel('Backup Age', 'wows:backup_age_seconds', 20, 25, 4, 7, 'stat', 's', { thresholds: palette.freshness, colorMode: 'value', noValue: 'No backup', description: 'Age of the most recent verified backup.' }),
+    panel('Backup Age', 'time() - wows_backup_last_success_timestamp_seconds', 20, 25, 4, 7, 'stat', 's', { thresholds: palette.freshness, colorMode: 'value', noValue: 'No backup', description: 'Age of the most recent verified backup.' }),
   ]],
   ['wows-capacity-growth', 'WOWS · Capacity & Growth', [
     textPanel('# Capacity & Growth\nResource headroom, trustworthy limits, exhaustion forecasts, and product growth.', 0),

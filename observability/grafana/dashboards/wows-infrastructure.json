@@ -1123,7 +1123,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "wows:backup_age_seconds",
+          "expr": "time() - wows_backup_last_success_timestamp_seconds",
           "instant": true,
           "range": false,
           "format": "time_series",

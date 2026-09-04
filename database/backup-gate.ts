@@ -62,7 +62,7 @@ type WritePermit = {
 export const backupGateEnabled = (): boolean => process.env.BACKUP_GATE_ENABLED === 'true';
 
 function controlDatabaseName(applicationDatabase: string): string {
-  return process.env.BACKUP_CONTROL_DATABASE || `${applicationDatabase}__backup_control`;
+  return process.env.BACKUP_CONTROL_DATABASE || `${applicationDatabase}_backup_control`;
 }
 
 export async function backupDatabases(): Promise<{ app: Db; control: Db }> {

@@ -118,6 +118,7 @@ async function observeApplicationChanges(runId: string): Promise<Observer> {
         }
       }
     } catch (error) {
+      if (closed) return;
       failure = error instanceof Error ? error : new Error(String(error));
       await updateBackupRun(runId, { status: 'invalid', invalidReason: `observer-error:${failure.message}`, invalidatedAt: new Date() }).catch(() => {});
     }

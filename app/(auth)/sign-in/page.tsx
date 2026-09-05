@@ -27,6 +27,16 @@ const SignInPage = () => {
         try {
             const result = await signInWithEmail(data);
             if (!result.success) {
+                if (result.error.toLowerCase().includes('verify your email')) {
+                    toast.error(result.error, {
+                        duration: 10000,
+                        action: {
+                            label: 'Verify email',
+                            onClick: () => router.push(`/verify-email?email=${encodeURIComponent(data.email)}`),
+                        },
+                    });
+                    return;
+                }
                 toast.error(result.error);
                 return;
             }

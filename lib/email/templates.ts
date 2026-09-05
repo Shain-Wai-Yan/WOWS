@@ -215,10 +215,12 @@ ${footerImage}
 
 function ctaButton({
     label,
+    url = '{{dashboardUrl}}',
     gradient = true,
     solidColor = '#D4A017',
 }: {
     label: string;
+    url?: string;
     gradient?: boolean;
     solidColor?: string;
 }): string {
@@ -233,14 +235,14 @@ function ctaButton({
                     <tr>
                         <td class="wows-pad wows-cta" style="padding: 12px 40px 32px 40px;">
                             <!--[if mso]>
-                            <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{dashboardUrl}}" style="height:54px;v-text-anchor:middle;width:640px;" arcsize="12%" strokecolor="${gradient ? '#D4A017' : solidColor}" fillcolor="${gradient ? '#FFD94A' : solidColor}">
+                            <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:54px;v-text-anchor:middle;width:640px;" arcsize="12%" strokecolor="${gradient ? '#D4A017' : solidColor}" fillcolor="${gradient ? '#FFD94A' : solidColor}">
                             ${vmlFill}
                             <w:anchorlock/>
                             <center style="color:#000000;font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">${label}</center>
                             </v:roundrect>
                             <![endif]-->
                             <!--[if !mso]><!-->
-                            <a href="{{dashboardUrl}}" style="display: block; width: 100%; box-sizing: border-box; ${background} color: #000000; text-decoration: none; padding: 18px 32px; border-radius: 12px; font-size: 16px; font-weight: 700; line-height: 1; text-align: center; box-shadow: 0 4px 14px rgba(212, 160, 23, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4); border: 1px solid #D4A017;">
+                            <a href="${url}" style="display: block; width: 100%; box-sizing: border-box; ${background} color: #000000; text-decoration: none; padding: 18px 32px; border-radius: 12px; font-size: 16px; font-weight: 700; line-height: 1; text-align: center; box-shadow: 0 4px 14px rgba(212, 160, 23, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4); border: 1px solid #D4A017;">
                                 ${label}
                             </a>
                             <!--<![endif]-->
@@ -307,6 +309,92 @@ export const NEWS_SUMMARY_EMAIL_TEMPLATE = emailShell('Market News Summary', `
                             </div>
                         </td>
                     </tr>${emailFooter('You subscribed to WOWS market news updates.', false)}`, '{{dashboardUrl}}/assets/images/footer-light.webp', 'Your market summary for {{date}}.');
+
+export const VERIFICATION_EMAIL_TEMPLATE = emailShell('Verify your email address', `
+                    <tr>
+                        <td class="wows-pad" style="padding: 40px 40px 20px 40px;">
+                            ${eyebrow('Account activation', '#FFD94A')}
+                            <h1 class="wows-ink wows-title" style="margin: 0 0 16px 0; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; color: #ffffff; line-height: 1.2;">
+                                Verify your email address
+                            </h1>
+                            <p class="wows-text" style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.6; color: #D1D5DB;">
+                                Hi {{name}}, welcome to WOWS! Confirm your email address below to activate your account and start tracking the market.
+                            </p>
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin: 0 0 12px 0;">
+                                ${featureCard('📈', 'Track real-time stock quotes, volume, and multi-asset charts', '#FFD94A')}
+                                ${featureCard('🤖', 'Generate instant AI analyst market breakdowns and insights', '#16C784')}
+                                ${featureCard('⚡', 'Configure custom price swings and unusual volume alerts', '#9B72F5')}
+                            </table>
+                        </td>
+                    </tr>
+${ctaButton({ label: 'Verify email address', url: '{{verificationUrl}}' })}
+                    <tr>
+                        <td class="wows-pad" style="padding: 8px 40px 28px 40px;">
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" class="wows-panel" style="background-color: #111111; border: 1px solid #222222; border-radius: 12px;">
+                                <tr>
+                                    <td style="padding: 18px 20px;">
+                                        <p style="margin: 0 0 8px 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #9CA3AF;">
+                                            Security notice
+                                        </p>
+                                        <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.5; color: #6B7280;">
+                                            This verification link expires in 24 hours. If you did not create a WOWS account, you can safely ignore this email.
+                                        </p>
+                                        <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #4B5563; word-break: break-all;">
+                                            Button not working? Paste this link into your browser:<br>
+                                            <a href="{{verificationUrl}}" style="color: #FFD94A; text-decoration: underline;">{{verificationUrl}}</a>
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+${emailFooter("You're receiving this because an account was registered with this email address.", true)}`, '{{dashboardUrl}}/assets/images/footer-bull-bear.webp', 'Verify your email address to complete your WOWS account registration.');
+
+export const PASSWORD_RESET_EMAIL_TEMPLATE = emailShell('Reset your WOWS password', `
+                    <tr>
+                        <td class="wows-pad" style="padding: 40px 40px 20px 40px;">
+                            ${eyebrow('Security & recovery', '#FFD94A')}
+                            <h1 class="wows-ink wows-title" style="margin: 0 0 16px 0; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; color: #ffffff; line-height: 1.2;">
+                                Reset your password
+                            </h1>
+                            <p class="wows-text" style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.6; color: #D1D5DB;">
+                                Hi {{name}}, we received a request to reset your password for WOWS. Click the button below to choose a new password.
+                            </p>
+                        </td>
+                    </tr>
+${ctaButton({ label: 'Reset password', url: '{{resetUrl}}' })}
+                    <tr>
+                        <td class="wows-pad" style="padding: 8px 40px 28px 40px;">
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" class="wows-panel" style="background-color: #111111; border: 1px solid #2B2111; border-radius: 12px;">
+                                <tr>
+                                    <td style="padding: 18px 20px;">
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                            <tr>
+                                                <td width="24" valign="top" style="font-size: 14px; line-height: 1;">⏱️</td>
+                                                <td style="padding-left: 8px;">
+                                                    <p style="margin: 0 0 4px 0; font-size: 13px; font-weight: 700; color: #F59E0B;">
+                                                        One-time link expires in 1 hour
+                                                    </p>
+                                                    <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #9CA3AF;">
+                                                        For your protection, this single-use password reset link is valid for 60 minutes.
+                                                    </p>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                        <div style="height: 1px; background-color: #222222; margin: 14px 0;"></div>
+                                        <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.5; color: #6B7280;">
+                                            If you did not request a password reset, you can safely disregard this email — your password will remain unchanged and your account is secure.
+                                        </p>
+                                        <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #4B5563; word-break: break-all;">
+                                            Button not working? Paste this link into your browser:<br>
+                                            <a href="{{resetUrl}}" style="color: #FFD94A; text-decoration: underline;">{{resetUrl}}</a>
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+${emailFooter("You're receiving this because a password reset was requested for your account.", true)}`, '{{dashboardUrl}}/assets/images/footer-bull-bear.webp', 'Reset your WOWS password within one hour.');
 
 function alertHeader({
     kicker,

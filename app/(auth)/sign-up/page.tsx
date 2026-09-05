@@ -11,6 +11,7 @@ import { signUpWithEmail } from "@/lib/actions/auth.actions";
 import { toast } from "sonner";
 import Turnstile, { type TurnstileHandle } from "@/components/forms/Turnstile";
 import { useCallback, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 const DEFAULT_VALUES: SignUpFormData = {
     fullName: '',
@@ -23,6 +24,7 @@ const DEFAULT_VALUES: SignUpFormData = {
 };
 
 const SignUpPage = () => {
+    const router = useRouter();
     const [captchaToken, setCaptchaToken] = useState<string | null>(null);
     const [signupSubmitted, setSignupSubmitted] = useState(false);
     const turnstileRef = useRef<TurnstileHandle>(null);
@@ -47,7 +49,8 @@ const SignUpPage = () => {
             }
             created = true;
             setSignupSubmitted(true);
-            toast.success('Check your inbox to verify your email and finish creating your account.');
+            toast.success('Account created! Check your email to verify.');
+            router.push(`/verify-email?email=${encodeURIComponent(data.email)}&name=${encodeURIComponent(data.fullName)}`);
         } catch (err) {
             toast.error('Sign up failed', {
                 description: err instanceof Error ? err.message : 'Something went wrong — try again.',
@@ -132,7 +135,7 @@ const SignUpPage = () => {
                 />
                 <Turnstile ref={turnstileRef} onTokenChange={handleCaptchaToken} />
                 <Button type="submit" disabled={isSubmitting || signupSubmitted} className="auth-submit-btn mt-6 w-full">
-                    {signupSubmitted ? 'Verification email sent' : isSubmitting ? 'Creating account…' : 'Create account'}
+                    {signupSubmitted ? 'Redirecting to verification…' : isSubmitting ? 'Creating account…' : 'Create account'}
                 </Button>
 
                 <FooterLink text="Already have an account?" linkText="Sign in" href="/sign-in" />

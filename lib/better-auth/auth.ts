@@ -50,6 +50,7 @@ const createAuth = (db: any) => {
         },
         emailVerification: {
             sendOnSignUp: true,
+            autoSignInAfterVerification: true,
             // Sign-in handles this explicitly after password validation so
             // legacy accounts can be upgraded without receiving a redundant
             // verification message. New unverified accounts still get one.
@@ -104,6 +105,7 @@ const createAuth = (db: any) => {
             storage: 'database',
             customRules: {
                 '/sign-up/email': { window: 60, max: 5 },
+                '/send-verification-email': { window: 60, max: 3 },
                 '/request-password-reset': RESET_REQUEST_RATE_LIMIT,
                 '/reset-password': RESET_SUBMISSION_RATE_LIMIT,
             },
@@ -115,17 +117,50 @@ const createAuth = (db: any) => {
                 handler: (promise) => after(async () => { await promise; }),
             },
         },
+        databaseHooks: {
+            user: {
+                create: {
+                    before: async (user) => {
+                        const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+                        return {
+                            data: {
+                                ...user,
+                                verificationExpiresAt,
+                            },
+                        };
+                    },
+                    after: async (user) => {
+                        try {
+                            const rawUser = user as typeof user & { verificationExpiresAt?: Date };
+                            const expiresAt = rawUser.verificationExpiresAt ? new Date(rawUser.verificationExpiresAt).toISOString() : null;
+                            if (!expiresAt) {
+                                console.error('[auth] missing verificationExpiresAt after user creation');
+                                return;
+                            }
+
+                            await Promise.all([
+                                inngest.send({ name: 'app/registration.started', data: { id: user.id, expiresAt } }),
+                                recordActivity({ actorId: user.id, feature: 'authentication', action: 'registration_started' }),
+                                incrementDurableCounter('wows_registration_starts_total'),
+                            ]);
+                        } catch (error) {
+                            console.error('[auth] failed to record registration start event or telemetry', error);
+                        }
+                    },
+                },
+            },
+        },
         user: {
             /**
-             * The sign-up form has always collected these, but they were only
-             * ever put on the Inngest event for the welcome-email prompt and
-             * then thrown away — nothing reached the user document. Declaring
-             * them here is what lets `signUpEmail` persist them and what makes
-             * the settings page able to read them back.
-             *
-             * Every one is optional: accounts created before this existed have
-             * none of these fields, so readers must tolerate `undefined`.
-             */
+              * The sign-up form has always collected these, but they were only
+              * ever put on the Inngest event for the welcome-email prompt and
+              * then thrown away — nothing reached the user document. Declaring
+              * them here is what lets `signUpEmail` persist them and what makes
+              * the settings page able to read them back.
+              *
+              * Every one is optional: accounts created before this existed have
+              * none of these fields, so readers must tolerate `undefined`.
+              */
             additionalFields: {
                 country: { type: 'string', required: false, input: true },
                 investmentGoals: { type: 'string', required: false, input: true },
@@ -149,6 +184,13 @@ const createAuth = (db: any) => {
                     type: 'boolean',
                     required: false,
                     defaultValue: false,
+                    input: false,
+                },
+                // Expiry deadline for unverified account deletion.
+                // Absent on historical legacy accounts to ensure they are never swept up.
+                verificationExpiresAt: {
+                    type: 'date',
+                    required: false,
                     input: false,
                 },
             },

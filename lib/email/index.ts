@@ -1,5 +1,7 @@
 import {
     WELCOME_EMAIL_TEMPLATE,
+    VERIFICATION_EMAIL_TEMPLATE,
+    PASSWORD_RESET_EMAIL_TEMPLATE,
     NEWS_SUMMARY_EMAIL_TEMPLATE,
     STOCK_ALERT_UPPER_EMAIL_TEMPLATE,
     STOCK_ALERT_LOWER_EMAIL_TEMPLATE,
@@ -94,18 +96,22 @@ export const sendVerificationEmail = async ({
 }): Promise<void> => {
     const safeName = escapeHtml(name || 'there');
     const safeUrl = escapeHtml(verificationUrl);
+    const htmlTemplate = fillTemplate(VERIFICATION_EMAIL_TEMPLATE, {
+        name: safeName,
+        verificationUrl: safeUrl,
+        ...footerValues({
+            label: 'Support',
+            url: `${SITE_URL}/about`,
+        }),
+    });
+
     await sendEmail({
         idempotencyKey: verificationEmailKey(verificationUrl),
         stream: 'verification',
         to: email,
         subject: 'Verify your WOWS email address',
-        text: `Hi ${name || 'there'}, verify your email address to finish creating your WOWS account: ${verificationUrl}`,
-        html: `
-            <p>Hi ${safeName},</p>
-            <p>Verify your email address to finish creating your WOWS account.</p>
-            <p><a href="${safeUrl}">Verify email address</a></p>
-            <p>If you did not create this account, you can ignore this email.</p>
-        `,
+        text: `Hi ${name || 'there'},\n\nVerify your email address to finish creating your WOWS account:\n${verificationUrl}\n\nThis verification link expires in 24 hours. If you did not create this account, you can ignore this email.`,
+        html: htmlTemplate,
         fromLocalPart: 'hello',
     });
 };
@@ -122,18 +128,22 @@ export const sendPasswordResetEmail = async ({
 }): Promise<void> => {
     const safeName = escapeHtml(name || 'there');
     const safeUrl = escapeHtml(resetUrl);
+    const htmlTemplate = fillTemplate(PASSWORD_RESET_EMAIL_TEMPLATE, {
+        name: safeName,
+        resetUrl: safeUrl,
+        ...footerValues({
+            label: 'Support',
+            url: `${SITE_URL}/about`,
+        }),
+    });
+
     await sendEmail({
         idempotencyKey: passwordResetEmailKey(resetUrl),
         stream: 'password-reset',
         to: email,
         subject: 'Reset your WOWS password',
-        text: `Hi ${name || 'there'}, reset your WOWS password within one hour: ${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
-        html: `
-            <p>Hi ${safeName},</p>
-            <p>We received a request to reset your WOWS password.</p>
-            <p><a href="${safeUrl}">Reset your password</a></p>
-            <p>This one-time link expires in one hour. If you did not request a reset, you can safely ignore this email.</p>
-        `,
+        text: `Hi ${name || 'there'},\n\nWe received a request to reset your WOWS password. Reset your password within one hour:\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+        html: htmlTemplate,
         fromLocalPart: 'hello',
     });
 };

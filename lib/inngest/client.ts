@@ -12,6 +12,12 @@ type AppEvents = {
             preferredIndustry: string;
         };
     };
+    "app/registration.started": {
+        data: {
+            id: string;
+            expiresAt: string;
+        };
+    };
     "app/send.daily.news": {
         data: Record<string, never>;
     };

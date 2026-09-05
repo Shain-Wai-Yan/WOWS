@@ -14,6 +14,10 @@ import {
 import { resolveAuthBaseURL } from "../better-auth/base-url.ts";
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
+import { inngest } from "../inngest/client.ts";
+import { connectToDatabase } from "../../database/mongoose.ts";
+import { isVerificationEmailRateLimited } from "../redis/rate-limit.ts";
+
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 
 async function attempt<T>(label: string, fallbackMessage: string, run: () => Promise<T>): Promise<ActionResult<T>> {
@@ -57,33 +61,91 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
     });
 };
 
-export const signInWithEmail = async ({ email, password }: SignInFormData) =>
-    attempt('Sign in', 'Could not sign in. If you just created an account, check your inbox to verify your email.', async () => {
-        const auth = await getAuth();
-        const credentials = { email, password };
+export const signInWithEmail = async ({ email, password }: SignInFormData): Promise<ActionResult<unknown>> => {
+    const auth = await getAuth();
+    const credentials = { email, password };
 
-        try {
-            return await auth.api.signInEmail({ body: credentials, headers: await headers() });
-        } catch (error) {
-            if (!isEmailNotVerifiedError(error)) throw error;
+    try {
+        const result = await withWritePermit('auth.sign-in', async () =>
+            auth.api.signInEmail({ body: credentials, headers: await headers() })
+        );
+        return { success: true, data: result };
+    } catch (error) {
+        if (isBackupWriteBlockedError(error)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
 
+        if (isEmailNotVerifiedError(error)) {
             // Better Auth reaches EMAIL_NOT_VERIFIED only after validating the
             // credential password. That makes this a safe point to grandfather
             // accounts created before mandatory verification was introduced.
             if (await verifyLegacyEmailAccount(email)) {
-                return auth.api.signInEmail({ body: credentials, headers: await headers() });
+                const result = await withWritePermit('auth.sign-in', async () =>
+                    auth.api.signInEmail({ body: credentials, headers: await headers() })
+                );
+                return { success: true, data: result };
             }
 
-            // A genuinely new, unverified account remains blocked but receives
-            // a fresh link. sendOnSignIn is disabled in auth.ts to avoid first
-            // emailing legacy accounts that are immediately upgraded above.
-            await auth.api.sendVerificationEmail({
-                body: { email, callbackURL: '/' },
-                headers: await headers(),
-            });
-            throw error;
+            // A genuinely unverified account receives an explicit instruction.
+            // Passive notification avoids turning sign-in attempts into unsolicited outbound emails.
+            return {
+                success: false,
+                error: 'Please verify your email before signing in. Check your inbox or request a new link below.',
+            };
         }
+
+        console.error('Sign in failed', error);
+        return { success: false, error: 'Invalid email or password. Please check your credentials.' };
+    }
+};
+
+export async function resendVerificationEmail(emailInput: unknown): Promise<ActionResult<undefined>> {
+    const email = typeof emailInput === 'string' ? emailInput.trim().toLowerCase() : '';
+    if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+        return { success: false, error: 'Enter a valid email address.' };
+    }
+
+    if (await isVerificationEmailRateLimited(email)) {
+        return { success: false, error: 'Too many requests. Please try again later.' };
+    }
+
+    return attempt('Resend verification email', 'Could not send verification email. Please try again later.', async () => {
+        const auth = await getAuth();
+
+        // 1. Send the verification email first
+        await auth.api.sendVerificationEmail({
+            body: { email, callbackURL: '/' },
+            headers: await headers(),
+        });
+
+        // 2. Only after email send succeeds, update deadline and dispatch sleeper using the exact same nextExpiry
+        const nextExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const mongoose = await connectToDatabase();
+        const db = mongoose.connection.db;
+        if (db) {
+            const user = await db.collection('user').findOneAndUpdate(
+                { email, emailVerified: { $ne: true }, verificationExpiresAt: { $exists: true } },
+                { $set: { verificationExpiresAt: nextExpiry, updatedAt: new Date() } },
+                { returnDocument: 'after' },
+            );
+
+            if (user) {
+                const userStringId = user.id || user._id.toString();
+                try {
+                    await inngest.send({
+                        name: 'app/registration.started',
+                        data: {
+                            id: userStringId,
+                            expiresAt: nextExpiry.toISOString(),
+                        },
+                    });
+                } catch (inngestErr) {
+                    console.error('[auth] failed to dispatch resend registration sleeper', inngestErr);
+                }
+            }
+        }
+
+        return undefined;
     });
+}
 
 export async function requestPasswordReset(emailInput: unknown): Promise<ActionResult<undefined>> {
     const email = normalizeRecoveryEmail(emailInput);

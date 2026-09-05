@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 59,
+      "id": 61,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 60,
+      "id": 62,
       "title": "01 · Provider Snapshot",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 61,
+      "id": 63,
       "title": "AI Requests · 24h",
       "type": "stat",
       "description": "AI requests during the last 24 hours.",
@@ -123,7 +123,7 @@
       }
     },
     {
-      "id": 62,
+      "id": 64,
       "title": "AI Tokens · 24h",
       "type": "stat",
       "description": "Observed input and output tokens.",
@@ -190,7 +190,7 @@
       }
     },
     {
-      "id": 63,
+      "id": 65,
       "title": "Provider Failures · 24h",
       "type": "stat",
       "description": "Upstream failures, timeouts, and rate limits.",
@@ -261,7 +261,7 @@
       }
     },
     {
-      "id": 64,
+      "id": 66,
       "title": "Connected Feeds",
       "type": "stat",
       "description": "Healthy live market-data connections.",
@@ -332,7 +332,7 @@
       }
     },
     {
-      "id": 65,
+      "id": 67,
       "title": "02 · Demand & Outcomes",
       "type": "row",
       "collapsed": false,
@@ -345,7 +345,7 @@
       "panels": []
     },
     {
-      "id": 66,
+      "id": 68,
       "title": "AI Requests by Provider",
       "type": "timeseries",
       "description": "Hourly AI request outcomes by normalized provider.",
@@ -440,7 +440,7 @@
       }
     },
     {
-      "id": 67,
+      "id": 69,
       "title": "Provider Request Rate",
       "type": "timeseries",
       "description": "Five-minute upstream request rate.",
@@ -535,7 +535,7 @@
       }
     },
     {
-      "id": 68,
+      "id": 70,
       "title": "Token Flow",
       "type": "timeseries",
       "description": "Hourly input and output token consumption.",
@@ -630,7 +630,7 @@
       }
     },
     {
-      "id": 69,
+      "id": 71,
       "title": "Requests · Current UTC Day",
       "type": "bargauge",
       "description": "Durable request accounting for the current UTC day.",
@@ -688,7 +688,7 @@
       }
     },
     {
-      "id": 70,
+      "id": 72,
       "title": "03 · Evidence & Quotas",
       "type": "row",
       "collapsed": false,
@@ -701,7 +701,7 @@
       "panels": []
     },
     {
-      "id": 71,
+      "id": 73,
       "title": "Observed Provider Health · 24h",
       "type": "state-timeline",
       "description": "Evidence expires to Unavailable when observations become stale. Providers with no request evidence are omitted.",
@@ -798,7 +798,7 @@
       }
     },
     {
-      "id": 72,
+      "id": 74,
       "title": "Last Successful Request Age",
       "type": "table",
       "description": "Age of the most recent successful provider request.",
@@ -883,7 +883,7 @@
       }
     },
     {
-      "id": 73,
+      "id": 75,
       "title": "Quota Confidence",
       "type": "table",
       "description": "Whether quota evidence is reported, estimated, or unavailable.",
@@ -1003,7 +1003,7 @@
       }
     },
     {
-      "id": 74,
+      "id": 76,
       "title": "Reported Quota Utilization",
       "type": "bargauge",
       "description": "Utilization only where a provider supplied used and limit values.",
@@ -1070,7 +1070,7 @@
       }
     },
     {
-      "id": 75,
+      "id": 77,
       "title": "Provider Error Ratio · 5m",
       "type": "timeseries",
       "description": "Recent failures divided by all provider requests.",

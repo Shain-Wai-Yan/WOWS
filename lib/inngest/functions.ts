@@ -1,4 +1,9 @@
 import { inngest } from "../../lib/inngest/client.ts";
+import { connectToDatabase } from "../../database/mongoose.ts";
+import { withWritePermit } from "../../database/backup-gate.ts";
+import { recordActivity, incrementDurableCounter } from '../observability/store.ts';
+import { userIdFilter } from '../user-store.ts';
+import { evaluateRegistrationExpiration, registrationExpirationFilter } from "../better-auth/registration-lifecycle.ts";
 import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "../../lib/inngest/prompts.ts";
 import { sendNewsSummaryEmail, sendWelcomeEmail } from "../email/index.ts";
 import { getAllUsersForNewsEmail } from "../../lib/internal/user-data.ts";
@@ -274,5 +279,93 @@ export const warmDailyBars = inngest.createFunction(
         // one that works, until the read side starts rejecting everything as
         // stale three days later.
         return { symbols: symbols.length, refreshed, failed: failures.length, failures: failures.slice(0, 20) };
+    }
+);
+
+/**
+ * Expires a pending registration after 24 hours.
+ * Listens to app/registration.started and checks whether the deadline has elapsed.
+ */
+export const expireUnverifiedRegistration = inngest.createFunction(
+    { id: 'expire-unverified-registration', concurrency: { limit: 10 } },
+    { event: 'app/registration.started' },
+    async ({ event, step }) => {
+        const userId = event.data.id;
+        const expectedExpiresAt = event.data.expiresAt;
+        if (!userId) return { success: false, reason: 'No user ID in event' };
+
+        // Sleep until the exact expiration deadline (or 24h fallback if unparseable)
+        const deadlineDate = expectedExpiresAt ? new Date(expectedExpiresAt) : null;
+        if (deadlineDate && !Number.isNaN(deadlineDate.getTime())) {
+            await step.sleepUntil('wait-for-verification', deadlineDate);
+        } else {
+            await step.sleep('wait-for-verification', '24h');
+        }
+
+        type ExpirationStepResult = {
+            deleted: boolean;
+            newlyDeleted: boolean;
+            userStringId?: string;
+        };
+
+        const dbResult = await step.run('check-and-delete-unverified', async (): Promise<ExpirationStepResult> => {
+            const mongoose = await connectToDatabase();
+            const db = mongoose.connection.db;
+            if (!db) throw new Error('MongoDB connection not found');
+
+            // Find the user safely with userIdFilter
+            const filter = await userIdFilter(userId);
+            const user = await db.collection('user').findOne(filter);
+
+            if (!user) return { deleted: false, newlyDeleted: false }; // Already deleted
+
+            // Evaluate registration lifecycle eligibility (guards verified users, legacy accounts, and superseded deadlines)
+            const evaluation = evaluateRegistrationExpiration(user, expectedExpiresAt);
+            if (!evaluation.eligible) {
+                return { deleted: false, newlyDeleted: false };
+            }
+
+            // Still unverified and deadline reached: perform atomic conditional deletion
+            const userStringId = (user.id as string) || (user._id ? String(user._id) : userId);
+
+            const result = await withWritePermit('auth.expire-unverified-registration', async (): Promise<ExpirationStepResult> => {
+                const deleteResult = await db.collection('user').deleteOne(
+                    registrationExpirationFilter(user)
+                );
+
+                if (deleteResult.deletedCount !== 1) {
+                    // Idempotency check: if the user no longer exists, a previous retry of this 
+                    // job already removed them. We must still cascade the cleanup.
+                    const stillExists = await db.collection('user').findOne({ _id: user._id }, { projection: { _id: 1 } });
+                    if (stillExists) {
+                        // User still exists, meaning they became verified or their deadline was extended 
+                        // right before our deleteOne ran. Do not cascade.
+                        return { deleted: false, newlyDeleted: false };
+                    }
+                }
+
+                // Strictly and only after successful atomic deletion:
+                const cleanupPromises: Promise<unknown>[] = [
+                    db.collection('session').deleteMany({ userId: userStringId }),
+                    db.collection('account').deleteMany({ userId: userStringId }),
+                ];
+                await Promise.all(cleanupPromises);
+
+                return { deleted: true, newlyDeleted: deleteResult.deletedCount === 1, userStringId };
+            });
+
+            return result;
+        });
+
+        if (dbResult && dbResult.deleted && dbResult.newlyDeleted && dbResult.userStringId) {
+            await step.run('emit-expiration-telemetry', async () => {
+                await Promise.all([
+                    recordActivity({ actorId: dbResult.userStringId!, feature: 'authentication', action: 'registration_expired' }),
+                    incrementDurableCounter('wows_registration_expired_total'),
+                ]);
+            });
+        }
+
+        return { success: true, deleted: dbResult?.deleted || false };
     }
 );

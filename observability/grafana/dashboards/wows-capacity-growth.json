@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 94,
+      "id": 96,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 95,
+      "id": 97,
       "title": "01 · Capacity Posture",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 96,
+      "id": 98,
       "title": "Capacity Utilization",
       "type": "bargauge",
       "description": "The highest known infrastructure or provider quota utilizations. The panels below provide the per-resource breakdown.",
@@ -195,7 +195,7 @@
       }
     },
     {
-      "id": 97,
+      "id": 99,
       "title": "Projected Days Remaining",
       "type": "table",
       "description": "Evidence-backed projected days to exhaustion.",
@@ -272,7 +272,7 @@
       }
     },
     {
-      "id": 98,
+      "id": 100,
       "title": "Current vs Limit",
       "type": "timeseries",
       "description": "Current consumption compared with configured limits.",
@@ -367,7 +367,7 @@
       }
     },
     {
-      "id": 99,
+      "id": 101,
       "title": "Forecast Confidence",
       "type": "table",
       "description": "Forecast availability and confidence state.",
@@ -444,7 +444,7 @@
       }
     },
     {
-      "id": 100,
+      "id": 102,
       "title": "02 · Product Growth",
       "type": "row",
       "collapsed": false,
@@ -457,7 +457,7 @@
       "panels": []
     },
     {
-      "id": 101,
+      "id": 103,
       "title": "Users",
       "type": "timeseries",
       "description": "Authoritative user-count trend.",
@@ -552,7 +552,7 @@
       }
     },
     {
-      "id": 102,
+      "id": 104,
       "title": "Paper Trades",
       "type": "timeseries",
       "description": "Cumulative paper-trade growth.",
@@ -647,7 +647,7 @@
       }
     },
     {
-      "id": 103,
+      "id": 105,
       "title": "AI Requests · Daily",
       "type": "timeseries",
       "description": "Daily AI request volume.",
@@ -742,7 +742,7 @@
       }
     },
     {
-      "id": 104,
+      "id": 106,
       "title": "03 · Grafana Cloud Budget",
       "type": "row",
       "collapsed": false,
@@ -755,7 +755,7 @@
       "panels": []
     },
     {
-      "id": 105,
+      "id": 107,
       "title": "Active Series",
       "type": "timeseries",
       "description": "Grafana Cloud active-series usage.",
@@ -850,7 +850,7 @@
       }
     },
     {
-      "id": 106,
+      "id": 108,
       "title": "Series Allowance Used",
       "type": "bargauge",
       "description": "Share of the configured active-series allowance.",
@@ -916,7 +916,7 @@
       }
     },
     {
-      "id": 107,
+      "id": 109,
       "title": "Trace Ingestion",
       "type": "timeseries",
       "description": "Five-minute trace ingestion rate.",

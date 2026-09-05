@@ -401,8 +401,10 @@ const definitions = [
     panel('Meaningful Users Trend', 'wows_product_active_users{window="24h"}', 0, 9, 10, 7, 'timeseries', 'short', { legendFormat: 'active users', description: 'Rolling meaningful-user population.' }),
     panel('Feature Adoption · 24h', 'max by (feature) (wows_feature_active_users{window="24h"})', 10, 9, 14, 7, 'bargauge', 'short', { thresholds: palette.info, legendFormat: '{{feature}}', description: 'Distinct users per bounded product feature.' }),
     row('03 · Account Lifecycle', 16),
-    panel('Registrations Trend', 'increase(wows_registrations_total[1h])', 0, 17, 12, 7, 'timeseries', 'short', { legendFormat: 'registrations / hour', description: 'Hourly registration additions.' }),
-    panel('Account Deletions Trend', 'increase(wows_account_deletions_total[1h])', 12, 17, 12, 7, 'timeseries', 'short', { legendFormat: 'deletions / hour', description: 'Hourly completed account deletions.' }),
+    panel('Registration Starts Trend', 'increase(wows_registration_starts_total[1h])', 0, 17, 12, 7, 'timeseries', 'short', { legendFormat: 'starts / hour', description: 'Hourly initial registration starts.' }),
+    panel('Registrations Trend', 'increase(wows_registrations_total[1h])', 12, 17, 12, 7, 'timeseries', 'short', { legendFormat: 'registrations / hour', description: 'Hourly completed and verified registrations.' }),
+    panel('Expired Registrations Trend', 'increase(wows_registration_expired_total[1h])', 0, 24, 12, 7, 'timeseries', 'short', { legendFormat: 'expirations / hour', description: 'Hourly expired unverified registrations.' }),
+    panel('Account Deletions Trend', 'increase(wows_account_deletions_total[1h])', 12, 24, 12, 7, 'timeseries', 'short', { legendFormat: 'deletions / hour', description: 'Hourly completed account deletions.' }),
   ]],
   ['wows-trading-alerts', 'WOWS · Paper Trading & Alerts', [
     textPanel('# Paper Trading & Alerts\nAccount activity, orders, worker throughput, queues, and alert processing.', 0),

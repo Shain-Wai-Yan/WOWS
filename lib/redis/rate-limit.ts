@@ -69,3 +69,23 @@ export async function isWorkstationNewsRateLimited(clientKey: string): Promise<b
     return false;
   }
 }
+
+/**
+ * Limits how often verification emails can be resent to the same address
+ * to prevent email bombing via Server Actions.
+ */
+export async function isVerificationEmailRateLimited(email: string): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) return false;
+
+  const identity = createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 24);
+  const key = `rl:verify-email:${identity}`;
+
+  try {
+    const count = await redis.incr(key);
+    if (count === 1) await redis.expire(key, WINDOW_SECONDS);
+    return count > 3; // Max 3 requests per minute (matches Better Auth internal rate limit)
+  } catch {
+    return false;
+  }
+}

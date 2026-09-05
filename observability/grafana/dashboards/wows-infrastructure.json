@@ -22,7 +22,7 @@
   ],
   "panels": [
     {
-      "id": 76,
+      "id": 78,
       "title": "",
       "type": "text",
       "gridPos": {
@@ -43,7 +43,7 @@
       "transparent": true
     },
     {
-      "id": 77,
+      "id": 79,
       "title": "01 · Runtime Snapshot",
       "type": "row",
       "collapsed": false,
@@ -56,7 +56,7 @@
       "panels": []
     },
     {
-      "id": 78,
+      "id": 80,
       "title": "Healthy Services",
       "type": "stat",
       "description": "Services with fresh healthy evidence.",
@@ -127,7 +127,7 @@
       }
     },
     {
-      "id": 79,
+      "id": 81,
       "title": "Healthy Workers",
       "type": "stat",
       "description": "Workers reporting healthy.",
@@ -198,7 +198,7 @@
       }
     },
     {
-      "id": 80,
+      "id": 82,
       "title": "MongoDB Storage",
       "type": "stat",
       "description": "Observed MongoDB storage consumption.",
@@ -264,7 +264,7 @@
       }
     },
     {
-      "id": 81,
+      "id": 83,
       "title": "Turso Candles Cached",
       "type": "stat",
       "description": "Total historical candle bars cached in Turso SQLite.",
@@ -331,7 +331,7 @@
       }
     },
     {
-      "id": 82,
+      "id": 84,
       "title": "Redis Active Keys",
       "type": "stat",
       "description": "Current active keys in Upstash Redis cache.",
@@ -398,7 +398,7 @@
       }
     },
     {
-      "id": 83,
+      "id": 85,
       "title": "Stream Clients",
       "type": "stat",
       "description": "Current connected streaming clients.",
@@ -465,7 +465,7 @@
       }
     },
     {
-      "id": 84,
+      "id": 86,
       "title": "02 · Dependency Evidence",
       "type": "row",
       "collapsed": false,
@@ -478,7 +478,7 @@
       "panels": []
     },
     {
-      "id": 85,
+      "id": 87,
       "title": "Service Health · 24h",
       "type": "state-timeline",
       "description": "Observed runtime and dependency state history.",
@@ -575,7 +575,7 @@
       }
     },
     {
-      "id": 86,
+      "id": 88,
       "title": "Dependency Probe Duration",
       "type": "timeseries",
       "description": "Latency of bounded Next.js, MongoDB, Redis, and Turso checks.",
@@ -670,7 +670,7 @@
       }
     },
     {
-      "id": 87,
+      "id": 89,
       "title": "Dependency Last Check Age",
       "type": "table",
       "description": "Age of the latest active dependency check.",
@@ -755,7 +755,7 @@
       }
     },
     {
-      "id": 88,
+      "id": 90,
       "title": "Worker Health",
       "type": "table",
       "description": "Current worker health by service.",
@@ -862,7 +862,7 @@
       }
     },
     {
-      "id": 89,
+      "id": 91,
       "title": "03 · Capacity & Recovery",
       "type": "row",
       "collapsed": false,
@@ -875,7 +875,7 @@
       "panels": []
     },
     {
-      "id": 90,
+      "id": 92,
       "title": "Queue Pressure",
       "type": "timeseries",
       "description": "Worker and outbound-email queue depth.",
@@ -970,7 +970,7 @@
       }
     },
     {
-      "id": 91,
+      "id": 93,
       "title": "Stream Capacity",
       "type": "bargauge",
       "description": "Used and available streaming capacity slots.",
@@ -1028,7 +1028,7 @@
       }
     },
     {
-      "id": 92,
+      "id": 94,
       "title": "Collector Freshness",
       "type": "stat",
       "description": "Age of the latest authoritative scrape.",
@@ -1102,7 +1102,7 @@
       }
     },
     {
-      "id": 93,
+      "id": 95,
       "title": "Backup Age",
       "type": "stat",
       "description": "Age of the most recent verified backup.",

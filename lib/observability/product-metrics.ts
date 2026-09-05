@@ -57,6 +57,20 @@ const COMPONENTS = [
   ['database_backup', 'wows_system', 'runtime', ''],
 ] as const;
 
+/**
+ * Authoritative registration lifecycle metrics:
+ * - wows_registration_starts_total: initial signups started
+ * - wows_registrations_total: accounts verified and completed
+ * - wows_registration_expired_total: unverified accounts expired after 24h
+ * - wows_account_deletions_total: user-initiated account closures
+ */
+export const AUTH_LIFECYCLE_METRICS = [
+  'wows_registration_starts_total',
+  'wows_registrations_total',
+  'wows_registration_expired_total',
+  'wows_account_deletions_total',
+] as const;
+
 const CONFIG_KEYS: Record<string, string[]> = {
   nextjs: ['WOWS_PUBLIC_HEALTH_URL'],
   mongodb: ['MONGODB_URI'],

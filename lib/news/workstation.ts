@@ -2,13 +2,16 @@
 import { getDateRange, validateArticle } from "@/lib/utils";
 import type { WorkstationNewsArticle } from "@/lib/news/types";
 
+import { FUTURES_ETF_MAP } from "@/lib/symbol-logo";
+
 const FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
 const MAX_SYMBOLS = 8;
 const MAX_ARTICLES = 9;
 
 async function fetchCompanyNews(symbol: string, token: string): Promise<any[]> {
+  const querySymbol = FUTURES_ETF_MAP[symbol] || symbol;
   const range = getDateRange(5);
-  const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(symbol)}&from=${range.from}&to=${range.to}&token=${token}`;
+  const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(querySymbol)}&from=${range.from}&to=${range.to}&token=${token}`;
   const response = await fetch(url, { cache: "force-cache", next: { revalidate: 300 } });
   if (!response.ok) throw new Error(`Finnhub news request failed: ${response.status}`);
   const data = await response.json();
@@ -23,7 +26,7 @@ export async function getWorkstationNews(symbols: string[]): Promise<{
   const cleanSymbols = Array.from(new Set(
     symbols
       .map((symbol) => symbol.trim().toUpperCase())
-      .filter((symbol) => /^[A-Z0-9.-]{1,24}$/.test(symbol)),
+      .filter((symbol) => /^[A-Z0-9.\-=]{1,24}$/.test(symbol)),
   )).slice(0, MAX_SYMBOLS);
 
   if (cleanSymbols.length === 0) return { articles: [], unavailableSymbols: [] };

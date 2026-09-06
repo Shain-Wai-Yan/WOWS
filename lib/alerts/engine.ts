@@ -169,7 +169,7 @@ export function parseSymbol(input: unknown): { value: string } | { error: string
   const value = String(input ?? '').trim().toUpperCase();
 
   if (!value) return { error: 'A symbol is required.' };
-  if (!/^[A-Z0-9.\-]{1,15}$/.test(value)) return { error: 'That does not look like a ticker symbol.' };
+  if (!/^[A-Z0-9.\-=]{1,15}$/.test(value)) return { error: 'That does not look like a ticker symbol.' };
 
   return { value };
 }

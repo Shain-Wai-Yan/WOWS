@@ -30,12 +30,32 @@ const SUFFIX_TO_TV_EXCHANGE: Record<string, string> = {
 /** Longest suffix first, so `.SS` isn't shadowed by a hypothetical `.S`. */
 const SUFFIXES_BY_LENGTH = Object.keys(SUFFIX_TO_TV_EXCHANGE).sort((a, b) => b.length - a.length);
 
+const FUTURES_TV_MAPPING: Record<string, string> = {
+  'GC=F': 'COMEX:GC1!', // Gold
+  'SI=F': 'COMEX:SI1!', // Silver
+  'HG=F': 'COMEX:HG1!', // Copper
+  'CL=F': 'NYMEX:CL1!', // Crude Oil
+  'BZ=F': 'NYMEX:BZ1!', // Brent
+  'NG=F': 'NYMEX:NG1!', // Natural Gas
+  'ZC=F': 'CBOT:ZC1!',  // Corn
+  'ZW=F': 'CBOT:ZW1!',  // Wheat
+  'ZS=F': 'CBOT:ZS1!',  // Soybeans
+  'YM=F': 'CBOT:YM1!',  // Dow mini
+  'ES=F': 'CME:ES1!',   // S&P 500 mini
+  'NQ=F': 'CME:NQ1!',   // Nasdaq 100 mini
+  'RTY=F': 'CME:RTY1!', // Russell 2000 mini
+};
+
 /**
  * Converts an API symbol (`UBI.PA`) to TradingView widget format
  * (`EURONEXT:UBI`). US stocks carry no suffix and pass through unchanged.
  */
 export function formatForTVWidgets(symbol: string): string {
   const s = symbol.toUpperCase();
+
+  if (FUTURES_TV_MAPPING[s]) {
+    return FUTURES_TV_MAPPING[s];
+  }
 
   for (const suffix of SUFFIXES_BY_LENGTH) {
     if (s.endsWith(suffix)) {

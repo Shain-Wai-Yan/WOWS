@@ -45,6 +45,22 @@ export function parseCryptoSymbol(symbol: string): CryptoParts | null {
     return { base, quote: match[2] || match[4] };
 }
 
+export const FUTURES_ETF_MAP: Record<string, string> = {
+    'GC=F': 'GLD',  // Gold
+    'SI=F': 'SLV',  // Silver
+    'CL=F': 'USO',  // Crude Oil
+    'BZ=F': 'BNO',  // Brent Oil
+    'NG=F': 'UNG',  // Natural Gas
+    'HG=F': 'CPER', // Copper
+    'ZC=F': 'CORN', // Corn
+    'ZW=F': 'WEAT', // Wheat
+    'ZS=F': 'SOYB', // Soybeans
+    'ES=F': 'SPY',  // S&P 500
+    'NQ=F': 'QQQ',  // Nasdaq 100
+    'YM=F': 'DIA',  // Dow Jones
+    'RTY=F': 'IWM', // Russell 2000
+};
+
 /**
  * Ordered logo URLs to try for a symbol. The consumer walks the list on each
  * image error and gives up to a monogram at the end.
@@ -55,6 +71,12 @@ export function parseCryptoSymbol(symbol: string): CryptoParts | null {
  * stablecoins CoinCap skips.
  */
 export function logoSources(symbol: string): string[] {
+    const s = symbol.toUpperCase();
+    
+    if (FUTURES_ETF_MAP[s]) {
+        return [`https://financialmodelingprep.com/image-stock/${FUTURES_ETF_MAP[s]}.png`];
+    }
+
     const crypto = parseCryptoSymbol(symbol);
 
     if (crypto) {

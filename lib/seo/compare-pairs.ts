@@ -10,7 +10,7 @@
 
 export const MAX_COMPARE_SYMBOLS = 4;
 
-const TICKER_PATTERN = /^[A-Z0-9.\-]{1,15}$/;
+const TICKER_PATTERN = /^[A-Z0-9.\-=]{1,15}$/;
 
 /**
  * Parses a comma-separated `?symbols=` value into validated, deduplicated,

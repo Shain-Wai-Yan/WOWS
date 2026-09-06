@@ -42,7 +42,10 @@ const YAHOO_EXCH_DISP_TO_TV: Record<string, string> = {
   'TAI': 'TWSE', 'TA': 'TASE', 'STO': 'STO', 'OLS': 'EURONEXT', 'ICE': 'ICE',
   'NSI': 'NSE', 'BOM': 'BSE', 'NSE': 'NSE', 'BSE': 'BSE', 'ATH': 'ATHEN',
   'KUL': 'BURSA', 'BKK': 'SET', 'SIX': 'SIX', 'MALTA': 'MALTA', 'BYMA': 'BYMA',
-  'BVCR': 'BVCR', 'CPH': 'CPH', 'HEL': 'HEL', 'ASX': 'ASX',
+  'BVCR': 'BVCR', 'CPH': 'CPH', 'HEL': 'HEL', 'ASX': 'ASX', 'COMEX': 'COMEX',
+  'NYMEX': 'NYMEX', 'CBOT': 'CBOT', 'CME': 'CME',
+  'NEW YORK COMMODITY EXCHANGE': 'COMEX', 'NY MERCANTILE': 'NYMEX',
+  'CHICAGO BOARD OF TRADE': 'CBOT', 'CHICAGO MERCANTILE EXCHANGE': 'CME',
 };
 
 function parseYahooSymbol(
@@ -145,10 +148,14 @@ const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistSt
   // Process Yahoo
   if (yahooResult.status === 'fulfilled') {
     for (const q of yahooResult.value) {
-      if (!q.symbol || !q.exchDisp || q.quoteType !== 'EQUITY') continue;
+      if (!q.symbol || !q.exchDisp || !['EQUITY', 'ETF', 'MUTUALFUND', 'FUTURE'].includes(q.quoteType)) continue;
       const { cleanSymbol, tvExchange } = parseYahooSymbol(q.symbol, q.exchDisp);
       const key = `${tvExchange}:${cleanSymbol}`;
       if (!results.has(key)) {
+        let type = 'Stock';
+        if (q.quoteType === 'ETF' || q.quoteType === 'MUTUALFUND') type = 'ETF';
+        else if (q.quoteType === 'FUTURE') type = 'Commodity';
+
         results.set(key, {
           // Keep the provider's canonical symbol, including an exchange suffix
           // such as `.HK` or `.NS`. `cleanSymbol` is only for the TradingView
@@ -157,7 +164,7 @@ const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistSt
           symbol: String(q.symbol).toUpperCase(),
           name: q.longname || q.shortname || cleanSymbol,
           exchange: tvExchange,
-          type: 'Stock',
+          type,
           isInWatchlist: false,
         });
       }
@@ -169,17 +176,18 @@ const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistSt
   // Process Finnhub
   if (finnhubResult.status === 'fulfilled') {
     for (const r of finnhubResult.value) {
-      if (!r.symbol || r.type !== 'Common Stock') continue;
+      if (!r.symbol || !['Common Stock', 'ETP', 'ETF'].includes(r.type)) continue;
       const sym = r.symbol.toUpperCase();
       const rawExchange = (r.exchange || '').toUpperCase();
       const tvExchange = YAHOO_EXCH_DISP_TO_TV[rawExchange] || rawExchange;
       const key = `${tvExchange}:${sym}`;
       if (!results.has(key)) {
+        const isFund = r.type === 'ETP' || r.type === 'ETF';
         results.set(key, {
           symbol: sym,
           name: r.description || sym,
           exchange: tvExchange,
-          type: 'Stock',
+          type: isFund ? 'ETF' : 'Stock',
           isInWatchlist: false,
         });
       }

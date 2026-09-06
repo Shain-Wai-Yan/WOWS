@@ -96,7 +96,12 @@ const loadSymbolData = cache(async (apiSymbol: string) => {
 });
 
 export async function generateMetadata({ params }: StockDetailsPageProps): Promise<Metadata> {
-  const raw = (await params)?.symbol;
+  let raw = (await params)?.symbol;
+  try {
+    raw = decodeURIComponent(raw || '');
+  } catch {
+    // Malformed URI sequence
+  }
 
   if (!raw || raw === "undefined") {
     return { title: "Stock not found", robots: { index: false, follow: true } };
@@ -194,7 +199,12 @@ function buildSummary(params: {
 
 export default async function StockDetails({ params }: StockDetailsPageProps) {
   const resolvedParams = await params;
-  const rawSymbol = resolvedParams?.symbol;
+  let rawSymbol = resolvedParams?.symbol;
+  try {
+    rawSymbol = decodeURIComponent(rawSymbol || '');
+  } catch {
+    // Malformed URI sequence
+  }
 
   if (!rawSymbol || rawSymbol === "undefined") {
     return (

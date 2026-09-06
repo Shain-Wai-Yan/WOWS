@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     (request.nextUrl.searchParams.get("symbols") ?? "")
       .split(",")
       .map((symbol) => symbol.trim().toUpperCase())
-      .filter((symbol) => /^[A-Z0-9.-]{1,24}$/.test(symbol)),
+      .filter((symbol) => /^[A-Z0-9.\-=]{1,24}$/.test(symbol)),
   )).slice(0, MAX_SYMBOLS);
 
   if (symbols.length === 0) return NextResponse.json({ articles: [], unavailableSymbols: [] });

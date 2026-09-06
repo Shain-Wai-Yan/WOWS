@@ -5,6 +5,7 @@ import { getDateRange, validateArticle, formatArticle } from '../../lib/utils.ts
 // StockWithWatchlistStatus is a global ambient type (see types/global.d.ts)
 import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
+import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -74,7 +75,8 @@ export async function getNews(symbols?: string[]): Promise<any[]> {
       await Promise.all(
         cleanSymbols.map(async (sym) => {
           try {
-            const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(sym)}&from=${range.from}&to=${range.to}&token=${token}`;
+            const querySymbol = FUTURES_ETF_MAP[sym] || sym;
+            const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(querySymbol)}&from=${range.from}&to=${range.to}&token=${token}`;
             const articles = await fetchJSON<any[]>(url, 300);
             bySymbol.set(sym, (articles ?? []).filter(validateArticle));
           } catch (e) {
@@ -126,7 +128,10 @@ const YAHOO_EXCH_DISP_TO_TV: Record<string, string> = {
   'TAI': 'TWSE', 'TA': 'TASE', 'STO': 'STO', 'OLS': 'EURONEXT', 'ICE': 'ICE',
   'NSI': 'NSE', 'BOM': 'BSE', 'NSE': 'NSE', 'BSE': 'BSE', 'ATH': 'ATHEN',
   'KUL': 'BURSA', 'BKK': 'SET', 'SIX': 'SIX', 'MALTA': 'MALTA', 'BYMA': 'BYMA',
-  'BVCR': 'BVCR', 'CPH': 'CPH', 'HEL': 'HEL', 'ASX': 'ASX',
+  'BVCR': 'BVCR', 'CPH': 'CPH', 'HEL': 'HEL', 'ASX': 'ASX', 'COMEX': 'COMEX',
+  'NYMEX': 'NYMEX', 'CBOT': 'CBOT', 'CME': 'CME',
+  'NEW YORK COMMODITY EXCHANGE': 'COMEX', 'NY MERCANTILE': 'NYMEX',
+  'CHICAGO BOARD OF TRADE': 'CBOT', 'CHICAGO MERCANTILE EXCHANGE': 'CME',
 };
 
 function parseYahooSymbol(
@@ -322,18 +327,22 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
     ).json();
 
     for (const q of (yahooData.quotes || [])) {
-      if (!q.symbol || !q.exchDisp || q.quoteType !== 'EQUITY') continue;
+      if (!q.symbol || !q.exchDisp || !['EQUITY', 'ETF', 'MUTUALFUND', 'FUTURE'].includes(q.quoteType)) continue;
 
       const { cleanSymbol, tvExchange } = parseYahooSymbol(q.symbol, q.exchDisp);
       const key = `${tvExchange}:${cleanSymbol}`;
 
       if (results.has(key)) continue;
 
+      let type = 'Stock';
+      if (q.quoteType === 'ETF' || q.quoteType === 'MUTUALFUND') type = 'ETF';
+      else if (q.quoteType === 'FUTURE') type = 'Commodity';
+
       results.set(key, {
         symbol: cleanSymbol,
         name: q.longname || q.shortname || cleanSymbol,
         exchange: tvExchange,
-        type: 'Stock',
+        type,
         isInWatchlist: false,
       });
     }
@@ -347,7 +356,7 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
     const finnhubData = await fetchJSON<any>(finnhubUrl, 1800);
 
     for (const r of (finnhubData.result || [])) {
-      if (!r.symbol || r.type !== 'Common Stock') continue;
+      if (!r.symbol || !['Common Stock', 'ETP', 'ETF'].includes(r.type)) continue;
 
       const sym = r.symbol.toUpperCase();
       const rawExchange = (r.exchange || '').toUpperCase();
@@ -356,11 +365,13 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
 
       if (results.has(key)) continue;
 
+      const isFund = r.type === 'ETP' || r.type === 'ETF';
+
       results.set(key, {
         symbol: sym,
         name: r.description || sym,
         exchange: tvExchange,
-        type: 'Stock',
+        type: isFund ? 'ETF' : 'Stock',
         isInWatchlist: false,
       });
     }

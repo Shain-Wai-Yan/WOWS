@@ -29,12 +29,12 @@ const SYMBOL_STOP_WORDS = new Set([
 
 function extractSymbols(text: string): string[] {
   const symbols = new Set<string>();
-  const explicit = text.match(/\$([A-Za-z][A-Za-z0-9.-]{0,9})/g) || [];
-  const uppercase = text.match(/\b[A-Z][A-Z0-9.-]{1,9}\b/g) || [];
+  const explicit = text.match(/\$([A-Za-z][A-Za-z0-9.\-=]{0,9})/g) || [];
+  const uppercase = text.match(/\b[A-Z][A-Z0-9.\-=]{1,9}\b/g) || [];
 
   for (const match of [...explicit, ...uppercase]) {
     const symbol = match.replace(/^\$/, '').toUpperCase();
-    if (!SYMBOL_STOP_WORDS.has(symbol) && /^[A-Z][A-Z0-9.-]{1,9}$/.test(symbol)) {
+    if (!SYMBOL_STOP_WORDS.has(symbol) && /^[A-Z][A-Z0-9.\-=]{1,9}$/.test(symbol)) {
       symbols.add(symbol);
     }
   }

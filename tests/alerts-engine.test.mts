@@ -29,6 +29,7 @@ describe('parseSymbol', () => {
     assert.deepEqual(parseSymbol('VOD.L'), { value: 'VOD.L' });
     assert.deepEqual(parseSymbol('BTC-USD'), { value: 'BTC-USD' });
     assert.deepEqual(parseSymbol('BRK.B'), { value: 'BRK.B' });
+    assert.deepEqual(parseSymbol('GC=F'), { value: 'GC=F' });
   });
 
   test('rejects anything that could reshape a URL or an email body', () => {

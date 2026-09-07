@@ -287,7 +287,7 @@ export const warmDailyBars = inngest.createFunction(
  * Listens to app/registration.started and checks whether the deadline has elapsed.
  */
 export const expireUnverifiedRegistration = inngest.createFunction(
-    { id: 'expire-unverified-registration', concurrency: { limit: 10 } },
+    { id: 'expire-unverified-registration', concurrency: { limit: 5 } },
     { event: 'app/registration.started' },
     async ({ event, step }) => {
         const userId = event.data.id;

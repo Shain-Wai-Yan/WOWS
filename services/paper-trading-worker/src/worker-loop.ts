@@ -12,6 +12,7 @@ import { runAlertGate } from './alert-gate.ts';
 import { updateLeaderboardScore } from '../../../lib/redis/leaderboard.ts';
 import type { MarginRisk } from '../../../lib/paper-trading/work-schedule.ts';
 import { withWritePermit } from '../../../database/backup-gate.ts';
+import { emailQueueLoop } from './email-queue-loop.ts';
 
 const WORKER_ID = randomUUID();
 const BATCH_SIZE = 25;
@@ -85,6 +86,7 @@ export function getWorkerLoopMetrics() {
         loopDurationBuckets: loopDurationBuckets.map((bucket) => ({ ...bucket })),
         totalAlertRuns,
         totalAlertErrors,
+        emailQueue: emailQueueLoop.getMetrics(),
     };
 }
 
@@ -104,6 +106,7 @@ export function startWorkerLoop() {
     // Keep alert evaluation independent from the paper-trading batch. A busy
     // or slow batch must not delay notifications indefinitely.
     setTimeout(alertLoop, ALERT_GATE_DELAY_MS);
+    emailQueueLoop.start();
 }
 
 async function loop() {

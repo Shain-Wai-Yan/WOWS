@@ -266,19 +266,22 @@ Two properties worth preserving:
 
 ---
 
-## 10. Background jobs (Inngest)
+## 10. Background jobs
 
-Client: `lib/inngest/client.ts` (`new Inngest({ id: 'wows-background-jobs', ai: { gemini: {...} } })`). Endpoint: `app/api/inngest/route.ts` via `serve()`. Registered functions (`lib/inngest/functions.ts`):
+The always-on paper worker owns high-frequency and queue-recovery work. Inngest remains the scheduler for lifecycle and low-frequency scheduled work through `lib/inngest/client.ts`, `app/api/inngest/route.ts`, and the registered functions in `lib/inngest/functions.ts`:
 
 | Function | Trigger | Work |
 |---|---|---|
 | `paper-trading-worker` | always-on 3-second loop | Claims durable user work, sweeps orders/positions, runs margin checks, samples equity, and recovers stuck claims. |
 | `paper-trading-worker` alert gate | every ~60 seconds | Sweeps active alerts, prices each distinct symbol once, claims and emails the ones that fire. |
+| `paper-trading-worker` email queue | every ~60 seconds | Retries durable queued email, giving transactional streams priority over digest delivery. |
 | `sendSignUpEmail` | event `app/user.created` | Generate a personalized welcome email (Gemini via `step.ai.models.gemini`) and send it (Resend). |
 | `sendDailyNewsSummary` | event `app/send.daily.news` **or** cron `0 12 * * *` | Fetch news, summarize with Gemini, email a daily digest to users who have not opted out. |
 | `warmDailyBars` | cron `0 23 * * 1-5` (weekdays, past US close), `concurrency: 1` | Refetch daily bars for every curated symbol from Yahoo, in chunks, and rewrite the warm cache (§7b). No-ops if `TURSO_DATABASE_URL` is unset. |
 
 `runAlertGate` is separate from the paper-account sweep rather than folded into it because the two iterate different populations — one walks users holding a position or a resting order, the other walks symbols anyone has an alert on, and most users have one without the other.
+
+The email retry loop is also independent: it cannot overlap itself, drains verification/password-reset/welcome/alert mail before digest mail, and catches each drain failure separately. Delivery safety remains in the shared outbox through atomic leases, idempotency keys, retry backoff, and provider rate limits; the worker only replaces the two former every-minute Inngest triggers.
 
 The alert gate claims each row with a conditional `findOneAndUpdate`, so an overlapping run re-sends nothing. Margin liquidation also acquires a short, expiring account lease, so a second worker skips an account already being liquidated and a crashed worker can be recovered after the lease expires.
 

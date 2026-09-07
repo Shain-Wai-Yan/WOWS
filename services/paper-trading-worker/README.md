@@ -15,7 +15,11 @@ This worker runs a continuous internal event loop to process tasks asynchronousl
 3. **Legacy welcome-email webhook (`index.ts` & `welcome-email.ts`)**
    - Retains an internal `POST /trigger/signup` endpoint for manual/legacy deployments.
    - The canonical signup path now emits `app/user.created` to Inngest, so a frontend signup does not depend on this worker's public URL.
-4. **Optional embedded observability (`OBSERVABILITY_EMBEDDED_ENABLED=true`)**
+4. **Durable email queue recovery (`email-queue-loop.ts`)**
+   - Retries queued transactional and digest email every **60 seconds** without consuming Inngest executions.
+   - Gives verification, password-reset, welcome, and alert messages priority over digest mail.
+   - Runs independently so an email-provider failure cannot interrupt trading or alert processing.
+5. **Optional embedded observability (`OBSERVABILITY_EMBEDDED_ENABLED=true`)**
    - Exposes authoritative aggregate product metrics at `/metrics/product` from the same Node process.
    - Runs Grafana Alloy as a supervised, non-critical companion process in this container. An Alloy crash restarts telemetry only; paper trading stays online.
    - Scrapes this worker plus the separate stream worker and remotely writes to Grafana Cloud without requiring a third Northflank service.

@@ -13,7 +13,6 @@ import { getFormattedTodayDate } from "../../lib/utils.ts";
 import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";
 import { refreshBatch } from "../../lib/warm-cache/refresh.ts";
 import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
-import { dispatchQueuedEmails } from '../email/delivery.ts';
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
 
@@ -197,24 +196,6 @@ export const sendDailyNewsSummary = inngest.createFunction(
 );
 
 /**
- * Durable recovery for mail that could not be accepted immediately. This is
- * intentionally a small, frequent drain: per-account token buckets and the
- * database lease prevent concurrent Inngest runs from exceeding provider
- * capacity or double-sending the same outbox row.
- */
-export const processTransactionalEmailQueue = inngest.createFunction(
-    { id: 'process-transactional-email-queue', concurrency: { limit: 1 } },
-    { cron: '* * * * *' },
-    async ({ step }) => step.run('dispatch-due-transactional-email', () => dispatchQueuedEmails(50, ['verification', 'welcome', 'alert'])),
-);
-
-export const processDigestEmailQueue = inngest.createFunction(
-    { id: 'process-digest-email-queue', concurrency: { limit: 1 } },
-    { cron: '* * * * *' },
-    async ({ step }) => step.run('dispatch-due-digest-email', () => dispatchQueuedEmails(50, ['digest'])),
-);
-
-/**
  * Refills the warm bar cache overnight, so charts stop racing Yahoo on load.
  *
  * Measured on a four-pane dashboard with a cold cache, every pane waits on its
@@ -236,10 +217,8 @@ export const processDigestEmailQueue = inngest.createFunction(
  * undo the thing that makes it simple to deploy. Inngest is already this app's
  * scheduler.
  *
- * The step budget is the constraint that shapes the rest. Two existing crons
- * run every 3 minutes, which is ~29,000 runs a month against a Hobby tier that
- * allows on the order of 100,000, so this deliberately runs ~22 times a month
- * and batches symbols rather than fanning out one step per symbol.
+ * The function runs only on weeknights and batches symbols rather than fanning
+ * out one step per symbol.
  */
 export const warmDailyBars = inngest.createFunction(
     {

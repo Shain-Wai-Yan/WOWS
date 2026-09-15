@@ -34,6 +34,20 @@ export interface PlaceOrderInput {
   stopLossPrice?: number;
 }
 
+export interface OrderSubmissionInput extends PlaceOrderInput {
+  requestId: string;
+}
+
+export interface OrderReceipt {
+  requestId: string;
+  orderId: string;
+}
+
+export interface OrderSubmissionResult {
+  receipt: OrderReceipt;
+  snapshot: PortfolioSnapshot | null;
+}
+
 export interface OrderDTO {
   id: string;
   symbol: string;

@@ -15,7 +15,10 @@ import {
   PaperEquityPointModel,
 } from '../../database/models/paperTrading.model.ts';
 import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
-import { setDailyDigestOptOut, userIdFilter } from '../../lib/user-store.ts';
+import { PaperSubmissionModel } from '../../database/models/paperSubmission.model.ts';
+import { UserQuotaModel } from '../../database/models/userQuota.model.ts';
+import { OutboundEmailModel } from '../../database/models/outboundEmail.model.ts';
+import { setDailyDigestOptOut, userIdFilter, userReferenceFilter } from '../../lib/user-store.ts';
 import { z } from 'zod';
 import { BACKUP_MAINTENANCE_MESSAGE, guardedDb, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 import { recordAccountDeletion } from '../../lib/observability/store.ts';
@@ -194,28 +197,36 @@ export async function deleteAccount(): Promise<ActionResult> {
     // Keep the whole cascade under one permit: a backup must not start after
     // app-owned rows were deleted but before Better Auth rows are removed.
     await withWritePermit('profile.delete-account', async () => {
-      // Persist the anonymous deletion count before the user and every
-      // user-owned row disappear. The observability write shares this permit,
-      // so a backup cannot capture only half of the cascade.
-      const deletionRecorded = await recordAccountDeletion(userId);
-      if (!deletionRecorded) throw new Error('Account deletion accounting could not be persisted');
-      await Promise.all([
-        Watchlist.deleteMany({ userId }),
-        PriceAlertModel.deleteMany({ userId }),
-        PaperAccountModel.deleteMany({ userId }),
-        PaperPositionModel.deleteMany({ userId }),
-        PaperOrderModel.deleteMany({ userId }),
-        PaperTradeModel.deleteMany({ userId }),
-        PaperEquityPointModel.deleteMany({ userId }),
-        PaperWorkModel.deleteMany({ userId }),
-        ConversationModel.deleteMany({ userId }),
-      ]);
-      await Promise.all([
-        db.collection('session').deleteMany({ userId }),
-        db.collection('account').deleteMany({ userId }),
-      ]);
-      await db.collection('user').deleteOne(await userIdFilter(userId));
+      const transaction = await mongoose.startSession();
+      try {
+        await transaction.withTransaction(async () => {
+          // MongoDB does not support parallel operations on one transaction
+          // session. Keep the cascade sequential so abort/commit semantics are
+          // defined by the driver rather than merely working by timing luck.
+          await Watchlist.deleteMany({ userId }, { session: transaction });
+          await PriceAlertModel.deleteMany({ userId }, { session: transaction });
+          await PaperAccountModel.deleteMany({ userId }, { session: transaction });
+          await PaperPositionModel.deleteMany({ userId }, { session: transaction });
+          await PaperOrderModel.deleteMany({ userId }, { session: transaction });
+          await PaperTradeModel.deleteMany({ userId }, { session: transaction });
+          await PaperEquityPointModel.deleteMany({ userId }, { session: transaction });
+          await PaperWorkModel.deleteMany({ userId }, { session: transaction });
+          await PaperSubmissionModel.deleteMany({ userId }, { session: transaction });
+          await UserQuotaModel.deleteMany({ userId }, { session: transaction });
+          await ConversationModel.deleteMany({ userId }, { session: transaction });
+          await OutboundEmailModel.deleteMany({ userId }, { session: transaction });
+          await db.collection('session').deleteMany(await userReferenceFilter(userId), { session: transaction });
+          await db.collection('account').deleteMany(await userReferenceFilter(userId), { session: transaction });
+          await db.collection('user').deleteOne(await userIdFilter(userId), { session: transaction });
+        });
+      } finally {
+        await transaction.endSession();
+      }
     });
+
+    // Telemetry is anonymous and fail-open. It must never turn a committed
+    // deletion into an error response that encourages the user to retry.
+    await recordAccountDeletion(userId);
 
     return { success: true };
   } catch (err) {

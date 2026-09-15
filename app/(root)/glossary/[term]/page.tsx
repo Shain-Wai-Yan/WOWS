@@ -86,7 +86,7 @@ export default async function GlossaryTermPage({ params }: GlossaryTermPageProps
     <div className="page-shell pb-16" style={{ ["--cat" as string]: accent } as React.CSSProperties}>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
       <div className="mx-auto w-full max-w-3xl">

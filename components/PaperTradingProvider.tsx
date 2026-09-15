@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   getPortfolioSnapshot,
@@ -11,6 +11,7 @@ import {
   annotateTrade,
 } from "@/lib/actions/paperTrading.actions";
 import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/types";
+import { pendingSubmission, completeSubmission, PendingSubmissionCorruptError, resetPendingSubmissions } from "@/lib/paper-trading/pending-submission";
 import type { AssetType, OrderSide, OrderType } from "@/lib/paper-trading/engine";
 import OrderTicket from "@/components/trade/OrderTicket";
 import { fmtQty } from "@/components/trade/format";
@@ -79,6 +80,7 @@ function processFillAlerts(s: PortfolioSnapshot, userId?: string) {
 
 export function PaperTradingProvider({ children, authenticated = false, userId }: { children: React.ReactNode, authenticated?: boolean, userId?: string }) {
   const pathname = usePathname();
+  const router = useRouter();
   // Portfolio snapshots are expensive: they quote every held symbol and read
   // several MongoDB collections. The context is intentionally global because
   // order tickets can open from charts/watchlists, but live polling is only
@@ -88,6 +90,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [isPending, startTransition] = useTransition();
   const refreshInFlight = useRef(false);
+  const authGeneration = useRef(0);
   const [ticket, setTicket] = useState<TicketState>({
     open: false,
     symbol: "",
@@ -108,23 +111,29 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
 
   const refresh = useCallback(() => {
     if (!authenticated || refreshInFlight.current) return;
+    const generation = authGeneration.current;
+    const requestedUserId = userId;
     refreshInFlight.current = true;
     startTransition(async () => {
       try {
-        applySnapshot(await getPortfolioSnapshot());
+        const next = await getPortfolioSnapshot();
+        if (generation === authGeneration.current && requestedUserId === previousUserId.current) {
+          applySnapshot(next);
+        }
       } catch {
         /* keep last snapshot */
       } finally {
         refreshInFlight.current = false;
       }
     });
-  }, [authenticated, applySnapshot, startTransition]);
+  }, [authenticated, applySnapshot, startTransition, userId]);
 
   // Auth can change without a full document reload. Drop the previous user's
   // portfolio and ticket immediately, then refresh once the new user is known.
   useEffect(() => {
     const wasAuthenticated = previousAuthenticated.current;
     const changedUser = previousUserId.current !== userId;
+    if (changedUser || previousAuthenticated.current !== authenticated) authGeneration.current += 1;
     previousAuthenticated.current = authenticated;
     previousUserId.current = userId;
     if (!authenticated) {
@@ -146,7 +155,9 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     // Refresh immediately when entering the portfolio screen, then keep it
     // current while the tab remains visible.
     refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 30_000);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") refresh();
     };
@@ -159,20 +170,60 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   }, [authenticated, portfolioScreenActive, refresh]);
 
   const submitOrder = useCallback(async (input: PlaceOrderInput): Promise<boolean> => {
+    if (!userId) return false;
+    // Persist before sending: a lost response or page reload must reuse the
+    // same request ID. A confirmed success starts a new intent next time.
+    const generation = authGeneration.current;
+    let submission: ReturnType<typeof pendingSubmission>;
     try {
-      const result = await placeOrder(input);
+      submission = pendingSubmission(sessionStorage, userId, input, () => crypto.randomUUID());
+    } catch (error) {
+      if (error instanceof PendingSubmissionCorruptError) {
+        toast.error('Saved order confirmations are damaged. Review your orders before resetting them.', {
+          duration: Infinity,
+          action: { label: 'Review orders', onClick: () => { router.push('/trade'); } },
+          cancel: {
+            label: 'Reset',
+            onClick: () => {
+              if (!window.confirm('An earlier order may already have been accepted. Have you checked your portfolio and want to clear the damaged saved confirmations?')) return;
+              try {
+                resetPendingSubmissions(sessionStorage, userId);
+                toast.success('Saved confirmations cleared. You can now submit a new order.');
+              } catch {
+                toast.error('Allow this site to save data in your browser, then try again.');
+              }
+            },
+          },
+        });
+        return false;
+      }
+      toast.error('Allow this site to save data in your browser, then try again.');
+      return false;
+    }
+    let accepted = false;
+    try {
+      const result = await placeOrder({ ...input, requestId: submission.requestId });
       if (result.success) {
-        applySnapshot(result.data);
+        accepted = true;
+        // Storage cleanup must not change the result of an accepted trade.
+        try { completeSubmission(sessionStorage, submission); } catch { /* keep the safe retry ID */ }
+        if (generation !== authGeneration.current) return true;
+        if (result.data.snapshot) applySnapshot(result.data.snapshot);
+        else refresh();
         const verb = input.type === "market" ? "executed" : "placed";
         toast.success(`${input.side === "buy" ? "Buy" : "Sell"} order ${verb}: ${fmtQty(input.quantity)} ${input.symbol.toUpperCase()}`);
         return true;
       }
       toast.error(result.error || "Order failed");
     } catch {
-      toast.error("Order failed. Check your connection and try again.");
+      if (accepted) {
+        toast.success('Order accepted. Refresh your portfolio to see the latest details.');
+        return true;
+      }
+      toast.error("Order confirmation unavailable. Retry the same order to check its status safely.");
     }
     return false;
-  }, [applySnapshot]);
+  }, [applySnapshot, refresh, router, userId]);
 
   const cancel = useCallback(async (orderId: string): Promise<boolean> => {
     try {

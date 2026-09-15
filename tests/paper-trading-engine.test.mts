@@ -359,7 +359,7 @@ describe('computeStats', () => {
   test('an account with no losses reports null profit factor, never Infinity', () => {
     const s = computeStats([{ realizedPnl: 100 }, { realizedPnl: 50 }]);
     assert.equal(s.profitFactor, null);
-    assert.equal(Number.isFinite(s.profitFactor as any), false);
+    assert.equal(Number.isFinite(s.profitFactor ?? Number.NaN), false);
     // Whatever it is, it must survive a round trip to the client.
     assert.equal(JSON.parse(JSON.stringify({ pf: s.profitFactor })).pf, null);
   });
@@ -661,4 +661,3 @@ describe('canonicalPaperSymbol and toYahooCrypto', () => {
     assert.equal(toYahooCrypto('ETHUSDT'), 'ETH-USD');
   });
 });
-

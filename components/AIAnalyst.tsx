@@ -463,8 +463,16 @@ const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
         }
         return u;
       });
-    } catch (error) {
-      if (!controller.signal.aborted) throw error;
+    } catch {
+      if (!controller.signal.aborted) {
+        toast.error('The AI connection was interrupted. Your partial response has been kept; please retry.');
+        const tail = consumeStreamBuffer(buffer + decoder.decode(), streamMode, true);
+        fullContent += tail.content;
+        fullThought += tail.thought;
+        setMessages(prev => prev.map(message => message.id === assistantMsg.id
+          ? { ...message, content: fullContent, thought: fullThought, isStreaming: false }
+          : message));
+      }
       stopped = true;
     } finally {
       if (abortControllerRef.current === controller) abortControllerRef.current = null;

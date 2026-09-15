@@ -14,6 +14,7 @@ import { getCachedMarketCaps } from '../../lib/redis/market-caps.ts';
 import { getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 import { recordActivity } from '../../lib/observability/store.ts';
+import { withQuotaMutation } from '../../lib/quota.ts';
 
 const MAX_WATCHLIST_ITEMS = 100;
 const CRYPTO_MARKET_CAP_CONCURRENCY = 4;
@@ -58,17 +59,16 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
 
     await connectToDatabase();
 
-    const count = await Watchlist.countDocuments({ userId });
-    if (count >= MAX_WATCHLIST_ITEMS) {
+    const added = await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session, count) => {
+      if (count >= MAX_WATCHLIST_ITEMS) return false;
+      await Watchlist.create([{
+        userId, symbol: parsedSymbol.value, company: normalizedCompany, addedAt: new Date(),
+      }], { session });
+      return true;
+    });
+    if (!added) {
       return { success: false, error: `You can track up to ${MAX_WATCHLIST_ITEMS} symbols.` };
     }
-    
-    await withWritePermit('watchlist.add', () => Watchlist.create({
-      userId,
-      symbol: parsedSymbol.value,
-      company: normalizedCompany,
-      addedAt: new Date(),
-    }));
 
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
@@ -99,10 +99,9 @@ export async function removeFromWatchlist(symbol: string) {
 
     await connectToDatabase();
     
-    await withWritePermit('watchlist.remove', () => Watchlist.deleteOne({
-      userId,
-      symbol: parsedSymbol.value,
-    }));
+    await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session) => {
+      await Watchlist.deleteOne({ userId, symbol: parsedSymbol.value }, { session });
+    });
 
     revalidatePath('/');
     revalidatePath(`/stocks/${parsedSymbol.value}`);

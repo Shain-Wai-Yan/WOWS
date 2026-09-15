@@ -47,7 +47,7 @@ export default async function BlogsPage() {
     <div className="text-gray-100">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
       <div className="border-b border-hairline bg-gradient-to-br from-tint to-transparent">

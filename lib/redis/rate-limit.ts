@@ -1,7 +1,7 @@
 /**
- * Sliding-window rate limiter for the Schema Ai route.
+ * Fixed-window rate limiter for the Schema Ai route.
  *
- * Uses a simple INCR + EXPIRE pattern:
+ * Uses atomic INCR + EXPIRE in Redis:
  *   - On every request, increment the user's counter key.
  *   - If the key didn't exist yet (count === 1), set a 60-second TTL.
  *   - If the count exceeds the limit, block the request.
@@ -11,41 +11,48 @@
  * that is perfectly accurate enough and avoids the complexity of a true
  * sliding window (which would need a sorted set per user).
  *
- * Fail-open: if Redis is unconfigured or unreachable, isAiRateLimited()
- * returns false and the request proceeds normally. Redis should never be
- * a hard dependency for a feature that worked before it existed.
+ * If Redis is unavailable, AI requests use a bounded per-process fallback.
+ * Public news and verification helpers retain their existing fail-open policy.
  */
 import { getRedis } from './client.ts';
 import { createHash } from 'node:crypto';
+import { LocalRateLimiter } from './local-rate-limit.ts';
 
 /** Max Schema requests per user per window. */
 const AI_RATE_LIMIT = 10;
 /** Window length in seconds. */
 const WINDOW_SECONDS = 60;
 const NEWS_RATE_LIMIT = 12;
+const fallback = new LocalRateLimiter();
+const INCREMENT_WITH_EXPIRY = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 or redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count`;
+
+function localLimit(key: string, limit: number): boolean {
+  return fallback.isLimited(key, limit);
+}
+
+async function increment(redis: NonNullable<ReturnType<typeof getRedis>>, key: string): Promise<number> {
+  return Number(await redis.eval(INCREMENT_WITH_EXPIRY, [key], [String(WINDOW_SECONDS)]));
+}
 
 /**
  * Returns true if this user has exceeded the AI request rate limit and
- * should receive a 429 response. Returns false when Redis is unavailable
- * (fail-open).
+ * should receive a 429 response. Uses a local limit when Redis is unavailable.
  */
 export async function isAiRateLimited(userId: string): Promise<boolean> {
   const redis = getRedis();
-  if (!redis) return false;
-
   const key = `rl:ai:${userId}`;
+  if (!redis) return localLimit(key, AI_RATE_LIMIT);
 
   try {
-    const count = await redis.incr(key);
-    // Only set the TTL on the first request in a window — EXPIRE on every
-    // request would reset the window clock, which is wrong.
-    if (count === 1) {
-      await redis.expire(key, WINDOW_SECONDS);
-    }
+    const count = await increment(redis, key);
     return count > AI_RATE_LIMIT;
   } catch {
-    // Redis error — fail open, do not block the request.
-    return false;
+    return localLimit(key, AI_RATE_LIMIT);
   }
 }
 
@@ -62,8 +69,7 @@ export async function isWorkstationNewsRateLimited(clientKey: string): Promise<b
   const key = `rl:workstation-news:${identity}`;
 
   try {
-    const count = await redis.incr(key);
-    if (count === 1) await redis.expire(key, WINDOW_SECONDS);
+    const count = await increment(redis, key);
     return count > NEWS_RATE_LIMIT;
   } catch {
     return false;
@@ -82,8 +88,7 @@ export async function isVerificationEmailRateLimited(email: string): Promise<boo
   const key = `rl:verify-email:${identity}`;
 
   try {
-    const count = await redis.incr(key);
-    if (count === 1) await redis.expire(key, WINDOW_SECONDS);
+    const count = await increment(redis, key);
     return count > 3; // Max 3 requests per minute (matches Better Auth internal rate limit)
   } catch {
     return false;

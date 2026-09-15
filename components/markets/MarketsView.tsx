@@ -60,7 +60,7 @@ export default async function MarketsView({ active }: { active: MoverCategory })
     <div className="page-shell pb-16">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
       {/* Ticker tape sets the terminal tone before the page content starts. */}

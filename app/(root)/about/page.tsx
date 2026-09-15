@@ -40,7 +40,7 @@ export default function AboutPage() {
     <div className="page-shell pb-16">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
       <div className="mx-auto w-full max-w-3xl">

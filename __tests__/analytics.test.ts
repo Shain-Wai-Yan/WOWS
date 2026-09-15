@@ -149,7 +149,7 @@ describe('Analytics Math & Edge Cases', () => {
     it('generatePortfolioAnalytics returns null Sharpe for zero volatility series', () => {
       // 60 daily returns of exactly 1% -> variance = 0
       const returns = new Array(60).fill(0.01);
-      const risk = generatePortfolioAnalytics(returns, 10000, 60, 0.038);
+      const risk = generatePortfolioAnalytics(returns, 10000, 60, 252, 'common trading days', 0.038);
       
       expect(risk.portfolioVaR95?.meta.approximation).toContain('Current-weight historical approximation');
       // 1% daily return, zero variance. Volatility is 0, Sharpe should be null.
@@ -163,7 +163,7 @@ describe('Analytics Math & Edge Cases', () => {
     it('generatePortfolioAnalytics calculates Sharpe correctly for valid variance', () => {
       // Mix of 1% and -1% -> variance > 0
       const returns = new Array(60).fill(0).map((_, i) => (i % 2 === 0 ? 0.01 : -0.01));
-      const risk = generatePortfolioAnalytics(returns, 10000, 60, 0.038);
+      const risk = generatePortfolioAnalytics(returns, 10000, 60, 252, 'common trading days', 0.038);
       
       expect(risk.portfolioSharpe).not.toBeNull();
       expect(risk.portfolioSharpe?.meta.annualizationFactor).toBe(252);

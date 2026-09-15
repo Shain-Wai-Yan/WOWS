@@ -6,7 +6,7 @@ import * as orderEngine from '../../lib/paper-trading/order-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import { toCsv } from '../../lib/csv.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
-import type { ActionResult, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
+import type { ActionResult, OrderSubmissionInput, OrderSubmissionResult, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
@@ -83,16 +83,24 @@ export async function getPortfolioSnapshot(): Promise<PortfolioSnapshot> {
   }
 }
 
-export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<PortfolioSnapshot>> {
+export async function placeOrder(input: OrderSubmissionInput): Promise<ActionResult<OrderSubmissionResult>> {
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
     const res = await withWritePermit('paper.place-order', () => orderEngine.placeOrderForUser(userId, input));
     if (!res.ok) return { success: false, error: res.error };
-    revalidatePath('/trade');
-    await invalidateAiContextCache(userId);
-    void recordActivity({ actorId: userId, feature: 'paper_trading', action: 'order_placed' });
-    return { success: true, data: await orderEngine.buildSnapshot(userId) };
+    // The receipt is authoritative. Cache, telemetry, or quote failures must
+    // never turn an accepted order into a failed submission in the UI.
+    let snapshot: PortfolioSnapshot | null = null;
+    try {
+      revalidatePath('/trade');
+      await invalidateAiContextCache(userId);
+      if (!res.replayed) void recordActivity({ actorId: userId, feature: 'paper_trading', action: 'order_placed' });
+      snapshot = await orderEngine.buildSnapshot(userId);
+    } catch (error) {
+      console.error('Accepted order snapshot refresh deferred:', error);
+    }
+    return { success: true, data: { receipt: res.receipt, snapshot } };
   } catch (err) {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('placeOrder error:', err);

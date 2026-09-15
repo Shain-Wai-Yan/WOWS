@@ -304,7 +304,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
     <div className="page-shell">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
       {/* This route and the dashboard are the only two that load the 2.1MB

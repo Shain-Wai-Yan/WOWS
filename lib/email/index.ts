@@ -77,6 +77,7 @@ export const sendWelcomeEmail = async ({ email, name, intro, userId }: { email: 
         idempotencyKey: `welcome:${userId ?? `${email}:${createStableContentKey(intro)}`}`,
         stream: 'welcome',
         to: email,
+        userId,
         subject: `Welcome to WOWS - your stock market toolkit is ready!`,
         text: 'Thanks for joining WOWS',
         html: htmlTemplate,
@@ -164,6 +165,7 @@ export const sendNewsSummaryEmail = async (
         idempotencyKey: `digest:${date}:${userId ?? email.toLowerCase()}`,
         stream: 'digest',
         to: email,
+        userId,
         subject: `📈 Market News Summary Today - ${date}`,
         text: `Today's market news summary from WOWS`,
         html: htmlTemplate,
@@ -188,6 +190,7 @@ export const sendPriceAlertEmail = async ({
     volume,
     averageVolume,
     alertId,
+    userId,
 }: {
     email: string;
     symbol: string;
@@ -200,6 +203,7 @@ export const sendPriceAlertEmail = async ({
     averageVolume?: number;
     /** Alert engine id: makes retrying a leased alert exactly-once at email level. */
     alertId?: string;
+    userId: string;
 }): Promise<void> => {
     const move = changePercent ?? 0;
     const signedPercent = `${move >= 0 ? '+' : ''}${move.toFixed(2)}%`;
@@ -220,6 +224,7 @@ export const sendPriceAlertEmail = async ({
         await sendAlertEmail({
             idempotencyKey: alertEmailKey({ alertId, email, symbol, condition, threshold, price }),
             to: email,
+            userId,
             subject: `📊 ${symbol} volume spike — ${multiple.toFixed(1)}× average`,
             text: alertMessage,
             html: fillTemplate(VOLUME_ALERT_EMAIL_TEMPLATE, {
@@ -245,6 +250,7 @@ export const sendPriceAlertEmail = async ({
         await sendAlertEmail({
             idempotencyKey: alertEmailKey({ alertId, email, symbol, condition, threshold, price }),
             to: email,
+            userId,
             subject: `${move >= 0 ? '📈' : '📉'} ${symbol} moved ${signedPercent} today`,
             text,
             html: fillTemplate(template, { ...common, targetPrice: `${signedPercent} move` }),
@@ -258,6 +264,7 @@ export const sendPriceAlertEmail = async ({
     await sendAlertEmail({
         idempotencyKey: alertEmailKey({ alertId, email, symbol, condition, threshold, price }),
         to: email,
+        userId,
         subject: `${condition === 'above' ? '📈' : '📉'} ${symbol} ${direction} ${money(threshold)}`,
         text: `${symbol} is trading at ${money(price)}, which ${direction} your alert level of ${money(threshold)}.`,
         html: fillTemplate(template, { ...common, targetPrice: money(threshold) }),
@@ -288,7 +295,7 @@ function alertEmailKey({
     return `alert:${alertId ?? `${email.toLowerCase()}:${symbol}:${condition}:${threshold}:${price}`}`;
 }
 
-async function sendAlertEmail(input: { idempotencyKey: string; to: string; subject: string; text: string; html: string }): Promise<void> {
+async function sendAlertEmail(input: { idempotencyKey: string; to: string; userId: string; subject: string; text: string; html: string }): Promise<void> {
     const result = await sendEmail({ ...input, stream: 'alert', fromLocalPart: 'alerts' });
     // The alert engine keeps its existing lease until Resend has accepted the
     // message. A queued record is still durable, but must not mark the alert

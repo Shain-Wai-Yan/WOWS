@@ -13,12 +13,12 @@ export function generatePortfolioAnalytics(
     return { portfolioVaR95: null, portfolioVolatility30d: null, portfolioSharpe: null };
   }
 
-  const volatility = calculateVolatility(portfolioReturns, 30);
+  const sample = portfolioReturns.slice(-lookbackObservations);
+  const volatility = calculateVolatility(sample, sample.length, annualizationFactor);
   
   // Portfolio VaR 95%
   let portfolioVaR95 = null;
   if (portfolioReturns.length >= 60) {
-    const sample = portfolioReturns.slice(-lookbackObservations);
     const sorted = [...sample].sort((a, b) => a - b);
     const idx = Math.floor(sorted.length * 0.05);
     const varLoss = sorted[idx];
@@ -42,8 +42,7 @@ export function generatePortfolioAnalytics(
 
   // Portfolio Sharpe (Compounded Annualized Return)
   let portfolioSharpe = null;
-  if (volatility && volatility.value > 0 && portfolioReturns.length >= 60) {
-    const sample = portfolioReturns.slice(-lookbackObservations);
+  if (volatility && volatility.value > 1e-12 && sample.length >= 60) {
     
     // Compounded return: Product(1 + r)
     const productReturn = sample.reduce((prod, r) => prod * (1 + r), 1);
@@ -59,7 +58,7 @@ export function generatePortfolioAnalytics(
         approximation: "Current-weight historical approximation",
         frequency: "daily",
         annualizationFactor: annualizationFactor,
-        returnAnnualization: "arithmetic",
+        returnAnnualization: "compounded",
         calendarConvention: calendarConvention,
         riskFreeRate: riskFreeRate
       }

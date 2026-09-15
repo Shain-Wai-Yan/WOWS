@@ -46,6 +46,7 @@ export type BackupGateState = 'idle' | 'draining' | 'frozen' | 'released';
 type BackupControl = {
   _id: string;
   state: BackupGateState;
+  ownerId?: string;
   leaseExpiresAt?: Date;
   updatedAt: Date;
   frozenAt?: Date;
@@ -89,7 +90,7 @@ async function expireStaleState(control: Db): Promise<void> {
   );
   await control.collection<BackupControl>(BACKUP_CONTROL_COLLECTION).updateOne(
     { _id: BACKUP_CONTROL_ID, state: 'released' },
-    { $set: { state: 'idle', updatedAt: now }, $unset: { leaseExpiresAt: '', frozenAt: '', releasedAt: '' } },
+    { $set: { state: 'idle', updatedAt: now }, $unset: { ownerId: '', leaseExpiresAt: '', frozenAt: '', releasedAt: '' } },
   );
 }
 
@@ -154,14 +155,15 @@ export async function assertWritePermit(): Promise<void> {
 }
 
 /** Begin draining; callers must wait for permits then call freezeBackupGate. */
-export async function beginBackupDrain(leaseMs: number): Promise<void> {
+export async function beginBackupDrain(ownerId: string, leaseMs: number): Promise<void> {
+  if (!ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('A backup owner and positive lease are required');
   const { control } = await backupDatabases();
   await ensureControl(control);
   await expireStaleState(control);
   const now = new Date();
   const result = await control.collection<BackupControl>(BACKUP_CONTROL_COLLECTION).updateOne(
     { _id: BACKUP_CONTROL_ID, state: 'idle' },
-    { $set: { state: 'draining', leaseExpiresAt: new Date(now.getTime() + leaseMs), updatedAt: now } },
+    { $set: { ownerId, state: 'draining', leaseExpiresAt: new Date(now.getTime() + leaseMs), updatedAt: now } },
   );
   if (result.modifiedCount !== 1) throw new Error('A backup gate is already active');
 }
@@ -172,23 +174,25 @@ export async function activeWritePermits(): Promise<number> {
   return control.collection<WritePermit>(BACKUP_PERMIT_COLLECTION).countDocuments({ expiresAt: { $gt: new Date() } });
 }
 
-export async function freezeBackupGate(): Promise<void> {
+export async function freezeBackupGate(ownerId: string): Promise<void> {
+  if (!ownerId) throw new Error('A backup owner is required');
   const { control } = await backupDatabases();
   if (await activeWritePermits() !== 0) throw new Error('Cannot freeze backup gate while writes are active');
   const now = new Date();
   const result = await control.collection<BackupControl>(BACKUP_CONTROL_COLLECTION).updateOne(
-    { _id: BACKUP_CONTROL_ID, state: 'draining' },
+    { _id: BACKUP_CONTROL_ID, ownerId, state: 'draining', leaseExpiresAt: { $gt: now } },
     { $set: { state: 'frozen', frozenAt: now, updatedAt: now } },
   );
   if (result.modifiedCount !== 1) throw new Error('Backup gate was not draining');
 }
 
-export async function releaseBackupGate(): Promise<void> {
+export async function releaseBackupGate(ownerId: string): Promise<void> {
+  if (!ownerId) throw new Error('A backup owner is required');
   const { control } = await backupDatabases();
   const now = new Date();
   await control.collection<BackupControl>(BACKUP_CONTROL_COLLECTION).updateOne(
-    { _id: BACKUP_CONTROL_ID, state: { $in: ['draining', 'frozen', 'released'] } },
-    { $set: { state: 'idle', updatedAt: now, releasedAt: now }, $unset: { leaseExpiresAt: '', frozenAt: '' } },
+    { _id: BACKUP_CONTROL_ID, ownerId, state: { $in: ['draining', 'frozen', 'released'] } },
+    { $set: { state: 'idle', updatedAt: now, releasedAt: now }, $unset: { ownerId: '', leaseExpiresAt: '', frozenAt: '' } },
   );
 }
 

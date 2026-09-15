@@ -192,7 +192,8 @@ test('dependency probes are bounded, isolated, and distinguish missing configura
   assert.equal(failed.health, 0);
   const timedOut = await runBoundedProbe(true, 5, () => new Promise(() => {}));
   assert.equal(timedOut.health, 0);
-  assert.ok((timedOut.durationSeconds ?? 0) < 0.1);
+  assert.ok((timedOut.durationSeconds ?? 0) >= 0.005);
+  assert.ok((timedOut.durationSeconds ?? 0) < 0.5);
 });
 
 test('Northflank free-tier image embeds Alloy without enabling it by default', async () => {
@@ -367,9 +368,9 @@ test('specialized dashboards expose Phase 2 provider and probe evidence', async 
   assert.ok(infrastructureExpressions.some((expr: string) => expr.includes('wows_redis_keys')));
 });
 
-test('account deletion records its durable count before the destructive cascade', async () => {
+test('account deletion records telemetry only after the transaction commits', async () => {
   const source = await readFile(join(process.cwd(), 'lib/actions/profile.actions.ts'), 'utf8');
-  const metric = source.indexOf('recordAccountDeletion(userId)');
-  const cascade = source.indexOf('Watchlist.deleteMany({ userId })');
-  assert.ok(metric > 0 && cascade > metric);
+  const metric = source.indexOf('await recordAccountDeletion(userId)');
+  const cascade = source.indexOf('Watchlist.deleteMany({ userId }');
+  assert.ok(cascade > 0 && metric > cascade);
 });

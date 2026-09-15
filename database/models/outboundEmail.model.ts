@@ -15,6 +15,7 @@ export interface OutboundEmail extends Document {
   idempotencyKey: string;
   stream: EmailStream;
   recipient: string;
+  userId?: string;
   subject: string;
   html: string;
   text: string;
@@ -38,6 +39,7 @@ const OutboundEmailSchema = new Schema<OutboundEmail>(
     idempotencyKey: { type: String, required: true, unique: true, immutable: true },
     stream: { type: String, enum: EMAIL_STREAMS, required: true, index: true },
     recipient: { type: String, required: true, lowercase: true, trim: true, index: true },
+    userId: { type: String, index: true },
     subject: { type: String, required: true },
     html: { type: String, required: true },
     text: { type: String, required: true },
@@ -90,6 +92,8 @@ export interface ResendWebhookEvent extends Document {
   providerEventId: string;
   accountId: string;
   eventType: string;
+  processedAt?: Date;
+  revision: number;
   createdAt: Date;
 }
 
@@ -98,6 +102,8 @@ const ResendWebhookEventSchema = new Schema<ResendWebhookEvent>(
     providerEventId: { type: String, required: true, unique: true },
     accountId: { type: String, required: true },
     eventType: { type: String, required: true },
+    processedAt: { type: Date },
+    revision: { type: Number, required: true, default: 0 },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

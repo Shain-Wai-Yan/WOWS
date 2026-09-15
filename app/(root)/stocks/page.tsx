@@ -122,7 +122,7 @@ export default function StocksDirectoryPage() {
     <div className="page-shell pb-16">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
       <nav aria-label="Breadcrumb" className="mb-4 text-sm text-gray-500">

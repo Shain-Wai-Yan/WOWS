@@ -60,7 +60,7 @@ export default async function ComparePairPage({ params }: ComparePairPageProps) 
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
       <CompareView symbols={symbols} />
     </>

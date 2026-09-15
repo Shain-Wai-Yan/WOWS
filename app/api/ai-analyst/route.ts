@@ -25,10 +25,12 @@ import {
 } from '@/lib/redis/ai-resilience';
 import { z } from 'zod';
 import { recordActivity, recordAiUsage, recordProviderRequest } from '@/lib/observability/store';
+import { createAiRequestDeadline } from '@/lib/ai-analyst/request-deadline';
+import { isAiProviderCompletion } from '@/lib/ai-analyst/stream-completion';
 
-export const maxDuration = 60;
+export const maxDuration = 180;
 const MAX_REQUEST_BYTES = 256 * 1024;
-const PROVIDER_TIMEOUT_MS = 25_000;
+const REQUEST_BUDGET_MS = 150_000;
 const PROVIDER_BACKOFF_BASE_MS = 250;
 const PROVIDER_BACKOFF_MAX_MS = 2_000;
 const MAX_RETRY_AFTER_MS = 15 * 60_000;
@@ -252,6 +254,7 @@ function buildClientAnalyticsContext(clientAnalytics: unknown): string {
 }
 
 export async function POST(req: NextRequest) {
+  const requestDeadline = Date.now() + REQUEST_BUDGET_MS;
   // Before the body is even read. `proxy.ts` excludes `/api` and nothing else
   // checked, so an unauthenticated POST here used to reach the providers and
   // spend a Gemini or Groq key. The page itself is already gated; this closes
@@ -414,9 +417,12 @@ export async function POST(req: NextRequest) {
     let maxRetryAfterMs = 0;
     let attemptedProvider = false;
     let sawProviderRateLimit = false;
+    let streamingDeadline: ReturnType<typeof createAiRequestDeadline> | null = null;
 
     providerLoop: for (const provider of providerQueue) {
       for (let i = 0; i < provider.keys.length; i++) {
+        if (req.signal.aborted) return new Response(null, { status: 499 });
+        if (Date.now() >= requestDeadline) break providerLoop;
         const apiKey = provider.keys[i];
 
         const providerModel = provider.name === 'gemini' ? resolveGoogleModelId(model) : 'openai/gpt-oss-120b';
@@ -431,8 +437,7 @@ export async function POST(req: NextRequest) {
         attemptedProvider = true;
         void recordAiAttempt(provider.name, providerModel, apiKey);
 
-        const abortController = new AbortController();
-        const timeoutId = setTimeout(() => abortController.abort(), PROVIDER_TIMEOUT_MS);
+        const attempt = createAiRequestDeadline(req.signal, requestDeadline - Date.now());
 
         let apiUrl = '';
         let requestBody: any = {};
@@ -455,8 +460,8 @@ export async function POST(req: NextRequest) {
               // Gemini 3 models use their thinking-level setting instead of
               // the deprecated sampling parameters.
               ...(isModernGoogleModel
-                ? { thinkingConfig: { thinkingLevel: 'minimal' } }
-                : { temperature: 0.7 })
+                ? { thinkingConfig: { thinkingLevel: 'minimal', includeThoughts: true } }
+                : { temperature: 0.7, thinkingConfig: { includeThoughts: true } })
             }
           };
         } else {
@@ -483,19 +488,21 @@ export async function POST(req: NextRequest) {
             method: 'POST', 
             headers, 
             body: JSON.stringify(requestBody),
-            signal: abortController.signal // Link AbortSignal
+            signal: attempt.signal,
           });
-
-          clearTimeout(timeoutId); // Clean up timeout on success/fail
 
           if (res.ok) {
             finalResponse = res;
+            attempt.activity();
+            streamingDeadline = attempt;
             activeType = provider.name;
             activeModelId = providerModel;
             void recordAiSuccess(provider.name, providerModel, apiKey);
             void recordProviderRequest({ provider: provider.name, outcome: 'success', model: providerModel });
             break providerLoop;
           }
+
+          attempt.abort();
 
           const retryAfterMs = parseRetryAfterMs(res);
           maxRetryAfterMs = Math.max(maxRetryAfterMs, retryAfterMs);
@@ -519,7 +526,8 @@ export async function POST(req: NextRequest) {
           // every key, so move to the next provider instead of burning keys.
           break;
         } catch (e: any) {
-          clearTimeout(timeoutId);
+          attempt.dispose();
+          if (req.signal.aborted) return new Response(null, { status: 499 });
           void recordAiFailure(provider.name, providerModel, apiKey, 'network');
           void recordProviderRequest({
             provider: provider.name,
@@ -566,114 +574,128 @@ export async function POST(req: NextRequest) {
     let inputTokens = 0;
     let outputTokens = 0;
 
+    let cancelled = false;
     const stream = new ReadableStream({
       async start(controller) {
         const reader = finalResponse!.body?.getReader();
-        if (!reader) return controller.close();
+        if (!reader) {
+          streamingDeadline?.dispose();
+          return controller.close();
+        }
 
         let buffer = '';
         let streamErrored = false;
+        let providerCompleted = false;
+        let finishReason: string | null = null;
+        let invalidEvent = false;
+        const processEvent = (event: string) => {
+          const data = event.split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trimStart())
+            .join('\n');
+          if (!data) return;
+          if (data === '[DONE]') {
+            if (!finishReason) providerCompleted = isAiProviderCompletion(activeType, data);
+            return;
+          }
+          try {
+            const json = JSON.parse(data);
+            const reason = activeType === 'gemini'
+              ? json.candidates?.[0]?.finishReason ?? json.promptFeedback?.blockReason
+              : json.choices?.[0]?.finish_reason;
+            if (typeof reason === 'string') finishReason = reason;
+            if (json.error) throw new Error('Provider returned an error event');
+            if (activeType === 'gemini') {
+              providerCompleted ||= isAiProviderCompletion(activeType, data, json);
+              const usage = json.usageMetadata;
+              if (usage) {
+                inputTokens = Math.max(inputTokens, Number(usage.promptTokenCount ?? 0));
+                outputTokens = Math.max(outputTokens, Number(usage.candidatesTokenCount ?? 0));
+              }
+              const parts = json.candidates?.[0]?.content?.parts ?? [];
+              for (const part of parts) {
+                if (!part?.text) continue;
+                const text = String(part.text);
+                if (part.thought) {
+                  controller.enqueue(encoder.encode(`\n[THOUGHT]${text}[/THOUGHT]\n`));
+                } else {
+                  controller.enqueue(encoder.encode(text));
+                  if (shouldCache) accumulatedResponse += text;
+                }
+              }
+            } else {
+              providerCompleted ||= isAiProviderCompletion(activeType, data, json);
+              const usage = json.usage ?? json.x_groq?.usage;
+              if (usage) {
+                inputTokens = Math.max(inputTokens, Number(usage.prompt_tokens ?? 0));
+                outputTokens = Math.max(outputTokens, Number(usage.completion_tokens ?? 0));
+              }
+              const delta = json.choices?.[0]?.delta;
+              if (delta?.reasoning) {
+                controller.enqueue(encoder.encode(`\n[THOUGHT]${delta.reasoning}[/THOUGHT]\n`));
+              }
+              if (delta?.content) {
+                controller.enqueue(encoder.encode(delta.content));
+                if (shouldCache) accumulatedResponse += delta.content;
+              }
+            }
+          } catch {
+            invalidEvent = true;
+          }
+        };
         try {
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
+            streamingDeadline?.activity();
 
-            buffer += decoder.decode(value, { stream: true });
+            buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
+            const events = buffer.split('\n\n');
+            buffer = events.pop() ?? '';
 
-            if (activeType === 'gemini') {
-              // ❗ 1️⃣ HARDENED GEMINI PARSING
-              // Only parse if we have a full object and it looks like a Gemini chunk
-              if (!buffer.includes('"candidates"')) continue;
-
-              let start = buffer.indexOf('{');
-              while (start !== -1) {
-                let braceCount = 0;
-                let end = -1;
-                for (let i = start; i < buffer.length; i++) {
-                  if (buffer[i] === '{') braceCount++;
-                  else if (buffer[i] === '}') braceCount--;
-                  if (braceCount === 0) { end = i; break; }
-                }
-
-                if (end !== -1) {
-                  const jsonStr = buffer.substring(start, end + 1);
-                  try {
-                    const json = JSON.parse(jsonStr);
-                    const usage = json.usageMetadata;
-                    if (usage) {
-                      inputTokens = Math.max(inputTokens, Number(usage.promptTokenCount ?? 0));
-                      outputTokens = Math.max(outputTokens, Number(usage.candidatesTokenCount ?? 0));
-                    }
-                    const parts = json.candidates?.[0]?.content?.parts ?? [];
-                    for (const part of parts) {
-                      if (!part?.text) continue;
-                      const text = String(part.text);
-                      if (part.thought) {
-                        controller.enqueue(encoder.encode(`\n[THOUGHT]${text}[/THOUGHT]\n`));
-                      } else {
-                        controller.enqueue(encoder.encode(text));
-                        if (shouldCache) accumulatedResponse += text;
-                      }
-                    }
-                  } catch { /* Partial or malformed JSON */ }
-                  buffer = buffer.substring(end + 1);
-                  start = buffer.indexOf('{');
-                } else break;
-              }
-            } else {
-              // GROQ SSE Parser for Reasoning Models
-              const lines = buffer.split('\n');
-              buffer = lines.pop() || '';
-              for (const line of lines) {
-                const trimmed = line.trim();
-                if (trimmed.startsWith('data: ')) {
-                  try {
-                    const json = JSON.parse(trimmed.slice(6));
-                    const usage = json.usage ?? json.x_groq?.usage;
-                    if (usage) {
-                      inputTokens = Math.max(inputTokens, Number(usage.prompt_tokens ?? 0));
-                      outputTokens = Math.max(outputTokens, Number(usage.completion_tokens ?? 0));
-                    }
-                    const delta = json.choices?.[0]?.delta;
-
-                    // 1. Capture "Thinking/Searching" tokens
-                    if (delta?.reasoning) {
-                      // Wrap reasoning in custom tags for the frontend to handle
-                      controller.enqueue(encoder.encode(`\n[THOUGHT]${delta.reasoning}[/THOUGHT]\n`));
-                    }
-
-                    // 2. Capture the actual "Answer" tokens
-                    if (delta?.content) {
-                      controller.enqueue(encoder.encode(delta.content));
-                      if (shouldCache) accumulatedResponse += delta.content;
-                    }
-                  } catch {
-                    // Handle potential malformed JSON chunks gracefully
-                  }
-                }
-              }
-            }
+            for (const event of events) processEvent(event);
           }
+          buffer += decoder.decode();
+          if (buffer.trim()) processEvent(buffer.replace(/\r\n/g, '\n'));
+          const successfulReason = finishReason === null || finishReason === 'STOP' || finishReason === 'stop';
+          if (!providerCompleted || !successfulReason || invalidEvent) throw new Error('AI provider stream ended before completion');
         } catch (err) {
           streamErrored = true;
-          controller.error(err);
+          if (!cancelled) {
+            const limited = finishReason === 'MAX_TOKENS' || finishReason === 'length';
+            const notice = limited
+              ? 'The model reached its output limit. This response is incomplete; ask it to continue.'
+              : 'The AI response was interrupted. Any text above may be incomplete. Please retry or choose another model.';
+            controller.enqueue(encoder.encode(`\n\n> ${notice}\n`));
+            // Only operational metadata: never log prompts, response text or keys.
+            console.warn('[ai-analyst] incomplete stream', {
+              provider: activeType, model: activeModelId, finishReason: finishReason ?? 'missing',
+              invalidEvent, error: err instanceof Error ? err.name : 'unknown',
+            });
+          }
         } finally {
+          streamingDeadline?.dispose();
+          reader.releaseLock();
           // Closing an already errored stream throws an Invalid StateError and
           // can obscure the provider failure in server logs.
-          if (!streamErrored) controller.close();
+          if (!cancelled) controller.close();
           void recordAiUsage({
             provider: activeType,
             model: activeModelId || model,
-            outcome: streamErrored ? 'failure' : 'success',
+            outcome: streamErrored || cancelled ? 'failure' : 'success',
             inputTokens,
             outputTokens,
           });
           // Write the completed response to Redis cache. Fire-and-forget:
           // a Redis failure here must never affect the streaming response.
-          if (shouldCache && accumulatedResponse) {
+          if (!streamErrored && !cancelled && providerCompleted && shouldCache && accumulatedResponse) {
             setCachedAiResponse(model, cacheableConversation, accumulatedResponse).catch(() => {});
           }
         }
+      },
+      cancel() {
+        cancelled = true;
+        streamingDeadline?.abort();
       },
     });
 

@@ -7,6 +7,7 @@
  * the standalone worker call the same code with no request to authenticate.
  */
 import { connectToDatabase } from '../../database/mongoose.ts';
+import { withQuotaMutation } from '../quota.ts';
 import { PriceAlertModel, type AlertCondition } from '../../database/models/alert.model.ts';
 import { getQuotesForSymbols, getVolumeStats, type VolumeStats } from '../../lib/paper-trading/pricing.ts';
 import * as engine from '../../lib/alerts/engine.ts';
@@ -118,63 +119,35 @@ export async function createAlertForUser(
   const parsed = engine.parseThreshold(input.threshold, input.condition);
   if ('error' in parsed) return { success: false, error: parsed.error };
 
-  const activeCount = await PriceAlertModel.countDocuments({ userId, status: 'active' });
-  if (activeCount >= engine.MAX_ACTIVE_ALERTS_PER_USER) {
-    return {
-      success: false,
-      error: `You can have ${engine.MAX_ACTIVE_ALERTS_PER_USER} active alerts at a time. Delete one to add another.`,
-    };
-  }
-
-  // A duplicate is almost always a double submit rather than an intention.
-  const duplicate = await PriceAlertModel.findOne({
-    userId,
-    symbol,
-    condition: input.condition,
-    threshold: parsed.value,
-    status: 'active',
-  }).lean();
-
-  if (duplicate) {
-    return { success: false, error: 'You already have that exact alert.' };
-  }
-
-  const doc = await PriceAlertModel.create({
-    userId,
-    symbol,
-    // Free text, unlike the symbol, so it is only bounded — the mailer escapes
-    // it before it reaches an email template.
-    company: input.company.trim().slice(0, 120),
-    assetType: input.assetType ?? 'stock',
-    condition: input.condition,
-    threshold: parsed.value,
-    status: 'active',
-    createdAt: new Date(),
-  }).catch((error: unknown) => {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
-      throw new Error('DUPLICATE_ACTIVE_ALERT');
-    }
-    throw error;
-  });
-
-  // Keep the Redis symbol index up to date. Fire-and-forget — a Redis hiccup
-  // must never fail a user's alert creation.
-  addAlertSymbol(symbol).catch(() => {});
-
-  return { success: true, alert: toView(doc.toObject()) };
+  const result = await withQuotaMutation<AlertResult & { alert?: AlertView }>(
+    userId, 'activeAlerts', PriceAlertModel, { userId, status: 'active' }, async (session, count) => {
+      const duplicate = await PriceAlertModel.exists({
+        userId, symbol, condition: input.condition, threshold: parsed.value, status: 'active',
+      }).session(session);
+      if (duplicate) return { success: false, error: 'You already have that exact alert.' };
+      if (count >= engine.MAX_ACTIVE_ALERTS_PER_USER) {
+        return { success: false, error: `You can have ${engine.MAX_ACTIVE_ALERTS_PER_USER} active alerts at a time. Delete one to add another.` };
+      }
+      const [doc] = await PriceAlertModel.create([{
+        userId, symbol, company: input.company.trim().slice(0, 120),
+        assetType: input.assetType ?? 'stock', condition: input.condition,
+        threshold: parsed.value, status: 'active', createdAt: new Date(),
+      }], { session });
+      return { success: true, alert: toView(doc.toObject()) };
+    },
+  );
+  if (result.success) addAlertSymbol(symbol).catch(() => {});
+  return result;
 }
 
 export async function deleteAlertForUser(userId: string, alertId: string): Promise<AlertResult> {
   await connectToDatabase();
 
-  // Fetch the symbol before deleting so we can clean up the Redis index.
-  const toDelete = await PriceAlertModel.findOne({ _id: alertId, userId }).select('symbol').lean();
-
-  // Scoped by userId as well as id, so a guessed id from another account
-  // deletes nothing.
-  const result = await PriceAlertModel.deleteOne({ _id: alertId, userId });
-
-  if (result.deletedCount === 0) return { success: false, error: 'Alert not found.' };
+  const toDelete = await withQuotaMutation(
+    userId, 'activeAlerts', PriceAlertModel, { userId, status: 'active' }, async (session) =>
+      PriceAlertModel.findOneAndDelete({ _id: alertId, userId }, { session }).select('symbol').lean(),
+  );
+  if (!toDelete) return { success: false, error: 'Alert not found.' };
 
   // Remove from the Redis symbol index only if no other active alerts still
   // exist for this symbol. Fire-and-forget — a Redis hiccup must not fail
@@ -193,25 +166,22 @@ export async function deleteAlertForUser(userId: string, alertId: string): Promi
 export async function reactivateAlertForUser(userId: string, alertId: string): Promise<AlertResult> {
   await connectToDatabase();
 
-  const activeCount = await PriceAlertModel.countDocuments({ userId, status: 'active' });
-  if (activeCount >= engine.MAX_ACTIVE_ALERTS_PER_USER) {
-    return { success: false, error: 'You are at the active alert limit.' };
-  }
-
-  // Fetch the symbol so we can re-add it to the Redis index after reactivation.
-  const doc = await PriceAlertModel.findOne({ _id: alertId, userId }).select('symbol').lean();
-
-  const result = await PriceAlertModel.updateOne(
-    { _id: alertId, userId, status: { $in: ['triggered', 'cancelled'] } },
-    { $set: { status: 'active' }, $unset: { triggeredAt: '', triggeredPrice: '', notifiedAt: '' } },
+  const result = await withQuotaMutation<AlertResult & { symbol?: string }>(
+    userId, 'activeAlerts', PriceAlertModel, { userId, status: 'active' }, async (session, count) => {
+      const doc = await PriceAlertModel.findOne({ _id: alertId, userId }).session(session);
+      if (!doc) return { success: false, error: 'Alert not found.' };
+      if (doc.status === 'active') return { success: true, symbol: doc.symbol };
+      if (count >= engine.MAX_ACTIVE_ALERTS_PER_USER) return { success: false, error: 'You are at the active alert limit.' };
+      await PriceAlertModel.updateOne(
+        { _id: alertId, userId, status: { $in: ['triggered', 'cancelled'] } },
+        { $set: { status: 'active' }, $unset: { triggeredAt: '', triggeredPrice: '', notifiedAt: '' } },
+        { session },
+      );
+      return { success: true, symbol: doc.symbol };
+    },
   );
-
-  if (result.matchedCount === 0) return { success: false, error: 'Alert not found.' };
-
-  // Re-add to the Redis index. Fire-and-forget.
-  if (doc) addAlertSymbol(String((doc as AlertSymbolDocument).symbol)).catch(() => {});
-
-  return { success: true };
+  if (result.success && result.symbol) addAlertSymbol(result.symbol).catch(() => {});
+  return { success: result.success, ...(result.error ? { error: result.error } : {}) };
 }
 
 /**
@@ -298,19 +268,15 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
     for (const alert of alerts) {
       if (!engine.shouldTrigger(alert, sample)) continue;
 
-      const claimed = await PriceAlertModel.findOneAndUpdate(
-        { _id: alert.id, status: 'active' },
-        {
-          $set: {
-            status: 'triggered',
-            triggeredPrice: quote.price,
-            triggeredAt: new Date(),
-          },
-        },
-        { new: true },
+      const claimed = await withQuotaMutation(
+        alert.userId, 'activeAlerts', PriceAlertModel, { userId: alert.userId, status: 'active' }, async (session) =>
+          PriceAlertModel.findOneAndUpdate(
+            { _id: alert.id, userId: alert.userId, status: 'active' },
+            { $set: { status: 'triggered', triggeredPrice: quote.price, triggeredAt: new Date() } },
+            { new: true, session },
+          ),
       );
-
-      if (!claimed) continue; // another run got there first
+      if (!claimed) continue;
 
       fired.push({
         id: alert.id,

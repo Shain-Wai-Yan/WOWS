@@ -69,6 +69,7 @@ export async function runAlertGate() {
 
                 try {
                     await sendPriceAlertEmail({
+                        userId: alert.userId,
                         email: contact!.email,
                         symbol: alert.symbol,
                         company: alert.company,

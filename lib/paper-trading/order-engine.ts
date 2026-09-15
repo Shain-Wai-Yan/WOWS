@@ -14,6 +14,10 @@ import {
   type PaperAccount,
 } from '../../database/models/paperTrading.model.ts';
 import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
+import { PaperSubmissionModel, type PaperSubmission } from '../../database/models/paperSubmission.model.ts';
+import { Types, type ClientSession } from 'mongoose';
+import { submissionIdentity } from './submission.ts';
+import type { OrderSubmissionInput, OrderReceipt } from './types.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
@@ -236,6 +240,26 @@ type FillOrderAction =
   | { type: 'update'; orderId: string }
   | { type: 'create'; order: Record<string, unknown> };
 
+/** Receipt and worker wakeup commit with the order, never after it. */
+async function recordSubmission(submission: PaperSubmission, session: ClientSession): Promise<void> {
+  await PaperSubmissionModel.create([submission], { session });
+  const work = await PaperWorkModel.findOne({ userId: submission.userId }).session(session);
+  const now = new Date();
+  await PaperWorkModel.updateOne(
+    { userId: submission.userId },
+    {
+      $set: {
+        priority: 'high', reason: 'order_placed', updatedAt: now,
+        ...(work?.status === 'claimed'
+          ? { pendingWork: true }
+          : { status: 'ready', pendingWork: false, nextCheckAt: now }),
+      },
+      $setOnInsert: { userId: submission.userId, attempts: 0 },
+    },
+    { upsert: true, session },
+  );
+}
+
 type BracketPrices = {
   takeProfitPrice?: number;
   stopLossPrice?: number;
@@ -285,6 +309,7 @@ async function executeFill(
   orderAction?: FillOrderAction,
   bracket?: BracketPrices,
   fillGuard?: FillGuard,
+  submission?: PaperSubmission,
 ): Promise<engine.FillResult> {
   const conn = await connectToDatabase();
   const session = await conn.startSession();
@@ -293,6 +318,7 @@ async function executeFill(
     let fillResult!: engine.FillResult;
 
     await session.withTransaction(async () => {
+      if (submission) await recordSubmission(submission, session);
       // ── Reads inside the transaction ────────────────────────────────
       // Both the account balance and the position are read with the
       // transaction session.  This prevents two concurrent fills from both
@@ -700,7 +726,49 @@ export async function evaluateUserOpenOrders(
 }
 
 // ── Public operations (called by server actions / inngest) ───────────────────
-export async function placeOrderForUser(userId: string, input: PlaceOrderInput): Promise<EngineResult> {
+export async function placeOrderForUser(
+  userId: string,
+  input: OrderSubmissionInput,
+): Promise<{ ok: true; receipt: OrderReceipt; replayed: boolean } | { ok: false; error: string }> {
+  let identity: ReturnType<typeof submissionIdentity>;
+  try {
+    identity = submissionIdentity(userId, input);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Invalid order request' };
+  }
+  await connectToDatabase();
+  const readReceipt = async () => {
+    const existing = await PaperSubmissionModel.findById(identity._id).lean();
+    if (!existing) return null;
+    if (existing.fingerprint !== identity.fingerprint) {
+      return { ok: false as const, error: 'This request ID was already used for different order details.' };
+    }
+    return {
+      ok: true as const,
+      receipt: { requestId: existing.requestId, orderId: existing.orderId },
+      replayed: true,
+    };
+  };
+  const prior = await readReceipt();
+  if (prior) return prior;
+  const submission: PaperSubmission = {
+    ...identity, userId, requestId: input.requestId,
+    orderId: new Types.ObjectId().toHexString(), createdAt: new Date(),
+  };
+  try {
+    const result = await placeOrderOnce(userId, input, submission);
+    if (!result.ok) return (await readReceipt()) ?? result;
+    return { ok: true, receipt: { requestId: submission.requestId, orderId: submission.orderId }, replayed: false };
+  } catch (error) {
+    // Recover both a concurrent duplicate and a failure after commit. A receipt
+    // cannot exist unless all financial writes and the worker wakeup committed.
+    const committed = await readReceipt();
+    if (committed) return committed;
+    throw error;
+  }
+}
+
+async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission: PaperSubmission): Promise<EngineResult> {
   if (!input || typeof input !== 'object') return { ok: false, error: 'Order details required' };
   const raw = input as Partial<PlaceOrderInput>;
   const parsedSymbol = parseSymbol(raw.symbol);
@@ -793,6 +861,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
       thesis, {
         type: 'create',
         order: {
+          _id: submission.orderId,
           userId, symbol, assetType, side, type: 'market',
           quantity, currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * fillPriceNative * fxRate, timeInForce: tif, status: 'filled', filledPrice: fillPriceNative,
           filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, createdAt: new Date(), filledAt: new Date(),
@@ -810,6 +879,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
           buyingPower: val.buyingPower,
         },
       },
+      submission,
     );
     await recordEquitySnapshot(userId, { force: true });
     await runMarginCall(userId, account);
@@ -848,6 +918,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
   const expectedLedgerVersion = Number(account.ledgerVersion ?? 0);
   try {
     await session.withTransaction(async () => {
+      await recordSubmission(submission, session);
       const current = await PaperAccountModel.findOne({ _id: account._id }).session(session);
       if (!current || Number(current.ledgerVersion ?? 0) !== expectedLedgerVersion) {
         throw new Error('Account changed while the order was being placed — please retry');
@@ -865,6 +936,7 @@ export async function placeOrderForUser(userId: string, input: PlaceOrderInput):
       );
       if (versionWrite.modifiedCount !== 1) throw new Error('Account changed while the order was being placed — please retry');
       await PaperOrderModel.create([{
+        _id: submission.orderId,
         userId, symbol, assetType, side, type: orderType, quantity,
         currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * refPrice * fxRate,
         limitPrice, stopPrice, timeInForce: tif, status: 'open',
@@ -1134,24 +1206,43 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
 
 export async function getLeaderboard(currentUserId: string | null): Promise<LeaderboardEntry[]> {
   const mongoose = await connectToDatabase();
+  const { getTopLeaderboard: redisLeaderboard } = await import('../redis/leaderboard.ts');
+  const cachedTop = await redisLeaderboard(50);
 
   // ── Eligible population: MongoDB is the source of truth ──────────────────
   // A trader enters after a filled order or while holding an open position.
   // Redis only stores the scores for that population; it never decides who is
   // eligible to appear.
-  const { getTopLeaderboard: redisLeaderboard } = await import('../redis/leaderboard.ts');
   const [allAccounts, tradedUserIds, positionedUserIds, redisRows] = await Promise.all([
     PaperAccountModel.find().select('userId cash startingCash').lean(),
     PaperTradeModel.distinct('userId'),
     PaperPositionModel.distinct('userId'),
-    redisLeaderboard(50),
+    Promise.resolve(cachedTop),
   ]);
 
   const activeUserIds = new Set([
     ...tradedUserIds.map(String),
     ...positionedUserIds.map(String),
   ]);
-  const accounts = (allAccounts as any[]).filter((account) => activeUserIds.has(String(account.userId)));
+  const activeAccounts = (allAccounts as any[]).filter((account) => activeUserIds.has(String(account.userId)));
+  const db = mongoose.connection.db;
+  const eligibleUserIds = new Set<string>();
+  if (db && activeAccounts.length > 0) {
+    const filters = activeAccounts.flatMap((account) => {
+      const userId = String(account.userId);
+      const clauses: Record<string, unknown>[] = [{ id: userId }];
+      if (mongoose.Types.ObjectId.isValid(userId)) clauses.push({ _id: new mongoose.Types.ObjectId(userId) });
+      return clauses;
+    });
+    const users = await db.collection('user').find(
+      { $or: filters }, { projection: { _id: 1, id: 1 } },
+    ).toArray();
+    for (const user of users) {
+      if (user.id) eligibleUserIds.add(String(user.id));
+      if (user._id) eligibleUserIds.add(String(user._id));
+    }
+  }
+  const accounts = activeAccounts.filter((account) => eligibleUserIds.has(String(account.userId)));
   if (accounts.length === 0) {
     const { removeFromLeaderboard } = await import('../redis/leaderboard.ts');
     await Promise.all(redisRows.map((row) => removeFromLeaderboard(row.userId)));
@@ -1161,7 +1252,7 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   const accountUserIds = new Set((accounts as any[]).map((a) => String(a.userId)));
   const activeRedisRows = redisRows.filter((row) => accountUserIds.has(row.userId));
   const inactiveCachedUserIds = redisRows
-    .filter((row) => !activeUserIds.has(row.userId))
+    .filter((row) => !accountUserIds.has(row.userId))
     .map((row) => row.userId);
   if (inactiveCachedUserIds.length > 0) {
     const { removeFromLeaderboard } = await import('../redis/leaderboard.ts');

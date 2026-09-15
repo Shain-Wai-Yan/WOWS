@@ -17,6 +17,7 @@ import {
 } from "./password-recovery";
 import { guardedDb, withWritePermit } from '../../database/backup-gate.ts';
 import { incrementDurableCounter, recordActivity } from '../observability/store.ts';
+import { userIdFilter } from '../user-store.ts';
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -61,10 +62,10 @@ const createAuth = (db: any) => {
             afterEmailVerification: async (user) => {
                 // Claim this once before sending: verification links can be
                 // clicked more than once, but a welcome message must not be.
-                const claim = await withWritePermit<{ modifiedCount: number }>('better-auth.email-verification', () => db.collection('user').updateOne(
+                const claim = await withWritePermit<{ modifiedCount: number }>('better-auth.email-verification', async () => db.collection('user').updateOne(
                     // Better Auth's Mongo adapter persists its public `id`
                     // field as MongoDB's native `_id` field.
-                    { _id: user.id, welcomeEmailSent: { $ne: true } },
+                    { $and: [await userIdFilter(user.id), { welcomeEmailSent: { $ne: true } }] },
                     { $set: { welcomeEmailSent: true } },
                 ));
                 if (claim.modifiedCount !== 1) return;
@@ -91,8 +92,8 @@ const createAuth = (db: any) => {
                 } catch (error) {
                     // Let a user retry a still-valid verification link if the
                     // scheduler was temporarily unavailable.
-                    await withWritePermit('better-auth.email-verification-retry', () => db.collection('user').updateOne(
-                        { _id: user.id },
+                    await withWritePermit('better-auth.email-verification-retry', async () => db.collection('user').updateOne(
+                        await userIdFilter(user.id),
                         { $set: { welcomeEmailSent: false } },
                     ));
                     console.error('[email-verification] could not enqueue welcome email', error);

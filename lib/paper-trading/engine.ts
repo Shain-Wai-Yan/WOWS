@@ -55,7 +55,7 @@ export function canonicalPaperSymbol(rawSymbol: string, assetType: AssetType = '
   if (!sym) return '';
   if (assetType !== 'crypto') return sym;
 
-  let clean = sym.replace(/^(BINANCE|COINBASE|BITSTAMP):/i, '').replace(/[-/]/g, '');
+  const clean = sym.replace(/^(BINANCE|COINBASE|BITSTAMP):/i, '').replace(/[-/]/g, '');
   if (clean.endsWith('USDT')) return clean;
   if (clean.endsWith('USD')) return `${clean.slice(0, -3)}USDT`;
   if (clean.endsWith('EUR') || clean.endsWith('GBP')) return clean;

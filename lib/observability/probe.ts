@@ -23,7 +23,6 @@ export async function runBoundedProbe<T>(
           controller.abort();
           reject(new Error('observability probe timed out'));
         }, timeoutMs);
-        timer.unref?.();
       }),
     ]);
     return {

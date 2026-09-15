@@ -41,6 +41,7 @@ export default function BlogCard({
         <div className="relative h-48 w-full overflow-hidden bg-gray-800">
           <Image
             src={featuredImage}
+            unoptimized={/^https?:\/\//i.test(featuredImage)}
             alt={title}
             fill
             className="object-cover group-hover:scale-105 transition-transform duration-500"

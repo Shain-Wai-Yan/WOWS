@@ -158,13 +158,13 @@ async function main(): Promise<void> {
   try {
     await createBackupRun(runId);
     observer = await observeApplicationChanges(runId);
-    await beginBackupDrain(FREEZE_LEASE_MS);
+    await beginBackupDrain(runId, FREEZE_LEASE_MS);
     while (await activeWritePermits() > 0) {
       observer.assertHealthy();
       await new Promise((resolve) => setTimeout(resolve, 250));
       remaining(deadline);
     }
-    await freezeBackupGate();
+    await freezeBackupGate(runId);
     await new Promise((resolve) => setTimeout(resolve, QUIET_WAIT_MS));
     observer.assertHealthy();
 
@@ -216,7 +216,7 @@ async function main(): Promise<void> {
     throw error;
   } finally {
     await observer?.close().catch(() => {});
-    await releaseBackupGate().catch(() => {});
+    await releaseBackupGate(runId).catch(() => {});
     await disconnectFromDatabase().catch(() => {});
     await fs.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
   }

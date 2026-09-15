@@ -51,9 +51,7 @@ export async function getAlpacaSnapshotsPure(
 
   const results: Record<string, SymbolQuote> = {};
 
-  // Chunk requests to avoid URL length limits / undocumented symbol caps
-  for (let i = 0; i < uniqueSymbols.length; i += CHUNK_SIZE) {
-    const chunk = uniqueSymbols.slice(i, i + CHUNK_SIZE);
+  const fetchChunk = async (chunk: string[]): Promise<void> => {
     const url = `${ALPACA_BASE_URL}/stocks/snapshots?symbols=${encodeURIComponent(
       chunk.join(',')
     )}`;
@@ -66,8 +64,19 @@ export async function getAlpacaSnapshotsPure(
       });
       if (!res.ok) {
         void recordProviderRequest({ provider: 'alpaca', outcome: res.status === 429 ? 'rate_limited' : 'failure' });
+        // Alpaca rejects the entire batch when one symbol is unsupported.
+        // Split a bad batch so valid US stocks still get snapshots; a rejected
+        // single symbol is simply left for the caller's Yahoo fallback.
+        if (res.status === 400) {
+          if (chunk.length > 1) {
+            const midpoint = Math.ceil(chunk.length / 2);
+            await fetchChunk(chunk.slice(0, midpoint));
+            await fetchChunk(chunk.slice(midpoint));
+          }
+          return;
+        }
         console.error(`[Alpaca] Failed to fetch snapshots: ${res.status}`);
-        continue;
+        return;
       }
 
       void recordProviderRequest({ provider: 'alpaca', outcome: 'success' });
@@ -94,9 +103,18 @@ export async function getAlpacaSnapshotsPure(
         }
       }
     } catch (err) {
-      void recordProviderRequest({ provider: 'alpaca', outcome: err instanceof DOMException && err.name === 'TimeoutError' ? 'timeout' : 'failure' });
-      console.error(`[Alpaca] Error fetching snapshot chunk`, err);
+      const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      void recordProviderRequest({ provider: 'alpaca', outcome: timedOut ? 'timeout' : 'failure' });
+      // A timeout is an expected failover condition: pricing continues through
+      // the next provider. Logging the raw DOMException with console.error
+      // makes Next dev display a red runtime overlay for a recovered request.
+      if (!timedOut) console.error('[Alpaca] Error fetching snapshot chunk', err);
     }
+  };
+
+  // Chunk requests to avoid URL length limits / undocumented symbol caps.
+  for (let i = 0; i < uniqueSymbols.length; i += CHUNK_SIZE) {
+    await fetchChunk(uniqueSymbols.slice(i, i + CHUNK_SIZE));
   }
 
   return results;

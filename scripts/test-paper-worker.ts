@@ -39,6 +39,7 @@ await mock.module('../lib/paper-trading/pricing.ts', {
 
 import { connectToDatabase } from '../database/mongoose.ts';
 import { PaperWorkModel } from '../database/models/paperWork.model.ts';
+import { PaperSubmissionModel } from '../database/models/paperSubmission.model.ts';
 import { PaperAccountModel, PaperOrderModel } from '../database/models/paperTrading.model.ts';
 import { 
     claimWork, 
@@ -75,6 +76,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
     };
 
     const cleanupTestEnv = async (userId: string) => {
+        await PaperSubmissionModel.deleteMany({ userId });
         await PaperWorkModel.deleteMany({ userId });
         await PaperAccountModel.deleteMany({ userId });
         await PaperOrderModel.deleteMany({ userId });
@@ -393,7 +395,7 @@ test('Paper-Trading Worker Integration Tests', async (t) => {
                 timeInForce: 'day' as const,
                 limitPrice: 160.00
             };
-            await placeOrderForUser(userId, req satisfies PlaceOrderInput);
+            await placeOrderForUser(userId, { ...req satisfies PlaceOrderInput, requestId: randomUUID() });
 
             let work = await PaperWorkModel.findOne({ userId });
             assert.strictEqual(work!.status, 'ready');

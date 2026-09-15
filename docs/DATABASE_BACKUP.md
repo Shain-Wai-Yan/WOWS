@@ -68,6 +68,12 @@ failed-job notifications remain enabled as a second, independent signal.
 
 ## Restore drill
 
+Each backup run owns the write gate through its unique run ID. Acquisition,
+freezing and release must use that same ID. A job that loses acquisition or
+resumes after its lease expires cannot release a replacement job's gate.
+Deploy the updated backup job together with the shared gate implementation;
+an already-running job using older code must finish before the rollout.
+
 Use an isolated Atlas target and an offline `age` identity:
 
 ```bash

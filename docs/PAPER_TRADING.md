@@ -221,7 +221,7 @@ and a crashed worker becomes recoverable after the lease expires.
 - [x] **Trade button** on every stock detail page and on each **watchlist** row (and dashboard watchlist).
 - [x] **Fill alerts** — toast when a limit/stop order fills, including background fills, deduped via `localStorage`.
 - [x] **Plain-English metric tooltips** on equity, today's P&L, total return, cash, buying power.
-- [x] **Public leaderboard** ranking users by total return %, current user highlighted.
+- [x] **Public leaderboard** ranking eligible users by total return %, current user highlighted. Redis scores are reconciled against MongoDB before use so deleted or reset accounts cannot remain visible.
 - [x] **Margin-call banner**, optimistic updates, Sonner toasts, dark-theme responsive UI, route loading skeleton.
 
 ---
@@ -277,7 +277,7 @@ These are intentional simplifications of a teaching simulator — flagged for tr
 6. **Crypto** universe is limited to symbols Yahoo resolves as `<BASE>-USD`.
 7. **Concurrency**: fills and resets use MongoDB transactions plus an account ledger-version guard. A conflicting request fails safely and must be retried; it cannot double-spend cash or resurrect a reset position. MongoDB must run as a replica set (Atlas does) for these transactions.
 8. **Leaderboard** values every account's positions on each call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
-9. **`engine.ts` is covered by `tests/paper-trading-engine.test.mts`** (`npm test`). `order-engine.ts` is not — it talks to Mongo, and there is no integration harness. Note that the test runner is `node --experimental-strip-types`, which **cannot resolve the `@/` alias**: any new pure function must live in an import-free module such as `engine.ts` or it cannot be tested at all.
+9. **Tests:** `npm test` covers pure engines and analytics. `npm run test:integration` uses an isolated local MongoDB replica set with mocked market prices to test order transactions, retries, rollback, response failures and backup ownership. Its first run downloads a MongoDB binary; no production credentials are used.
 10. **No equity curve accrues between trades in local dev** unless the Inngest dev server is running. `buildSnapshot` deliberately no longer writes a point — reading a page is not a state change, and doing it on every load was the single largest source of point spam.
 
 ---
@@ -287,5 +287,38 @@ These are intentional simplifications of a teaching simulator — flagged for tr
 - Add margin interest / short-borrow fees for realism.
 - WebSocket or shorter-interval price refresh for the open dashboard.
 - Per-symbol circuit-breaker/caching on the leaderboard valuation path.
-- Integration tests for `order-engine.ts` against a throwaway Mongo.
 - Pagination or a date filter on the History tab, so the 50-row cap stops being something the export has to compensate for.
+
+## Order submission receipts
+
+`placeOrder` and `placeOrderForUser` require a client-generated `requestId`.
+The browser stores unresolved request IDs in session storage before sending
+and reuses them for the same order after a lost response or page reload.
+Each ID is scoped to the authenticated user and bound to the submitted order
+fields; reusing an accepted ID with different fields is rejected.
+
+Pending IDs have a second recovery copy in session storage. A damaged primary
+copy is restored automatically. If neither copy is usable, the trading UI
+offers order review and an explicit reset; it never silently discards an
+unresolved ID and resubmits a potentially accepted trade.
+
+The `PaperSubmission` receipt, order, financial writes (for market orders),
+and durable worker wakeup commit in one MongoDB transaction. The receipt uses
+a deterministic `_id`, so MongoDB's built-in unique index protects concurrent
+duplicates without a secondary-index migration. Receipts survive trading
+resets and are removed on account deletion. Include this collection in any
+backup/restore procedure; full database backups discover it automatically.
+
+An accepted action returns `{ receipt, snapshot }`. Snapshot refresh is best
+effort and may be null without changing the accepted outcome. A post-commit
+maintenance failure leaves durable work for the paper worker. Resting orders
+may be evaluated after acceptance, but retries never create another order.
+
+## Alert and watchlist quotas
+
+List changes and their quota counts commit in one MongoDB transaction, using
+the per-user `UserQuota` row to serialize concurrent changes. Counts are read
+from source documents so older leaked reservations are repaired on the next
+mutation. The `UserQuota.userId` unique index must exist. Deploy the web app
+and paper worker together so both use these transaction rules. Account
+deletion also removes the quota row.

@@ -27,6 +27,14 @@ export async function userIdFilter(userId: string): Promise<Filter<Document>> {
   return { $or: [{ id: userId }, { _id: new ObjectId(userId) }] };
 }
 
+/** Match a Better Auth reference field across legacy string and ObjectId rows. */
+export async function userReferenceFilter(userId: string, field = 'userId'): Promise<Filter<Document>> {
+  const { ObjectId } = await import('mongodb');
+  return ObjectId.isValid(userId)
+    ? { [field]: { $in: [userId, new ObjectId(userId)] } }
+    : { [field]: userId };
+}
+
 /** Sets the daily-digest opt-out flag. Returns false when no user matched. */
 export async function setDailyDigestOptOut(userId: string, optOut: boolean): Promise<boolean> {
   const mongoose = await connectToDatabase();

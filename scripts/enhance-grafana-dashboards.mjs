@@ -136,22 +136,6 @@ function productStat(panel) {
   return panel;
 }
 
-function healthStatBackground(panel) {
-  // Full-cell background RED/GREEN — for SLO / uptime panels
-  panel.options = {
-    ...panel.options,
-    colorMode:   'background',
-    graphMode:   'none',
-    justifyMode: 'center',
-    textMode:    'auto',
-    wideLayout:  true,
-  };
-  if (!panel.fieldConfig) panel.fieldConfig = { defaults: {}, overrides: [] };
-  panel.fieldConfig.defaults.thresholds = BACKUP_THRESHOLDS;
-  panel.fieldConfig.defaults.color = { mode: 'thresholds' };
-  return panel;
-}
-
 function timeseries(panel, opts = {}) {
   const stacking = opts.stacked ? { group: 'A', mode: 'normal' } : { group: 'A', mode: 'none' };
   const legendCalcs = opts.analytic ? ['last', 'max', 'mean'] : [];
@@ -279,7 +263,6 @@ function stateTimeline(panel) {
 // We classify by panel ID and title to know exactly which design to apply.
 function classifyAndEnhance(panel) {
   const t = (panel.title ?? '').toLowerCase();
-  const id = panel.id;
   const type = panel.type;
 
   if (type === 'row' || type === 'text') return panel;

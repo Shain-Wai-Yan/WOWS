@@ -12,6 +12,7 @@ import {
 import { withWritePermit } from '../../database/backup-gate.ts';
 import { numericHeader } from '../observability/provider-evidence.ts';
 import { recordProviderRequest, recordReportedProviderQuota } from '../observability/store.ts';
+import { userIdFilter } from '../user-store.ts';
 
 export type MailAccountId = 'email' | 'e-mail';
 
@@ -27,6 +28,7 @@ export type EmailEnvelope = {
   idempotencyKey: string;
   stream: EmailStream;
   to: string;
+  userId?: string;
   subject: string;
   html: string;
   text: string;
@@ -199,6 +201,7 @@ async function sendEmailWithPermit(envelope: EmailEnvelope): Promise<OutboundEma
           idempotencyKey: envelope.idempotencyKey,
           stream: envelope.stream,
           recipient: envelope.to,
+          userId: envelope.userId,
           subject: envelope.subject,
           html: envelope.html,
           text: envelope.text,
@@ -257,6 +260,23 @@ async function dispatchOutboundEmailWithPermit(id: string): Promise<OutboundEmai
     return (await OutboundEmailModel.findByIdAndUpdate(message._id, {
       $set: { status: 'suppressed', leaseExpiresAt: null, lastFailureReason: 'Recipient is suppressed' },
     }, { new: true }))!;
+  }
+
+  if (message.stream === 'digest') {
+    const db = (await connectToDatabase()).connection.db;
+    const eligible = message.userId && db
+      ? await db.collection('user').findOne({
+        $and: [
+          await userIdFilter(message.userId),
+          { email: message.recipient, emailVerified: true, dailyDigestOptOut: { $ne: true } },
+        ],
+      }, { projection: { _id: 1 } })
+      : null;
+    if (!eligible) {
+      return (await OutboundEmailModel.findByIdAndUpdate(message._id, {
+        $set: { status: 'suppressed', leaseExpiresAt: null, lastFailureReason: 'Digest subscription is no longer eligible' },
+      }, { new: true }))!;
+    }
   }
 
   const selected = accountById(message.selectedAccount);
@@ -416,32 +436,40 @@ export async function recordResendWebhookEvent(accountId: MailAccountId, provide
 }
 
 async function recordResendWebhookEventWithPermit(accountId: MailAccountId, providerEventId: string, payload: WebhookEventPayload): Promise<void> {
-  await ready();
-  try {
-    await ResendWebhookEventModel.create({ providerEventId, accountId, eventType: payload.type });
-  } catch (error) {
-    if ((error as { code?: number }).code === 11000) return;
-    throw error;
-  }
-
+  const connection = await connectToDatabase();
   const data = 'data' in payload ? payload.data : undefined;
   const providerMessageId = data && 'email_id' in data ? data.email_id : undefined;
-  if (!providerMessageId) return;
-  if (!data) return;
   const status = payload.type === 'email.delivered' ? 'delivered'
     : payload.type === 'email.bounced' ? 'bounced'
       : payload.type === 'email.complained' ? 'complained'
         : payload.type === 'email.suppressed' ? 'suppressed' : null;
-  if (!status) return;
+  const session = await connection.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const event = await ResendWebhookEventModel.findOneAndUpdate(
+        { providerEventId },
+        { $setOnInsert: { providerEventId, accountId, eventType: payload.type }, $inc: { revision: 1 } },
+        { upsert: true, new: true, session },
+      );
+      if (event.processedAt) return;
 
-  await OutboundEmailModel.updateOne({ providerMessageId }, { $set: { status } });
-  if (status === 'bounced' || status === 'complained' || status === 'suppressed') {
-    const recipients = 'to' in data && Array.isArray(data.to) ? data.to : [];
-    await Promise.all(recipients.map((recipient) => EmailSuppressionModel.updateOne(
-      { recipient: recipient.toLowerCase() },
-      { $set: { reason: status === 'bounced' ? 'bounce' : status === 'complained' ? 'complaint' : 'provider-suppression' } },
-      { upsert: true },
-    )));
+      if (providerMessageId && status) {
+        await OutboundEmailModel.updateOne({ providerMessageId }, { $set: { status } }, { session });
+        if (data && (status === 'bounced' || status === 'complained' || status === 'suppressed')) {
+          const recipients = 'to' in data && Array.isArray(data.to) ? data.to : [];
+          await Promise.all(recipients.map((recipient) => EmailSuppressionModel.updateOne(
+            { recipient: recipient.toLowerCase() },
+            { $set: { reason: status === 'bounced' ? 'bounce' : status === 'complained' ? 'complaint' : 'provider-suppression' } },
+            { upsert: true, session },
+          )));
+        }
+      }
+      await ResendWebhookEventModel.updateOne(
+        { _id: event._id }, { $set: { processedAt: new Date() } }, { session },
+      );
+    });
+  } finally {
+    await session.endSession();
   }
 }
 

@@ -3,6 +3,7 @@ import TopCryptoOverview from "@/components/TopCryptoOverview";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import { Metadata } from "next";
+import { connection } from "next/server";
 import { getMovers, type Mover } from "@/lib/markets/screener";
 import SymbolLogo from "@/components/SymbolLogo";
 import { parseCryptoSymbol } from "@/lib/symbol-logo";
@@ -56,6 +57,10 @@ function MoverRow({ mover, change, up }: { mover: Mover; change: string; up: boo
 
 const CryptoDashboard = async () => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
+
+  // The screener is live data. Defer it until a visitor requests this page so
+  // Next does not attempt a Yahoo call while generating the deployment.
+  await connection();
 
   // One screener call serves both lists. A failure here must not take the whole
   // dashboard down — the charts and widgets below are independent of it.

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { getMovers, type Mover, type MoverCategory } from "@/lib/markets/screener";
 import MoversTable from "@/components/markets/MoversTable";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
@@ -26,6 +27,11 @@ export const TABS: { value: MoverCategory; label: string; blurb: string }[] = [
 
 export default async function MarketsView({ active }: { active: MoverCategory }) {
   const activeTab = TABS.find((t) => t.value === active)!;
+
+  // This is intentionally request-time data. Calling `connection` before the
+  // Yahoo request prevents a misleading build-time "dynamic server usage"
+  // error while preserving the live first paint and client refresh.
+  await connection();
 
   // Rendered server-side so the first paint has real rows; `MoversTable` then
   // keeps them fresh. A failure here must not take the page down — the client

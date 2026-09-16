@@ -5,12 +5,22 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fmtUSD } from "@/components/trade/format";
 
-export function Table({ headers, children }: { headers: React.ReactNode[]; children: React.ReactNode }) {
+export function Table({
+  headers,
+  children,
+  className = "",
+  containerClassName = "",
+}: {
+  headers: React.ReactNode[];
+  children: React.ReactNode;
+  className?: string;
+  containerClassName?: string;
+}) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-hairline bg-surface-1 shadow-sm">
-      <table className="w-full min-w-[36rem] text-sm">
-        <thead>
-          <tr className="border-b border-hairline text-left text-xs uppercase tracking-wider text-zinc-500 bg-surface-2/60">
+    <div className={`overflow-x-auto rounded-xl border border-hairline bg-surface-1 shadow-sm ${containerClassName}`}>
+      <table className={`w-full min-w-[36rem] text-sm ${className}`}>
+        <thead className="sticky top-0 z-10">
+          <tr className="border-b border-hairline text-left text-xs uppercase tracking-wider text-zinc-500 bg-surface-2/95 backdrop-blur-md">
             {headers.map((h, i) => (
               <th key={i} scope="col" className={`px-3.5 py-3 font-semibold ${i >= 3 ? "text-right" : ""}`}>
                 {h}

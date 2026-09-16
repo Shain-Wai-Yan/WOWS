@@ -1,17 +1,50 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import UserDropdown from "@/components/UserDropdown";
 import { authClient } from "@/lib/better-auth/client";
+import { getProfile, type UserProfile } from "@/lib/actions/profile.actions";
 
 export default function HeaderAccount() {
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profilePending, setProfilePending] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const sessionUserId = session?.user?.id;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!sessionUserId) {
+      setProfile(null);
+      setProfilePending(false);
+      setProfileLoaded(false);
+      return () => { cancelled = true; };
+    }
+    setProfilePending(true);
+    setProfileLoaded(false);
+    void getProfile().then((nextProfile) => {
+      if (!cancelled) setProfile(nextProfile);
+    }).finally(() => {
+      if (!cancelled) {
+        setProfilePending(false);
+        setProfileLoaded(true);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [sessionUserId]);
+
   const user = session?.user
-    ? { id: session.user.id, name: session.user.name, email: session.user.email }
+    ? {
+        id: session.user.id,
+        name: session.user.name,
+        email: session.user.email,
+        traderProfile: profile?.traderProfile
+      }
     : null;
 
-  if (isPending) {
+  if (sessionPending || (session?.user && (profilePending || !profileLoaded))) {
     return (
       <div
         className="flex h-9 w-9 items-center rounded-xl border border-hairline bg-surface-2/50 px-1.5 sm:w-[7.25rem] sm:gap-2 sm:px-2"

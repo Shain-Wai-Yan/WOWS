@@ -43,7 +43,14 @@ export const NAV_ITEMS: NavEntry[] = [
       { href: "/compare", label: "Compare", description: "Put two or more symbols side by side" },
     ],
   },
-  { type: "link", href: "/trade", label: "Trade" },
+  {
+    type: "group",
+    label: "Trade",
+    items: [
+      { href: "/trade", label: "Paper Trading Desk", description: "Simulated market terminal & live execution" },
+      { href: "/trade/leaderboard", label: "Leaderboard & Profiles", description: "Ranked traders, profiles & head-to-head comparison" },
+    ],
+  },
   {
     type: "group",
     label: "Research",

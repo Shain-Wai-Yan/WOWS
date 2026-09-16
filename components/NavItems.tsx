@@ -15,6 +15,7 @@ import {
     Newspaper,
     Sparkles,
     TrendingUp,
+    Trophy,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import CryptoLogo from "@/components/CryptoLogo";
@@ -35,12 +36,16 @@ type NavItemsProps = {
     onNavigate?: () => void;
 };
 
-/** `/` must match exactly — every other path starts with it too. */
-const matches = (pathname: string, href: string) =>
-    href === '/' ? pathname === '/' : pathname.startsWith(href);
+/** `/` must match exactly — every other path starts with it too. `/trade` exact to differentiate from `/trade/leaderboard`. */
+const matches = (pathname: string, href: string) => {
+    if (href === '/') return pathname === '/';
+    if (href === '/trade') return pathname === '/trade';
+    return pathname.startsWith(href);
+};
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
     Markets: CandlestickChart,
+    Trade: BriefcaseBusiness,
     Research: Sparkles,
 };
 
@@ -51,6 +56,8 @@ const LEAF_ICONS: Record<string, NavIcon> = {
     "/crypto-dashboard": CryptoLogo,
     "/calendar": CalendarDays,
     "/compare": GitCompareArrows,
+    "/trade": BriefcaseBusiness,
+    "/trade/leaderboard": Trophy,
     "/ai-analyst": SchemaMark,
     "/blogs": Newspaper,
 };

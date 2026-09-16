@@ -31,7 +31,10 @@ import {
   TrendingUp,
   AlertTriangle,
   Trophy,
+  Crown,
+  ExternalLink,
 } from "lucide-react";
+
 
 export default function TradeDashboard({
   initialSnapshot,
@@ -183,7 +186,8 @@ export default function TradeDashboard({
         {/* ── BOTTOM LEFT (Leaderboard) ── */}
         <div className="min-w-0 lg:col-start-1 lg:row-start-2 order-last lg:order-3">
           <Tabs defaultValue="leaderboard" className="w-full">
-              <TabsList className="bg-transparent border-b border-hairline w-full justify-start rounded-none p-0 h-auto gap-6">
+            <div className="flex items-center justify-between border-b border-hairline pb-2">
+              <TabsList className="bg-transparent w-auto justify-start rounded-none p-0 h-auto gap-6">
                 <TabsTrigger 
                   value="leaderboard" 
                   className="focus:outline-none focus-visible:ring-0 rounded-none border-b-2 border-transparent data-[state=active]:border-accent-ink data-[state=active]:bg-transparent px-0 py-2 font-semibold text-zinc-400 data-[state=active]:text-gray-100"
@@ -191,42 +195,75 @@ export default function TradeDashboard({
                   Leaderboard
                 </TabsTrigger>
               </TabsList>
+              <span className="text-[11px] font-mono text-zinc-500 hidden sm:inline">
+                Open public aggregate trader profiles
+              </span>
+            </div>
               
-              <TabsContent value="leaderboard" className="mt-4">
-                {initialLeaderboard.length === 0 ? (
-                  <EmptyState title="No Ranked Traders" description="Leaderboard rankings update dynamically." />
-                ) : (
-                  <Table headers={["Rank", "Trader", "Account Equity", "Total Return"]}>
-                    {initialLeaderboard.map((e) => (
+            <TabsContent value="leaderboard" className="mt-4">
+              {initialLeaderboard.length === 0 ? (
+                <EmptyState title="No Ranked Traders" description="Leaderboard rankings update dynamically." />
+              ) : (
+                <Table headers={["Rank", "Trader", "Account Equity", "Total Return", "Desk Profile"]}>
+                  {initialLeaderboard.map((e) => {
+                    const traderLink = e.publicId ? `/trader/${e.publicId}` : "/trade/leaderboard";
+
+                    return (
                       <tr
                         key={e.rank}
-                        className={`border-t border-hairline transition-colors ${
-                          e.isCurrentUser ? "bg-yellow-500/10 hover:bg-yellow-500/15" : "hover:bg-surface-2/40"
+                        className={`group border-t border-hairline transition-colors cursor-pointer ${
+                          e.isCurrentUser ? "bg-yellow-500/10 hover:bg-yellow-500/15" : "hover:bg-surface-2/60"
                         }`}
                       >
                         <Td>
-                          <span className="inline-flex items-center gap-1.5 font-bold text-gray-100">
-                            {e.rank === 1 && <Trophy className="h-4 w-4 text-yellow-400" />}
-                            #{e.rank}
-                          </span>
+                          <Link href={traderLink} className="inline-flex items-center gap-1.5 font-bold text-gray-100">
+                            {e.rank === 1 ? (
+                              <Crown className="h-4 w-4 text-yellow-400 drop-shadow-[0_0_6px_rgba(250,204,21,0.6)]" />
+                            ) : e.rank === 2 ? (
+                              <Trophy className="h-4 w-4 text-purple-400" />
+                            ) : e.rank === 3 ? (
+                              <Trophy className="h-4 w-4 text-amber-500" />
+                            ) : (
+                              <span className="text-zinc-500 font-mono text-xs">#{e.rank}</span>
+                            )}
+                            {e.rank <= 3 && <span>#{e.rank}</span>}
+                          </Link>
                         </Td>
                         <Td className="font-medium">
-                          {e.name}
-                          {e.isCurrentUser && (
-                            <span className="ml-2 rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-bold text-accent-ink">YOU</span>
-                          )}
+                          <Link href={traderLink} className="flex items-center gap-2 text-foreground group-hover:text-amber-400 transition-colors">
+                            <span>{e.name}</span>
+                            {e.isCurrentUser && (
+                              <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-bold text-accent-ink">YOU</span>
+                            )}
+                          </Link>
                         </Td>
-                        <Td mono className="font-semibold">{fmtUSD(e.equity)}</Td>
+                        <Td mono className="font-semibold">
+                          <Link href={traderLink} className="block text-foreground">
+                            {fmtUSD(e.equity)}
+                          </Link>
+                        </Td>
                         <Td mono className={`font-bold ${pnlColor(e.totalReturnPercent)}`}>
-                          {fmtPct(e.totalReturnPercent)}
+                          <Link href={traderLink} className="block">
+                            {fmtPct(e.totalReturnPercent)}
+                          </Link>
+                        </Td>
+                        <Td>
+                          <Link
+                            href={traderLink}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-2 border border-hairline group-hover:border-amber-500/40 group-hover:bg-amber-500/10 group-hover:text-amber-400 text-[11px] font-mono text-zinc-400 transition-all"
+                          >
+                            View Desk <ExternalLink className="h-2.5 w-2.5" />
+                          </Link>
                         </Td>
                       </tr>
-                    ))}
-                  </Table>
-                )}
-              </TabsContent>
+                    );
+                  })}
+                </Table>
+              )}
+            </TabsContent>
           </Tabs>
         </div>
+
       </div>
 
       {/* Reset Confirmation Dialog */}

@@ -16,6 +16,7 @@ import {
 import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import { PaperSubmissionModel, type PaperSubmission } from '../../database/models/paperSubmission.model.ts';
 import { Types, type ClientSession } from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import { submissionIdentity } from './submission.ts';
 import type { OrderSubmissionInput, OrderReceipt } from './types.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
@@ -25,7 +26,13 @@ import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getExchangeRate, getExchangeRates } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
-import type { OrderDTO, TradeDTO, PlaceOrderInput, PortfolioSnapshot, LeaderboardEntry, EquityPoint } from '../../lib/paper-trading/types.ts';
+import type {
+  OrderDTO,
+  TradeDTO,
+  PlaceOrderInput,
+  PortfolioSnapshot,
+  EquityPoint,
+} from '../../lib/paper-trading/types.ts';
 
 /** How long dense samples are kept. Long enough for 1D and 1W to be real. */
 const INTRADAY_RETENTION_MS = 7 * 24 * 3600 * 1000;
@@ -535,7 +542,7 @@ export async function runMarginCall(
   account: PaperAccount,
   options: MarginCallOptions = {},
 ): Promise<{ liquidated: number }> {
-  const leaseId = `${userId}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const leaseId = `${userId}:${Date.now()}:${randomUUID()}`;
   const leaseUntil = new Date(Date.now() + MARGIN_CALL_LEASE_MS);
   const leasedAccount = await PaperAccountModel.findOneAndUpdate(
     {
@@ -1204,10 +1211,25 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
   return (trades as any[]).map(toTradeDTO);
 }
 
-export async function getLeaderboard(currentUserId: string | null): Promise<LeaderboardEntry[]> {
+export interface RankedPaperAccount {
+  userId: string;
+  rank: number;
+  name: string;
+  equity: number;
+  totalReturnPercent: number;
+}
+
+export async function getLeaderboard(
+  currentUserId: string | null,
+  requestedLimit = 50,
+): Promise<RankedPaperAccount[]> {
+  void currentUserId;
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(10_000, Math.max(1, Math.floor(requestedLimit)))
+    : 50;
   const mongoose = await connectToDatabase();
   const { getTopLeaderboard: redisLeaderboard } = await import('../redis/leaderboard.ts');
-  const cachedTop = await redisLeaderboard(50);
+  const cachedTop = await redisLeaderboard(limit);
 
   // ── Eligible population: MongoDB is the source of truth ──────────────────
   // A trader enters after a filled order or while holding an open position.
@@ -1250,7 +1272,9 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   }
 
   const accountUserIds = new Set((accounts as any[]).map((a) => String(a.userId)));
-  const activeRedisRows = redisRows.filter((row) => accountUserIds.has(row.userId));
+  const activeRedisRows = redisRows
+    .filter((row) => accountUserIds.has(row.userId))
+    .sort((a, b) => b.score - a.score || a.userId.localeCompare(b.userId));
   const inactiveCachedUserIds = redisRows
     .filter((row) => !accountUserIds.has(row.userId))
     .map((row) => row.userId);
@@ -1260,47 +1284,48 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   }
   const cachedUserIds = new Set(activeRedisRows.map((r) => r.userId));
   const cacheCoversEveryActiveAccount =
-    accounts.length <= 50 &&
+    accounts.length <= limit &&
     activeRedisRows.length === accounts.length &&
     [...accountUserIds].every((userId) => cachedUserIds.has(userId));
 
   if (cacheCoversEveryActiveAccount) {
-    // Resolve display names for the returned userIds — one targeted query, not a full scan.
     const nameById = new Map<string, string>();
+
     try {
       const db = mongoose.connection.db;
       if (db) {
-        // Better Auth uses MongoDB's native ObjectId for `_id` in the user collection.
-        // Convert the string userIds from Redis back to ObjectIds.
-        const objectIds = activeRedisRows.map((r) => {
-          try {
-            return new mongoose.Types.ObjectId(r.userId);
-          } catch {
-            return null;
+        const userFilters = activeRedisRows.flatMap((row) => {
+          const clauses: Record<string, unknown>[] = [{ id: row.userId }];
+          if (mongoose.Types.ObjectId.isValid(row.userId)) {
+            clauses.push({ _id: new mongoose.Types.ObjectId(row.userId) });
           }
-        }).filter(Boolean);
+          return clauses;
+        });
 
         const users = await db
           .collection('user')
-          .find({ _id: { $in: objectIds } } as any, { projection: { name: 1 } })
+          .find({ $or: userFilters }, {
+            projection: { name: 1, id: 1 }
+          })
           .toArray();
 
         for (const u of users) {
-          const name = (u as any).name || 'Trader';
+          const name = typeof u.name === 'string' && u.name.trim() ? u.name : 'Trader';
           if (u._id) nameById.set(String(u._id), name);
+          if (u.id) nameById.set(String(u.id), name);
         }
       }
     } catch {
-      /* names are best-effort */
+      /* metadata is best-effort */
     }
 
     return activeRedisRows.map((r, i) => ({
-      rank: i + 1,
-      name: nameById.get(r.userId) || 'Trader',
-      equity: engine.STARTING_CASH * (1 + (r.score / 100)),
-      totalReturnPercent: r.score,
-      isCurrentUser: currentUserId != null && r.userId === currentUserId,
-    }));
+        userId: r.userId,
+        rank: i + 1,
+        name: nameById.get(r.userId) || 'Trader',
+        equity: engine.STARTING_CASH * (1 + (r.score / 100)),
+        totalReturnPercent: r.score,
+      }));
   }
 
   // ── Cache miss: value the eligible database population, then repair Redis ──
@@ -1322,15 +1347,24 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     (allPositions as any[]).map((p) => ({ symbol: String(p.symbol), assetType: p.assetType })),
   );
 
-  // Map userId → display name from the Better Auth `user` collection.
   const nameById = new Map<string, string>();
+
   try {
     const db = mongoose.connection.db;
     if (db) {
-      const users = await db.collection('user').find({}, { projection: { name: 1, id: 1 } }).toArray();
+      const userFilters = [...accountUserIds].flatMap((userId) => {
+        const clauses: Record<string, unknown>[] = [{ id: userId }];
+        if (mongoose.Types.ObjectId.isValid(userId)) {
+          clauses.push({ _id: new mongoose.Types.ObjectId(userId) });
+        }
+        return clauses;
+      });
+      const users = await db.collection('user').find({ $or: userFilters }, {
+        projection: { name: 1, id: 1 }
+      }).toArray();
       for (const u of users) {
-        const name = (u as any).name || 'Trader';
-        if ((u as any).id) nameById.set(String((u as any).id), name);
+        const name = typeof u.name === 'string' && u.name.trim() ? u.name : 'Trader';
+        if (u.id) nameById.set(String(u.id), name);
         if (u._id) nameById.set(String(u._id), name);
       }
     }
@@ -1350,7 +1384,7 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
     };
   }));
 
-  rows.sort((a, b) => b.totalReturnPercent - a.totalReturnPercent);
+  rows.sort((a, b) => b.totalReturnPercent - a.totalReturnPercent || a.userId.localeCompare(b.userId));
 
   // Repair a cold or partial cache so the next request can take the fast path.
   // `updateLeaderboardScore` is fail-open, so an unavailable Redis instance
@@ -1358,23 +1392,18 @@ export async function getLeaderboard(currentUserId: string | null): Promise<Lead
   const { updateLeaderboardScore } = await import('../redis/leaderboard.ts');
   await Promise.all(rows.map((row) => updateLeaderboardScore(row.userId, row.totalReturnPercent)));
 
-  return rows.slice(0, 50).map((r, i) => ({
-    rank: i + 1,
-    name: r.name,
-    equity: r.equity,
-    totalReturnPercent: r.totalReturnPercent,
-    isCurrentUser: currentUserId != null && r.userId === currentUserId,
-  }));
+  return rows.slice(0, limit).map((r, i) => ({
+      userId: r.userId,
+      rank: i + 1,
+      name: r.name,
+      equity: r.equity,
+      totalReturnPercent: r.totalReturnPercent,
+    }));
 }
 
-
 /**
- * Value the account and append an equity-curve point.
- *
- * Called by the cron on its own schedule, and after any fill with `force` —
- * a fill moves equity by commission and slippage even when the market has not
- * moved at all, and that step is worth a point regardless of how recently the
- * last one was taken.
+ * Resolve a trader identifier which can be a full 24-character ObjectId,
+ * a short identifier (e.g. "trd_64581399"), or a username slug.
  */
 export async function recordEquitySnapshot(
   userId: string,

@@ -14,6 +14,7 @@ vi.mock('../../lib/redis/alert-symbols.ts', () => ({
   addAlertSymbol: async () => {}, removeAlertSymbol: async () => {}, getAlertSymbols: async () => [],
 }));
 vi.mock('../../lib/paper-trading/pricing.ts', () => ({
+  getPricesForSymbols: async () => ({ AAPL: 200 }),
   getQuotesForSymbols: async () => ({ AAPL: { price: 200, changePercent: 0 } }),
   getVolumeStats: async () => ({}),
 }));
@@ -186,6 +187,33 @@ it('filters historical orphaned trading rows whose auth user was deleted', async
   leaderboardRows.value = [{ userId: 'orphan-user', score: 42 }];
   expect(await getLeaderboard(null)).toEqual([]);
   expect(leaderboardRows.value).toEqual([]);
+});
+
+it('can load eligible traders beyond the public top-50 leaderboard window', async () => {
+  const users = Array.from({ length: 51 }, (_, index) => ({
+    id: `ranked-user-${String(index).padStart(2, '0')}`,
+    name: `Ranked User ${index}`,
+  }));
+  await mongoose.connection.db!.collection('user').insertMany(users);
+  await PaperAccountModel.insertMany(users.map(({ id }, index) => ({
+    userId: id,
+    cash: 100_000 + index,
+    startingCash: 100_000,
+  })));
+  await PaperPositionModel.insertMany(users.map(({ id }) => ({
+    userId: id,
+    symbol: 'AAPL',
+    assetType: 'stock',
+    quantity: 1,
+    currency: 'USD',
+    avgCostNative: 200,
+    costBasisUsd: 200,
+  })));
+
+  expect(await getLeaderboard(null)).toHaveLength(50);
+  const expanded = await getLeaderboard(null, 100);
+  expect(expanded).toHaveLength(51);
+  expect(expanded.some(row => row.userId === 'ranked-user-00')).toBe(true);
 });
 
 it('quota mutations honor the backup gate and resume after release', async () => {

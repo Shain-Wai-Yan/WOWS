@@ -40,7 +40,7 @@ import { telemetryAudio } from "./telemetryAudio";
 import { Table, Td } from "@/components/trade/TableComponents";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-interface LeaderboardArenaViewProps {
+interface TraderLeaderboardViewProps {
   initialLeaderboard: LeaderboardEntry[];
   isAuthenticated?: boolean;
 }
@@ -148,10 +148,10 @@ const PITCH_TILES = [
 // ═════════════════════════════════════════════════════════════════════════════
 // MAIN COMPONENT
 // ═════════════════════════════════════════════════════════════════════════════
-export default function LeaderboardArenaView({
+export default function TraderLeaderboardView({
   initialLeaderboard,
   isAuthenticated = false,
-}: LeaderboardArenaViewProps) {
+}: TraderLeaderboardViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterChip>("all");
 

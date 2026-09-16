@@ -14,7 +14,7 @@ import { Swords, Trophy, Crown, ArrowRight, Zap } from "lucide-react";
 import type { TraderProfileData, PublicTraderAggregates } from "@/lib/paper-trading/types";
 import { fmtUSD, fmtPct, pnlColor } from "@/components/trade/format";
 
-interface HeadToHeadDuelModalProps {
+interface TraderComparisonModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   targetProfile: TraderProfileData;
@@ -22,13 +22,13 @@ interface HeadToHeadDuelModalProps {
   viewerAuthenticated: boolean;
 }
 
-export default function HeadToHeadDuelModal({
+export default function TraderComparisonModal({
   open,
   onOpenChange,
   targetProfile,
   viewerComparison,
   viewerAuthenticated,
-}: HeadToHeadDuelModalProps) {
+}: TraderComparisonModalProps) {
   if (!viewerAuthenticated || !viewerComparison) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -83,7 +83,7 @@ export default function HeadToHeadDuelModal({
   const targetTrades = targetProfile.aggregates.qualifiedTradeCount;
 
   // Compare categories
-  const duelMetrics = [
+  const comparisonMetrics = [
     {
       label: "Total Return",
       viewerVal: fmtPct(viewerReturnPct),
@@ -122,8 +122,8 @@ export default function HeadToHeadDuelModal({
     },
   ];
 
-  const viewerWinsCount = duelMetrics.filter((metric) => metric.viewerAdvantage === true).length;
-  const targetWinsCount = duelMetrics.filter((metric) => metric.viewerAdvantage === false).length;
+  const viewerWinsCount = comparisonMetrics.filter((metric) => metric.viewerAdvantage === true).length;
+  const targetWinsCount = comparisonMetrics.filter((metric) => metric.viewerAdvantage === false).length;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -186,7 +186,7 @@ export default function HeadToHeadDuelModal({
 
         {/* Comparison Table Rows */}
         <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-1 custom-scrollbar">
-          {duelMetrics.map((m) => (
+          {comparisonMetrics.map((m) => (
             <div
               key={m.label}
               className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/40 border border-hairline/60 text-xs font-mono"

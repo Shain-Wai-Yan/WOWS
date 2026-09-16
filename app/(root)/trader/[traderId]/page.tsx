@@ -3,7 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getPortfolio } from "@/lib/actions/paperTrading.actions";
 import { getSessionUserId } from "@/lib/better-auth/session";
 import { buildMetadata } from "@/lib/seo";
-import TraderProfileTerminalView from "@/components/trade/leaderboard/TraderProfileTerminalView";
+import TraderProfileView from "@/components/trade/leaderboard/TraderProfileView";
 import { fmtPct } from "@/components/trade/format";
 import { comparisonFromSnapshot, getPublicTraderProfile } from "@/lib/trader-profile/data";
 
@@ -38,7 +38,7 @@ export async function generateMetadata({
   });
 }
 
-export default async function LeaderboardTraderPage({
+export default async function PublicTraderProfilePage({
   params,
 }: LeaderboardTraderPageProps) {
   const { traderId } = await params;
@@ -62,7 +62,7 @@ export default async function LeaderboardTraderPage({
 
   return (
     <div className="page-shell pb-16">
-      <TraderProfileTerminalView
+      <TraderProfileView
         profile={profile}
         viewerComparison={viewerComparison}
         viewerAuthenticated={!!viewerUserId}

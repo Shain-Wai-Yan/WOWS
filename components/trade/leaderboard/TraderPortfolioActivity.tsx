@@ -7,7 +7,7 @@ import SymbolIcon from "@/components/trade/SymbolIcon";
 import type { PortfolioSnapshot } from "@/lib/paper-trading/types";
 import { ExternalLink } from "lucide-react";
 
-interface TraderDeploymentsAndCombatLogProps {
+interface TraderPortfolioActivityProps {
   snapshot: PortfolioSnapshot;
   traderName?: string;
   traderId?: string;
@@ -23,9 +23,9 @@ function formatTradeDateShort(dateInput: string | Date): string {
 
 
 
-export default function TraderDeploymentsAndCombatLog({
+export default function TraderPortfolioActivity({
   snapshot,
-}: TraderDeploymentsAndCombatLogProps) {
+}: TraderPortfolioActivityProps) {
   const [activeTab, setActiveTab] = useState<"holdings" | "analysis">(
     "holdings"
   );

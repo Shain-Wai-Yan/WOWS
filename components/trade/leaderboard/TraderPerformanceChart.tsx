@@ -26,15 +26,15 @@ const RANGES = [
 
 type RangeKey = (typeof RANGES)[number]["key"];
 
-interface TraderInteractiveTerminalChartProps {
+interface TraderPerformanceChartProps {
   points: PublicPerformancePoint[];
   startingCash: number;
 }
 
-export default function TraderInteractiveTerminalChart({
+export default function TraderPerformanceChart({
   points,
   startingCash,
-}: TraderInteractiveTerminalChartProps) {
+}: TraderPerformanceChartProps) {
   const [range, setRange] = useState<RangeKey>("ALL");
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);

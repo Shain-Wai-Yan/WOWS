@@ -24,17 +24,17 @@ import CopyTraderIdButton from "./CopyTraderIdButton";
 import { TraderInsigniaIcon, THEME_COLOR_MAP } from "@/components/customization/TraderInsignias";
 import TraderCustomizationModal from "@/components/customization/TraderCustomizationModal";
 
-interface TraderBattlestationHeaderProps {
+interface TraderProfileHeaderProps {
   profile: TraderProfileData;
-  onOpenDuel: () => void;
+  onOpenComparison: () => void;
   onOpenShareCard: () => void;
 }
 
-export default function TraderBattlestationHeader({
+export default function TraderProfileHeader({
   profile,
-  onOpenDuel,
+  onOpenComparison,
   onOpenShareCard,
-}: TraderBattlestationHeaderProps) {
+}: TraderProfileHeaderProps) {
   const { name, rank, gamified, isCurrentUser } = profile;
   const { tier, level, xpCurrentLevel, xpNextLevel, xpProgressPercent, winStreak, performanceRating } = gamified;
   const rating = performanceRating;
@@ -155,7 +155,7 @@ export default function TraderBattlestationHeader({
                   size="sm"
                   onClick={() => {
                     telemetryAudio.playChime();
-                    onOpenDuel();
+                    onOpenComparison();
                   }}
                   className="h-7 sm:h-8 rounded-full bg-surface-2/50 hover:bg-surface-2/90 border border-hairline/50 text-[10px] sm:text-[11px] font-medium text-zinc-300 gap-1.5 px-3 sm:px-4 transition-all whitespace-nowrap"
                 >

@@ -13,13 +13,13 @@ import {
 import type { TraderProfileData } from "@/lib/paper-trading/types";
 import { fmtUSD, fmtPct, pnlColor } from "@/components/trade/format";
 
-interface TraderTacticalTelemetryGridProps {
+interface TraderPerformanceMetricsProps {
   profile: TraderProfileData;
 }
 
-export default function TraderTacticalTelemetryGrid({
+export default function TraderPerformanceMetrics({
   profile,
-}: TraderTacticalTelemetryGridProps) {
+}: TraderPerformanceMetricsProps) {
   const { equity, startingCash, totalReturnPercent, aggregates } = profile;
 
   const totalPnl = equity - startingCash;

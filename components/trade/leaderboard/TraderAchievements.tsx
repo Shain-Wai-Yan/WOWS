@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { TraderBadge } from "@/lib/paper-trading/types";
 
-interface TraderTrophyCabinetProps {
+interface TraderAchievementsProps {
   badges: TraderBadge[];
 }
 
@@ -62,7 +62,7 @@ const RARITY_THEMES = {
   },
 };
 
-export default function TraderTrophyCabinet({ badges }: TraderTrophyCabinetProps) {
+export default function TraderAchievements({ badges }: TraderAchievementsProps) {
   const unlockedCount = badges.filter((b) => b.unlocked).length;
 
   return (

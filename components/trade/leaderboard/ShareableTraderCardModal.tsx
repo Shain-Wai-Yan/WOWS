@@ -23,17 +23,17 @@ import type { TraderProfileData } from "@/lib/paper-trading/types";
 import { fmtUSD, fmtPct } from "@/components/trade/format";
 import { SITE_URL } from "@/lib/seo";
 
-interface ShareableCombatCardModalProps {
+interface ShareableTraderCardModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   profile: TraderProfileData;
 }
 
-export default function ShareableCombatCardModal({
+export default function ShareableTraderCardModal({
   open,
   onOpenChange,
   profile,
-}: ShareableCombatCardModalProps) {
+}: ShareableTraderCardModalProps) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 

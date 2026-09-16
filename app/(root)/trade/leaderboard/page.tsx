@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getPublicLeaderboard } from "@/lib/trader-profile/data";
 import { getSessionUserId } from "@/lib/better-auth/session";
-import LeaderboardArenaView from "@/components/trade/leaderboard/LeaderboardArenaView";
+import TraderLeaderboardView from "@/components/trade/leaderboard/TraderLeaderboardView";
 
 import { buildMetadata } from "@/lib/seo";
 
@@ -19,11 +19,10 @@ export default async function LeaderboardPage() {
 
   return (
     <div className="container max-w-7xl mx-auto px-3.5 sm:px-6">
-      <LeaderboardArenaView
+      <TraderLeaderboardView
         initialLeaderboard={leaderboard}
         isAuthenticated={!!viewerUserId}
       />
     </div>
   );
 }
-

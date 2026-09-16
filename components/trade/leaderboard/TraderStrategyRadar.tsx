@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Crosshair, Shield, Flame, Activity, Zap, Layers, Sparkles } from "lucide-react";
 import type { PlaystyleAttributes } from "@/lib/paper-trading/types";
 
-interface TraderPlaystyleRadarProps {
+interface TraderStrategyRadarProps {
   attributes: PlaystyleAttributes;
   title: string;
   description: string;
@@ -19,11 +19,11 @@ const AXIS_CONFIG = [
   { key: "diversification", label: "Diversification", short: "DIV", icon: Layers, color: "#ec4899" },
 ] as const;
 
-export default function TraderPlaystyleRadar({
+export default function TraderStrategyRadar({
   attributes,
   title,
   description,
-}: TraderPlaystyleRadarProps) {
+}: TraderStrategyRadarProps) {
   const [hoveredAxis, setHoveredAxis] = useState<string | null>(null);
 
   // Radar geometry

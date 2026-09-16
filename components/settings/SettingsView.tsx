@@ -21,9 +21,12 @@ import {
   updateEmailPreferences,
   changePassword,
   deleteAccount,
+  updateTraderProfile,
   type UserProfile,
 } from "@/lib/actions/profile.actions";
 import { signOut } from "@/lib/actions/auth.actions";
+
+
 
 /**
  * Account settings.
@@ -32,6 +35,28 @@ import { signOut } from "@/lib/actions/auth.actions";
  * the sign-up form on purpose: these are the same four answers, and letting
  * them drift would mean a user editing a value they can no longer select.
  */
+
+import TraderCustomizationForm from "@/components/customization/TraderCustomizationForm";
+
+function TraderIdentityTab({ profile, onSaved }: { profile: UserProfile; onSaved: () => void }) {
+  return (
+    <Section
+      title="Trader Identity"
+      description="Personalize your public profile on the trading leaderboard. Choose your character avatar, tactical aura, and set your manifesto."
+    >
+      <TraderCustomizationForm
+        currentInsignia={profile.traderProfile?.insignia || "cyber-shield"}
+        currentBio={profile.traderProfile?.bio || ""}
+        currentTheme={profile.traderProfile?.theme || "emerald"}
+        traderName={profile.name}
+        traderPublicId={profile.traderProfile?.publicId || ""}
+        rank={0}
+        currentIsPublic={profile.traderProfile?.isPublic ?? true}
+        onCustomizationSaved={onSaved}
+      />
+    </Section>
+  );
+};
 
 type ProfileFormData = {
   name: string;
@@ -47,7 +72,7 @@ type PasswordFormData = {
   confirmPassword: string;
 };
 
-const Section = ({
+function Section({
   title,
   description,
   children,
@@ -55,22 +80,25 @@ const Section = ({
   title: string;
   description: string;
   children: React.ReactNode;
-}) => (
-  <section className="panel p-5 sm:p-6">
-    <h2 className="text-base font-semibold tracking-tight text-gray-100">{title}</h2>
-    <p className="mt-1 text-sm leading-relaxed text-gray-400">{description}</p>
-    <div className="mt-5">{children}</div>
-  </section>
-);
+}) {
+  return (
+    <section className="panel p-5 sm:p-6">
+      <h2 className="text-base font-semibold tracking-tight text-gray-100">{title}</h2>
+      <p className="mt-1 text-sm leading-relaxed text-gray-400">{description}</p>
+      <div className="mt-5">{children}</div>
+    </section>
+  );
+}
 
-const SettingsView = ({ profile }: { profile: UserProfile }) => {
+function SettingsView({ profile }: { profile: UserProfile }) {
   const router = useRouter();
 
   return (
     <Tabs defaultValue="profile">
-      <TabsList className="w-full justify-start gap-1 overflow-x-auto rounded-xl border border-hairline bg-surface-2 p-1">
+      <TabsList className="w-full justify-start gap-1 overflow-x-auto rounded-xl border border-hairline bg-surface-2 p-1 no-scrollbar">
         {[
           { value: "profile", label: "Profile" },
+          { value: "trader-profile", label: "Trader Identity" },
           { value: "preferences", label: "Preferences" },
           { value: "security", label: "Security" },
           { value: "danger", label: "Danger zone" },
@@ -87,6 +115,10 @@ const SettingsView = ({ profile }: { profile: UserProfile }) => {
 
       <TabsContent value="profile" className="mt-5">
         <ProfileTab profile={profile} onSaved={() => router.refresh()} />
+      </TabsContent>
+
+      <TabsContent value="trader-profile" className="mt-5">
+        <TraderIdentityTab profile={profile} onSaved={() => router.refresh()} />
       </TabsContent>
 
       <TabsContent value="preferences" className="mt-5">
@@ -204,6 +236,7 @@ const PreferencesTab = ({ profile }: { profile: UserProfile }) => {
   // before it moves makes it feel broken. Reverted if the save fails.
   const [subscribed, setSubscribed] = useState(!profile.dailyDigestOptOut);
   const [pending, startTransition] = useTransition();
+  const [traderProfilePublic, setTraderProfilePublic] = useState(profile.traderProfile?.isPublic ?? true);
 
   const toggle = (next: boolean) => {
     const previous = subscribed;
@@ -216,6 +249,24 @@ const PreferencesTab = ({ profile }: { profile: UserProfile }) => {
       } else {
         setSubscribed(previous);
         toast.error(result.error ?? "Could not save your preference");
+      }
+    });
+  };
+
+  const toggleTraderProfile = (next: boolean) => {
+    const previous = traderProfilePublic;
+    setTraderProfilePublic(next);
+    startTransition(async () => {
+      const current = profile.traderProfile;
+      const result = await updateTraderProfile({
+        bio: current?.bio ?? '', insignia: current?.insignia ?? 'cyber-shield',
+        theme: current?.theme ?? 'emerald', isPublic: next,
+      });
+      if (!result.success) {
+        setTraderProfilePublic(previous);
+        toast.error(result.error);
+      } else {
+        toast.success(next ? 'Trader profile is public' : 'Trader profile hidden and leaderboard identity anonymized');
       }
     });
   };
@@ -242,6 +293,13 @@ const PreferencesTab = ({ profile }: { profile: UserProfile }) => {
           disabled={pending}
           aria-label="Daily market digest"
         />
+      </div>
+      <div className="mt-3 flex items-start justify-between gap-4 rounded-lg border border-hairline bg-surface-2 p-4">
+        <div className="min-w-0">
+          <Label htmlFor="public-trader-profile" className="text-sm font-medium text-gray-100">Public trader profile</Label>
+          <p className="mt-1 text-sm text-gray-400">Share your name, simulated performance, current holdings, quantities, entry prices, and recent trade history. Open orders remain private.</p>
+        </div>
+        <Switch id="public-trader-profile" checked={traderProfilePublic} onCheckedChange={toggleTraderProfile} disabled={pending} aria-label="Public trader profile" />
       </div>
     </Section>
   );

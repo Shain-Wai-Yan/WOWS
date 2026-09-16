@@ -17,7 +17,14 @@ import { Bell, LineChart, LogOut, Settings, Star, type LucideIcon } from "lucide
 import { signOut } from "@/lib/actions/auth.actions";
 import { ACCOUNT_NAV_ITEMS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { TraderInsigniaIcon } from "@/components/customization/TraderInsignias";
+import type { OwnerTraderProfileSettings } from "@/lib/paper-trading/types";
+
 // User is a global ambient type (see types/global.d.ts)
+// We extend it here locally for the component props since it receives traderProfile
+type DropdownUser = User & {
+    traderProfile?: OwnerTraderProfileSettings | null;
+};
 
 /**
  * Icons live here rather than on `ACCOUNT_NAV_ITEMS` so `lib/constants.ts`
@@ -36,7 +43,7 @@ const ACCOUNT_ICONS: Record<string, LucideIcon> = {
  * for small screens — MobileNav owns that below `lg`, and nav links nested in
  * a dropdown menu fought Radix's own keyboard handling.
  */
-const UserDropdown = ({ user }: { user: User | null }) => {
+const UserDropdown = ({ user }: { user: DropdownUser | null }) => {
     const router = useRouter();
     const pathname = usePathname();
 
@@ -57,26 +64,46 @@ const UserDropdown = ({ user }: { user: User | null }) => {
                     aria-label="Account menu"
                     className="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-surface-2/50 px-1.5 hover:border-hairline hover:bg-tint-strong sm:px-2"
                 >
-                    <Avatar className="h-7 w-7 ring-1 ring-hairline-strong ring-offset-1 ring-offset-surface-0">
-                        <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
-                        <AvatarFallback className="bg-yellow-500 text-xs font-bold text-ink">
-                            {initial}
-                        </AvatarFallback>
-                    </Avatar>
+                    {user.traderProfile?.insignia ? (
+                        <div className="flex h-7 w-7 items-center justify-center shrink-0">
+                            <TraderInsigniaIcon
+                                id={user.traderProfile.insignia}
+                                size={28}
+                                aura={user.traderProfile.theme}
+                            />
+                        </div>
+                    ) : (
+                        <Avatar className="h-7 w-7 ring-1 ring-hairline-strong ring-offset-1 ring-offset-surface-0">
+                            <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
+                            <AvatarFallback className="bg-yellow-500 text-xs font-bold text-ink">
+                                {initial}
+                            </AvatarFallback>
+                        </Avatar>
+                    )}
                     <span className="hidden max-w-[10ch] truncate text-sm font-medium text-gray-400 md:block">
                         {user.name}
                     </span>
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64 border-hairline bg-surface-1 p-1.5 text-gray-400 shadow-elev-overlay">
+            <DropdownMenuContent align="end" className="w-64 border-hairline bg-surface-1 p-1.5 text-gray-400 shadow-elev-overlay z-[100]">
                 <DropdownMenuLabel className="rounded-lg bg-surface-2/70 font-normal">
                     <div className="flex items-center gap-3 px-1 py-2">
-                        <Avatar className="h-9 w-9">
-                            <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
-                            <AvatarFallback className="bg-yellow-500 text-sm font-bold text-ink">
-                                {initial}
-                            </AvatarFallback>
-                        </Avatar>
+                        {user.traderProfile?.insignia ? (
+                            <div className="flex h-9 w-9 items-center justify-center shrink-0">
+                                <TraderInsigniaIcon
+                                    id={user.traderProfile.insignia}
+                                    size={36}
+                                    aura={user.traderProfile.theme}
+                                />
+                            </div>
+                        ) : (
+                            <Avatar className="h-9 w-9">
+                                <AvatarImage src="https://www.shainwaiyan.com/images/Shain%20Studio.png" alt="" />
+                                <AvatarFallback className="bg-yellow-500 text-sm font-bold text-ink">
+                                    {initial}
+                                </AvatarFallback>
+                            </Avatar>
+                        )}
                         <div className="flex min-w-0 flex-col">
                             <span className="truncate text-sm font-medium text-gray-100">
                                 {user.name}

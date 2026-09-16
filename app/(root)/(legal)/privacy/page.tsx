@@ -153,6 +153,13 @@ const PrivacyPage = () => (
         </p>
 
         <h2>5. Your choices and rights</h2>
+        <p>
+            Ranked paper-trading accounts have a public aggregate profile by default. It may show
+            your account name, simulated equity and return, performance history, aggregate
+            statistics, current holdings, quantities, entry prices, recent simulated trades and
+            trade notes, and selected profile cosmetics. Open orders remain private. You can hide the profile in
+            Settings; your leaderboard result then appears anonymously and the profile URL stops working.
+        </p>
         <ul>
             <li>
                 <strong>Review and correct.</strong> Your profile details can be viewed and edited at

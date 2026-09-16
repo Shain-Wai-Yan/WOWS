@@ -18,6 +18,29 @@ import {
 import { guardedDb, withWritePermit } from '../../database/backup-gate.ts';
 import { incrementDurableCounter, recordActivity } from '../observability/store.ts';
 import { userIdFilter } from '../user-store.ts';
+import { TraderProfileModel } from '../../database/models/traderProfile.model.ts';
+import { createPublicTraderId } from '../trader-profile/identity.ts';
+import { TRADER_PROFILE_RULES_VERSION } from '../trader-profile/constants.ts';
+
+async function createDefaultTraderProfile(userId: string) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+            await TraderProfileModel.create({
+                userId,
+                publicId: createPublicTraderId(),
+                isPublic: true,
+                insignia: 'cyber-shield',
+                theme: 'emerald',
+                rulesVersion: TRADER_PROFILE_RULES_VERSION,
+            });
+            return;
+        } catch (error) {
+            if ((error as { code?: number }).code !== 11000) throw error;
+            if (await TraderProfileModel.exists({ userId })) return;
+            if (attempt === 4) throw error;
+        }
+    }
+}
 
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
@@ -139,11 +162,17 @@ const createAuth = (db: any) => {
                                 return;
                             }
 
-                            await Promise.all([
+                            await createDefaultTraderProfile(user.id);
+                            const telemetryResults = await Promise.allSettled([
                                 inngest.send({ name: 'app/registration.started', data: { id: user.id, expiresAt } }),
                                 recordActivity({ actorId: user.id, feature: 'authentication', action: 'registration_started' }),
                                 incrementDurableCounter('wows_registration_starts_total'),
                             ]);
+                            for (const result of telemetryResults) {
+                                if (result.status === 'rejected') {
+                                    console.error('[auth] failed to record registration telemetry', result.reason);
+                                }
+                            }
                         } catch (error) {
                             console.error('[auth] failed to record registration start event or telemetry', error);
                         }

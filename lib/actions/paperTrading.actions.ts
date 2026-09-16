@@ -6,7 +6,13 @@ import * as orderEngine from '../../lib/paper-trading/order-engine.ts';
 import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
 import { toCsv } from '../../lib/csv.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
-import type { ActionResult, OrderSubmissionInput, OrderSubmissionResult, PortfolioSnapshot, LeaderboardEntry } from '../../lib/paper-trading/types.ts';
+import type {
+  ActionResult,
+  OrderSubmissionInput,
+  OrderSubmissionResult,
+  PortfolioSnapshot,
+  LeaderboardEntry,
+} from '../../lib/paper-trading/types.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
@@ -14,6 +20,7 @@ import { getExchangeRate } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 import { recordActivity } from '../../lib/observability/store.ts';
+import { getPublicLeaderboard } from '../../lib/trader-profile/data.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -262,7 +269,7 @@ export async function getLiveQuoteAndFx(symbol: string, assetType: AssetType): P
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
   const userId = await getUserId();
   try {
-    return await orderEngine.getLeaderboard(userId);
+    return await getPublicLeaderboard(userId);
   } catch (err) {
     console.error('getLeaderboard error:', err);
     return [];

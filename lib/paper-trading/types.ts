@@ -108,10 +108,140 @@ export interface PortfolioSnapshot {
   fxRates: Record<string, number>;
 }
 
+export type TraderInsigniaId = string;
+
+export type TraderThemeColor =
+  | 'amber'
+  | 'emerald'
+  | 'cyan'
+  | 'rose'
+  | 'purple'
+  | 'blue'
+  | 'orange'
+  | 'pink'
+  | 'teal'
+  | 'slate';
+
 export interface LeaderboardEntry {
   rank: number;
   name: string;
   equity: number;
   totalReturnPercent: number;
   isCurrentUser: boolean;
+  publicId?: string;
+  profileVisible: boolean;
+  avatarUrl?: string;
+  level?: number;
+  tier?: string;
+  winRate?: number;
+  tradeCount?: number;
+  winStreak?: number;
+  performanceRating?: number;
+  customInsignia?: TraderInsigniaId;
+  customBio?: string;
+  customThemeColor?: TraderThemeColor;
+}
+
+export type RankTierCode =
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
+  | 'diamond'
+  | 'master'
+  | 'apex';
+
+export interface RankTierInfo {
+  code: RankTierCode;
+  name: string;
+  title: string;
+  minRank: number;
+  maxRank: number;
+  color: string;
+  accentBorder: string;
+  glow: string;
+}
+
+export interface PlaystyleAttributes {
+  conviction: number | null;
+  precision: number | null;
+  discipline: number | null;
+  volume: number | null;
+  consistency: number | null;
+  diversification: number | null;
+}
+
+export interface TraderBadge {
+  id: string;
+  name: string;
+  description: string;
+  rarity: 'common' | 'rare' | 'epic' | 'legendary';
+  icon: string;
+  unlocked: boolean;
+  progress?: string;
+}
+
+export interface GamifiedStats {
+  level: number;
+  xp: number;
+  xpCurrentLevel: number;
+  xpNextLevel: number;
+  xpProgressPercent: number;
+  tier: RankTierInfo;
+  winStreak: number;
+  performanceRating: number; // Quantitative Performance Index (1000 - 9999)
+  sampleQualified: boolean;
+  playstyle: {
+    title: string;
+    description: string;
+    attributes: PlaystyleAttributes;
+  };
+  badges: TraderBadge[];
+}
+
+export interface PublicPerformancePoint {
+  t: number;
+  equity: number;
+}
+
+export interface PublicTraderAggregates {
+  winRate: number | null;
+  profitFactor: number | null;
+  maxDrawdownPercent: number | null;
+  qualifiedTradeCount: number;
+  allocationDiversity: number | null;
+}
+
+export interface TraderProfileData {
+  publicId: string;
+  name: string;
+  avatarUrl?: string;
+  joinedDate?: string;
+  rank: number;
+  totalTraders: number;
+  equity: number;
+  startingCash: number;
+  totalReturnPercent: number;
+  isCurrentUser: boolean;
+  performanceCurve: PublicPerformancePoint[];
+  aggregates: PublicTraderAggregates;
+  gamified: GamifiedStats;
+  customInsignia?: TraderInsigniaId;
+  customBio?: string;
+  customThemeColor?: TraderThemeColor;
+  snapshot: PortfolioSnapshot;
+  /** @deprecated Never serialize an account identifier to a public client. */
+  userId?: string;
+  /** @deprecated Use publicId. */
+  shortId?: string;
+  /** @deprecated Use publicId. */
+  traderPublicId?: string;
+}
+
+export interface OwnerTraderProfileSettings {
+  publicId: string;
+  bio: string;
+  insignia: TraderInsigniaId;
+  theme: TraderThemeColor;
+  isPublic: boolean;
 }

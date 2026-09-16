@@ -118,9 +118,18 @@ export default async function proxy(request: NextRequest) {
         }
     }
 
-    const isProtected = protectedRoutes.some(
+    if (pathname.startsWith('/trade/leaderboard/')) {
+        const traderId = pathname.slice('/trade/leaderboard/'.length);
+        const target = request.nextUrl.clone();
+        target.pathname = `/trader/${traderId}`;
+        return NextResponse.redirect(target, 308);
+    }
+
+    const publicTradeRoute = pathname === '/trade/leaderboard' || pathname.startsWith('/trader/');
+    const isProtected = !publicTradeRoute && protectedRoutes.some(
         (route) => pathname === route || pathname.startsWith(route + '/'),
     );
+
 
     if (isProtected && !getSessionCookie(request)) {
         return NextResponse.redirect(new URL('/sign-in', request.url));

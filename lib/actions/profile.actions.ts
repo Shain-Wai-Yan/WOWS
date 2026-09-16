@@ -22,6 +22,12 @@ import { setDailyDigestOptOut, userIdFilter, userReferenceFilter } from '../../l
 import { z } from 'zod';
 import { BACKUP_MAINTENANCE_MESSAGE, guardedDb, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 import { recordAccountDeletion } from '../../lib/observability/store.ts';
+import { recordActivity } from '../../lib/observability/store.ts';
+import { TraderProfileModel } from '../../database/models/traderProfile.model.ts';
+import { createPublicTraderId } from '../../lib/trader-profile/identity.ts';
+import { isTraderInsigniaId, TRADER_BIO_MAX_CODE_POINTS, TRADER_PROFILE_RULES_VERSION, TRADER_THEMES } from '../../lib/trader-profile/constants.ts';
+import type { ActionResult as TypedActionResult, OwnerTraderProfileSettings } from '../../lib/paper-trading/types.ts';
+import { removeFromLeaderboard } from '../../lib/redis/leaderboard.ts';
 
 const ProfileSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -29,6 +35,14 @@ const ProfileSchema = z.object({
   investmentGoals: z.string().max(500),
   riskTolerance: z.string().max(200),
   preferredIndustry: z.string().max(200),
+});
+
+const TraderProfileSchema = z.object({
+  bio: z.string().transform((value) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim())
+    .refine((value) => [...value].length <= TRADER_BIO_MAX_CODE_POINTS, `Bio must be ${TRADER_BIO_MAX_CODE_POINTS} characters or fewer.`),
+  insignia: z.string().refine(isTraderInsigniaId, 'Invalid trader insignia.'),
+  theme: z.enum(TRADER_THEMES),
+  isPublic: z.boolean(),
 });
 
 /**
@@ -52,6 +66,7 @@ export type UserProfile = {
   riskTolerance?: string;
   preferredIndustry?: string;
   dailyDigestOptOut: boolean;
+  traderProfile: OwnerTraderProfileSettings | null;
 };
 
 type ActionResult = { success: boolean; error?: string };
@@ -65,6 +80,7 @@ export async function getProfile(): Promise<UserProfile | null> {
 
     const user = session.user as typeof session.user & Partial<UserProfile>;
 
+    const traderProfile = await TraderProfileModel.findOne({ userId: user.id }).lean();
     return {
       id: user.id,
       name: user.name,
@@ -74,6 +90,11 @@ export async function getProfile(): Promise<UserProfile | null> {
       riskTolerance: user.riskTolerance || undefined,
       preferredIndustry: user.preferredIndustry || undefined,
       dailyDigestOptOut: user.dailyDigestOptOut === true,
+      traderProfile: traderProfile ? {
+        publicId: String(traderProfile.publicId), bio: String(traderProfile.bio ?? ''),
+        insignia: traderProfile.insignia as OwnerTraderProfileSettings['insignia'],
+        theme: traderProfile.theme as OwnerTraderProfileSettings['theme'], isPublic: traderProfile.isPublic !== false,
+      } : null,
     };
   } catch (err) {
     console.error('getProfile error:', err);
@@ -109,6 +130,56 @@ export async function updateProfile(input: unknown): Promise<ActionResult> {
     if (isBackupWriteBlockedError(err)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
     console.error('updateProfile error:', err);
     return { success: false, error: 'Could not save your profile. Please try again.' };
+  }
+}
+
+async function createTraderProfile(userId: string, data: z.infer<typeof TraderProfileSchema>) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      return await TraderProfileModel.create({ userId, publicId: createPublicTraderId(), ...data, rulesVersion: TRADER_PROFILE_RULES_VERSION });
+    } catch (error) {
+      const code = (error as { code?: number }).code;
+      if (code !== 11000) throw error;
+      const existing = await TraderProfileModel.findOne({ userId });
+      if (existing) {
+        existing.set({ ...data, rulesVersion: TRADER_PROFILE_RULES_VERSION });
+        return existing.save();
+      }
+    }
+  }
+  throw new Error('Could not allocate a unique public trader ID');
+}
+
+export async function updateTraderProfile(input: unknown): Promise<TypedActionResult<OwnerTraderProfileSettings>> {
+  try {
+    const auth = await getAuth();
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user) return { success: false, error: 'Not authenticated' };
+    const parsed = TraderProfileSchema.safeParse(input);
+    if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid trader profile settings.' };
+
+    const profile = await withWritePermit('profile.trader-profile', async () => {
+      const existing = await TraderProfileModel.findOneAndUpdate(
+        { userId: session.user.id },
+        { $set: { ...parsed.data, rulesVersion: TRADER_PROFILE_RULES_VERSION } },
+        { new: true },
+      );
+      return existing ?? createTraderProfile(session.user.id, parsed.data);
+    });
+    const data: OwnerTraderProfileSettings = {
+      publicId: profile.publicId, bio: profile.bio ?? '',
+      insignia: profile.insignia as OwnerTraderProfileSettings['insignia'],
+      theme: profile.theme as OwnerTraderProfileSettings['theme'], isPublic: profile.isPublic,
+    };
+    revalidatePath('/settings');
+    revalidatePath('/trade/leaderboard');
+    revalidatePath(`/trader/${profile.publicId}`);
+    void recordActivity({ actorId: session.user.id, feature: 'paper_trading', action: parsed.data.isPublic ? 'trader_profile_saved' : 'trader_profile_hidden' });
+    return { success: true, data };
+  } catch (error) {
+    if (isBackupWriteBlockedError(error)) return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
+    console.error('updateTraderProfile error:', error);
+    return { success: false, error: 'Could not save your trader profile.' };
   }
 }
 
@@ -215,6 +286,7 @@ export async function deleteAccount(): Promise<ActionResult> {
           await UserQuotaModel.deleteMany({ userId }, { session: transaction });
           await ConversationModel.deleteMany({ userId }, { session: transaction });
           await OutboundEmailModel.deleteMany({ userId }, { session: transaction });
+          await TraderProfileModel.deleteMany({ userId }, { session: transaction });
           await db.collection('session').deleteMany(await userReferenceFilter(userId), { session: transaction });
           await db.collection('account').deleteMany(await userReferenceFilter(userId), { session: transaction });
           await db.collection('user').deleteOne(await userIdFilter(userId), { session: transaction });
@@ -223,6 +295,10 @@ export async function deleteAccount(): Promise<ActionResult> {
         await transaction.endSession();
       }
     });
+
+    // Redis is derived state. Removing the member immediately prevents a
+    // deleted account lingering until the next reconciliation read.
+    await removeFromLeaderboard(userId);
 
     // Telemetry is anonymous and fail-open. It must never turn a committed
     // deletion into an error response that encourages the user to retry.

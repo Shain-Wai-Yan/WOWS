@@ -17,7 +17,7 @@ A self-contained paper-trading (simulated brokerage) feature that lets a logged-
 practice trading **stocks and crypto** with a virtual **$100,000** account using **real
 live prices**. It supports market/limit/stop orders, long and short positions on a Reg-T
 style margin account, fractional quantities, simulated commission & slippage, a performance
-dashboard (equity curve, allocation, stats), a public leaderboard, and account reset.
+dashboard (equity curve, allocation, stats), a public aggregate leaderboard with privacy controls, and account reset.
 
 It is a **simulation** — no real money, no real broker, no real order routing.
 
@@ -36,6 +36,12 @@ It is a **simulation** — no real money, no real broker, no real order routing.
 | UI | `app/(root)/trade/*`, `components/trade/*` | Dashboard, charts, ticket, tables. |
 | Background jobs | `services/paper-trading-worker/src/worker-loop.ts` | Always-on durable worker that fills resting orders, runs margin checks and samples equity. |
 | Shared types | `lib/paper-trading/types.ts` | Serializable DTOs shared client/server. |
+
+Public trader pages use a separate server-only data-access layer and `TraderProfile`
+collection. Browser DTOs never include account IDs or open orders. Public-by-default
+profiles include simulated performance, current positions, quantities, entry prices,
+recent executions and trade notes; users can hide them from Settings, which anonymizes
+their leaderboard row. All results are simulated and are not verified investment records.
 
 **Design note:** the order engine is pure-by-userId and shared by both the server actions
 (on-demand, while a user is active) and the always-on worker (background), so order fills behave

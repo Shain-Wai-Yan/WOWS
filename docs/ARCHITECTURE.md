@@ -125,6 +125,7 @@ public/charting_library/  # self-hosted TradingView Advanced Charts assets
 - **App Router with Server Components by default.** Interactive pieces are Client Components (`'use client'`), notably the two context providers, the charting components, and the trade UI.
 - The **`(root)` layout is `export const dynamic = 'force-dynamic'`** — it resolves the Better Auth session and the user's watchlist symbols on every request (SSR), then mounts the client providers with that initial state.
 - **Server Actions (`'use server'`) are the primary write/read path** for app data (auth, watchlist, paper trading). They run on the server, resolve the session, and talk to Mongo directly — no separate REST layer for these.
+- **Public trader profiles** are read through `lib/trader-profile/data.ts`, a server-only DTO boundary. Random public IDs live in a dedicated profile collection; raw user IDs and open orders never cross the React server/client boundary. Public-by-default position and recent-trade disclosure can be disabled in Settings.
 - **Route Handlers (`app/api/*`)** exist where a non-Action HTTP surface is required: the TradingView library's UDF calls, the streaming AI endpoint, Better Auth, Inngest's `serve()`, and a few JSON fetches (news, blogs).
 
 ---

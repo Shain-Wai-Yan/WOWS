@@ -32,9 +32,9 @@ const PALETTE = {
     background: "#FFFFFF",
     grid: "#E1E6EF",
     scaleText: "#69727F",
-    plotLine: "#0B8F76",
-    upColor: "#067A55",
-    downColor: "#C81E3E",
+    plotLine: "#089981",
+    upColor: "#089981",
+    downColor: "#F23645",
   },
 } satisfies Record<ResolvedTheme, Record<string, string>>
 
@@ -123,6 +123,22 @@ export function chartingLibraryOverrides(theme: ResolvedTheme) {
     "mainSeriesProperties.candleStyle.borderDownColor": p.downColor,
     "mainSeriesProperties.candleStyle.wickUpColor": p.upColor,
     "mainSeriesProperties.candleStyle.wickDownColor": p.downColor,
+    "mainSeriesProperties.hollowCandleStyle.upColor": p.upColor,
+    "mainSeriesProperties.hollowCandleStyle.downColor": p.downColor,
+    "mainSeriesProperties.hollowCandleStyle.borderUpColor": p.upColor,
+    "mainSeriesProperties.hollowCandleStyle.borderDownColor": p.downColor,
+    "mainSeriesProperties.hollowCandleStyle.wickUpColor": p.upColor,
+    "mainSeriesProperties.hollowCandleStyle.wickDownColor": p.downColor,
+    "mainSeriesProperties.haStyle.upColor": p.upColor,
+    "mainSeriesProperties.haStyle.downColor": p.downColor,
+    "mainSeriesProperties.haStyle.borderUpColor": p.upColor,
+    "mainSeriesProperties.haStyle.borderDownColor": p.downColor,
+    "mainSeriesProperties.haStyle.wickUpColor": p.upColor,
+    "mainSeriesProperties.haStyle.wickDownColor": p.downColor,
+    "mainSeriesProperties.barStyle.upColor": p.upColor,
+    "mainSeriesProperties.barStyle.downColor": p.downColor,
+    "mainSeriesProperties.columnStyle.upColor": p.upColor,
+    "mainSeriesProperties.columnStyle.downColor": p.downColor,
   }
 }
 
@@ -146,8 +162,8 @@ export function chartPalette(theme: ResolvedTheme) {
         tooltipBorder: "#E1E6EF",
         tooltipLabel: "#5A6472",
         tooltipItem: "#0D1117",
-        up: "#067A55",
-        down: "#C81E3E",
+        up: "#089981",
+        down: "#F23645",
         cash: "#94A3B8",
         // Deepened from the dark-theme series: pale mid-tones like #eab308 and
         // #84cc16 are washed out against a white card.

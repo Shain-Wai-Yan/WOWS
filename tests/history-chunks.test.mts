@@ -11,6 +11,7 @@ import {
   YAHOO_1M_MAX_SPAN,
   MAX_PARALLEL_CHUNKS,
   MAX_HISTORY_CHUNKS,
+  maxHistoryWindowSeconds,
   parseHistoryWindow,
 } from '../lib/history-chunks.ts';
 
@@ -134,5 +135,15 @@ describe('parseHistoryWindow', () => {
       parseHistoryWindow({ from: String(NOW - DAY), to: String(NOW), resolution: '2' }, NOW),
       { error: 'Unsupported resolution' },
     );
+  });
+});
+
+describe('maxHistoryWindowSeconds', () => {
+  test('exposes the same request caps used by route validation', () => {
+    assert.equal(maxHistoryWindowSeconds('1'), 30 * DAY);
+    assert.equal(maxHistoryWindowSeconds('15'), 60 * DAY);
+    assert.equal(maxHistoryWindowSeconds('60'), 60 * DAY);
+    assert.equal(maxHistoryWindowSeconds('D'), 50 * 366 * DAY);
+    assert.equal(maxHistoryWindowSeconds('2'), undefined);
   });
 });

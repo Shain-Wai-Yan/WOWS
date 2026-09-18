@@ -3,9 +3,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { Link2, Link2Off, Maximize2, Minimize2 } from 'lucide-react';
+import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
-import ChartPane, { type ScaleReport } from '@/components/charts/ChartPane';
+import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
+import { IndicatorModal } from '@/components/charts/IndicatorModal';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
   layoutById,
@@ -259,6 +260,9 @@ const AdvancedChart = ({
   const [syncRanges, setSyncRanges] = useState(true);
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
+
+  const paneHandlesRef = useRef(new Map<number, ChartPaneHandle>());
 
   const theme = useResolvedTheme();
   const desktop = useIsDesktopViewport();
@@ -446,6 +450,7 @@ const AdvancedChart = ({
 
   const handleRemoved = useCallback((index: number) => {
     chartsRef.current.delete(index);
+    paneHandlesRef.current.delete(index);
     sync?.detach(index);
   }, [sync]);
 
@@ -637,6 +642,7 @@ const AdvancedChart = ({
               {TIMEFRAMES.map((tf) => (
                 <button
                   key={tf.label}
+                  type="button"
                   onClick={() => setTimeframe(tf)}
                   aria-pressed={timeframe.label === tf.label}
                   title={`${tf.label} of ${tf.resolution === 'D' ? 'daily' : tf.resolution === 'W' ? 'weekly' : `${tf.resolution}-minute`} candles`}
@@ -659,6 +665,33 @@ const AdvancedChart = ({
                   {cs.label}
                 </button>
               ))}
+            </div>
+
+            {/* Analysis & Replay tools */}
+            <div role="group" aria-label="Analysis tools" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+              <button
+                type="button"
+                onClick={() => setIndicatorModalOpen(true)}
+                title="Indicators & Presets (Moving Averages, RSI, MACD, etc.)"
+                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-gray-300 transition-colors hover:bg-tint-hover hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-hairline"
+              >
+                <Layers className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
+                <span>Indicators</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const handle = paneHandlesRef.current.get(activeIndex);
+                  if (handle) {
+                    void handle.startReplay();
+                  }
+                }}
+                title="Bar Replay — select historical candle to simulate forward playback"
+                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-gray-300 transition-colors hover:bg-tint-hover hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-hairline"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>Replay</span>
+              </button>
             </div>
 
             {/* Layout. Hidden on phones, and on machines whose ceiling is one
@@ -736,6 +769,10 @@ const AdvancedChart = ({
                     style={maximized ? undefined : { gridArea: SLOTS[i] }}
                   >
                     <ChartPane
+                      ref={(el) => {
+                        if (el) paneHandlesRef.current.set(i, el);
+                        else paneHandlesRef.current.delete(i);
+                      }}
                       index={i}
                       symbol={sym}
                       interval={timeframe.resolution}
@@ -784,6 +821,14 @@ const AdvancedChart = ({
           </a>
         </div>
       </div>
+
+      {/* Indicators & Presets Suite Modal */}
+      <IndicatorModal
+        open={indicatorModalOpen}
+        onClose={() => setIndicatorModalOpen(false)}
+        widget={paneHandlesRef.current.get(activeIndex)?.getWidget() ?? null}
+        chart={paneHandlesRef.current.get(activeIndex)?.getChart() ?? null}
+      />
     </div>
   );
 };

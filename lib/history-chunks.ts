@@ -42,6 +42,10 @@ const MAX_WINDOW_SECONDS: Record<string, number> = {
   '1M': 100 * 366 * DAY,
 };
 
+export function maxHistoryWindowSeconds(resolution: string): number | undefined {
+  return MAX_WINDOW_SECONDS[resolution];
+}
+
 export type HistoryWindow = { from: number; to: number; resolution: string };
 
 /**
@@ -55,7 +59,7 @@ export function parseHistoryWindow(
   nowSeconds = Math.floor(Date.now() / 1000),
 ): { value: HistoryWindow } | { error: string } {
   const resolution = input.resolution || 'D';
-  const maxWindow = MAX_WINDOW_SECONDS[resolution];
+  const maxWindow = maxHistoryWindowSeconds(resolution);
   if (!maxWindow) return { error: 'Unsupported resolution' };
 
   const parseSeconds = (raw: string | null, fallback: number): number | null => {

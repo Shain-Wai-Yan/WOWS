@@ -194,7 +194,7 @@ export default function WOWSDashboardStation({
 
         {/* Watchlist Side Panel (TradingView style) */}
         {panelOpen ? (
-          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:w-[330px] xl:w-[360px] ${isStationFullscreen ? "h-full" : "min-h-[360px] h-[min(70dvh,520px)] lg:h-auto xl:h-auto"} ${mobileView === "watchlist" ? "flex" : "hidden lg:flex"}`}>
+          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:w-[330px] xl:w-[360px] ${isStationFullscreen ? "h-full" : "min-h-[360px] h-[min(70dvh,520px)] lg:h-[0px] lg:min-h-full"} ${mobileView === "watchlist" ? "flex" : "hidden lg:flex"}`}>
             {previewMovers ? (
               <WatchlistPreview movers={previewMovers} />
             ) : (

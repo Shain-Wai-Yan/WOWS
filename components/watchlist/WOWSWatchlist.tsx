@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
-import { groupByList, targetProgress } from "@/lib/watchlist/format";
+import { groupByList, targetProgress, classifyAsset } from "@/lib/watchlist/format";
+import type { AssetType } from "@/types/watchlist.types";
 import { formatPrice, formatChange } from "@/lib/watchlist/live-price";
 import WatchlistButton from "@/components/WatchlistButton";
 import SymbolLogo from "@/components/SymbolLogo";
@@ -195,26 +196,46 @@ export default function WOWSWatchlist({
       }));
     }
 
-    // Default automatic categorization: STOCKS & CRYPTO
-    const stocks: StockWithData[] = [];
-    const crypto: StockWithData[] = [];
+    // Default automatic categorization
+    const SECTION_META: Partial<Record<AssetType, { id: string; title: string }>> = {
+      stock: { id: "stocks", title: "STOCKS" },
+      etf: { id: "etfs", title: "ETFS" },
+      crypto: { id: "crypto", title: "CRYPTO" },
+      forex: { id: "forex", title: "FOREX" },
+      future: { id: "futures", title: "FUTURES" },
+      option: { id: "options", title: "OPTIONS" },
+      index: { id: "indices", title: "INDICES" },
+      fund: { id: "funds", title: "FUNDS" },
+      commodity: { id: "commodities", title: "COMMODITIES" },
+      unknown: { id: "other", title: "OTHER" },
+    };
+
+    // The order sections should appear in if multiple types exist
+    const SECTION_ORDER: AssetType[] = [
+      "stock", "etf", "fund", "index", "crypto", "forex", "commodity", "future", "option", "unknown"
+    ];
+
+    const grouped = new Map<AssetType, StockWithData[]>();
 
     for (const item of sorted) {
-      const isCrypto =
-        item.symbol.endsWith("USDT") ||
-        item.symbol.endsWith("USD") ||
-        item.symbol.includes("BTC") ||
-        item.symbol.includes("ETH");
-      if (isCrypto) {
-        crypto.push(item);
+      const type = classifyAsset(item);
+      const existing = grouped.get(type);
+      if (existing) {
+        existing.push(item);
       } else {
-        stocks.push(item);
+        grouped.set(type, [item]);
       }
     }
 
     const result = [];
-    if (stocks.length > 0) result.push({ id: "stocks", title: "STOCKS", rows: stocks });
-    if (crypto.length > 0) result.push({ id: "crypto", title: "CRYPTO", rows: crypto });
+    for (const type of SECTION_ORDER) {
+      const rows = grouped.get(type);
+      if (rows && rows.length > 0) {
+        const meta = SECTION_META[type];
+        if (meta) result.push({ ...meta, rows });
+      }
+    }
+
     if (result.length === 0) result.push({ id: "all", title: "WATCHLIST", rows: sorted });
     return result;
   }, [sorted, selectedList, allListNames]);
@@ -239,7 +260,11 @@ export default function WOWSWatchlist({
   const activeProgress = activeStock ? targetProgress(activePrice, activeStock.targetPrice) : null;
   const dayRange = calculateDayRange(activePrice, activeChangePercent);
 
-  const isCryptoActive = activeStock?.symbol.endsWith("USDT") || activeStock?.symbol.endsWith("USD");
+  const activeAssetType = activeStock ? classifyAsset(activeStock) : "stock";
+  const isCryptoActive = activeAssetType === "crypto";
+  
+  // TODO: Use instrument provider/venue metadata instead of hardcoding Binance.
+  // TODO: Use actual market status instead of hardcoding "Market open" in the UI.
   const exchangeDisplay = isCryptoActive ? "Binance / Crypto" : exchangeLabel(activeStock?.symbol ?? "");
 
   return (
@@ -663,7 +688,9 @@ export default function WOWSWatchlist({
               onOpenChange={setIsAlertOpen}
               symbol={activeStock.symbol}
               company={activeStock.company}
-              assetType={activeStock.symbol.includes("USD") ? "crypto" : "stock"}
+              // TODO: AlertDialog currently acts as an adapter that only supports "stock" and "crypto".
+              // Once it supports full AssetType, this should just pass activeAssetType directly.
+              assetType={activeAssetType === "crypto" ? "crypto" : "stock"}
             />
           </div>
         )}

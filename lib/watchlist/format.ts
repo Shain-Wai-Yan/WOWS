@@ -1,9 +1,9 @@
 /**
  * Pure helpers for the watchlist's target prices, notes and named lists.
  *
- * Import-free, like `lib/paper-trading/engine.ts` and `lib/alerts/engine.ts`,
- * because `npm test` runs under `node --experimental-strip-types` and that
- * cannot resolve the `../../` alias.
+ * Import-free (except for type-only imports which are stripped by runners
+ * like node --experimental-strip-types), so this remains loadable by tests
+ * without resolving the `../../` alias.
  *
  * `normalizeWatchNote` deliberately duplicates a few lines of `normalizeNote`
  * in the paper-trading engine rather than sharing them. The shared version
@@ -11,10 +11,54 @@
  * have *zero* imports to stay loadable by the test runner at all. Ten
  * duplicated lines is the cheaper half of that trade.
  */
+import type { AssetType } from '@/types/watchlist.types';
 
 export const DEFAULT_LIST_NAME = 'Default';
 export const LIST_NAME_MAX_LENGTH = 24;
 export const WATCH_NOTE_MAX_LENGTH = 280;
+
+import { parseCryptoSymbol } from '../instruments/crypto-symbol.ts';
+
+export function classifyAsset(item: { symbol: string; company?: string; assetType?: AssetType }): AssetType {
+  // Provider-normalized metadata always wins,
+  // except when the provider explicitly couldn't classify it.
+  if (item.assetType && item.assetType !== "unknown") {
+    return item.assetType;
+  }
+
+  const symbol = item.symbol.trim().toUpperCase();
+  const company = (item.company ?? "").trim().toUpperCase();
+
+  // Yahoo-style instrument conventions.
+  if (symbol.endsWith("=F")) {
+    return "future";
+  }
+
+  if (symbol.endsWith("=X")) {
+    return "forex";
+  }
+
+  // Crypto fallback using the robust regex parser. Real provider metadata is preferred.
+  if (parseCryptoSymbol(symbol)) {
+    return "crypto";
+  }
+
+  // ETF fallback only.
+  if (
+    company.includes(" ETF") ||
+    company.includes("EXCHANGE-TRADED FUND") ||
+    company.includes("EXCHANGE TRADED FUND") ||
+    company.includes("ISHARES") ||
+    company.includes("SPDR") ||
+    company.includes("PROSHARES")
+  ) {
+    return "etf";
+  }
+
+  // Until provider metadata becomes universal,
+  // ordinary equity is the safest practical fallback.
+  return "stock";
+}
 
 const capCodePoints = (text: string, max: number): string => {
   const points = [...text];

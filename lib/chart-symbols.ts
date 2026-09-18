@@ -16,7 +16,7 @@
 // Relative and extensioned, like `lib/udf-datafeed.ts` and `lib/live-ticks.ts`:
 // the test runner loads these modules directly and does not resolve the `../`
 // alias.
-import { parseCryptoSymbol } from './symbol-logo.ts';
+import { parseCryptoSymbol } from './instruments/crypto-symbol.ts';
 
 /** The library's own ceiling: `MultipleChartsLayoutType` tops out at eight panes. */
 export const MAX_CHART_PANES = 8;

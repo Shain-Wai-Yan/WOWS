@@ -15,11 +15,23 @@ export type WatchlistButtonProps = {
 export type WatchlistTableProps = {
   watchlist: StockWithData[];
 };
+export type AssetType =
+  | "stock"
+  | "etf"
+  | "crypto"
+  | "forex"
+  | "commodity"
+  | "index"
+  | "fund"
+  | "future"
+  | "option"
+  | "unknown";
 
 export type StockWithData = {
   userId: string;
   symbol: string;
   company: string;
+  assetType?: AssetType;
   addedAt: Date;
   currentPrice?: number;
   changePercent?: number;

@@ -6,7 +6,7 @@ import { Metadata } from "next";
 import { connection } from "next/server";
 import { getMovers, type Mover } from "@/lib/markets/screener";
 import SymbolLogo from "@/components/SymbolLogo";
-import { parseCryptoSymbol } from "@/lib/symbol-logo";
+import { parseCryptoSymbol } from "@/lib/instruments/crypto-symbol";
 import { buildMetadata } from "@/lib/seo";
 import { 
   CRYPTO_HEATMAP_WIDGET_CONFIG, 

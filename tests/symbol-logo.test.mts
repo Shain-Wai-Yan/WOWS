@@ -14,8 +14,8 @@ import {
   displaySymbol,
   logoSources,
   monogram,
-  parseCryptoSymbol,
 } from '../lib/symbol-logo.ts';
+import { parseCryptoSymbol } from '../lib/instruments/crypto-symbol.ts';
 
 describe('parseCryptoSymbol', () => {
   test('splits a Yahoo crypto pair', () => {

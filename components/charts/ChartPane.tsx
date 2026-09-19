@@ -53,11 +53,14 @@ interface ChartPaneProps {
   isActive: boolean;
   showRing: boolean;
   isSplit: boolean;
+  isWorkstationRoute?: boolean;
   onActivate: (index: number) => void;
   onReady: (index: number, chart: any) => void;
   onRangeChange: (event: ScaleReport) => void;
   onRemoved: (index: number) => void;
   shouldReportRange: (index: number) => boolean;
+  onSymbolChange?: (index: number, symbol: string) => void;
+  onMenuOpenChange?: (index: number, open: boolean) => void;
 }
 
 function ChartPaneInner(
@@ -72,11 +75,14 @@ function ChartPaneInner(
     isActive,
     showRing,
     isSplit,
+    isWorkstationRoute,
     onActivate,
     onReady,
     onRangeChange,
     onRemoved,
     shouldReportRange,
+    onSymbolChange,
+    onMenuOpenChange,
   }: ChartPaneProps,
   ref: ForwardedRef<ChartPaneHandle>
 ) {
@@ -84,6 +90,8 @@ function ChartPaneInner(
   const widgetRef = useRef<any>(null);
   const chartRef = useRef<any>(null);
   const readyRef = useRef(false);
+  const menuObserverRef = useRef<MutationObserver | null>(null);
+  const removeDocListenersRef = useRef<(() => void) | null>(null);
   const replayStartGenerationRef = useRef(0);
   const [readyTick, setReadyTick] = useState(0);
 
@@ -196,8 +204,8 @@ function ChartPaneInner(
   }), [replayController, startReplay]);
 
   // Latest callbacks
-  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange });
-  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange };
+  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onMenuOpenChange });
+  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onMenuOpenChange };
 
   // Build once per theme and split mode
   useEffect(() => {
@@ -285,6 +293,100 @@ function ChartPaneInner(
               scale.rightOffsetChanged().subscribe(null, announce);
             } catch { /* sync unavailable */ }
 
+            try {
+              chart.onSymbolChanged().subscribe(null, (symbolInfo: any) => {
+                const sym = typeof symbolInfo === 'string'
+                  ? symbolInfo
+                  : (symbolInfo?.ticker || symbolInfo?.name || symbolInfo?.pro_name || '');
+                if (sym) {
+                  const cleanSym = sym.includes(':') ? sym.split(':')[1] : sym;
+                  cbRef.current.onSymbolChange?.(index, cleanSym);
+                }
+              });
+            } catch { /* onSymbolChanged unavailable */ }
+
+            // Observe iframe DOM to detect when TradingView dropdowns, mobile drawers, or dialogs open
+            try {
+              const iframe = containerRef.current?.querySelector('iframe');
+              const iframeDoc = iframe?.contentDocument || iframe?.contentWindow?.document;
+              if (iframeDoc?.body) {
+                let prevOpen = false;
+                const checkMenus = () => {
+                  try {
+                    // 1. Check for mobile drawers, bottom sheets, backdrops, popup menus, or dialogs
+                    const candidate = iframeDoc.querySelector(
+                      '[class*="drawer"], [class*="positionBottom"], [class*="backdrop"], [data-role="menu"], [data-name="menu-inner"], [data-name="popup-menu-container"], [class*="menuWrap"], [class*="menuBox"], [class*="popup-menu"], [data-role="dialog"], [class*="dialog-"], .tv-dialog, [class*="contentDefaultAppearanceMobile"]'
+                    );
+
+                    let hasMenu = false;
+                    if (candidate) {
+                      if (candidate instanceof HTMLElement) {
+                        const style = iframeDoc.defaultView?.getComputedStyle(candidate);
+                        hasMenu = style?.display !== 'none' && style?.visibility !== 'hidden' && style?.opacity !== '0';
+                      } else {
+                        hasMenu = true;
+                      }
+                    }
+
+                    // 2. Check overlap-manager-root for any active menu/dialog window
+                    if (!hasMenu) {
+                      const overlapRoot = iframeDoc.getElementById('overlap-manager-root') || iframeDoc.querySelector('[data-qa-id="overlap-manager-root"]');
+                      if (overlapRoot && overlapRoot.children.length > 0) {
+                        for (let c = 0; c < overlapRoot.children.length; c++) {
+                          const child = overlapRoot.children[c] as HTMLElement;
+                          if (child && child.style.display !== 'none') {
+                            const isTooltipOnly = child.querySelector('[class*="tooltip"], [class*="lollipop"], [class*="hint"]');
+                            if (!isTooltipOnly && (child.offsetWidth > 40 || child.offsetHeight > 40 || child.children.length > 0)) {
+                              hasMenu = true;
+                              break;
+                            }
+                          }
+                        }
+                      }
+                    }
+
+                    if (hasMenu !== prevOpen) {
+                      prevOpen = hasMenu;
+                      cbRef.current.onMenuOpenChange?.(index, hasMenu);
+                    }
+                  } catch { /* silent */ }
+                };
+
+                // Mutation observer on body + attributes so drawer animations and mount/unmount trigger instantly
+                const observer = new MutationObserver(checkMenus);
+                observer.observe(iframeDoc.body, {
+                  childList: true,
+                  subtree: true,
+                  attributes: true,
+                  attributeFilter: ['class', 'style', 'aria-expanded'],
+                });
+                menuObserverRef.current = observer;
+
+                // Also listen to interactions to capture instantaneous open/close events on touch and click
+                const handleInteraction = () => {
+                  requestAnimationFrame(checkMenus);
+                  setTimeout(checkMenus, 50);
+                  setTimeout(checkMenus, 200);
+                };
+                iframeDoc.addEventListener('pointerdown', handleInteraction, { passive: true });
+                iframeDoc.addEventListener('pointerup', handleInteraction, { passive: true });
+                iframeDoc.addEventListener('click', handleInteraction, { passive: true });
+                iframeDoc.addEventListener('touchstart', handleInteraction, { passive: true });
+                iframeDoc.addEventListener('touchend', handleInteraction, { passive: true });
+
+                removeDocListenersRef.current = () => {
+                  iframeDoc.removeEventListener('pointerdown', handleInteraction);
+                  iframeDoc.removeEventListener('pointerup', handleInteraction);
+                  iframeDoc.removeEventListener('click', handleInteraction);
+                  iframeDoc.removeEventListener('touchstart', handleInteraction);
+                  iframeDoc.removeEventListener('touchend', handleInteraction);
+                };
+
+                // Initial check
+                checkMenus();
+              }
+            } catch { /* cross-origin or observer unavailable */ }
+
             cbRef.current.onReady(index, chart);
             setReadyTick((n) => n + 1);
           })
@@ -299,6 +401,11 @@ function ChartPaneInner(
     return () => {
       isMounted = false;
       readyRef.current = false;
+      menuObserverRef.current?.disconnect();
+      menuObserverRef.current = null;
+      removeDocListenersRef.current?.();
+      removeDocListenersRef.current = null;
+      cbRef.current.onMenuOpenChange?.(index, false);
       replayStartGenerationRef.current += 1;
       const chart = chartRef.current;
       replayController.dispose(chart);
@@ -316,7 +423,10 @@ function ChartPaneInner(
   useEffect(() => {
     if (!readyRef.current || !chartRef.current) return;
     try {
-      if (chartRef.current.symbol() === symbol) return;
+      const rawCurrent = chartRef.current.symbol?.();
+      const current = (typeof rawCurrent === 'string' ? rawCurrent : '').toUpperCase();
+      const target = symbol.toUpperCase();
+      if (current === target || current.endsWith(`:${target}`) || current.endsWith(`/${target}`)) return;
       const widget = widgetRef.current;
       if (widget && replayController.isReplayActive()) {
         void replayController.exitReplay(widget, chartRef.current);
@@ -378,7 +488,9 @@ function ChartPaneInner(
   return (
     <div
       onPointerDownCapture={() => onActivate(index)}
-      className={`relative h-full w-full overflow-hidden rounded-lg bg-surface-1 ${
+      className={`relative h-full w-full overflow-hidden ${
+        isWorkstationRoute ? 'rounded-none' : isSplit ? 'rounded-lg' : 'rounded-none'
+      } bg-surface-1 ${
         isSplit ? 'ring-1 ring-hairline' : ''
       }`}
     >
@@ -408,7 +520,9 @@ function ChartPaneInner(
       {isSplit && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ring-accent-ink transition-opacity duration-700 ${
+          className={`pointer-events-none absolute inset-0 ${
+            isWorkstationRoute ? 'rounded-none' : 'rounded-lg'
+          } ring-2 ring-inset ring-accent-ink transition-opacity duration-700 ${
             showRing && isActive ? 'opacity-100' : 'opacity-0'
           }`}
         />

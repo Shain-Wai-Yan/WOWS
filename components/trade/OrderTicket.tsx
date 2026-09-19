@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import useIsMobileLandscape from "@/hooks/useIsMobileLandscape";
 
 const COMMISSION = 1;
 
@@ -53,6 +54,7 @@ type OrderTicketProps = {
 };
 
 export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
+  const isMobileLandscape = useIsMobileLandscape();
   const {
     ticket,
     closeTicket,
@@ -299,7 +301,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
             )}
 
             {/* Custom Header (Pinned) */}
-            <div className="flex justify-between items-center px-4 py-3 shrink-0 bg-surface-1 z-10 border-b border-hairline">
+            <div className={`flex justify-between items-center shrink-0 bg-surface-1 z-10 border-b border-hairline ${isMobileLandscape ? "px-3 py-1.5" : "px-4 py-3"}`}>
               <div className="flex items-center gap-2 flex-1">
                 <input
                   value={symbol}
@@ -321,17 +323,26 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     }
                   }}
                   placeholder="SYMBOL"
-                  className="font-bold text-[15px] text-gray-100 bg-transparent outline-none w-28 uppercase placeholder:text-zinc-600 focus:ring-1 focus:ring-zinc-700 rounded px-1 -ml-1 transition-all"
+                  className={`font-bold text-gray-100 bg-transparent outline-none uppercase placeholder:text-zinc-600 focus:ring-1 focus:ring-zinc-700 rounded px-1 -ml-1 transition-all ${isMobileLandscape ? "text-[13px] w-24" : "text-[15px] w-28"}`}
                 />
                 <select
                   aria-label="Asset type"
                   value={assetType}
                   onChange={(e) => setAssetType(e.target.value as AssetType)}
-                  className="h-6 rounded border border-hairline bg-surface-2 px-1 text-[10px] font-semibold uppercase text-zinc-400 outline-none"
+                  className={`rounded border border-hairline bg-surface-2 font-semibold uppercase text-zinc-400 outline-none ${isMobileLandscape ? "h-5 px-1 text-[9px]" : "h-6 px-1 text-[10px]"}`}
                 >
                   <option value="stock">Stock</option>
                   <option value="crypto">Crypto</option>
                 </select>
+
+                {isMobileLandscape && live && (
+                  <div className="flex items-center gap-1.5 ml-2">
+                    <span className="font-mono text-[12px] font-bold text-gray-200">
+                      ${live.toFixed(2)}
+                    </span>
+                    <span className="text-[9px] text-zinc-500 uppercase font-medium">{currency}</span>
+                  </div>
+                )}
               </div>
               <div className="flex gap-2 text-zinc-400 items-center">
                 {orderDockRegistered && (
@@ -341,9 +352,9 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                         type="button"
                         aria-label="Order panel menu"
                         title="Order panel menu"
-                        className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 hover:bg-surface-2 hover:text-gray-300 transition-colors"
+                        className={`flex items-center justify-center rounded-md text-zinc-500 hover:bg-surface-2 hover:text-gray-300 transition-colors ${isMobileLandscape ? "h-6 w-6" : "h-8 w-8"}`}
                       >
-                        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+                        <MoreHorizontal className={isMobileLandscape ? "h-4 w-4" : "h-5 w-5"} aria-hidden="true" />
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
@@ -365,7 +376,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
-                <button type="button" onClick={closeTicket} className="text-zinc-500 hover:text-gray-300 transition-colors"><X className="h-5 w-5" /></button>
+                <button type="button" onClick={closeTicket} className="text-zinc-500 hover:text-gray-300 transition-colors p-1"><X className={isMobileLandscape ? "h-4 w-4" : "h-5 w-5"} /></button>
               </div>
             </div>
 
@@ -373,21 +384,28 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
             <div className="flex-1 overflow-y-auto relative">
               {/* Active Position Badge */}
               {activePosition && Math.abs(activePosition.quantity) > 1e-6 ? (
-                <div className="mx-4 mt-3 p-2.5 rounded-lg border border-hairline bg-surface-2/70 flex items-center justify-between text-[12px]">
+                <div className={`${isMobileLandscape ? "mx-3 mt-1.5 p-1.5 text-[11px]" : "mx-4 mt-3 p-2.5 text-[12px]"} rounded-lg border border-hairline bg-surface-2/70 flex items-center justify-between`}>
                   <div className="flex flex-col min-w-0 pr-2">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Position:</span>
-                      <span className={`font-bold font-mono text-[13px] ${isLong ? "text-blue-400" : "text-rose-400"}`}>
+                      <span className={`font-bold font-mono ${isMobileLandscape ? "text-[11px]" : "text-[13px]"} ${isLong ? "text-blue-400" : "text-rose-400"}`}>
                         {isLong ? "LONG" : "SHORT"} {fmtQty(posQty)} {activePosition.symbol}
                       </span>
+                      {isMobileLandscape && (
+                        <span className={`font-mono font-semibold text-[11px] ${activePosition.unrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                          ({activePosition.unrealizedPnl >= 0 ? "+" : ""}{fmtUSD(activePosition.unrealizedPnl)})
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-2">
-                      <span>Avg: <span className="font-mono text-zinc-300">${((activePosition.avgCostNative ?? activePosition.avgCost) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span></span>
-                      <span>•</span>
-                      <span>P&L: <span className={`font-mono font-semibold ${activePosition.unrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                        {activePosition.unrealizedPnl >= 0 ? "+" : ""}{fmtUSD(activePosition.unrealizedPnl)}
-                      </span></span>
-                    </div>
+                    {!isMobileLandscape && (
+                      <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-2">
+                        <span>Avg: <span className="font-mono text-zinc-300">${((activePosition.avgCostNative ?? activePosition.avgCost) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span></span>
+                        <span>•</span>
+                        <span>P&L: <span className={`font-mono font-semibold ${activePosition.unrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                          {activePosition.unrealizedPnl >= 0 ? "+" : ""}{fmtUSD(activePosition.unrealizedPnl)}
+                        </span></span>
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -397,59 +415,61 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                       setUnitMode("units");
                       setQuantity(String(posQty));
                     }}
-                    className="shrink-0 px-2.5 py-1 text-[11px] font-semibold rounded bg-surface-3 hover:bg-surface-4 text-zinc-200 hover:text-white border border-hairline transition-colors"
+                    className={`shrink-0 font-semibold rounded bg-surface-3 hover:bg-surface-4 text-zinc-200 hover:text-white border border-hairline transition-colors ${isMobileLandscape ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]"}`}
                     title="Fill ticket to close full position at market"
                   >
                     Close Position
                   </button>
                 </div>
               ) : (
-                <div className="mx-4 mt-3 px-3 py-1.5 rounded-md border border-hairline/60 bg-surface-2/30 flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>Position: <strong className="text-zinc-400 font-normal">None (Flat)</strong></span>
-                  <span>Selling opens a Short</span>
-                </div>
+                !isMobileLandscape && (
+                  <div className="mx-4 mt-3 px-3 py-1.5 rounded-md border border-hairline/60 bg-surface-2/30 flex items-center justify-between text-[11px] text-zinc-500">
+                    <span>Position: <strong className="text-zinc-400 font-normal">None (Flat)</strong></span>
+                    <span>Selling opens a Short</span>
+                  </div>
+                )
               )}
 
               {/* Buy/Sell Split Button */}
-              <div className="px-4 py-3">
+              <div className={isMobileLandscape ? "px-3 py-1.5" : "px-4 py-3"}>
                 <div className="flex w-full rounded-lg overflow-hidden relative border border-hairline">
                   {/* Sell Button */}
                   <button
                     type="button"
-                    className={`flex-1 flex flex-col p-2.5 transition-all ${side === 'sell' ? 'bg-rose-500/10 shadow-[inset_0_0_0_1.5px_rgba(244,63,94,0.7)]' : 'bg-surface-2 hover:bg-surface-3'}`}
+                    className={`flex-1 flex flex-col transition-all ${isMobileLandscape ? "p-1.5" : "p-2.5"} ${side === 'sell' ? 'bg-rose-500/10 shadow-[inset_0_0_0_1.5px_rgba(244,63,94,0.7)]' : 'bg-surface-2 hover:bg-surface-3'}`}
                     onClick={() => setSide('sell')}
                   >
                     <div className="flex flex-col items-start w-full pr-1.5">
-                      <span className={`text-[12px] font-semibold ${side === 'sell' ? 'text-rose-500' : 'text-gray-100'}`}>Sell</span>
-                      <span className={`text-[18px] tracking-tight font-bold font-mono mt-0.5 ${side === 'sell' ? 'text-rose-500' : 'text-gray-100'}`}>{live ? live.toFixed(2) : '0.00'} <small className="text-[9px] font-medium">{currency}</small></span>
+                      <span className={`font-semibold ${isMobileLandscape ? "text-[10px]" : "text-[12px]"} ${side === 'sell' ? 'text-rose-500' : 'text-gray-100'}`}>Sell</span>
+                      <span className={`tracking-tight font-bold font-mono mt-0.5 ${isMobileLandscape ? "text-[13px]" : "text-[18px]"} ${side === 'sell' ? 'text-rose-500' : 'text-gray-100'}`}>{live ? live.toFixed(2) : '0.00'} <small className={isMobileLandscape ? "text-[8px] font-medium" : "text-[9px] font-medium"}>{currency}</small></span>
                     </div>
                   </button>
 
                   {/* Spread Divider (Simulated) */}
-                  <div className="absolute left-1/2 bottom-2.5 -translate-x-1/2 bg-surface-1 rounded text-[10px] px-1.5 py-0.5 text-zinc-400 font-mono z-10 border border-hairline">
+                  <div className={`absolute left-1/2 -translate-x-1/2 bg-surface-1 rounded text-zinc-400 font-mono z-10 border border-hairline ${isMobileLandscape ? "bottom-1.5 text-[8px] px-1 py-0" : "bottom-2.5 text-[10px] px-1.5 py-0.5"}`}>
                     0.00
                   </div>
 
                   {/* Buy Button */}
                   <button
                     type="button"
-                    className={`flex-1 flex flex-col p-2.5 transition-all ${side === 'buy' ? 'bg-blue-600/10 shadow-[inset_0_0_0_1.5px_rgba(37,99,235,0.7)]' : 'bg-surface-2 hover:bg-surface-3'}`}
+                    className={`flex-1 flex flex-col transition-all ${isMobileLandscape ? "p-1.5" : "p-2.5"} ${side === 'buy' ? 'bg-blue-600/10 shadow-[inset_0_0_0_1.5px_rgba(37,99,235,0.7)]' : 'bg-surface-2 hover:bg-surface-3'}`}
                     onClick={() => setSide('buy')}
                   >
                     <div className="flex flex-col items-end w-full pl-1.5">
-                      <span className={`text-[12px] font-semibold ${side === 'buy' ? 'text-blue-500' : 'text-gray-100'}`}>Buy</span>
-                      <span className={`text-[18px] tracking-tight font-bold font-mono mt-0.5 ${side === 'buy' ? 'text-blue-500' : 'text-gray-100'}`}>{live ? live.toFixed(2) : '0.00'} <small className="text-[9px] font-medium">{currency}</small></span>
+                      <span className={`font-semibold ${isMobileLandscape ? "text-[10px]" : "text-[12px]"} ${side === 'buy' ? 'text-blue-500' : 'text-gray-100'}`}>Buy</span>
+                      <span className={`tracking-tight font-bold font-mono mt-0.5 ${isMobileLandscape ? "text-[13px]" : "text-[18px]"} ${side === 'buy' ? 'text-blue-500' : 'text-gray-100'}`}>{live ? live.toFixed(2) : '0.00'} <small className={isMobileLandscape ? "text-[8px] font-medium" : "text-[9px] font-medium"}>{currency}</small></span>
                     </div>
                   </button>
                 </div>
               </div>
 
               {/* Order Type Tabs */}
-              <div className="flex px-4 gap-5 text-[13px] font-medium border-b border-hairline mb-4">
+              <div className={`flex border-b border-hairline ${isMobileLandscape ? "px-3 gap-3 text-[11px] mb-2" : "px-4 gap-5 text-[13px] font-medium mb-4"}`}>
                 {(["market", "limit", "stop"] as OrderType[]).map((t) => (
                   <button
                     key={t}
-                    className={`pb-2 relative transition-colors ${type === t ? "text-gray-100" : "text-zinc-500 hover:text-gray-300"}`}
+                    className={`relative transition-colors font-medium ${isMobileLandscape ? "pb-1" : "pb-2"} ${type === t ? "text-gray-100" : "text-zinc-500 hover:text-gray-300"}`}
                     onClick={() => setType(t)}
                   >
                     {t.charAt(0).toUpperCase() + t.slice(1)}
@@ -458,43 +478,43 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                 ))}
               </div>
 
-              <div className="px-4 space-y-4">
+              <div className={isMobileLandscape ? "px-3 grid grid-cols-2 gap-2 mb-2" : "px-4 space-y-4"}>
 
                 {/* Price Input */}
-                <div className="space-y-1.5">
-                  <label className="text-[12px] text-zinc-500 font-medium">Price</label>
-                  <div className={`flex items-center bg-surface-2 border rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3 ${type === 'market' ? 'opacity-50 border-transparent cursor-not-allowed' : 'border-hairline'}`}>
+                <div className={isMobileLandscape ? "space-y-1" : "space-y-1.5"}>
+                  <label className={`text-zinc-500 font-medium ${isMobileLandscape ? "text-[10px]" : "text-[12px]"}`}>Price</label>
+                  <div className={`flex items-center bg-surface-2 border rounded-md focus-within:border-zinc-500 transition-colors ${isMobileLandscape ? "h-8 px-2" : "h-10 px-3"} ${type === 'market' ? 'opacity-50 border-transparent cursor-not-allowed' : 'border-hairline'}`}>
                     <input
                       type="number" min="0" step="any"
                       disabled={type === 'market'}
                       value={type === 'market' ? '' : type === 'limit' ? limitPrice : stopPrice}
                       onChange={(e) => type === 'limit' ? setLimitPrice(e.target.value) : setStopPrice(e.target.value)}
-                      className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100 disabled:cursor-not-allowed"
+                      className={`flex-1 bg-transparent font-mono outline-none text-gray-100 disabled:cursor-not-allowed ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
                       placeholder={live ? live.toFixed(2) : "0.00"}
                     />
-                    {loadingPrice && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-zinc-500" aria-label="Updating price" />}
-                    <button type="button" className="p-1 text-zinc-500 hover:text-gray-300 transition-colors" disabled={type === 'market'}>
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    {loadingPrice && <Loader2 className="mr-1 h-3 w-3 animate-spin text-zinc-500" aria-label="Updating price" />}
+                    <button type="button" className="p-0.5 text-zinc-500 hover:text-gray-300 transition-colors" disabled={type === 'market'}>
+                      <ArrowLeftRight className={isMobileLandscape ? "w-3 h-3" : "w-3.5 h-3.5"} />
                     </button>
-                    <span className="text-[12px] text-zinc-500 w-10 text-right font-medium">{currency}</span>
+                    <span className={`text-zinc-500 text-right font-medium ${isMobileLandscape ? "text-[10px] w-8" : "text-[12px] w-10"}`}>{currency}</span>
                   </div>
                 </div>
 
                 {/* Units Input */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between">
+                <div className={isMobileLandscape ? "space-y-1" : "space-y-1.5"}>
+                  <div className="flex justify-between items-center">
                     <select
                       aria-label="Quantity mode"
                       value={unitMode}
                       onChange={(e) => setUnitMode(e.target.value as typeof unitMode)}
-                      className="h-7 rounded border-0 bg-transparent pr-1 text-[12px] font-medium text-zinc-400 outline-none"
+                      className={`rounded border-0 bg-transparent pr-1 font-medium text-zinc-400 outline-none ${isMobileLandscape ? "h-4 text-[10px]" : "h-7 text-[12px]"}`}
                     >
                       <option value="units">Units</option>
                       <option value="dollars">Currency (USD)</option>
                       <option value="percent">% balance</option>
                     </select>
                   </div>
-                  <div className="flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3">
+                  <div className={`flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors ${isMobileLandscape ? "h-8 px-2" : "h-10 px-3"}`}>
                     <input
                       type="number" min="0" step="any"
                       value={unitMode === 'units' ? quantity : unitMode === 'dollars' ? amount : percent}
@@ -503,17 +523,17 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                         else if (unitMode === 'dollars') setAmount(e.target.value);
                         else setPercent(e.target.value);
                       }}
-                      className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100"
+                      className={`flex-1 bg-transparent font-mono outline-none text-gray-100 ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
                       placeholder="1"
                     />
                     <button
                       type="button"
                       onClick={toggleUnitMode}
-                      className="p-1 text-zinc-500 hover:text-gray-300 transition-colors"
+                      className="p-0.5 text-zinc-500 hover:text-gray-300 transition-colors"
                     >
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <ArrowLeftRight className={isMobileLandscape ? "w-3 h-3" : "w-3.5 h-3.5"} />
                     </button>
-                    <span className="w-20 text-right text-[12px] font-medium text-zinc-500">
+                    <span className={`text-right font-medium text-zinc-500 ${isMobileLandscape ? "text-[10px] w-14" : "text-[12px] w-20"}`}>
                       {unitMode === 'units' ? (assetType === 'stock' ? 'Shares' : 'Coin') : unitMode === 'dollars' ? 'USD' : '%'}
                     </span>
                   </div>
@@ -521,21 +541,21 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
               </div>
 
               {/* Exits Accordion */}
-              <div className="mt-5 border-t border-hairline">
+              <div className="border-t border-hairline">
                 <button type="button"
-                  className="flex items-center justify-between w-full px-4 py-3 text-[13px] font-bold text-gray-100 hover:bg-surface-2/50 transition-colors"
+                  className={`flex items-center justify-between w-full font-bold text-gray-100 hover:bg-surface-2/50 transition-colors ${isMobileLandscape ? "px-3 py-1.5 text-[11px]" : "px-4 py-3 text-[13px]"}`}
                   onClick={() => setShowExits(!showExits)}
                 >
                   Exits
-                  {showExits ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
+                  {showExits ? <ChevronUp className={isMobileLandscape ? "w-3.5 h-3.5 text-zinc-500" : "w-4 h-4 text-zinc-500"} /> : <ChevronDown className={isMobileLandscape ? "w-3.5 h-3.5 text-zinc-500" : "w-4 h-4 text-zinc-500"} />}
                 </button>
 
                 {showExits && (
-                  <div className="px-4 pb-4 space-y-4">
+                  <div className={`space-y-3 ${isMobileLandscape ? "px-3 pb-2 space-y-2" : "px-4 pb-4 space-y-4"}`}>
                     {/* Take Profit */}
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <label className="flex items-center gap-1 text-[12px] text-zinc-400">
+                        <label className={`flex items-center gap-1 text-zinc-400 ${isMobileLandscape ? "text-[10px]" : "text-[12px]"}`}>
                           <span>Take profit,</span>
                           <select value={tpMode} onChange={(e) => setTpMode(e.target.value)} className="rounded border-0 bg-transparent text-zinc-300 outline-none">
                             <option value="Price">price</option>
@@ -543,29 +563,29 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                             <option value="% price">% price</option>
                           </select>
                         </label>
-                        <Switch checked={tpEnabled} onCheckedChange={setTpEnabled} className="scale-90" />
+                        <Switch checked={tpEnabled} onCheckedChange={setTpEnabled} className="scale-75 origin-right" />
                       </div>
                       {tpEnabled && (
-                        <div className="flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3">
+                        <div className={`flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors ${isMobileLandscape ? "h-8 px-2" : "h-10 px-3"}`}>
                           <input
                             type="number" min="0" step="any"
                             value={tpValue}
                             onChange={(e) => setTpValue(e.target.value)}
-                            className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100"
+                            className={`flex-1 bg-transparent font-mono outline-none text-gray-100 ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
                             placeholder="0.00"
                           />
-                          <button type="button" className="p-1 text-zinc-500 hover:text-gray-300 transition-colors">
+                          <button type="button" className="p-0.5 text-zinc-500 hover:text-gray-300 transition-colors">
                             <ArrowLeftRight className="w-3.5 h-3.5" />
                           </button>
-                          <span className="min-w-[60px] text-right text-[12px] text-zinc-500">{tpMode}</span>
+                          <span className={`min-w-[50px] text-right text-zinc-500 ${isMobileLandscape ? "text-[10px]" : "text-[12px]"}`}>{tpMode}</span>
                         </div>
                       )}
                     </div>
 
                     {/* Stop Loss */}
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <label className="flex items-center gap-1 text-[12px] text-zinc-400">
+                        <label className={`flex items-center gap-1 text-zinc-400 ${isMobileLandscape ? "text-[10px]" : "text-[12px]"}`}>
                           <span>Stop loss,</span>
                           <select value={slMode} onChange={(e) => setSlMode(e.target.value)} className="rounded border-0 bg-transparent text-zinc-300 outline-none">
                             <option value="Price">price</option>
@@ -573,21 +593,21 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                             <option value="% price">% price</option>
                           </select>
                         </label>
-                        <Switch checked={slEnabled} onCheckedChange={setSlEnabled} className="scale-90" />
+                        <Switch checked={slEnabled} onCheckedChange={setSlEnabled} className="scale-75 origin-right" />
                       </div>
                       {slEnabled && (
-                        <div className="flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors h-10 px-3">
+                        <div className={`flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors ${isMobileLandscape ? "h-8 px-2" : "h-10 px-3"}`}>
                           <input
                             type="number" min="0" step="any"
                             value={slValue}
                             onChange={(e) => setSlValue(e.target.value)}
-                            className="flex-1 bg-transparent text-[14px] font-mono outline-none text-gray-100"
+                            className={`flex-1 bg-transparent font-mono outline-none text-gray-100 ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
                             placeholder="0.00"
                           />
-                          <button type="button" className="p-1 text-zinc-500 hover:text-gray-300 transition-colors">
+                          <button type="button" className="p-0.5 text-zinc-500 hover:text-gray-300 transition-colors">
                             <ArrowLeftRight className="w-3.5 h-3.5" />
                           </button>
-                          <span className="min-w-[60px] text-right text-[12px] text-zinc-500">{slMode}</span>
+                          <span className={`min-w-[50px] text-right text-zinc-500 ${isMobileLandscape ? "text-[10px]" : "text-[12px]"}`}>{slMode}</span>
                         </div>
                       )}
                     </div>
@@ -598,21 +618,21 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
               {/* Extra Settings Accordion */}
               <div className="border-t border-hairline">
                 <button type="button"
-                  className="flex items-center justify-between w-full px-4 py-3 text-[13px] font-bold text-gray-100 hover:bg-surface-2/50 transition-colors"
+                  className={`flex items-center justify-between w-full font-bold text-gray-100 hover:bg-surface-2/50 transition-colors ${isMobileLandscape ? "px-3 py-1.5 text-[11px]" : "px-4 py-3 text-[13px]"}`}
                   onClick={() => setShowExtra(!showExtra)}
                 >
                   Extra settings
-                  {showExtra ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
+                  {showExtra ? <ChevronUp className={isMobileLandscape ? "w-3.5 h-3.5 text-zinc-500" : "w-4 h-4 text-zinc-500"} /> : <ChevronDown className={isMobileLandscape ? "w-3.5 h-3.5 text-zinc-500" : "w-4 h-4 text-zinc-500"} />}
                 </button>
 
                 {showExtra && (
-                  <div className="px-4 pb-4 space-y-2">
-                    <label className="text-[12px] text-zinc-500 font-medium">Time in force</label>
+                  <div className={`space-y-1.5 ${isMobileLandscape ? "px-3 pb-2" : "px-4 pb-4"}`}>
+                    <label className={`text-zinc-500 font-medium ${isMobileLandscape ? "text-[10px]" : "text-[12px]"}`}>Time in force</label>
                     <select
                       aria-label="Time in force"
                       value={tif}
                       onChange={(e) => setTif(e.target.value as TimeInForce)}
-                      className="h-10 w-full rounded-md border border-hairline bg-surface-2 px-3 text-[13px] text-gray-100 outline-none focus:border-zinc-500"
+                      className={`w-full rounded-md border border-hairline bg-surface-2 px-2 text-gray-100 outline-none focus:border-zinc-500 ${isMobileLandscape ? "h-7 text-[11px]" : "h-10 px-3 text-[13px]"}`}
                     >
                       <option value="day">DAY</option>
                       <option value="gtc">GTC</option>
@@ -622,64 +642,92 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
               </div>
 
               {/* Order Info Summary */}
-              <div className="px-4 py-4 space-y-3 bg-surface-2/20 border-t border-hairline">
-                <h3 className="text-[14px] font-bold text-gray-100 mb-2">Order info</h3>
-
-                <div className="flex justify-between items-center text-[12px]">
-                  <span className="text-zinc-400">Notional</span>
-                  <span className="font-mono text-gray-100 font-bold">
-                    {notionalUsd ? fmtUSD(notionalUsd) : "0.00"}
-                  </span>
-                </div>
-                {currency !== 'USD' && (
-                  <div className="flex justify-between items-center text-[10px] text-zinc-500 -mt-2">
-                    <span>FX Rate</span>
-                    <span className="font-mono">
-                      ({currency} {refPrice?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 }) ?? '—'} × {fxRate.toFixed(4)})
+              {isMobileLandscape ? (
+                <div className="px-3 py-1 bg-surface-2/20 border-t border-hairline flex items-center justify-between text-[10px]">
+                  <div className="flex items-center gap-1">
+                    <span className="text-zinc-500">Total:</span>
+                    <span className="font-mono font-bold text-gray-100">{estCost ? fmtUSD(estCost) : "0.00"}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-zinc-500">Margin:</span>
+                    <span className="font-mono text-zinc-300 font-medium">
+                      {initialMarginUsd ? fmtUSD(initialMarginUsd) : "0.00"}
                     </span>
                   </div>
-                )}
-                <div className="flex justify-between items-center text-[12px]">
-                  <span className="text-zinc-400">Initial Margin</span>
-                  <span className="font-mono text-gray-100">
-                    <span className="font-bold">{initialMarginUsd ? fmtUSD(initialMarginUsd) : "0.00"}</span> <span className="text-zinc-500">/ {fmtUSD(buyingPower)}</span>
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-zinc-500">Lev:</span>
+                    <span className="font-mono text-zinc-300">{assetType === "crypto" ? "1:1" : "1:2"}</span>
+                  </div>
                 </div>
+              ) : (
+                <div className="px-4 py-4 space-y-3 bg-surface-2/20 border-t border-hairline">
+                  <h3 className="text-[14px] font-bold text-gray-100 mb-2">Order info</h3>
 
-                {/* Visual margin usage bar */}
-                <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden mt-1 mb-2">
-                  <div
-                    className="h-full bg-blue-500 rounded-full transition-all duration-300"
-                    style={{ width: buyingPower > 0 && estCost ? `${Math.min((estCost / buyingPower) * 100, 100)}%` : '0%' }}
-                  />
-                </div>
+                  <div className="flex justify-between items-center text-[12px]">
+                    <span className="text-zinc-400">Notional</span>
+                    <span className="font-mono text-gray-100 font-bold">
+                      {notionalUsd ? fmtUSD(notionalUsd) : "0.00"}
+                    </span>
+                  </div>
+                  {currency !== 'USD' && (
+                    <div className="flex justify-between items-center text-[10px] text-zinc-500 -mt-2">
+                      <span>FX Rate</span>
+                      <span className="font-mono">
+                        ({currency} {refPrice?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 }) ?? '—'} × {fxRate.toFixed(4)})
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center text-[12px]">
+                    <span className="text-zinc-400">Initial Margin</span>
+                    <span className="font-mono text-gray-100">
+                      <span className="font-bold">{initialMarginUsd ? fmtUSD(initialMarginUsd) : "0.00"}</span> <span className="text-zinc-500">/ {fmtUSD(buyingPower)}</span>
+                    </span>
+                  </div>
 
-                <div className="flex justify-between items-center text-[12px]">
-                  <span className="text-zinc-400">Leverage</span>
-                  <span className="font-mono text-gray-100 font-medium">{assetType === "crypto" ? "1:1" : "1:2"}</span>
-                </div>
+                  {/* Visual margin usage bar */}
+                  <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden mt-1 mb-2">
+                    <div
+                      className="h-full bg-blue-500 rounded-full transition-all duration-300"
+                      style={{ width: buyingPower > 0 && estCost ? `${Math.min((estCost / buyingPower) * 100, 100)}%` : '0%' }}
+                    />
+                  </div>
 
-                <div className="flex justify-between items-center text-[12px]">
-                  <span className="text-zinc-400">Tick value</span>
-                  <span className="font-mono text-gray-100 font-medium">0.01</span>
-                </div>
+                  <div className="flex justify-between items-center text-[12px]">
+                    <span className="text-zinc-400">Leverage</span>
+                    <span className="font-mono text-gray-100 font-medium">{assetType === "crypto" ? "1:1" : "1:2"}</span>
+                  </div>
 
-                <div className="flex justify-between items-center text-[12px]">
-                  <span className="text-zinc-400">Trade value</span>
-                  <span className="font-mono text-gray-100 font-bold">{estCost ? fmtUSD(estCost) : "0.00"}</span>
+                  <div className="flex justify-between items-center text-[12px]">
+                    <span className="text-zinc-400">Tick value</span>
+                    <span className="font-mono text-gray-100 font-medium">0.01</span>
+                  </div>
+
+                  <div className="flex justify-between items-center text-[12px]">
+                    <span className="text-zinc-400">Trade value</span>
+                    <span className="font-mono text-gray-100 font-bold">{estCost ? fmtUSD(estCost) : "0.00"}</span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Pinned Footer (Submit Button & Note) */}
-            <div className="p-4 pt-3 bg-surface-1 space-y-3 border-t border-hairline shrink-0 z-10">
+            <div className={`bg-surface-1 border-t border-hairline shrink-0 z-10 ${isMobileLandscape ? "p-2.5 pt-1.5 space-y-1.5" : "p-4 pt-3 space-y-3"}`}>
               <Button
                 onClick={onSubmit}
                 disabled={submitting || !symbol.trim() || effectiveQty <= 0}
-                className={`w-full min-h-[56px] py-2 px-3 rounded-lg flex flex-col justify-center items-center shadow-sm transition-all border-0 ${side === "buy" ? "bg-[#2962ff] hover:bg-[#1e4ebd] text-white" : "bg-[#f23645] hover:bg-[#d62835] text-white"}`}
+                className={`w-full rounded-lg transition-all border-0 shadow-sm ${
+                  isMobileLandscape
+                    ? "min-h-[38px] h-9 py-1 px-3 flex items-center justify-between"
+                    : "min-h-[56px] py-2 px-3 flex flex-col justify-center items-center"
+                } ${side === "buy" ? "bg-[#2962ff] hover:bg-[#1e4ebd] text-white" : "bg-[#f23645] hover:bg-[#d62835] text-white"}`}
               >
                 {submitting ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin mx-auto" />
+                ) : isMobileLandscape ? (
+                  <>
+                    <span className="text-[12px] font-bold truncate">{actionTitle}</span>
+                    <span className="text-[10px] font-mono opacity-90 truncate ml-1.5 shrink-0">{getButtonText()}</span>
+                  </>
                 ) : (
                   <>
                     <div className="flex flex-col items-center leading-tight w-full px-1">
@@ -699,7 +747,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                 value={thesis}
                 onChange={(e) => setThesis(e.target.value)}
                 placeholder="Note (Optional)"
-                className="w-full bg-transparent border-b border-transparent hover:border-hairline focus:border-zinc-500 transition-colors py-1 text-[12px] text-gray-300 placeholder:text-zinc-600 outline-none text-center"
+                className={`w-full bg-transparent border-b border-transparent hover:border-hairline focus:border-zinc-500 transition-colors text-gray-300 placeholder:text-zinc-600 outline-none text-center ${isMobileLandscape ? "py-0.5 text-[11px]" : "py-1 text-[12px]"}`}
                 maxLength={TRADE_NOTE_MAX_LENGTH}
               />
             </div>
@@ -723,7 +771,9 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
     <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] max-w-[360px] p-0 gap-0 bg-surface-1 border-hairline shadow-elev-overlay sm:max-w-[440px] sm:rounded-xl overflow-hidden font-sans"
+        className={`max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-surface-1 border-hairline shadow-elev-overlay sm:rounded-xl overflow-hidden font-sans ${
+          isMobileLandscape ? "max-w-[320px] max-h-[calc(100dvh-0.5rem)]" : "max-w-[360px] sm:max-w-[440px]"
+        }`}
       >
         {body}
       </DialogContent>

@@ -23,6 +23,7 @@ function resolveLibraryBundle(): string {
 }
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   env: {
     NEXT_PUBLIC_CL_LIBRARY_BUNDLE: resolveLibraryBundle(),
   },

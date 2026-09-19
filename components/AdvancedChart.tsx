@@ -3,7 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
+import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
 import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
 import { IndicatorModal } from '@/components/charts/IndicatorModal';
@@ -23,6 +24,7 @@ import useLiveSymbolStatus from '@/hooks/useLiveSymbolStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
 import { probeFrameRate, type FrameProbe } from '@/lib/frame-probe';
+import useIsMobileLandscape from '@/hooks/useIsMobileLandscape';
 import { chartMetrics } from '@/lib/chart-metrics';
 import { usePaperTrading } from '@/components/PaperTradingProvider';
 import { getLivePrice } from '@/lib/actions/paperTrading.actions';
@@ -56,9 +58,9 @@ const TIMEFRAMES = [
 const DEFAULT_TIMEFRAME = TIMEFRAMES[4];
 
 const CHART_STYLES = [
-  { label: 'Candles', value: 1 },
-  { label: 'Line', value: 2 },
-  { label: 'Area', value: 3 },
+  { label: 'Candles', value: 1, icon: ChartCandlestick },
+  { label: 'Line', value: 2, icon: ChartLine },
+  { label: 'Area', value: 3, icon: ChartArea },
 ];
 
 /** The rungs automatic sizing moves between, ascending. */
@@ -88,10 +90,21 @@ function chartAssetType(symbol: string) {
  * order ticket; the shared tick source then keeps the displayed quote fresh
  * without opening another stream connection.
  */
-function ChartTradeOverlay({ symbol, isSplitMode, canDock }: { symbol: string, isSplitMode: boolean, canDock: boolean }) {
+function ChartTradeOverlay({
+  symbol,
+  isSplitMode,
+  canDock,
+  isUnder = false,
+}: {
+  symbol: string;
+  isSplitMode: boolean;
+  canDock: boolean;
+  isUnder?: boolean;
+}) {
   const { openTicket, authenticated } = usePaperTrading();
   const [price, setPrice] = useState<number | null>(null);
   const assetType = chartAssetType(symbol);
+  const isMobileLandscape = useIsMobileLandscape();
 
   useEffect(() => {
     if (!authenticated) {
@@ -128,34 +141,38 @@ function ChartTradeOverlay({ symbol, isSplitMode, canDock }: { symbol: string, i
   const quote = price === null ? '—' : price.toFixed(2);
 
   // Dynamic positioning based on whether the TradingView toolbars are visible
-  const topClass = isSplitMode ? 'top-[34px]' : 'top-[92px] sm:top-[70px]';
-  const leftClass = isSplitMode ? 'left-[108px]' : 'left-[116px] sm:left-[162px]';
+  const topClass = isSplitMode || isMobileLandscape ? 'top-[34px]' : 'top-[92px] sm:top-[70px]';
+  const leftClass = isSplitMode || isMobileLandscape ? 'left-[108px]' : 'left-[116px] sm:left-[162px]';
 
   return (
     <div
-      className={`pointer-events-none absolute ${leftClass} ${topClass} z-20 flex items-stretch overflow-hidden rounded-[4px] border border-hairline bg-surface-1 shadow-sm transition-all`}
+      className={`pointer-events-none absolute ${leftClass} ${topClass} flex items-stretch overflow-hidden rounded-md border border-white/15 bg-surface-1/95 backdrop-blur-sm shadow-md transition-all duration-200 select-none ${
+        isUnder
+          ? 'z-0 opacity-0 invisible pointer-events-none -translate-y-1 scale-95'
+          : 'z-20 opacity-100 visible'
+      }`}
       aria-label={`Trade ${symbol}`}
     >
       <button
         type="button"
         onClick={() => openTicket(symbol, assetType, { presentation: canDock ? 'dock' : 'modal', side: 'sell' })}
-        className="pointer-events-auto flex min-w-[48px] sm:min-w-[64px] flex-col items-center justify-center gap-0 sm:gap-0.5 px-2 py-[3px] sm:px-3 sm:py-1.5 text-center transition-colors bg-[#f23645] hover:bg-[#d62835] text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#f23645]"
+        className="pointer-events-auto flex min-w-[46px] sm:min-w-[60px] flex-col items-center justify-center px-1.5 py-1 sm:px-2.5 sm:py-1 text-center transition-all bg-[#f23645] hover:bg-[#d62835] active:scale-[0.98] text-white focus-visible:outline-none"
         title={`Sell ${symbol}`}
       >
-        <span className="font-mono text-[10px] sm:text-[12px] font-bold leading-none">{quote}</span>
-        <span className="text-[7px] sm:text-[9px] font-bold uppercase tracking-wider leading-none opacity-90 mt-[2px] sm:mt-0">Sell</span>
+        <span className="font-mono text-[10.5px] sm:text-[12px] font-bold leading-none tracking-tight">{quote}</span>
+        <span className="text-[7.5px] sm:text-[8.5px] font-bold uppercase tracking-wider leading-none opacity-90 mt-0.5">Sell</span>
       </button>
-      <div className="flex items-center justify-center px-1 sm:px-1.5 bg-surface-1 text-[8px] sm:text-[10px] font-mono text-zinc-400 border-x border-hairline">
+      <div className="flex items-center justify-center px-1 sm:px-1.5 bg-surface-2/90 text-[8px] sm:text-[9.5px] font-mono font-medium text-zinc-400 border-x border-white/15">
         0.00
       </div>
       <button
         type="button"
         onClick={() => openTicket(symbol, assetType, { presentation: canDock ? 'dock' : 'modal', side: 'buy' })}
-        className="pointer-events-auto flex min-w-[48px] sm:min-w-[64px] flex-col items-center justify-center gap-0 sm:gap-0.5 px-2 py-[3px] sm:px-3 sm:py-1.5 text-center transition-colors bg-[#2962ff] hover:bg-[#1e4ebd] text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#2962ff]"
+        className="pointer-events-auto flex min-w-[46px] sm:min-w-[60px] flex-col items-center justify-center px-1.5 py-1 sm:px-2.5 sm:py-1 text-center transition-all bg-[#2962ff] hover:bg-[#1e4ebd] active:scale-[0.98] text-white focus-visible:outline-none"
         title={`Buy ${symbol}`}
       >
-        <span className="font-mono text-[10px] sm:text-[12px] font-bold leading-none">{quote}</span>
-        <span className="text-[7px] sm:text-[9px] font-bold uppercase tracking-wider leading-none opacity-90 mt-[2px] sm:mt-0">Buy</span>
+        <span className="font-mono text-[10.5px] sm:text-[12px] font-bold leading-none tracking-tight">{quote}</span>
+        <span className="text-[7.5px] sm:text-[8.5px] font-bold uppercase tracking-wider leading-none opacity-90 mt-0.5">Buy</span>
       </button>
     </div>
   );
@@ -236,23 +253,31 @@ interface AdvancedChartProps {
   narrowBehaviour?: 'collapse' | 'stack';
   /** Only the dashboard workstation owns a dock column. */
   enableDockedTrading?: boolean;
+  /** Whether the chart is rendered inside the dedicated /workstation route */
+  isWorkstationRoute?: boolean;
+  /** Externally controlled active symbol */
+  activeSymbol?: string;
+  /** Notifies parent when the active symbol or active pane changes */
+  onActiveSymbolChange?: (symbol: string) => void;
 }
 
 const AdvancedChart = ({
   symbols,
   defaultPanes = DEFAULT_PANES,
   storageKey = DEFAULT_STORAGE_KEY,
-  title = 'Advanced Chart',
   connectedToWatchlist = false,
   fullscreenTargetRef,
   onVisibleSymbolsChange,
   narrowBehaviour = 'collapse',
   enableDockedTrading = false,
+  isWorkstationRoute = false,
+  activeSymbol: controlledActiveSymbol,
+  onActiveSymbolChange,
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
 
-  const [timeframe, setTimeframe] = useState(DEFAULT_TIMEFRAME);
+  const [timeframe] = useState(DEFAULT_TIMEFRAME);
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
@@ -266,6 +291,7 @@ const AdvancedChart = ({
 
   const theme = useResolvedTheme();
   const desktop = useIsDesktopViewport();
+  const isMobileLandscape = useIsMobileLandscape();
   const ceiling = useDeviceTier();
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -358,6 +384,20 @@ const AdvancedChart = ({
    * every pane the user has not touched.
    */
   const [overrides, setOverrides] = useState<Record<number, string>>({});
+
+  // When external symbols prop changes (e.g. watchlist item selected), reset overrides for activeIndex
+  const prevFirstSymbolRef = useRef(paneSymbols[0]);
+  useEffect(() => {
+    if (paneSymbols[0] && paneSymbols[0] !== prevFirstSymbolRef.current) {
+      prevFirstSymbolRef.current = paneSymbols[0];
+      setOverrides((prev) => {
+        const next = { ...prev };
+        delete next[activeIndex];
+        return next;
+      });
+    }
+  }, [paneSymbols, activeIndex]);
+
   const shownSymbols = useMemo(
     () => paneSymbols.slice(0, visible).map((s, i) => overrides[i] ?? s),
     // `symbolsKey` stands in for `paneSymbols`, which is a new array on every
@@ -463,6 +503,22 @@ const AdvancedChart = ({
 
   const handleRangeChange = useCallback((event: ScaleReport) => sync?.report(event), [sync]);
 
+  const handlePaneSymbolChange = useCallback((paneIdx: number, newSymbol: string) => {
+    setOverrides((prev) => ({ ...prev, [paneIdx]: newSymbol }));
+    if (paneIdx === activeIndex) {
+      onActiveSymbolChange?.(newSymbol);
+    }
+  }, [activeIndex, onActiveSymbolChange]);
+
+  const [menuOpenPanes, setMenuOpenPanes] = useState<Record<number, boolean>>({});
+
+  const handleMenuOpenChange = useCallback((paneIdx: number, isOpen: boolean) => {
+    setMenuOpenPanes((prev) => {
+      if (prev[paneIdx] === isOpen) return prev;
+      return { ...prev, [paneIdx]: isOpen };
+    });
+  }, []);
+
   // ── Automatic downgrade on a struggling machine ────────────────────────────
   useEffect(() => {
     if (layout === null || !datafeed) return;
@@ -500,17 +556,35 @@ const AdvancedChart = ({
   useEffect(() => {
     const sync = () => {
       const target = fullscreenTargetRef?.current ?? rootRef.current;
-      setIsFullscreen(document.fullscreenElement === target);
+      const doc = document as any;
+      const fsElement = document.fullscreenElement || doc.webkitFullscreenElement;
+      setIsFullscreen(fsElement === target);
     };
     sync();
     document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('webkitfullscreenchange', sync);
+    };
   }, [fullscreenTargetRef]);
 
   const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-    const target = fullscreenTargetRef?.current ?? rootRef.current;
-    target?.requestFullscreen?.().catch(() => {});
+    const doc = document as any;
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+      }
+      return;
+    }
+    const target = (fullscreenTargetRef?.current ?? rootRef.current) as any;
+    if (target?.requestFullscreen) {
+      target.requestFullscreen().catch(() => {});
+    } else if (target?.webkitRequestFullscreen) {
+      target.webkitRequestFullscreen();
+    }
   }, [fullscreenTargetRef]);
 
   const chooseLayout = (next: ChartLayout) => {
@@ -521,7 +595,18 @@ const AdvancedChart = ({
     writeStoredLayout(storageKey, next.id);
   };
 
-  const activeSymbol = shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0];
+  const activeSymbol = controlledActiveSymbol || (shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0]);
+
+  useEffect(() => {
+    if (activeSymbol) {
+      onActiveSymbolChange?.(activeSymbol);
+    }
+  }, [activeSymbol, onActiveSymbolChange]);
+
+  const quickSymbols = useMemo(() => {
+    const list = [activeSymbol, ...paneSymbols.filter((s) => s.toUpperCase() !== activeSymbol.toUpperCase())];
+    return list.slice(0, 6);
+  }, [activeSymbol, paneSymbols]);
 
   /**
    * Reported for the SELECTED pane, not the grid.
@@ -546,57 +631,57 @@ const AdvancedChart = ({
   // A split pane is almost all plot area, its header, drawing rail and bottom
   // bars stripped, so it reads well far shorter than a full chart needs.
   const rowCount = layout ? templateDimensions(layout).rows : 1;
-  const rowSize = isFullscreen ? 'minmax(0, 1fr)' : 'minmax(300px, 1fr)';
+  const rowSize = isFullscreen || isWorkstationRoute ? 'minmax(0, 1fr)' : 'minmax(300px, 1fr)';
   const gridRows = `repeat(${rowCount}, ${rowSize})`;
 
   // The container only needs a height of its own when the rows do not give it
   // one: a single chart keeps its original fixed sizing, and fullscreen fills.
-  const gridSizing = isFullscreen
+  const gridSizing = isFullscreen || isWorkstationRoute
     ? 'h-full'
     : isSplit
       ? ''
       : 'h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]';
 
   const btn = (on: boolean, accent: string) =>
-    `rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-      on ? accent : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
-    }`;
+    `rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors workstation-landscape-btn ${
+      isMobileLandscape ? '!px-1.5 !py-0.5 !text-[10px]' : ''
+    } ${on ? accent : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'}`;
 
-  const shellRadius = isFullscreen
+  const isSquare = isFullscreen || isWorkstationRoute;
+  const shellRadius = isSquare
     ? 'rounded-none'
     : connectedToWatchlist
       ? 'sm:rounded-l-2xl sm:rounded-r-none'
       : 'sm:rounded-2xl';
-  const glowRadius = connectedToWatchlist
-    ? 'sm:rounded-l-2xl sm:rounded-r-none'
-    : 'sm:rounded-2xl';
+  const glowRadius = isSquare
+    ? 'rounded-none'
+    : connectedToWatchlist
+      ? 'sm:rounded-l-2xl sm:rounded-r-none'
+      : 'sm:rounded-2xl';
 
   return (
-    <div className={`advanced-chart-root relative w-full ${isFullscreen ? 'h-full min-h-0' : ''}`}>
-      {/* Ambient glow layers */}
-      {/* `inset-0` below sm, not `-inset-px`. The chart is full-bleed on a
-          phone (the parent cancels the container gutter with `-mx-4`), so a
-          bloom that reaches one pixel past its own box reaches one pixel past
-          the viewport — enough to give the whole page a horizontal scrollbar. */}
-      <div className={`pointer-events-none absolute inset-0 sm:-inset-px ${glowRadius} bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl`} />
-      <div className={`pointer-events-none absolute inset-0 ${glowRadius} ring-1 ring-hairline`} />
+    <div className={`advanced-chart-root relative w-full ${isFullscreen || isWorkstationRoute ? 'flex h-full min-h-0 flex-col' : ''}`}>
+      {/* Ambient glow layers - only for standalone dashboard card */}
+      {!isWorkstationRoute && !isFullscreen && (
+        <>
+          <div className={`pointer-events-none absolute inset-0 sm:-inset-px ${glowRadius} bg-gradient-to-br from-blue-600/10 via-transparent to-yellow-400/5 blur-2xl`} />
+          <div className={`pointer-events-none absolute inset-0 ${glowRadius} ring-1 ring-hairline`} />
+        </>
+      )}
 
       <div
         ref={rootRef}
         className={`relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 ${shellRadius} sm:border ${
-          isFullscreen ? 'flex h-full min-h-0 flex-col border-0' : ''
+          isFullscreen || isWorkstationRoute ? 'flex h-full min-h-0 flex-col border-0 rounded-none sm:rounded-none shadow-none' : ''
         }`}
       >
-        {/* Header */}
-        <div className="flex flex-col gap-2.5 border-b border-hairline bg-tint px-3 py-2.5 backdrop-blur-sm sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center">
+        {/* Header — compact single-row HUD optimized for mobile and desktop */}
+        <div className={`flex flex-row items-center justify-between gap-1.5 sm:gap-3 border-b border-hairline bg-surface-1/95 px-2 sm:px-4 py-1 sm:py-1.5 backdrop-blur-sm shrink-0 min-h-[36px] workstation-landscape-header ${
+          isMobileLandscape ? '!h-[28px] !min-h-[28px] !py-0 !px-2 !border-b-0' : ''
+        }`}>
 
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            {/* Describes the SELECTED symbol's feed, not the connection.
-                Three states, because "Delayed" is as misleading as "Live" for
-                a stock outside its session: the feed relays executed trades,
-                and a shut exchange produces none, so nothing is arriving and
-                nothing is late either. See hooks/useLiveSymbolStatus.ts. */}
-            <div className="flex items-center gap-2" title={live.detail}>
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5" title={live.detail}>
               <span
                 className={
                   live.status === 'live'
@@ -606,29 +691,29 @@ const AdvancedChart = ({
                 aria-hidden="true"
               />
               <span className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-widest ${
-                live.status === 'live' ? 'text-emerald-400' : 'text-gray-500'
-              }`}>
+                isMobileLandscape ? 'hidden' : 'hidden sm:inline'
+              } ${live.status === 'live' ? 'text-emerald-400' : 'text-gray-500'}`}>
                 {live.label}
               </span>
             </div>
-            <div className="h-4 w-px bg-tint-strong" />
-            <h2 className="truncate text-sm font-semibold tracking-wide text-gray-200">
-              {title}
-              <span className="ml-2 font-mono text-accent-ink">{activeSymbol}</span>
+            <div className={`h-3.5 w-px bg-tint-strong ${isMobileLandscape ? 'hidden' : 'hidden sm:block'}`} />
+            <h2 className="flex items-center gap-1.5 truncate text-xs sm:text-sm font-semibold tracking-wide text-gray-200">
+              <span className="font-mono text-accent-ink font-bold text-xs sm:text-sm">{activeSymbol}</span>
             </h2>
           </div>
 
-          {/* Controls. Below lg the groups sit on one horizontally scrollable
-              strip with comfortable 32px-tall targets. */}
-          <div className="scroll-x scroll-x-fade -mx-3 gap-2 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:ml-auto lg:flex-nowrap lg:px-0">
+          {/* Controls — single row with no wrap */}
+          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto overflow-x-auto no-scrollbar">
 
-            {/* Symbol — the one control that is per-pane, applying to whichever
-                pane is selected. Interval and style below apply to all. */}
-            <div role="group" aria-label="Symbol" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
-              {paneSymbols.map((s) => (
+            {/* Quick Symbols — desktop xl+ only to prevent mobile crowding */}
+            <div role="group" aria-label="Symbol" className="hidden xl:flex shrink-0 items-center gap-1 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
+              {quickSymbols.map((s) => (
                 <button
                   key={s}
-                  onClick={() => setOverrides((prev) => ({ ...prev, [activeIndex]: s }))}
+                  onClick={() => {
+                    setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
+                    onActiveSymbolChange?.(s);
+                  }}
                   aria-pressed={activeSymbol === s}
                   className={btn(activeSymbol === s, 'bg-yellow-400 text-ink shadow-sm shadow-yellow-400/30')}
                 >
@@ -637,46 +722,36 @@ const AdvancedChart = ({
               ))}
             </div>
 
-            {/* Timeframe — sets both the candle size and the opening range, on every pane */}
-            <div role="group" aria-label="Timeframe" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf.label}
-                  type="button"
-                  onClick={() => setTimeframe(tf)}
-                  aria-pressed={timeframe.label === tf.label}
-                  title={`${tf.label} of ${tf.resolution === 'D' ? 'daily' : tf.resolution === 'W' ? 'weekly' : `${tf.resolution}-minute`} candles`}
-                  className={btn(timeframe.label === tf.label, 'bg-blue-600 text-white shadow-sm shadow-blue-600/30')}
-                >
-                  {tf.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Chart style — applies to every pane */}
-            <div role="group" aria-label="Chart style" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+            {/* Chart style */}
+            <div role="group" aria-label="Chart style" className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
               {CHART_STYLES.map((cs) => (
                 <button
                   key={cs.value}
                   onClick={() => setChartStyle(cs.value)}
                   aria-pressed={chartStyle === cs.value}
-                  className={btn(chartStyle === cs.value, 'bg-purple-600 text-white shadow-sm shadow-purple-600/30')}
+                  title={cs.label}
+                  className={`flex items-center justify-center p-1 sm:px-1.5 sm:py-1 rounded text-xs transition-colors ${
+                    chartStyle === cs.value
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-zinc-400 hover:text-gray-200 hover:bg-surface-3'
+                  }`}
                 >
-                  {cs.label}
+                  <cs.icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden 2xl:inline ml-1 text-[11px] font-medium">{cs.label}</span>
                 </button>
               ))}
             </div>
 
             {/* Analysis & Replay tools */}
-            <div role="group" aria-label="Analysis tools" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+            <div role="group" aria-label="Analysis tools" className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
               <button
                 type="button"
                 onClick={() => setIndicatorModalOpen(true)}
-                title="Indicators & Presets (Moving Averages, RSI, MACD, etc.)"
-                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-gray-300 transition-colors hover:bg-tint-hover hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-hairline"
+                title="Indicators & Presets"
+                className="flex items-center gap-1 rounded p-1 sm:px-2 sm:py-1 text-[11px] font-semibold text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors"
               >
                 <Layers className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                <span>Indicators</span>
+                <span className="hidden md:inline">Indicators</span>
               </button>
               <button
                 type="button"
@@ -686,70 +761,76 @@ const AdvancedChart = ({
                     void handle.startReplay();
                   }
                 }}
-                title="Bar Replay — select historical candle to simulate forward playback"
-                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-gray-300 transition-colors hover:bg-tint-hover hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-hairline"
+                title="Bar Replay"
+                className="flex items-center gap-1 rounded p-1 sm:px-2 sm:py-1 text-[11px] font-semibold text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors"
               >
-                <RotateCcw className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                <span>Replay</span>
+                <RotateCcw className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                <span className="hidden md:inline">Replay</span>
               </button>
             </div>
 
-            {/* Layout. Hidden on phones, and on machines whose ceiling is one
-                pane — offering a split that would stutter is worse than not
-                offering it. */}
+            {/* Layout Picker (desktop only) */}
             {canSplit && layout && (
               <LayoutPicker value={layout.id} maxPanes={maxPanes} onChange={chooseLayout} />
             )}
 
-            {/* View: link zoom across panes, focus one, go fullscreen */}
-            <div role="group" aria-label="View" className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
-              {isSplit && (
-                <>
-                  <button
-                    onClick={() => setSyncRanges((v) => !v)}
-                    aria-pressed={syncRanges}
-                    title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
-                    className={btn(syncRanges, 'bg-amber-500 text-ink shadow-sm shadow-amber-500/30')}
-                  >
-                    {syncRanges
-                      ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      : <Link2Off className="h-3.5 w-3.5" aria-hidden="true" />}
-                    <span className="sr-only">Link zoom across charts</span>
-                  </button>
-                  <button
-                    onClick={() => setMaximized((v) => !v)}
-                    aria-pressed={maximized}
-                    title={maximized
-                      ? 'Show all charts'
-                      : 'Focus the selected chart — restores its toolbars and drawing tools'}
-                    className={btn(maximized, 'bg-emerald-500 text-ink shadow-sm shadow-emerald-500/30')}
-                  >
-                    {maximized
-                      ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
-                    <span className="sr-only">Focus selected chart</span>
-                  </button>
-                </>
-              )}
+            {/* Split view controls */}
+            {isSplit && (
+              <div role="group" aria-label="View" className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
+                <button
+                  onClick={() => setSyncRanges((v) => !v)}
+                  aria-pressed={syncRanges}
+                  title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
+                  className={btn(syncRanges, 'bg-amber-500 text-ink shadow-sm shadow-amber-500/30')}
+                >
+                  {syncRanges
+                    ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    : <Link2Off className="h-3.5 w-3.5" aria-hidden="true" />}
+                </button>
+                <button
+                  onClick={() => setMaximized((v) => !v)}
+                  aria-pressed={maximized}
+                  title={maximized ? 'Show all charts' : 'Focus selected chart'}
+                  className={btn(maximized, 'bg-emerald-500 text-ink shadow-sm shadow-emerald-500/30')}
+                >
+                  {maximized
+                    ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                </button>
+              </div>
+            )}
+
+            {/* Native Fullscreen Toggle on Workstation, or Open Workstation Link on Dashboard */}
+            {!isWorkstationRoute ? (
+              <Link
+                href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
+                title="Open Workstation"
+                className="flex shrink-0 items-center justify-center p-1 sm:px-2 sm:py-1 rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors text-[11px]"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline ml-1">Workstation</span>
+              </Link>
+            ) : (
               <button
+                type="button"
                 onClick={toggleFullscreen}
                 aria-pressed={isFullscreen}
-                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                className={btn(isFullscreen, 'bg-accent-ink text-ink shadow-sm')}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                className="flex shrink-0 items-center justify-center p-1 sm:px-2 sm:py-1 rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors text-[11px]"
               >
-                {isFullscreen ? 'Exit' : 'Full'}
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                <span className="hidden lg:inline ml-1">{isFullscreen ? 'Exit FS' : 'Fullscreen'}</span>
               </button>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* Chart body */}
-        <div className={`relative w-full p-1.5 ${isFullscreen ? 'min-h-0 flex-1' : ''}`}>
+        <div className={`relative w-full ${isWorkstationRoute ? 'p-0' : 'p-0 sm:p-1.5'} flex flex-col ${isFullscreen || isWorkstationRoute ? 'min-h-0 flex-1' : ''}`}>
           {datafeed && theme && layout && sync ? (
             <div
-              className={`grid gap-1.5 ${
-                maximized && !isFullscreen ? 'h-[520px] md:h-[640px]' : gridSizing
-              }`}
+              className={`grid ${isWorkstationRoute ? 'gap-0' : 'gap-1.5'} ${
+                maximized && !isFullscreen && !isWorkstationRoute ? 'h-[520px] md:h-[640px]' : gridSizing
+              } ${isFullscreen || isWorkstationRoute ? 'min-h-0 flex-1' : ''}`}
               // Areas rather than a column count, because the arrangements are
               // not all uniform grids — "one left, three right" and "one top,
               // three below" cannot be expressed as a column count at all. One
@@ -783,13 +864,21 @@ const AdvancedChart = ({
                       isActive={i === activeIndex}
                       showRing={ringVisible}
                       isSplit={isSplit && !maximized}
+                      isWorkstationRoute={isWorkstationRoute}
                       onActivate={handleActivate}
                       onReady={handleReady}
                       onRangeChange={handleRangeChange}
                       onRemoved={handleRemoved}
                       shouldReportRange={shouldReportRange}
+                      onSymbolChange={handlePaneSymbolChange}
+                      onMenuOpenChange={handleMenuOpenChange}
                     />
-                    <ChartTradeOverlay symbol={sym} isSplitMode={isSplit && !maximized} canDock={enableDockedTrading} />
+                    <ChartTradeOverlay
+                      symbol={sym}
+                      isSplitMode={isSplit && !maximized}
+                      canDock={enableDockedTrading}
+                      isUnder={indicatorModalOpen || Boolean(menuOpenPanes[i])}
+                    />
                   </div>
                 )
               ))}
@@ -799,10 +888,10 @@ const AdvancedChart = ({
           )}
         </div>
 
-        {/* Footer */}
-        {/* `bg-tint`, not `bg-black/20`: a footer strip inside a card, not a
-            scrim over imagery — a 20% black wash turns a white card grey. */}
-        <div className="flex items-center justify-between border-t border-hairline bg-tint px-4 py-2">
+        {/* Footer — hidden on mobile workstation to save vertical space for navigation */}
+        <div className={`items-center justify-between border-t border-hairline bg-tint px-4 py-1.5 ${
+          isWorkstationRoute ? 'hidden sm:flex' : 'flex'
+        }`}>
           <span className="text-[10px] uppercase tracking-wide text-gray-500">
             WOWS Market Terminal
             {isSplit && (
@@ -828,6 +917,8 @@ const AdvancedChart = ({
         onClose={() => setIndicatorModalOpen(false)}
         widget={paneHandlesRef.current.get(activeIndex)?.getWidget() ?? null}
         chart={paneHandlesRef.current.get(activeIndex)?.getChart() ?? null}
+        isWorkstationRoute={isWorkstationRoute}
+        isFullscreen={isFullscreen}
       />
     </div>
   );

@@ -9,6 +9,8 @@ import type { WorkstationNewsArticle, WorkstationNewsResponse } from "@/lib/news
 interface WorkstationNewsProps {
   symbols: string[];
   onClose: () => void;
+  activeSymbol?: string;
+  className?: string;
 }
 
 function timeAgo(timestamp: number): string {
@@ -19,7 +21,7 @@ function timeAgo(timestamp: number): string {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-export default function WorkstationNews({ symbols, onClose }: WorkstationNewsProps) {
+export default function WorkstationNews({ symbols, onClose, activeSymbol, className }: WorkstationNewsProps) {
   const [articles, setArticles] = useState<WorkstationNewsArticle[]>([]);
   const [unavailableSymbols, setUnavailableSymbols] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,12 +29,13 @@ export default function WorkstationNews({ symbols, onClose }: WorkstationNewsPro
   const [selectedFallback, setSelectedFallback] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const cleanSymbols = useMemo(
-    () => Array.from(new Set(
-      symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean),
-    )).slice(0, 8),
-    [symbols],
-  );
+  const cleanSymbols = useMemo(() => {
+    const combined = activeSymbol ? [activeSymbol, ...symbols] : symbols;
+    const set = Array.from(new Set(
+      combined.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean),
+    ));
+    return (set.length > 0 ? set : ["AAPL", "NVDA", "MSFT"]).slice(0, 8);
+  }, [symbols, activeSymbol]);
   const symbolKey = cleanSymbols.join(",");
 
   useEffect(() => {
@@ -97,13 +100,15 @@ export default function WorkstationNews({ symbols, onClose }: WorkstationNewsPro
   );
 
   return (
-    <div className="absolute inset-0 z-30 flex min-h-0 flex-col bg-surface-1">
-      <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-tint px-3 py-2">
+    <div className={`flex min-h-0 flex-col bg-surface-1 ${className || "relative h-full w-full"}`}>
+      <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-surface-1 px-3 py-2 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Newspaper className="h-3.5 w-3.5 shrink-0 text-accent-ink" />
+          <div className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20">
+            <Newspaper className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+          </div>
           <div className="min-w-0">
-            <h2 className="truncate text-xs font-bold text-gray-100">Workspace News</h2>
-            <p className="truncate text-[9px] text-zinc-500">Only symbols currently open in the charts</p>
+            <h2 className="truncate text-xs sm:text-[13px] font-bold text-gray-100">Market News</h2>
+            <p className="truncate text-[9px] text-zinc-500">Live headlines for active symbols</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -112,7 +117,7 @@ export default function WorkstationNews({ symbols, onClose }: WorkstationNewsPro
             onClick={() => setRefreshKey((key) => key + 1)}
             title="Refresh news"
             aria-label="Refresh news"
-            className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-surface-2 hover:text-gray-100"
+            className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-surface-2 hover:text-gray-100"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -121,15 +126,15 @@ export default function WorkstationNews({ symbols, onClose }: WorkstationNewsPro
             onClick={onClose}
             title="Close news"
             aria-label="Close news"
-            className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-surface-2 hover:text-gray-100"
+            className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-surface-2 hover:text-gray-100"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-        <div className="flex flex-wrap gap-1 border-b border-hairline/60 bg-surface-2/20 px-3 py-2">
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin pb-safe-6">
+        <div className="flex flex-wrap gap-1 border-b border-hairline/60 bg-surface-2/20 px-3 py-1.5 sm:py-2">
           {cleanSymbols.map((symbol) => (
             <span key={symbol} className="rounded bg-surface-2 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-400">
               {newsSymbolLabel(symbol)}

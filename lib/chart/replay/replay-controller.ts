@@ -305,6 +305,18 @@ export class ReplayController {
           .filter((bar, index, bars) => index === 0 || bar.time !== bars[index - 1].time)
       : undefined;
 
+    if (validatedBars.length === 0) {
+      this.suppressLiveTicks = false;
+      this.isLoading = false;
+      try {
+        chart.applyOverrides({ 'mainSeriesProperties.showCountdown': true });
+      } catch {
+        /* silent */
+      }
+      this.broadcastState();
+      return false;
+    }
+
     this.session = {
       paneId: this.paneId,
       symbol,

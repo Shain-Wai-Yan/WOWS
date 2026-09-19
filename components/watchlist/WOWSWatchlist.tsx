@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
-import { groupByList, targetProgress, classifyAsset } from "@/lib/watchlist/format";
+import { groupByList, targetProgress, classifyAsset, classifyPaperAsset } from "@/lib/watchlist/format";
 import type { AssetType } from "@/types/watchlist.types";
 import { formatPrice, formatChange } from "@/lib/watchlist/live-price";
 import WatchlistButton from "@/components/WatchlistButton";
@@ -308,7 +308,7 @@ export default function WOWSWatchlist({
 
   const activeAssetType = activeStock ? classifyAsset(activeStock) : "stock";
   const isCryptoActive = activeAssetType === "crypto";
-  
+
   // TODO: Use instrument provider/venue metadata instead of hardcoding Binance.
   // TODO: Use actual market status instead of hardcoding "Market open" in the UI.
   const exchangeDisplay = isCryptoActive ? "Binance / Crypto" : exchangeLabel(activeStock?.symbol ?? "");
@@ -642,7 +642,7 @@ export default function WOWSWatchlist({
                 </button>
                 <button
                   type="button"
-                  onClick={() => openTicket(activeStock.symbol)}
+                  onClick={() => openTicket(activeStock.symbol, classifyPaperAsset(activeStock))}
                   title="Open paper trade ticket"
                   className="tap-target flex h-6.5 w-6.5 items-center justify-center rounded-none border border-yellow-500/30 bg-yellow-500/15 text-accent-ink hover:bg-yellow-500/25 transition-colors"
                 >

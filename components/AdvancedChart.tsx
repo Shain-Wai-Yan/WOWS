@@ -29,6 +29,7 @@ import { chartMetrics } from '@/lib/chart-metrics';
 import { usePaperTrading } from '@/components/PaperTradingProvider';
 import { getLivePrice } from '@/lib/actions/paperTrading.actions';
 import { liveTicks } from '@/lib/live-ticks';
+import { classifyPaperAsset } from '@/lib/watchlist/format';
 
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
@@ -81,7 +82,7 @@ const MAX_DOWNGRADES = 3;
 const DEFAULT_STORAGE_KEY = 'wows:multi-chart';
 
 function chartAssetType(symbol: string) {
-  return /(?:USD|USDT)$/i.test(symbol.trim()) ? 'crypto' as const : 'stock' as const;
+  return classifyPaperAsset({ symbol });
 }
 
 /**
@@ -509,7 +510,11 @@ const AdvancedChart = ({
 
   // Stable identity, so `React.memo` on ChartPane is not defeated by a fresh
   // closure per pane per render. The pane passes its own index back.
-  const handleActivate = useCallback((index: number) => setActiveIndex(index), []);
+  const handleActivate = useCallback((index: number) => {
+    setActiveIndex(index);
+    const nextSymbol = shownSymbols[index];
+    if (nextSymbol) onActiveSymbolChange?.(nextSymbol);
+  }, [onActiveSymbolChange, shownSymbols]);
 
   /** Asked by a pane before it pays for a cross-iframe read of its own range. */
   const shouldReportRange = useCallback((index: number) => sync?.shouldReport(index) ?? true, [sync]);
@@ -617,8 +622,11 @@ const AdvancedChart = ({
   }, [activeSymbol, controlledActiveSymbol, onActiveSymbolChange]);
 
   const quickSymbols = useMemo(() => {
-    const list = [activeSymbol, ...paneSymbols.filter((s) => s.toUpperCase() !== activeSymbol.toUpperCase())];
-    return list.slice(0, 6);
+    if (!paneSymbols || paneSymbols.length === 0) return activeSymbol ? [activeSymbol] : [];
+    if (activeSymbol && !paneSymbols.some((s) => s.toUpperCase() === activeSymbol.toUpperCase())) {
+      return [activeSymbol, ...paneSymbols].slice(0, 8);
+    }
+    return paneSymbols.slice(0, 8);
   }, [activeSymbol, paneSymbols]);
 
   /**
@@ -656,9 +664,9 @@ const AdvancedChart = ({
       : 'h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]';
 
   const btn = (on: boolean, accent: string) =>
-    `rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors workstation-landscape-btn ${
-      isMobileLandscape ? '!px-1.5 !py-0.5 !text-[10px]' : ''
-    } ${on ? accent : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'}`;
+    `h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center justify-center transition-all ${
+      isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+    } ${on ? accent : 'text-text-secondary hover:bg-surface-3/80 hover:text-text-primary'}`;
 
   const isSquare = isFullscreen || isWorkstationRoute;
   const shellRadius = isSquare
@@ -689,30 +697,31 @@ const AdvancedChart = ({
         }`}
       >
         {/* Header — compact single-row HUD optimized for mobile and desktop */}
-        <div className={`flex flex-row items-center justify-between gap-1.5 sm:gap-3 border-b border-hairline bg-surface-1/95 px-2 sm:px-4 py-1 sm:py-1.5 backdrop-blur-sm shrink-0 min-h-[36px] workstation-landscape-header ${
-          isMobileLandscape ? '!h-[28px] !min-h-[28px] !py-0 !px-2 !border-b-0' : ''
+        <div className={`h-10 sm:h-11 min-h-[40px] flex flex-row items-center justify-between gap-2 sm:gap-3 border-b border-hairline bg-surface-1/95 px-2.5 sm:px-4 py-0 backdrop-blur-md shrink-0 workstation-landscape-header ${
+          isMobileLandscape ? '!h-[30px] !min-h-[30px] !py-0 !px-2 !border-b-0' : ''
         }`}>
 
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <div className="flex items-center gap-1.5" title={live.detail}>
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 shrink-0">
+            <div
+              className={`h-7 sm:h-7.5 flex items-center gap-1.5 px-2 rounded-lg bg-surface-2/70 border border-hairline shadow-xs ${
+                isMobileLandscape ? '!h-5 !px-1.5' : ''
+              }`}
+              title={live.detail}
+            >
               <span
                 className={
                   live.status === 'live'
-                    ? 'live-indicator'
-                    : 'live-indicator live-indicator-idle'
+                    ? 'live-indicator shrink-0'
+                    : 'live-indicator live-indicator-idle shrink-0'
                 }
                 aria-hidden="true"
               />
-              <span className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-widest ${
+              <span className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider ${
                 isMobileLandscape ? 'hidden' : 'hidden sm:inline'
-              } ${live.status === 'live' ? 'text-emerald-400' : 'text-gray-500'}`}>
+              } ${live.status === 'live' ? 'text-positive font-bold' : 'text-text-muted'}`}>
                 {live.label}
               </span>
             </div>
-            <div className={`h-3.5 w-px bg-tint-strong ${isMobileLandscape ? 'hidden' : 'hidden sm:block'}`} />
-            <h2 className="flex items-center gap-1.5 truncate text-xs sm:text-sm font-semibold tracking-wide text-gray-200">
-              <span className="font-mono text-accent-ink font-bold text-xs sm:text-sm">{activeSymbol}</span>
-            </h2>
           </div>
 
           {headerCenterSlot && (
@@ -722,56 +731,70 @@ const AdvancedChart = ({
           )}
 
           {/* Controls — single row with no wrap */}
-          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 sm:gap-2 ml-auto overflow-x-auto no-scrollbar py-0.5">
 
             {/* Quick Symbols — desktop xl+ only to prevent mobile crowding */}
-            <div role="group" aria-label="Symbol" className="hidden xl:flex shrink-0 items-center gap-1 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
-              {quickSymbols.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => {
-                    setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
-                    onActiveSymbolChange?.(s);
-                  }}
-                  aria-pressed={activeSymbol === s}
-                  className={btn(activeSymbol === s, 'bg-yellow-400 text-ink shadow-sm shadow-yellow-400/30')}
-                >
-                  {s}
-                </button>
-              ))}
+            <div role="group" aria-label="Symbol" className={`h-7 sm:h-7.5 hidden xl:flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+              isMobileLandscape ? '!h-5' : ''
+            }`}>
+              {quickSymbols.map((s) => {
+                const isActive = activeSymbol?.toUpperCase() === s.toUpperCase();
+                return (
+                  <button
+                    key={s}
+                    onClick={() => {
+                      setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
+                      onActiveSymbolChange?.(s);
+                    }}
+                    aria-pressed={isActive}
+                    className={btn(isActive, 'bg-brand-500 text-ink shadow-xs font-bold')}
+                  >
+                    {s}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Chart style */}
-            <div role="group" aria-label="Chart style" className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
+            <div role="group" aria-label="Chart style" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+              isMobileLandscape ? '!h-5' : ''
+            }`}>
               {CHART_STYLES.map((cs) => (
                 <button
                   key={cs.value}
                   onClick={() => setChartStyle(cs.value)}
                   aria-pressed={chartStyle === cs.value}
                   title={cs.label}
-                  className={`flex items-center justify-center p-1 sm:px-1.5 sm:py-1 rounded text-xs transition-colors ${
+                  className={`h-6 sm:h-[26px] px-2 rounded-md transition-all flex items-center justify-center gap-1.5 text-[11px] font-semibold leading-none ${
+                    isMobileLandscape ? '!h-5 !px-1.5' : ''
+                  } ${
                     chartStyle === cs.value
-                      ? 'bg-purple-600 text-white shadow-xs'
-                      : 'text-zinc-400 hover:text-gray-200 hover:bg-surface-3'
+                      ? 'bg-surface-1 text-text-primary shadow-xs border border-hairline font-semibold'
+                      : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
                   }`}
                 >
-                  <cs.icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden 2xl:inline ml-1 text-[11px] font-medium">{cs.label}</span>
+                  <cs.icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden 2xl:inline">{cs.label}</span>
                 </button>
               ))}
             </div>
 
             {/* Analysis & Replay tools */}
-            <div role="group" aria-label="Analysis tools" className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
+            <div role="group" aria-label="Analysis tools" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+              isMobileLandscape ? '!h-5' : ''
+            }`}>
               <button
                 type="button"
                 onClick={() => setIndicatorModalOpen(true)}
                 title="Indicators & Presets"
-                className="flex items-center gap-1 rounded p-1 sm:px-2 sm:py-1 text-[11px] font-semibold text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors"
+                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-3/80 transition-all ${
+                  isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                }`}
               >
-                <Layers className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                <span className="hidden md:inline">Indicators</span>
+                <Layers className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Indicators</span>
               </button>
+              <div className="h-3.5 w-px bg-hairline shrink-0 my-auto" />
               <button
                 type="button"
                 onClick={() => {
@@ -781,65 +804,94 @@ const AdvancedChart = ({
                   }
                 }}
                 title="Bar Replay"
-                className="flex items-center gap-1 rounded p-1 sm:px-2 sm:py-1 text-[11px] font-semibold text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors"
+                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-3/80 transition-all ${
+                  isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                }`}
               >
-                <RotateCcw className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                <span className="hidden md:inline">Replay</span>
+                <RotateCcw className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Replay</span>
               </button>
             </div>
 
             {/* Layout Picker (desktop only) */}
             {canSplit && layout && (
-              <LayoutPicker value={layout.id} maxPanes={maxPanes} onChange={chooseLayout} />
+              <LayoutPicker
+                value={layout.id}
+                maxPanes={maxPanes}
+                onChange={chooseLayout}
+                isMobileLandscape={isMobileLandscape}
+              />
             )}
 
             {/* Split view controls */}
             {isSplit && (
-              <div role="group" aria-label="View" className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2/50 p-0.5 border border-hairline/50">
+              <div role="group" aria-label="View" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+                isMobileLandscape ? '!h-5' : ''
+              }`}>
                 <button
                   onClick={() => setSyncRanges((v) => !v)}
                   aria-pressed={syncRanges}
                   title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
-                  className={btn(syncRanges, 'bg-amber-500 text-ink shadow-sm shadow-amber-500/30')}
+                  className={btn(syncRanges, 'bg-surface-1 text-amber-500 shadow-xs border border-hairline')}
                 >
                   {syncRanges
-                    ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    : <Link2Off className="h-3.5 w-3.5" aria-hidden="true" />}
+                    ? <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    : <Link2Off className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </button>
                 <button
                   onClick={() => setMaximized((v) => !v)}
                   aria-pressed={maximized}
                   title={maximized ? 'Show all charts' : 'Focus selected chart'}
-                  className={btn(maximized, 'bg-emerald-500 text-ink shadow-sm shadow-emerald-500/30')}
+                  className={btn(maximized, 'bg-surface-1 text-emerald-500 shadow-xs border border-hairline')}
                 >
                   {maximized
-                    ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                    ? <Minimize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    : <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </button>
               </div>
             )}
 
             {/* Native Fullscreen Toggle on Workstation, or Open Workstation Link on Dashboard */}
             {!isWorkstationRoute ? (
-              <Link
-                href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
-                title="Open Workstation"
-                className="flex shrink-0 items-center justify-center p-1 sm:px-2 sm:py-1 rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors text-[11px]"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline ml-1">Workstation</span>
-              </Link>
+              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+                isMobileLandscape ? '!h-5' : ''
+              }`}>
+                <Link
+                  href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
+                  title="Open Workstation"
+                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-3/80 transition-all ${
+                    isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                  }`}
+                >
+                  <Maximize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                  <span className="hidden lg:inline">Workstation</span>
+                </Link>
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                aria-pressed={isFullscreen}
-                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                className="flex shrink-0 items-center justify-center p-1 sm:px-2 sm:py-1 rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-3 transition-colors text-[11px]"
-              >
-                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                <span className="hidden lg:inline ml-1">{isFullscreen ? 'Exit FS' : 'Fullscreen'}</span>
-              </button>
+              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+                isMobileLandscape ? '!h-5' : ''
+              }`}>
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  aria-pressed={isFullscreen}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
+                    isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                  } ${
+                    isFullscreen
+                      ? 'bg-surface-1 text-text-primary shadow-xs border border-hairline'
+                      : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
+                  }`}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                  )}
+                  <span className="hidden lg:inline">{isFullscreen ? 'Exit FS' : 'Fullscreen'}</span>
+                </button>
+              </div>
             )}
           </div>
         </div>

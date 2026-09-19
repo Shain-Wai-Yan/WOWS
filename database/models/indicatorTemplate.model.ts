@@ -18,7 +18,7 @@ const IndicatorTemplateSchema = new Schema<IndicatorTemplateDocument>(
     userId: { type: String, required: true, index: true },
     name: { type: String, required: true, trim: true, maxlength: 120 },
     templateData: { type: Schema.Types.Mixed, required: true },
-    studyCount: { type: Number, default: 0 },
+    studyCount: { type: Number, default: 0, min: 0, max: 30 },
     studyNames: { type: [String], default: [] },
   },
   { timestamps: true }

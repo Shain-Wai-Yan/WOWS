@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /* Dedicated Mobile Landscape Utilities (Phone Rotated Horizontally) */
-@media (orientation: landscape) and (max-height: 550px) and (max-width: 1024px) {
+@media (orientation: landscape) and (max-height: 550px) and (max-width: 1023px) {
   .workstation-landscape-hidden {
     display: none !important;
   }

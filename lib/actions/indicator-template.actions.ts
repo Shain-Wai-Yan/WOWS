@@ -6,6 +6,15 @@ import { IndicatorTemplate } from '@/database/models/indicatorTemplate.model';
 import { getSessionUserId } from '@/lib/better-auth/session';
 import { withWritePermit } from '@/database/backup-gate';
 
+const MAX_TEMPLATES_PER_USER = 30;
+const MAX_TEMPLATE_BYTES = 256 * 1024;
+const MAX_STUDY_NAMES = 30;
+const MAX_STUDY_NAME_LENGTH = 120;
+
+function publicActionError(fallback: string): string {
+  return process.env.NODE_ENV === 'development' ? fallback : 'The request could not be completed. Please try again.';
+}
+
 export interface IndicatorTemplateItem {
   id: string;
   name: string;
@@ -34,6 +43,7 @@ export async function getUserIndicatorTemplates(): Promise<{
     await connectToDatabase();
     const docs = await IndicatorTemplate.find({ userId })
       .sort({ updatedAt: -1 })
+      .limit(MAX_TEMPLATES_PER_USER)
       .lean();
 
     const templates: IndicatorTemplateItem[] = docs.map((doc) => ({
@@ -51,7 +61,7 @@ export async function getUserIndicatorTemplates(): Promise<{
     console.error('[IndicatorTemplate] Failed to fetch templates from MongoDB:', err);
     return {
       success: false,
-      error: err instanceof Error ? err.message : 'Failed to fetch templates',
+      error: publicActionError(err instanceof Error ? err.message : 'Failed to fetch templates'),
       isAuthenticated: true,
       templates: [],
     };
@@ -87,12 +97,12 @@ export async function saveUserIndicatorTemplate(input: {
     return { success: false, error: 'Template name cannot be empty.' };
   }
 
-  if (!input.templateData || typeof input.templateData !== 'object') {
+  if (!input.templateData || typeof input.templateData !== 'object' || Array.isArray(input.templateData)) {
     return { success: false, error: 'Invalid indicator template data.' };
   }
 
   try {
-    if (JSON.stringify(input.templateData).length > 256 * 1024) {
+    if (Buffer.byteLength(JSON.stringify(input.templateData), 'utf8') > MAX_TEMPLATE_BYTES) {
       return { success: false, error: 'Template data exceeds maximum allowable size (256 KB).' };
     }
   } catch {
@@ -103,7 +113,7 @@ export async function saveUserIndicatorTemplate(input: {
     await connectToDatabase();
 
     const existingCount = await IndicatorTemplate.countDocuments({ userId });
-    if (existingCount >= 30) {
+    if (existingCount >= MAX_TEMPLATES_PER_USER) {
       return {
         success: false,
         error: 'Maximum template limit (30) reached. Please delete an older template first.',
@@ -115,8 +125,16 @@ export async function saveUserIndicatorTemplate(input: {
         userId,
         name: trimmedName,
         templateData: input.templateData,
-        studyCount: typeof input.studyCount === 'number' ? input.studyCount : 0,
-        studyNames: Array.isArray(input.studyNames) ? input.studyNames.slice(0, 30) : [],
+        studyCount: Number.isInteger(input.studyCount)
+          ? Math.max(0, Math.min(input.studyCount as number, MAX_STUDY_NAMES))
+          : 0,
+        studyNames: Array.isArray(input.studyNames)
+          ? input.studyNames
+              .filter((name): name is string => typeof name === 'string')
+              .map((name) => name.trim().slice(0, MAX_STUDY_NAME_LENGTH))
+              .filter(Boolean)
+              .slice(0, MAX_STUDY_NAMES)
+          : [],
       });
       return doc.toObject();
     });
@@ -135,7 +153,10 @@ export async function saveUserIndicatorTemplate(input: {
     };
   } catch (err: unknown) {
     console.error('[IndicatorTemplate] Failed to save template to MongoDB:', err);
-    return { success: false, error: err instanceof Error ? err.message : 'Failed to save template to database.' };
+    return {
+      success: false,
+      error: publicActionError(err instanceof Error ? err.message : 'Failed to save template to database.'),
+    };
   }
 }
 
@@ -157,12 +178,18 @@ export async function deleteUserIndicatorTemplate(id: string): Promise<{
 
   try {
     await connectToDatabase();
-    await withWritePermit('indicator-template.delete', async () => {
-      await IndicatorTemplate.deleteOne({ _id: id, userId });
+    const result = await withWritePermit('indicator-template.delete', async () => {
+      return IndicatorTemplate.deleteOne({ _id: id, userId });
     });
+    if (result.deletedCount !== 1) {
+      return { success: false, error: 'Template not found.' };
+    }
     return { success: true };
   } catch (err: unknown) {
     console.error('[IndicatorTemplate] Failed to delete template from MongoDB:', err);
-    return { success: false, error: err instanceof Error ? err.message : 'Failed to delete template.' };
+    return {
+      success: false,
+      error: publicActionError(err instanceof Error ? err.message : 'Failed to delete template.'),
+    };
   }
 }

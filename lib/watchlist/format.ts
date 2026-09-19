@@ -60,6 +60,19 @@ export function classifyAsset(item: { symbol: string; company?: string; assetTyp
   return "stock";
 }
 
+/**
+ * Paper trading currently supports equities and crypto only. Keep that narrow
+ * execution type derived from the same classifier the watchlist uses so chart,
+ * dashboard, and workstation entry points cannot disagree about a symbol.
+ */
+export function classifyPaperAsset(item: {
+  symbol: string;
+  company?: string;
+  assetType?: AssetType;
+}): "stock" | "crypto" {
+  return classifyAsset(item) === "crypto" ? "crypto" : "stock";
+}
+
 const capCodePoints = (text: string, max: number): string => {
   const points = [...text];
   if (points.length <= max) return text;

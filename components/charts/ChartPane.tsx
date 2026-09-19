@@ -12,6 +12,7 @@ import { PaneDatafeedAdapter } from '@/lib/chart/replay/pane-datafeed-adapter';
 import { ChartReplayBar } from '@/components/charts/ChartReplayBar';
 import { getDefaultReplayResolution, type ReplayStateReport } from '@/lib/chart/replay/replay-types';
 import type { UDFDatafeed } from '@/lib/udf-datafeed';
+import { toast } from 'sonner';
 
 export type { ScaleReport };
 
@@ -136,12 +137,21 @@ function ChartPaneInner(
 
     // Both buffers are inclusive: the selected candle is the first candle to
     // reveal. Parent bars are also the calendar/session map for child updates.
-    const [parentBars, childBars] = await Promise.all([
-      datafeed.getBarsFrom(currentSymbol, currentResolution, cutoffTimeMs, 1000),
-      defaultReplayResolution === currentResolution
-        ? Promise.resolve([])
-        : datafeed.getBarsFrom(currentSymbol, defaultReplayResolution, cutoffTimeMs, 3000),
-    ]);
+    let parentBars;
+    let childBars;
+    try {
+      [parentBars, childBars] = await Promise.all([
+        datafeed.getBarsFrom(currentSymbol, currentResolution, cutoffTimeMs, 1000),
+        defaultReplayResolution === currentResolution
+          ? Promise.resolve([])
+          : datafeed.getBarsFrom(currentSymbol, defaultReplayResolution, cutoffTimeMs, 3000),
+      ]);
+    } catch {
+      if (request === replayStartGenerationRef.current) {
+        toast.error('Replay history could not be loaded. Please try another bar.');
+      }
+      return;
+    }
 
     // Ignore a completed request if another selection started, the pane was
     // rebuilt, or its symbol/resolution changed while history was loading.
@@ -158,7 +168,7 @@ function ChartPaneInner(
 
     const replayBars = childBars.length > 0 ? childBars : parentBars;
 
-    await replayController.enterReplay(
+    const started = await replayController.enterReplay(
       widget,
       chart,
       currentSymbol,
@@ -168,6 +178,9 @@ function ChartPaneInner(
       replayBars,
       parentBars
     );
+    if (!started && request === replayStartGenerationRef.current) {
+      toast.error('Replay could not start for that bar. Try another point in history.');
+    }
   }, [datafeed, interval, replayController, symbol]);
 
   const handleReplayIntervalChange = useCallback(async (newInterval: string) => {

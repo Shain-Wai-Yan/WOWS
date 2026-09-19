@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Bookmark,
@@ -35,6 +35,7 @@ import {
   deleteUserIndicatorTemplate,
 } from '@/lib/actions/indicator-template.actions';
 import useIsMobileLandscape from '@/hooks/useIsMobileLandscape';
+import { toast } from 'sonner';
 
 interface IndicatorModalProps {
   open: boolean;
@@ -79,6 +80,7 @@ export function IndicatorModal({
   const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null);
   const [bookmarkedPresetId, setBookmarkedPresetId] = useState<string | null>(null);
   const [replaceExisting, setReplaceExisting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Load saved templates: from cloud if logged in, else from local storage
   const loadUserTemplates = useCallback(async () => {
@@ -117,16 +119,48 @@ export function IndicatorModal({
     setSaveError(null);
   }, [open, chart, loadUserTemplates]);
 
-  // Handle ESC key
+  // Keyboard-modal semantics: close on Escape, contain Tab navigation, and
+  // restore focus to the control that launched the dialog.
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const dialog = dialogRef.current;
+    const focusTarget = dialog?.querySelector<HTMLElement>('input, button, [href], [tabindex]:not([tabindex="-1"])');
+    (focusTarget ?? dialog)?.focus();
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialog) return;
+
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter((element) => !element.hasAttribute('hidden') && element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus();
+    };
   }, [open, onClose]);
 
   const refreshActiveStudies = () => {
@@ -138,8 +172,15 @@ export function IndicatorModal({
   const handleApplyPreset = async (preset: IndicatorPreset) => {
     if (!widget || !chart) return;
     try {
-      await IndicatorManager.applyPreset(widget, chart, preset, replaceExisting);
+      const result = await IndicatorManager.applyPreset(widget, chart, preset, replaceExisting);
       refreshActiveStudies();
+      if (result.added === 0) {
+        toast.error(`"${preset.name}" is unavailable in this chart build.`);
+        return;
+      }
+      if (result.failed > 0) {
+        toast.warning(`Added ${result.added} indicator${result.added === 1 ? '' : 's'}; ${result.failed} could not be loaded.`);
+      }
       setAppliedPresetId(preset.id);
       setTimeout(() => setAppliedPresetId(null), 1800);
     } catch (err) {
@@ -255,18 +296,27 @@ export function IndicatorModal({
         setUserSets((prev) => [newSet, ...prev]);
         setBookmarkedPresetId(preset.id);
         setTimeout(() => setBookmarkedPresetId(null), 2000);
+      } else {
+        toast.error(res.error || 'Failed to save preset.');
       }
     } catch (e: unknown) {
       console.error('[IndicatorModal] Failed to bookmark preset:', e);
+      toast.error('Failed to save preset. Check your connection and try again.');
     }
   };
 
   const handleDeleteUserSet = async (id: string) => {
     if (session?.user) {
       try {
-        await deleteUserIndicatorTemplate(id);
+        const result = await deleteUserIndicatorTemplate(id);
+        if (!result.success) {
+          toast.error(result.error || 'Failed to delete template.');
+          return;
+        }
       } catch (err: unknown) {
         console.error('[IndicatorModal] Failed to delete template:', err);
+        toast.error('Failed to delete template. Check your connection and try again.');
+        return;
       }
     } else {
       IndicatorManager.deleteUserSet(id);
@@ -333,14 +383,21 @@ export function IndicatorModal({
         aria-hidden="true"
       />
       {/* Modal Dialog */}
-      <div className={`relative pointer-events-auto flex flex-col w-full max-w-4xl border border-hairline bg-surface-1 shadow-elev-overlay ring-1 ring-black/10 dark:ring-white/10 overflow-hidden text-gray-100 ${
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="indicator-dialog-title"
+        tabIndex={-1}
+        className={`relative pointer-events-auto flex flex-col w-full max-w-4xl border border-hairline bg-surface-1 shadow-elev-overlay ring-1 ring-black/10 dark:ring-white/10 overflow-hidden text-gray-100 ${
         isMobileLandscape
           ? '!h-[calc(100dvh-12px)] !max-h-[calc(100dvh-12px)] !max-w-[calc(100vw-24px)] !rounded-xl !border !border-hairline !shadow-2xl'
           : isFullMode
             ? 'h-[100dvh] max-h-[100dvh] rounded-none sm:rounded-2xl sm:h-[82vh] sm:max-h-[740px] border-0 sm:border'
             : 'h-[75dvh] sm:h-[82vh] max-h-[calc(100dvh-5.5rem)] sm:max-h-[740px] rounded-t-2xl sm:rounded-2xl border-t sm:border'
-      }`}>
-        
+      }`}
+      >
+
         {isMobileLandscape ? (
           /* Dedicated Mobile Landscape Overhaul: 2-Column Sidebar + Content Layout */
           <div className="flex flex-row h-full w-full min-h-0 overflow-hidden">
@@ -352,7 +409,7 @@ export function IndicatorModal({
                   <span className="flex h-5 w-5 items-center justify-center rounded bg-blue-500/15 text-blue-400">
                     <TrendingUp className="h-3 w-3" />
                   </span>
-                  <span className="text-[11px] font-bold text-gray-100 tracking-tight">Indicators &amp; Presets</span>
+                  <span id="indicator-dialog-title" className="text-[11px] font-bold text-gray-100 tracking-tight">Indicators &amp; Presets</span>
                 </div>
 
                 {/* Vertical Tabs */}
@@ -399,10 +456,10 @@ export function IndicatorModal({
               {/* Sidebar Footer: Replace checkbox */}
               <div className="pt-2 border-t border-hairline">
                 <label className="flex items-center gap-1.5 px-1 text-[10px] text-zinc-400 cursor-pointer hover:text-gray-200 transition-colors">
-                  <input 
-                    type="checkbox" 
-                    checked={replaceExisting} 
-                    onChange={(e) => setReplaceExisting(e.target.checked)} 
+                  <input
+                    type="checkbox"
+                    checked={replaceExisting}
+                    onChange={(e) => setReplaceExisting(e.target.checked)}
                     className="rounded border-hairline bg-surface-2 accent-blue-600 w-3 h-3"
                   />
                   <span className="truncate">Replace existing</span>
@@ -733,7 +790,7 @@ export function IndicatorModal({
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
                   <TrendingUp className="h-4 w-4" />
                 </span>
-                <h2 className="text-sm sm:text-base font-bold text-gray-100">Indicators &amp; Strategies</h2>
+                <h2 id="indicator-dialog-title" className="text-sm sm:text-base font-bold text-gray-100">Indicators &amp; Strategies</h2>
               </div>
               <button
                 type="button"
@@ -903,11 +960,11 @@ export function IndicatorModal({
 
               {/* Main Content Area */}
               <main className="flex-1 overflow-y-auto bg-surface-1">
-                
+
                 {/* TECHNICALS OR SUITES VIEW */}
                 {(activeSection === 'technicals' || activeSection === 'suites') && (
                   <div className="p-3 sm:p-5 flex flex-col h-full">
-                    
+
                     {/* Secondary Type Filter Pills */}
                     {activeSection === 'technicals' && (
                       <div className="flex items-center gap-1.5 pb-3">
@@ -933,10 +990,10 @@ export function IndicatorModal({
                       <div>SCRIPT NAME</div>
                       <div className="hidden sm:flex items-center gap-2">
                         <label className="flex items-center gap-1.5 text-gray-400 normal-case cursor-pointer hover:text-gray-200 transition-colors">
-                          <input 
-                            type="checkbox" 
-                            checked={replaceExisting} 
-                            onChange={(e) => setReplaceExisting(e.target.checked)} 
+                          <input
+                            type="checkbox"
+                            checked={replaceExisting}
+                            onChange={(e) => setReplaceExisting(e.target.checked)}
                             className="rounded border-hairline bg-surface-2 accent-blue-600 w-3 h-3"
                           />
                           <span>Replace existing</span>
@@ -1011,7 +1068,7 @@ export function IndicatorModal({
                                     <Bookmark className="h-3.5 w-3.5" />
                                   )}
                                 </button>
-                                
+
                                 {isApplied ? (
                                   <span className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
                                     <Check className="h-3 w-3" />

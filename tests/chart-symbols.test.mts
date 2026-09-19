@@ -27,6 +27,11 @@ describe('toChartSymbol', () => {
     assert.equal(toChartSymbol('ETH-USD'), 'ETHUSD');
   });
 
+  test('keeps already joined crypto pairs chartable', () => {
+    assert.equal(toChartSymbol('BTCUSD'), 'BTCUSD');
+    assert.equal(toChartSymbol('ETHUSDT'), 'ETHUSDT');
+  });
+
   test('drops a pair carrying a collision id rather than repairing it', () => {
     // Stripping the digits yields `HYPEUSD`, which looks plausible and is a
     // different asset — charting it would be worse than charting nothing.
@@ -43,6 +48,11 @@ describe('toChartSymbol', () => {
   test('rejects empty input', () => {
     assert.equal(toChartSymbol(''), null);
     assert.equal(toChartSymbol('   '), null);
+  });
+
+  test('rejects malformed or oversized symbols before they reach the datafeed', () => {
+    assert.equal(toChartSymbol('AAPL?redirect=x'), null);
+    assert.equal(toChartSymbol('A'.repeat(16)), null);
   });
 });
 

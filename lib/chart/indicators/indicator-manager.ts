@@ -117,18 +117,24 @@ export class IndicatorManager {
     chart: IChartWidgetApi,
     preset: IndicatorPreset,
     clearExisting = false
-  ): Promise<void> {
-    if (!preset?.studies || !Array.isArray(preset.studies)) return;
+  ): Promise<{ added: number; failed: number }> {
+    if (!preset?.studies || !Array.isArray(preset.studies)) return { added: 0, failed: 0 };
     if (clearExisting) {
       this.removeAllStudies(chart);
     }
+    let added = 0;
+    let failed = 0;
     for (const study of preset.studies) {
       try {
-        await this.addStudy(widget, chart, study);
+        const id = await this.addStudy(widget, chart, study);
+        if (id === null) failed += 1;
+        else added += 1;
       } catch (err) {
+        failed += 1;
         console.warn(`[IndicatorManager] Failed adding study in preset "${preset.name}":`, err);
       }
     }
+    return { added, failed };
   }
 
   /**
@@ -284,8 +290,14 @@ export class IndicatorManager {
     set: UserIndicatorSet,
     widget?: IChartingLibraryWidget | null
   ): Promise<void> {
-    const data = set.templateData as { studies?: IndicatorStudyConfig[] } | object | undefined;
-    if (data && 'studies' in data && Array.isArray(data.studies) && widget) {
+    const data = set.templateData as {
+      isPresetDerived?: boolean;
+      studies?: IndicatorStudyConfig[];
+    } | undefined;
+    // Only curated bookmarks use our friendly study schema. Native templates
+    // can also contain a `studies` array, but must go through TradingView's own
+    // applyStudyTemplate API or their inputs/styles are misinterpreted.
+    if (data?.isPresetDerived === true && Array.isArray(data.studies) && widget) {
       this.removeAllStudies(chart);
       for (const study of data.studies) {
         try {

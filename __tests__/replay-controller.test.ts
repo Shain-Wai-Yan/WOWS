@@ -87,6 +87,27 @@ describe('replay interval availability', () => {
 });
 
 describe('ReplayController boundaries', () => {
+  it('refuses an empty replay without suppressing the live chart', async () => {
+    const reports: ReplayStateReport[] = [];
+    const controller = new ReplayController('test', (state) => reports.push(state));
+    const { widget, chart } = chartHarness();
+
+    expect(
+      await controller.enterReplay(
+        widget as never,
+        chart as never,
+        'AAPL',
+        '1D',
+        '1D',
+        CUTOFF,
+        []
+      )
+    ).toBe(false);
+    expect(controller.isReplayActive()).toBe(false);
+    expect(controller.shouldSuppressLiveTicks()).toBe(false);
+    expect(reports.at(-1)?.isLoading).toBe(false);
+  });
+
   it('hides the selected candle until the first direct replay step reveals it', async () => {
     const reports: ReplayStateReport[] = [];
     const delivered: Bar[] = [];

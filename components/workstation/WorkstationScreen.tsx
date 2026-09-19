@@ -16,6 +16,9 @@ import WorkstationNews from "@/components/watchlist/WorkstationNews";
 import AIAnalyst from "@/components/AIAnalyst";
 import SchemaMark from "@/components/SchemaMark";
 import useIsMobileLandscape from "@/hooks/useIsMobileLandscape";
+import { classifyPaperAsset } from "@/lib/watchlist/format";
+import useIsDesktopViewport from "@/hooks/useIsDesktopViewport";
+import { toChartSymbol } from "@/lib/chart-symbols";
 
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -68,57 +71,69 @@ export default function WorkstationScreen({
   const [dismissPill, setDismissPill] = useState(false);
   const hasUserExitedFullscreenRef = useRef(false);
   const isMobileLandscape = useIsMobileLandscape();
-  const { ticket, registerOrderDock, openTicket, closeTicket } = usePaperTrading();
+  const isDesktop = useIsDesktopViewport();
+  const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
 
   // Helper to ensure order ticket is open for the active symbol
   const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
-    const assetType: AssetType = /(?:USD|USDT|BTC|ETH|SOL|BNB|XRP|ADA|DOGE)$/i.test(activeSymbol.trim()) ? 'crypto' : 'stock';
+    const assetType: AssetType = classifyPaperAsset({ symbol: activeSymbol });
     openTicket(activeSymbol, assetType, { presentation: "dock", side });
   }, [activeSymbol, openTicket]);
 
   const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
   const toggleLandscapeDrawer = useCallback((drawer: "watchlist" | "trade" | "alerts" | "news" | "schema" | null) => {
+    const nextDrawer = landscapeDrawer === drawer ? null : drawer;
+
     startTransition(() => {
-      setLandscapeDrawer((prev) => {
-        const next = prev === drawer ? null : drawer;
-        if (next) {
-          setVisitedDrawers((v) => (v[next] ? v : { ...v, [next]: true }));
-        }
-        return next;
-      });
-      if (drawer && orderDockOpen && drawer !== "trade") {
-        closeTicket();
+      setLandscapeDrawer(nextDrawer);
+      if (nextDrawer) {
+        setVisitedDrawers((visited) =>
+          visited[nextDrawer] ? visited : { ...visited, [nextDrawer]: true },
+        );
       }
     });
-  }, [orderDockOpen, closeTicket]);
+
+    if (nextDrawer && orderDockOpen && nextDrawer !== "trade") {
+      closeTicket();
+    }
+  }, [landscapeDrawer, orderDockOpen, closeTicket]);
 
   const toggleLandscapeTrade = useCallback(() => {
+    const openingTradeDrawer = landscapeDrawer !== "trade";
+
     startTransition(() => {
-      setLandscapeDrawer((prev) => {
-        if (prev === "trade") {
-          if (orderDockOpen) closeTicket();
-          return null;
-        } else {
-          setVisitedDrawers((v) => (v["trade"] ? v : { ...v, trade: true }));
-          ensureOrderTicketOpen();
-          return "trade";
-        }
-      });
+      setLandscapeDrawer(openingTradeDrawer ? "trade" : null);
+      if (openingTradeDrawer) {
+        setVisitedDrawers((visited) =>
+          visited.trade ? visited : { ...visited, trade: true },
+        );
+      }
     });
-  }, [orderDockOpen, closeTicket, ensureOrderTicketOpen]);
+
+    if (openingTradeDrawer) {
+      ensureOrderTicketOpen();
+    } else if (orderDockOpen) {
+      closeTicket();
+    }
+  }, [landscapeDrawer, orderDockOpen, closeTicket, ensureOrderTicketOpen]);
 
   const switchMobileView = useCallback((view: "chart" | "watchlist" | "trade" | "alerts" | "news" | "schema", toolTab?: "watchlist" | "alerts" | "news" | "schema") => {
     startTransition(() => {
       if (view === "trade") {
         ensureOrderTicketOpen();
+      } else if (orderDockOpen) {
+        closeTicket();
+      }
+      if (view === "watchlist" || view === "alerts" || view === "news" || view === "schema") {
+        setPanelOpen(true);
       }
       setMobileView(view);
       if (toolTab) {
         setActiveToolTab(toolTab);
       }
     });
-  }, [ensureOrderTicketOpen]);
+  }, [closeTicket, ensureOrderTicketOpen, orderDockOpen]);
 
   const switchDesktopTool = useCallback((tool: "watchlist" | "alerts" | "news" | "schema") => {
     startTransition(() => {
@@ -146,8 +161,16 @@ export default function WorkstationScreen({
   }, [activeSymbol, watchlistItems, previewMovers]);
 
   const activeAssetType = useMemo(() => {
-    return /(?:USD|USDT|BTC|ETH|SOL|BNB|XRP|ADA|DOGE)$/i.test(activeSymbol.trim()) ? 'crypto' : 'stock';
+    return classifyPaperAsset({ symbol: activeSymbol });
   }, [activeSymbol]);
+
+  // Keep an existing docked order tied to the instrument currently shown on
+  // the chart. This updates the ticket in place; it never opens a closed one.
+  useEffect(() => {
+    if (orderDockOpen) {
+      syncOpenTicketInstrument(activeSymbol, activeAssetType);
+    }
+  }, [activeAssetType, activeSymbol, orderDockOpen, syncOpenTicketInstrument]);
 
   // Reset landscape drawer when phone is rotated back to portrait
   useEffect(() => {
@@ -161,7 +184,7 @@ export default function WorkstationScreen({
     if (orderDockOpen) {
       if (isMobileLandscape) {
         setLandscapeDrawer("trade");
-      } else {
+      } else if (isDesktop === false) {
         setMobileView("trade");
       }
     } else {
@@ -172,7 +195,7 @@ export default function WorkstationScreen({
         setLandscapeDrawer(null);
       }
     }
-  }, [orderDockOpen, isMobileLandscape, mobileView, landscapeDrawer]);
+  }, [orderDockOpen, isMobileLandscape, isDesktop, mobileView, landscapeDrawer]);
 
   // When landscape drawer opens or closes, trigger window resize event so chart canvas reflows smoothly
   useEffect(() => {
@@ -279,7 +302,8 @@ export default function WorkstationScreen({
   const handleSelectSymbol = useCallback((symbol: string) => {
     setActiveSymbol(symbol);
     setMobileView("chart");
-  }, []);
+    if (isDesktop === false && !isMobileLandscape && orderDockOpen) closeTicket();
+  }, [closeTicket, isDesktop, isMobileLandscape, orderDockOpen]);
 
   const handleActiveSymbolChange = useCallback((sym: string) => {
     if (sym && sym.toUpperCase() !== activeSymbol.toUpperCase()) {
@@ -295,7 +319,11 @@ export default function WorkstationScreen({
       const currentParam = url.searchParams.get("symbol");
       if (currentParam?.toUpperCase() !== activeSymbol.toUpperCase()) {
         url.searchParams.set("symbol", activeSymbol.toUpperCase());
-        window.history.replaceState(window.history.state, "", `${url.pathname}?${url.searchParams.toString()}`);
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${url.pathname}?${url.searchParams.toString()}${url.hash}`,
+        );
       }
     } catch {
       // Ignore if window.location cannot be parsed
@@ -307,7 +335,8 @@ export default function WorkstationScreen({
     const handlePopState = () => {
       try {
         const params = new URLSearchParams(window.location.search);
-        const sym = params.get("symbol");
+        const rawSymbol = params.get("symbol");
+        const sym = rawSymbol ? toChartSymbol(rawSymbol) : null;
         if (sym && sym.toUpperCase() !== activeSymbol.toUpperCase()) {
           setActiveSymbol(sym.toUpperCase());
         }
@@ -328,11 +357,13 @@ export default function WorkstationScreen({
     }
   }, [initialTargetSymbol]);
 
-  // When activeSymbol is selected from watchlist, put it at the front of symbols for the chart
+  // Stable symbol list for chart — preserve natural order so tickers stay in place without moving or rearranging
   const effectiveChartSymbols = useMemo(() => {
-    if (!activeSymbol) return chartSymbols.length ? chartSymbols : ["AAPL"];
-    const rest = chartSymbols.filter((s) => s.toUpperCase() !== activeSymbol.toUpperCase());
-    return [activeSymbol, ...rest];
+    if (!chartSymbols || chartSymbols.length === 0) return activeSymbol ? [activeSymbol] : ["AAPL"];
+    if (activeSymbol && !chartSymbols.some(s => s.toUpperCase() === activeSymbol.toUpperCase())) {
+      return [activeSymbol, ...chartSymbols];
+    }
+    return chartSymbols;
   }, [activeSymbol, chartSymbols]);
 
   const [visibleChartSymbols, setVisibleChartSymbols] = useState(effectiveChartSymbols);
@@ -380,7 +411,7 @@ export default function WorkstationScreen({
 
       {/* Main workstation area (chart + desktop panels) */}
       <div className={`grid grid-cols-1 gap-0 items-stretch min-h-0 flex-1 overflow-hidden ${orderDockOpen ? "lg:grid-cols-[minmax(0,1fr)_320px_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
-        
+
         {/* Main Chart Area */}
         <div className={`min-w-0 flex-1 h-full min-h-0 overflow-hidden ${mobileView === "chart" ? "block" : "hidden lg:block"} workstation-landscape-block ${
           isMobileLandscape ? 'block' : ''
@@ -544,7 +575,6 @@ export default function WorkstationScreen({
         )}
       </div>
 
-      {/* Mobile Landscape Co-existing Side Panel (Watchlist, Trade, Alerts, News, Schema) */}
       {/* Mobile Landscape Co-existing Side Panel (Watchlist, Trade, Alerts, News, Schema) */}
       {Object.keys(visitedDrawers).length > 0 && (
         <div
@@ -777,7 +807,7 @@ export default function WorkstationScreen({
           isMobileLandscape ? 'hidden' : ''
         }`}
       >
-        <Link 
+        <Link
           href="/dashboard"
           className="flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg text-zinc-500 hover:text-gray-100 transition-colors"
           title="Back to Dashboard"

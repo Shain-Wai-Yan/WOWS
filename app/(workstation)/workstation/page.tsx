@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getCurrentSession } from "@/lib/better-auth/session";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getMovers } from "@/lib/markets/screener";
-import { toChartSymbols } from "@/lib/chart-symbols";
+import { toChartSymbol, toChartSymbols } from "@/lib/chart-symbols";
 import WorkstationScreen from "@/components/workstation/WorkstationScreen";
 import { buildMetadata } from "@/lib/seo";
 import type { Mover } from "@/lib/markets/screener";
@@ -34,16 +34,16 @@ interface WorkstationPageProps {
 const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
     const resolvedParams = await searchParams;
     const rawSymbol = resolvedParams?.symbol;
-    const requestedSymbol = typeof rawSymbol === "string" ? rawSymbol.trim().toUpperCase() : undefined;
+    const requestedSymbol = typeof rawSymbol === "string" ? toChartSymbol(rawSymbol) ?? undefined : undefined;
     const session = await getCurrentSession();
-    
+
     if (!session?.user) {
         // Unauthenticated users get the active movers instead of a watchlist
         const actives = await getMovers("actives", MOVERS_FOR_CHART).catch((error): Mover[] => {
             console.error("[workstation] actives failed", error);
             return [];
         });
-        
+
         let chartSymbols = toChartSymbols(actives.map((m) => m.symbol));
         if (requestedSymbol && !chartSymbols.includes(requestedSymbol)) {
             chartSymbols = [requestedSymbol, ...chartSymbols];

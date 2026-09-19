@@ -11,6 +11,7 @@ import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
+import { classifyPaperAsset } from "@/lib/watchlist/format";
 import { PanelRightClose, PanelRightOpen, ListFilter, TrendingUp, ArrowLeftRight } from "lucide-react";
 
 type WebkitDocument = Document & {
@@ -44,14 +45,22 @@ export default function WOWSDashboardStation({
   const [mobileView, setMobileView] = useState<"chart" | "watchlist" | "trade">("chart");
   const stationRef = useRef<HTMLDivElement>(null);
   const [isStationFullscreen, setIsStationFullscreen] = useState(false);
-  const { ticket, registerOrderDock, openTicket } = usePaperTrading();
+  const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument } = usePaperTrading();
 
   const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
   const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
-    const assetType: AssetType = /(?:USD|USDT|BTC|ETH|SOL|BNB|XRP|ADA|DOGE)$/i.test(activeSymbol.trim()) ? 'crypto' : 'stock';
+    const assetType: AssetType = classifyPaperAsset({ symbol: activeSymbol });
     openTicket(activeSymbol, assetType, { presentation: "dock", side });
   }, [activeSymbol, openTicket]);
+
+  // The dock follows the chart selection without closing and reopening the
+  // order form. Closed tickets remain closed.
+  useEffect(() => {
+    if (orderDockOpen) {
+      syncOpenTicketInstrument(activeSymbol, classifyPaperAsset({ symbol: activeSymbol }));
+    }
+  }, [activeSymbol, orderDockOpen, syncOpenTicketInstrument]);
 
   // Auto-switch to trade tab on mobile when the docked ticket is opened, return to chart when closed
   useEffect(() => {
@@ -106,11 +115,13 @@ export default function WOWSDashboardStation({
     setMobileView("chart");
   };
 
-  // When activeSymbol is selected from watchlist, put it at the front of symbols for the chart
+  // Stable symbol list for chart — preserve natural order so tickers stay in place without moving or rearranging
   const effectiveChartSymbols = useMemo(() => {
-    if (!activeSymbol) return chartSymbols.length ? chartSymbols : ["AAPL"];
-    const rest = chartSymbols.filter((s) => s.toUpperCase() !== activeSymbol.toUpperCase());
-    return [activeSymbol, ...rest];
+    if (!chartSymbols || chartSymbols.length === 0) return activeSymbol ? [activeSymbol] : ["AAPL"];
+    if (activeSymbol && !chartSymbols.some((s) => s.toUpperCase() === activeSymbol.toUpperCase())) {
+      return [activeSymbol, ...chartSymbols];
+    }
+    return chartSymbols;
   }, [activeSymbol, chartSymbols]);
 
   const [visibleChartSymbols, setVisibleChartSymbols] = useState(effectiveChartSymbols);

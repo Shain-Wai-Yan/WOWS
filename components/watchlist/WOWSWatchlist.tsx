@@ -19,10 +19,13 @@ import {
   ExternalLink,
   Search,
   PanelRightClose,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
-import { groupByList, targetProgress } from "@/lib/watchlist/format";
+import { groupByList, targetProgress, classifyAsset, classifyPaperAsset } from "@/lib/watchlist/format";
+import type { AssetType } from "@/types/watchlist.types";
 import { formatPrice, formatChange } from "@/lib/watchlist/live-price";
 import WatchlistButton from "@/components/WatchlistButton";
 import SymbolLogo from "@/components/SymbolLogo";
@@ -52,6 +55,7 @@ interface WOWSWatchlistProps {
   onTogglePanel?: () => void;
   mobileFullBleed?: boolean;
   className?: string;
+  hideDockStrip?: boolean;
 }
 
 type SortKey = "default" | "symbol" | "change" | "price" | "marketCap";
@@ -94,6 +98,7 @@ export default function WOWSWatchlist({
   onTogglePanel,
   mobileFullBleed = false,
   className = "",
+  hideDockStrip = false,
 }: WOWSWatchlistProps) {
   const { ready: watchlistReady, isWatched } = useWatchlist();
   const { openTicket } = usePaperTrading();
@@ -111,6 +116,48 @@ export default function WOWSWatchlist({
   const [isAiAnalystOpen, setIsAiAnalystOpen] = useState(false);
   const [isAlertOpen, setIsAlertOpen] = useState(false);
   const [isNewsOpen, setIsNewsOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    handleFullscreenChange();
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+      }
+    } else {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (el.requestFullscreen) {
+        el.requestFullscreen({ navigationUI: "hide" } as FullscreenOptions).catch(() => {
+          el.requestFullscreen?.().catch(() => {});
+        });
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    }
+  };
+
+  const isWatchlistTabActive = !isAiAnalystOpen && !isAlertOpen && !isNewsOpen;
 
   // Only show rows that are still in the watchlist (reactive to optimistic removals).
   const visible = useMemo(
@@ -195,26 +242,46 @@ export default function WOWSWatchlist({
       }));
     }
 
-    // Default automatic categorization: STOCKS & CRYPTO
-    const stocks: StockWithData[] = [];
-    const crypto: StockWithData[] = [];
+    // Default automatic categorization
+    const SECTION_META: Partial<Record<AssetType, { id: string; title: string }>> = {
+      stock: { id: "stocks", title: "STOCKS" },
+      etf: { id: "etfs", title: "ETFS" },
+      crypto: { id: "crypto", title: "CRYPTO" },
+      forex: { id: "forex", title: "FOREX" },
+      future: { id: "futures", title: "FUTURES" },
+      option: { id: "options", title: "OPTIONS" },
+      index: { id: "indices", title: "INDICES" },
+      fund: { id: "funds", title: "FUNDS" },
+      commodity: { id: "commodities", title: "COMMODITIES" },
+      unknown: { id: "other", title: "OTHER" },
+    };
+
+    // The order sections should appear in if multiple types exist
+    const SECTION_ORDER: AssetType[] = [
+      "stock", "etf", "fund", "index", "crypto", "forex", "commodity", "future", "option", "unknown"
+    ];
+
+    const grouped = new Map<AssetType, StockWithData[]>();
 
     for (const item of sorted) {
-      const isCrypto =
-        item.symbol.endsWith("USDT") ||
-        item.symbol.endsWith("USD") ||
-        item.symbol.includes("BTC") ||
-        item.symbol.includes("ETH");
-      if (isCrypto) {
-        crypto.push(item);
+      const type = classifyAsset(item);
+      const existing = grouped.get(type);
+      if (existing) {
+        existing.push(item);
       } else {
-        stocks.push(item);
+        grouped.set(type, [item]);
       }
     }
 
     const result = [];
-    if (stocks.length > 0) result.push({ id: "stocks", title: "STOCKS", rows: stocks });
-    if (crypto.length > 0) result.push({ id: "crypto", title: "CRYPTO", rows: crypto });
+    for (const type of SECTION_ORDER) {
+      const rows = grouped.get(type);
+      if (rows && rows.length > 0) {
+        const meta = SECTION_META[type];
+        if (meta) result.push({ ...meta, rows });
+      }
+    }
+
     if (result.length === 0) result.push({ id: "all", title: "WATCHLIST", rows: sorted });
     return result;
   }, [sorted, selectedList, allListNames]);
@@ -239,13 +306,17 @@ export default function WOWSWatchlist({
   const activeProgress = activeStock ? targetProgress(activePrice, activeStock.targetPrice) : null;
   const dayRange = calculateDayRange(activePrice, activeChangePercent);
 
-  const isCryptoActive = activeStock?.symbol.endsWith("USDT") || activeStock?.symbol.endsWith("USD");
+  const activeAssetType = activeStock ? classifyAsset(activeStock) : "stock";
+  const isCryptoActive = activeAssetType === "crypto";
+
+  // TODO: Use instrument provider/venue metadata instead of hardcoding Binance.
+  // TODO: Use actual market status instead of hardcoding "Market open" in the UI.
   const exchangeDisplay = isCryptoActive ? "Binance / Crypto" : exchangeLabel(activeStock?.symbol ?? "");
 
   return (
     <div
-      className={`relative flex h-full flex-row overflow-hidden border border-hairline bg-surface-1 shadow-sm select-none ${
-        mobileFullBleed ? "rounded-none sm:rounded-xl" : "rounded-xl"
+      className={`relative flex h-full flex-row overflow-hidden bg-surface-1 shadow-sm select-none ${
+        mobileFullBleed ? "rounded-none border-0" : "rounded-none border border-hairline"
       } ${className}`}
     >
       {/* Main Watchlist Container */}
@@ -305,7 +376,7 @@ export default function WOWSWatchlist({
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
               title="Search watchlist"
-              className={`tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors ${
+              className={`tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors ${
                 searchOpen || searchQuery ? "text-accent-ink bg-surface-2" : ""
               }`}
             >
@@ -315,7 +386,7 @@ export default function WOWSWatchlist({
               type="button"
               onClick={() => setIsAddModalOpen(true)}
               title="Add symbol"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
+              className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
             >
               <Plus className="h-4 w-4" />
             </button>
@@ -326,7 +397,7 @@ export default function WOWSWatchlist({
                 <button
                   type="button"
                   title="Sort options"
-                  className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
+                  className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
                 >
                   <ArrowUpDown className="h-3.5 w-3.5" />
                 </button>
@@ -372,6 +443,12 @@ export default function WOWSWatchlist({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setSearchQuery("");
+                  setSearchOpen(false);
+                }
+              }}
               placeholder="Filter symbols..."
               autoFocus
               className="w-full bg-transparent text-xs text-gray-100 outline-none placeholder:text-zinc-500"
@@ -475,7 +552,7 @@ export default function WOWSWatchlist({
                           <div
                             key={stock.symbol}
                             onClick={() => handleSelectSymbol(stock.symbol)}
-                            className={`group relative grid grid-cols-[minmax(0,1fr)_60px_50px_54px] items-center px-2 py-2 cursor-pointer text-xs transition-colors ${flashClass} ${
+                            className={`group relative grid grid-cols-[minmax(0,1fr)_60px_50px_54px] items-center px-2 py-2 cursor-pointer text-xs transition-colors [content-visibility:auto] [contain-intrinsic-size:36px] ${flashClass} ${
                               isSelected
                                 ? "bg-blue-500/10 dark:bg-blue-500/15 border-l-2 border-blue-500 text-gray-100"
                                 : "hover:bg-surface-2/60 text-gray-300"
@@ -555,7 +632,7 @@ export default function WOWSWatchlist({
                   type="button"
                   onClick={() => setEditing(activeStock)}
                   title="Edit target price & note"
-                  className={`tap-target flex h-6.5 w-6.5 items-center justify-center rounded border text-xs transition-colors ${
+                  className={`tap-target flex h-6.5 w-6.5 items-center justify-center rounded-none border text-xs transition-colors ${
                     activeStock.note || activeStock.targetPrice != null
                       ? "border-yellow-500/40 bg-yellow-500/15 text-accent-ink"
                       : "border-hairline bg-surface-2 text-zinc-400 hover:text-gray-100"
@@ -565,16 +642,16 @@ export default function WOWSWatchlist({
                 </button>
                 <button
                   type="button"
-                  onClick={() => openTicket(activeStock.symbol)}
+                  onClick={() => openTicket(activeStock.symbol, classifyPaperAsset(activeStock))}
                   title="Open paper trade ticket"
-                  className="tap-target flex h-6.5 w-6.5 items-center justify-center rounded border border-yellow-500/30 bg-yellow-500/15 text-accent-ink hover:bg-yellow-500/25 transition-colors"
+                  className="tap-target flex h-6.5 w-6.5 items-center justify-center rounded-none border border-yellow-500/30 bg-yellow-500/15 text-accent-ink hover:bg-yellow-500/25 transition-colors"
                 >
                   <LineChart className="h-3 w-3" />
                 </button>
                 <Link
                   href={`/stocks/${activeStock.symbol}`}
                   title="Open stock details page"
-                  className="tap-target flex h-6.5 w-6.5 items-center justify-center rounded border border-hairline bg-surface-2 text-zinc-400 hover:text-gray-100 transition-colors"
+                  className="tap-target flex h-6.5 w-6.5 items-center justify-center rounded-none border border-hairline bg-surface-2 text-zinc-400 hover:text-gray-100 transition-colors"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </Link>
@@ -663,7 +740,9 @@ export default function WOWSWatchlist({
               onOpenChange={setIsAlertOpen}
               symbol={activeStock.symbol}
               company={activeStock.company}
-              assetType={activeStock.symbol.includes("USD") ? "crypto" : "stock"}
+              // TODO: AlertDialog currently acts as an adapter that only supports "stock" and "crypto".
+              // Once it supports full AssetType, this should just pass activeAssetType directly.
+              assetType={activeAssetType === "crypto" ? "crypto" : "stock"}
             />
           </div>
         )}
@@ -673,6 +752,7 @@ export default function WOWSWatchlist({
           <WorkstationNews
             symbols={newsSymbols}
             onClose={() => setIsNewsOpen(false)}
+            className="absolute inset-0 z-30"
           />
         )}
       </div>
@@ -684,7 +764,9 @@ export default function WOWSWatchlist({
           targets without stealing meaningful space from the symbol column. */}
       <div
         aria-label="Watchlist tools"
-        className="flex w-11 shrink-0 flex-col items-center justify-between border-l border-hairline bg-surface-2/40 py-2 sm:w-10"
+        className={`${
+          hideDockStrip ? "hidden" : mobileFullBleed ? "hidden lg:flex" : "flex"
+        } w-11 shrink-0 flex-col items-center justify-between border-l border-hairline bg-surface-2/40 py-2 sm:w-10 rounded-none`}
       >
         <div className="flex flex-col items-center gap-2">
           {/* Fullscreen-only station control. Keeping it in the dock avoids
@@ -695,13 +777,13 @@ export default function WOWSWatchlist({
               onClick={onTogglePanel}
               title="Hide watchlist tools"
               aria-label="Hide watchlist tools"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-surface-2 hover:text-accent-ink transition-colors"
+              className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-500 hover:bg-surface-2 hover:text-accent-ink transition-colors"
             >
               <PanelRightClose className="h-3.5 w-3.5" />
             </button>
           )}
 
-          {/* Watchlist Icon (Active when AI is not open) */}
+          {/* Watchlist Icon (Active when neither AI, alerts, nor news are open) */}
           <button
             type="button"
             onClick={() => {
@@ -710,13 +792,13 @@ export default function WOWSWatchlist({
               setIsNewsOpen(false);
             }}
             title="Watchlist"
-            className={`tap-target flex h-7 w-7 items-center justify-center rounded transition-colors ${
-              !isAiAnalystOpen
+            className={`tap-target flex h-7 w-7 items-center justify-center rounded-none transition-colors ${
+              isWatchlistTabActive
                 ? "text-accent-ink bg-surface-1 shadow-xs border border-hairline"
                 : "text-zinc-500 hover:text-gray-200 hover:bg-surface-2"
             }`}
           >
-            <Bookmark className={`h-3.5 w-3.5 ${!isAiAnalystOpen ? "fill-accent-ink" : ""}`} />
+            <Bookmark className={`h-3.5 w-3.5 ${isWatchlistTabActive ? "fill-accent-ink" : ""}`} />
           </button>
 
           {/* Alerts */}
@@ -728,7 +810,7 @@ export default function WOWSWatchlist({
               setIsNewsOpen(false);
             }}
             title="Alerts"
-            className={`tap-target flex h-7 w-7 items-center justify-center rounded transition-colors ${
+            className={`tap-target flex h-7 w-7 items-center justify-center rounded-none transition-colors ${
               isAlertOpen
                 ? "text-accent-ink bg-surface-1 shadow-xs border border-hairline"
                 : "text-zinc-500 hover:text-gray-200 hover:bg-surface-2"
@@ -747,7 +829,7 @@ export default function WOWSWatchlist({
             }}
             title="News & Top Stories"
             aria-label="News & Top Stories"
-            className={`tap-target flex h-7 w-7 items-center justify-center rounded transition-colors ${
+            className={`tap-target flex h-7 w-7 items-center justify-center rounded-none transition-colors ${
               isNewsOpen
                 ? "bg-surface-1 text-accent-ink shadow-xs border border-hairline"
                 : "text-zinc-500 hover:text-gray-200 hover:bg-surface-2"
@@ -765,7 +847,7 @@ export default function WOWSWatchlist({
               setIsNewsOpen(false);
             }}
             title="Schema AI"
-            className={`tap-target flex h-7 w-7 items-center justify-center rounded transition-colors ${
+            className={`tap-target flex h-7 w-7 items-center justify-center rounded-none transition-colors ${
               isAiAnalystOpen
                 ? "text-accent-ink bg-surface-1 shadow-xs border border-hairline"
                 : "text-zinc-500 hover:text-gray-200 hover:bg-surface-2"
@@ -775,15 +857,33 @@ export default function WOWSWatchlist({
           </button>
         </div>
 
-        {/* Bottom helper */}
-        <button
-          type="button"
-          onClick={() => setIsAddModalOpen(true)}
-          title="Add Symbol"
-          className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:text-accent-ink hover:bg-surface-2 transition-colors"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
+        {/* Bottom helper actions */}
+        <div className="flex flex-col items-center gap-1.5">
+          {/* Fullscreen Toggle Button */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+            aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+            className={`tap-target flex h-7 w-7 items-center justify-center rounded-none transition-colors ${
+              isFullscreen
+                ? "text-accent-ink bg-surface-1 shadow-xs border border-hairline"
+                : "text-zinc-500 hover:text-gray-200 hover:bg-surface-2"
+            }`}
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+
+          {/* Add Symbol */}
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(true)}
+            title="Add Symbol"
+            className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-500 hover:text-accent-ink hover:bg-surface-2 transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Target/Note Edit Dialog */}

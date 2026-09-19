@@ -12,8 +12,7 @@ import AppProviders from "@/components/AppProviders";
  */
 const Layout = ({ children }: { children : React.ReactNode }) => {
     return (
-        // Adding the warning here stops the specific error in your logs
-        <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400" suppressHydrationWarning>
+        <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400">
             <MotionProvider>
             <AppProviders>
                     <Header />

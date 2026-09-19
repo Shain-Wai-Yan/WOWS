@@ -5,6 +5,7 @@ import { authClient } from "@/lib/better-auth/client";
 import { getMyWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import { WatchlistProvider } from "@/components/WatchlistProvider";
 import { PaperTradingProvider } from "@/components/PaperTradingProvider";
+import useHydrated from "@/hooks/useHydrated";
 
 /**
  * Session-aware client providers live below the static app shell. This lets
@@ -12,8 +13,10 @@ import { PaperTradingProvider } from "@/components/PaperTradingProvider";
  * watchlist/trading behavior after hydration.
  */
 export default function AppProviders({ children }: { children: React.ReactNode }) {
+  const hydrated = useHydrated();
   const { data: session, isPending: sessionPending } = authClient.useSession();
   const userId = session?.user?.id;
+  const hydratedUserId = hydrated ? userId : undefined;
   const [watchlistSymbols, setWatchlistSymbols] = useState<string[]>([]);
   const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
 
@@ -43,9 +46,9 @@ export default function AppProviders({ children }: { children: React.ReactNode }
   return (
     <WatchlistProvider
       initialSymbols={watchlistSymbols}
-      ready={!sessionPending && (!userId || loadedForUserId === userId)}
+      ready={hydrated && !sessionPending && (!userId || loadedForUserId === userId)}
     >
-      <PaperTradingProvider authenticated={Boolean(userId)} userId={userId}>
+      <PaperTradingProvider authenticated={Boolean(hydratedUserId)} userId={hydratedUserId}>
         {children}
       </PaperTradingProvider>
     </WatchlistProvider>

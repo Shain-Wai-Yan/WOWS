@@ -14,6 +14,7 @@ import {
     LayoutDashboard,
     Newspaper,
     Sparkles,
+    SquareTerminal,
     TrendingUp,
     Trophy,
 } from "lucide-react";
@@ -44,6 +45,7 @@ const matches = (pathname: string, href: string) => {
 };
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
+    Dashboard: ChartNoAxesCombined,
     Markets: CandlestickChart,
     Trade: BriefcaseBusiness,
     Research: Sparkles,
@@ -52,6 +54,8 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 type NavIcon = LucideIcon | typeof CryptoLogo | typeof SchemaMark;
 
 const LEAF_ICONS: Record<string, NavIcon> = {
+    "/dashboard": ChartNoAxesCombined,
+    "/workstation": SquareTerminal,
     "/markets/gainers": TrendingUp,
     "/crypto-dashboard": CryptoLogo,
     "/calendar": CalendarDays,
@@ -232,7 +236,13 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                     }
 
                     const active = isGroupActive(entry.items);
-                    const GroupIcon = SECTION_ICONS[entry.label] ?? ChartNoAxesCombined;
+                    const isDashboardGroup = entry.label === 'Dashboard';
+                    const activeLabel = isDashboardGroup && matches(pathname, '/workstation')
+                        ? 'Workstation'
+                        : entry.label;
+                    const GroupIcon = isDashboardGroup && matches(pathname, '/workstation')
+                        ? SquareTerminal
+                        : (SECTION_ICONS[entry.label] ?? ChartNoAxesCombined);
 
                     return (
                         <NavigationMenuItem key={entry.label}>
@@ -246,7 +256,7 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                                 )}
                             >
                                 <GroupIcon className={cn("mr-2 h-3.5 w-3.5", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
-                                {entry.label}
+                                {activeLabel}
                                 {active && <ActiveUnderline />}
                             </NavigationMenuTrigger>
                             <NavigationMenuContent className="rounded-xl border-hairline bg-surface-1/95 p-1.5 shadow-elev-overlay backdrop-blur-xl">

@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import UserDropdown from "@/components/UserDropdown";
 import { authClient } from "@/lib/better-auth/client";
 import { getProfile, type UserProfile } from "@/lib/actions/profile.actions";
+import useHydrated from "@/hooks/useHydrated";
 
 export default function HeaderAccount() {
+  const hydrated = useHydrated();
   const { data: session, isPending: sessionPending } = authClient.useSession();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profilePending, setProfilePending] = useState(false);
@@ -44,7 +46,10 @@ export default function HeaderAccount() {
       }
     : null;
 
-  if (sessionPending || (session?.user && (profilePending || !profileLoaded))) {
+  // Better Auth may have a warm browser cache on the very first client render,
+  // while SSR always starts without it. Keep the server skeleton through
+  // React's hydration snapshot, then reveal the cached account state.
+  if (!hydrated || sessionPending || (session?.user && (profilePending || !profileLoaded))) {
     return (
       <div
         className="flex h-9 w-9 items-center rounded-xl border border-hairline bg-surface-2/50 px-1.5 sm:w-[7.25rem] sm:gap-2 sm:px-2"

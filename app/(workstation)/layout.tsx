@@ -1,0 +1,27 @@
+import React from "react";
+import KeyboardShortcuts from "@/components/KeyboardShortcuts";
+import { MotionProvider } from "@/components/MotionWrappers";
+import AppProviders from "@/components/AppProviders";
+
+/**
+ * The dedicated workstation layout.
+ *
+ * This layout removes the main site Header and SiteFooter, creating a pure,
+ * distraction-free app-like experience (100vh) for the professional trading terminal.
+ */
+const WorkstationLayout = ({ children }: { children: React.ReactNode }) => {
+    return (
+        <div className="flex h-dvh w-full flex-col overflow-hidden bg-surface-0">
+            <MotionProvider>
+                <AppProviders>
+                    <main className="flex min-h-0 flex-1">
+                        {children}
+                    </main>
+                    <KeyboardShortcuts />
+                </AppProviders>
+            </MotionProvider>
+        </div>
+    );
+};
+
+export default WorkstationLayout;

@@ -3,6 +3,31 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Dedicated Mobile Landscape Utilities (Phone Rotated Horizontally) */
+@media (orientation: landscape) and (max-height: 550px) and (max-width: 1023px) {
+  .workstation-landscape-hidden {
+    display: none !important;
+  }
+  .workstation-landscape-flex {
+    display: flex !important;
+  }
+  .workstation-landscape-block {
+    display: block !important;
+  }
+  .workstation-landscape-row {
+    flex-direction: row !important;
+  }
+  .workstation-landscape-compact-header {
+    height: 30px !important;
+    min-height: 30px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    gap: 6px !important;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

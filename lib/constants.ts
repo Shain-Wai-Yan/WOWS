@@ -27,12 +27,14 @@ export type NavEntry =
   | { type: "group"; label: string; items: NavLeaf[] };
 
 export const NAV_ITEMS: NavEntry[] = [
-  // `/dashboard`, not `/`. `/` serves the marketing page to signed-out
-  // visitors, so pointing the Dashboard item there meant the one control that
-  // says "show me the product" was the one that refused to — and it rendered
-  // as the active item while doing it. `/dashboard` is public and shows the
-  // real thing to everyone.
-  { type: "link", href: "/dashboard", label: "Dashboard" },
+  {
+    type: "group",
+    label: "Dashboard",
+    items: [
+      { href: "/dashboard", label: "Dashboard", description: "Market overview, charts, watchlist & news" },
+      { href: "/workstation", label: "Workstation", description: "Immersive multi-chart trading workstation" },
+    ],
+  },
   {
     type: "group",
     label: "Markets",

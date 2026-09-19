@@ -42,9 +42,10 @@ interface LayoutPickerProps {
   /** Highest pane count this device and symbol list allow. */
   maxPanes: number;
   onChange: (layout: ChartLayout) => void;
+  isMobileLandscape?: boolean;
 }
 
-export default function LayoutPicker({ value, maxPanes, onChange }: LayoutPickerProps) {
+export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandscape }: LayoutPickerProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -111,14 +112,14 @@ export default function LayoutPicker({ value, maxPanes, onChange }: LayoutPicker
           role="dialog"
           aria-label="Choose a chart layout"
           style={{ position: 'fixed', top: pos.top, right: pos.right }}
-          className="z-[60] w-max rounded-xl border border-hairline bg-surface-1 p-1.5 shadow-elev-2"
+          className="z-[60] w-max rounded-xl border border-hairline bg-surface-1 p-1.5 shadow-elev-2 backdrop-blur-md"
         >
           {counts.map((count, i) => (
             <div
               key={count}
               className={`flex items-center gap-1.5 px-1 py-1 ${i > 0 ? 'border-t border-hairline' : ''}`}
             >
-              <span className="w-3 shrink-0 text-right font-mono text-[10px] text-gray-500">{count}</span>
+              <span className="w-3 shrink-0 text-right font-mono text-[10px] text-text-muted">{count}</span>
               {layoutsForCount(count).map((layout) => (
                 <button
                   key={layout.id}
@@ -128,8 +129,8 @@ export default function LayoutPicker({ value, maxPanes, onChange }: LayoutPicker
                   title={layout.label}
                   className={`rounded-md p-1.5 transition-colors ${
                     value === layout.id
-                      ? 'bg-emerald-500 text-ink'
-                      : 'text-gray-500 hover:bg-tint-hover hover:text-gray-200'
+                      ? 'bg-brand-500 text-ink shadow-xs'
+                      : 'text-text-secondary hover:bg-surface-3 hover:text-text-primary'
                   }`}
                 >
                   <LayoutGlyph layout={layout} />
@@ -143,24 +144,25 @@ export default function LayoutPicker({ value, maxPanes, onChange }: LayoutPicker
     : null;
 
   return (
-    // Same wrapper as every other control group in the strip — `p-1` around a
-    // `py-1.5` button. Without it this control was 8px shorter than its
-    // neighbours and sat visibly off the shared baseline.
-    <div className="flex shrink-0 items-center gap-1 rounded-lg bg-tint-strong p-1">
+    <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+      isMobileLandscape ? '!h-5' : ''
+    }`}>
       <button
         ref={triggerRef}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Chart layout"
-        className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+        className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
+          isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+        } ${
           open
-            ? 'bg-emerald-500 text-ink shadow-sm shadow-emerald-500/30'
-            : 'text-gray-400 hover:bg-tint-hover hover:text-gray-100'
+            ? 'bg-surface-1 text-text-primary shadow-xs border border-hairline'
+            : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
         }`}
       >
-        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-        Layout
+        <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+        <span className="hidden sm:inline">Layout</span>
       </button>
       {panel}
     </div>

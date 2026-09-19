@@ -23,7 +23,7 @@ import { createAlert, getCurrentPrice, getAlerts, deleteAlert } from "@/lib/acti
 import { describeAlert, firesImmediately, parseThreshold, thresholdUnit } from "@/lib/alerts/engine";
 import type { AlertCondition } from "@/database/models/alert.model";
 import type { AlertView } from "@/lib/alerts/alert-engine";
-import { Trash2 } from "lucide-react";
+import { Trash2, Bell, X } from "lucide-react";
 
 /**
  * Create-alert dialog, shared by the alerts page and the stock detail page.
@@ -153,17 +153,30 @@ const AlertDialog = ({
   };
 
   const content = (
-    <div className={`flex flex-col ${inline ? 'h-full bg-surface-1' : ''}`}>
+    <div className={`flex flex-col ${inline ? 'h-full bg-surface-1 min-h-0' : ''}`}>
       {inline && (
-        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-line">
-          <h2 className="text-[13px] font-semibold text-gray-100 tracking-tight">Set Alert</h2>
-          <button type="button" onClick={() => onOpenChange(false)} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2" title="Close">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        <div className="shrink-0 flex items-center justify-between px-3 sm:px-4 py-2 sm:py-2.5 border-b border-hairline bg-surface-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-yellow-500/10 text-yellow-400 border border-yellow-500/20">
+              <Bell className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-[13px] font-bold text-gray-100 tracking-tight truncate">Price Alert</h2>
+              <span className="text-[9px] font-mono text-accent-ink font-semibold">{symbol}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className="tap-target text-zinc-400 hover:text-gray-100 transition p-1 rounded-lg hover:bg-surface-2"
+            title="Close Alert Panel"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      <div className={`${inline ? 'flex-1 overflow-y-auto p-4' : ''}`}>
+      <div className={`${inline ? 'flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 pb-safe-6 scrollbar-thin' : ''}`}>
         {!inline && (
           <DialogHeader>
             <DialogTitle className="text-gray-100">Set an alert</DialogTitle>
@@ -177,28 +190,35 @@ const AlertDialog = ({
         )}
 
         {inline && (
-          <div className="mb-6">
-            <h3 className="text-sm font-semibold text-gray-100">{company} ({symbol})</h3>
-            <p className="text-xs text-gray-400 mt-1">
-              {loadingPrice && "loading price…"}
-              {!loadingPrice && price != null && `trading at $${price.toFixed(2)}`}
-              {!loadingPrice && price == null && "price unavailable"}
-            </p>
+          <div className="mb-3 sm:mb-4 rounded-lg border border-hairline bg-surface-2/40 p-2.5 sm:p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="truncate text-xs sm:text-sm font-bold text-gray-100">{company}</h3>
+                <p className="text-[10px] sm:text-xs text-zinc-400 font-mono mt-0.5">
+                  {loadingPrice ? "Fetching live price…" : price != null ? `Live: $${price.toFixed(2)}` : "Price unavailable"}
+                </p>
+              </div>
+              {price != null && (
+                <span className="shrink-0 rounded bg-surface-3 px-2 py-1 font-mono text-xs font-bold text-accent-ink border border-hairline">
+                  ${price.toFixed(2)}
+                </span>
+              )}
+            </div>
           </div>
         )}
 
-        <form onSubmit={onSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="alert-condition" className="text-sm text-gray-400">
+        <form onSubmit={onSubmit} className="space-y-3 sm:space-y-4">
+          <div className="space-y-1.5 sm:space-y-2">
+            <Label htmlFor="alert-condition" className="text-xs sm:text-sm text-gray-400">
               Notify me when {symbol}
             </Label>
             <Select value={condition} onValueChange={(v) => setCondition(v as AlertCondition)}>
-              <SelectTrigger id="alert-condition" className="field-select-trigger">
+              <SelectTrigger id="alert-condition" className="field-select-trigger h-9 sm:h-10 text-xs sm:text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="border-hairline bg-surface-2 text-gray-100">
                 {ALERT_CONDITION_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
+                  <SelectItem key={option.value} value={option.value} className="text-xs sm:text-sm">
                     {option.label}
                   </SelectItem>
                 ))}
@@ -206,15 +226,13 @@ const AlertDialog = ({
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="alert-threshold" className="text-sm text-gray-400">
+          <div className="space-y-1.5 sm:space-y-2">
+            <Label htmlFor="alert-threshold" className="text-xs sm:text-sm text-gray-400">
               {option.field}
             </Label>
-            {/* The unit sits on whichever side it is read on: a dollar sign
-                leads, a percent sign and a multiplier trail. */}
             <div className="relative">
               {unit === "$" && (
-                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs sm:text-sm text-gray-500">
                   $
                 </span>
               )}
@@ -226,51 +244,51 @@ const AlertDialog = ({
                 onChange={(e) => setThreshold(e.target.value)}
                 placeholder={option.placeholder}
                 autoComplete="off"
-                className={`h-11 w-full rounded-lg border border-hairline bg-surface-2 text-sm text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong ${
+                className={`h-9 sm:h-10 w-full rounded-lg border border-hairline bg-surface-2 text-xs sm:text-sm text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong ${
                   unit === "$" ? "pl-7 pr-3" : "pl-3 pr-9"
                 }`}
               />
               {unit !== "$" && (
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs sm:text-sm text-gray-500">
                   {unit}
                 </span>
               )}
             </div>
             {"error" in parsed && threshold.trim() !== "" && (
-              <p className="text-sm text-red-400">{parsed.error}</p>
+              <p className="text-xs text-red-400">{parsed.error}</p>
             )}
             {condition === "percentChange" && (
-              <p className="text-xs text-gray-500">
+              <p className="text-[10px] sm:text-xs text-gray-500">
                 Either direction — a {threshold || "5"}% fall counts as much as a rise.
               </p>
             )}
             {condition === "volumeSpike" && (
-              <p className="text-xs text-gray-500">
+              <p className="text-[10px] sm:text-xs text-gray-500">
                 Compared against the 20-day average. Heavy volume often precedes a move.
               </p>
             )}
           </div>
 
           {willFireNow && (
-            <p className="rounded-lg border border-yellow-500/25 bg-yellow-500/10 px-3 py-2 text-xs leading-relaxed text-gray-400">
+            <p className="rounded-lg border border-yellow-500/25 bg-yellow-500/10 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs leading-relaxed text-gray-400">
               {symbol} already meets this condition, so the alert will fire within a minute
               of being created.
             </p>
           )}
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-0.5">
             <Button
               type="button"
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              className="h-11 px-4 text-sm text-gray-400 hover:bg-tint-strong hover:text-gray-100"
+              className="h-8 sm:h-9 px-3 sm:px-4 text-xs text-gray-400 hover:bg-tint-strong hover:text-gray-100"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={pending || validThreshold == null}
-              className="h-11 bg-yellow-500 px-5 text-sm font-bold text-ink hover:bg-yellow-400"
+              className="h-8 sm:h-9 bg-yellow-500 px-4 sm:px-5 text-xs font-bold text-ink hover:bg-yellow-400"
             >
               {pending ? "Setting…" : "Set alert"}
             </Button>
@@ -278,18 +296,18 @@ const AlertDialog = ({
         </form>
 
         {inline && (
-          <div className="mt-8 border-t border-hairline pt-6">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">Active Alerts</h3>
+          <div className="mt-5 sm:mt-6 border-t border-hairline pt-4 sm:pt-5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2.5">Active Alerts</h3>
             {activeAlerts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-6 text-gray-600">
+              <div className="flex flex-col items-center justify-center py-4 sm:py-6 text-gray-600">
                 <p className="text-xs">No active alerts for {symbol}</p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-1.5 sm:space-y-2">
                 {activeAlerts.map(alert => (
-                  <div key={alert.id} className="flex items-center justify-between p-3 rounded-xl border border-hairline bg-surface-2 transition hover:border-hairline-strong">
-                    <div>
-                      <p className="text-xs font-medium text-gray-200">
+                  <div key={alert.id} className="flex items-center justify-between p-2.5 sm:p-3 rounded-lg border border-hairline bg-surface-2 transition hover:border-hairline-strong">
+                    <div className="min-w-0 pr-2">
+                      <p className="text-xs font-medium text-gray-200 truncate">
                         {describeAlert(symbol, alert)}
                       </p>
                     </div>
@@ -299,7 +317,7 @@ const AlertDialog = ({
                         const res = await deleteAlert(alert.id);
                         if (res.success) fetchAlerts();
                       }}
-                      className="tap-target text-gray-500 hover:text-red-400 p-1.5 transition"
+                      className="tap-target text-gray-500 hover:text-red-400 p-1.5 transition rounded"
                       title="Delete alert"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

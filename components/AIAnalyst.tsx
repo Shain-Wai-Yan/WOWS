@@ -250,9 +250,10 @@ const USER_MD_COMPONENTS: Components = {
 interface AIAnalystProps {
   chatOnly?: boolean;
   onClose?: () => void;
+  activeSymbol?: string;
 }
 
-const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
+const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps = {}) => {
   const [input,          setInput         ] = useState('');
   const [selectedModel,  setSelectedModel ] = useState(MODELS[0].id);
   const [messages,       setMessages      ] = useState<Message[]>([]);
@@ -865,16 +866,21 @@ const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
 
       {/* ── Top Header ── */}
       {chatOnly ? (
-        <header className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-line bg-surface-1">
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-2 border border-line">
-              <SchemaMark className="h-4 w-4 text-gray-300" />
+        <header className="shrink-0 flex items-center justify-between px-3 sm:px-4 py-2 sm:py-2.5 border-b border-line bg-surface-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <div className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-surface-2 border border-line">
+              <SchemaMark className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-accent-ink" />
             </div>
-            <h2 className="text-[13px] font-semibold text-gray-100 tracking-tight">Schema AI</h2>
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-[13px] font-semibold text-gray-100 tracking-tight truncate">Schema AI</h2>
+              {activeSymbol && (
+                <span className="text-[9px] font-mono font-bold text-accent-ink leading-none">{activeSymbol}</span>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 shrink-0">
             <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoading}>
-              <SelectTrigger className="h-7 w-[100px] rounded-full border-line bg-surface-2 text-[10px] text-gray-300 focus:ring-0">
+              <SelectTrigger className="h-6 sm:h-7 w-[82px] sm:w-[96px] rounded-full border-line bg-surface-2 text-[9.5px] sm:text-[10px] text-gray-300 focus:ring-0 px-2">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-surface-1 border-line">
@@ -885,14 +891,14 @@ const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
                 ))}
               </SelectContent>
             </Select>
-            <button onClick={() => setSidebarOpen(true)} disabled={isLoading} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2 ml-1" title="History">
-              <MessageSquare className="h-4 w-4" />
+            <button onClick={() => setSidebarOpen(true)} disabled={isLoading} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2" title="History">
+              <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
             <button onClick={handleClear} disabled={isLoading} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2" title="New Chat">
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
             {onClose && (
-              <button onClick={onClose} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2 ml-1" title="Close">
+              <button onClick={onClose} className="tap-target text-gray-400 hover:text-gray-200 transition p-1 rounded-full hover:bg-surface-2 ml-0.5" title="Close">
                 <X className="h-4 w-4" />
               </button>
             )}
@@ -1009,7 +1015,39 @@ const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
 
               {/* Empty state */}
               {messages.length === 0 && (
-                <div className={`flex flex-col items-center justify-center h-full ${chatOnly ? 'py-20' : 'gap-7 pt-8 sm:pt-14'}`}>
+                <div className={`flex flex-col items-center justify-center h-full ${chatOnly ? 'py-6 sm:py-10' : 'gap-7 pt-8 sm:pt-14'}`}>
+                  {chatOnly && (
+                    <div className="flex flex-col items-center justify-center text-center px-3 py-4 sm:py-6 max-w-sm mx-auto w-full">
+                      <div className="relative mb-2.5 flex h-11 w-11 sm:h-13 sm:w-13 items-center justify-center rounded-2xl border border-yellow-500/25 bg-gradient-to-br from-yellow-500/20 to-surface-2 shadow-md">
+                        <SchemaMark className="h-5 w-5 sm:h-6 sm:w-6 text-accent-ink" />
+                        <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-gray-900 bg-green-400" />
+                      </div>
+                      <h3 className="text-xs sm:text-sm font-bold text-gray-100">
+                        {activeSymbol ? `Schema AI · ${activeSymbol}` : 'Schema AI Market Intelligence'}
+                      </h3>
+                      <p className="mt-1 text-[10px] sm:text-xs text-zinc-400 leading-relaxed max-w-xs">
+                        Ask about technical setups, catalysts, support & resistance, or watchlist signals.
+                      </p>
+                      <div className="mt-3 flex flex-wrap justify-center gap-1.5 w-full">
+                        {[
+                          activeSymbol ? `Analyze ${activeSymbol} setup` : 'Market trends today',
+                          activeSymbol ? `Support & resistance` : 'Top stock movers',
+                          'Market sentiment',
+                          'Risk assessment',
+                        ].map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => handleSend(chip)}
+                            className="rounded-full border border-hairline bg-surface-2/80 px-2.5 py-1 text-[10px] font-medium text-zinc-300 transition-all hover:border-yellow-500/50 hover:bg-surface-3 hover:text-accent-ink active:scale-95"
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {!chatOnly && (
                     <div className="flex flex-col items-center gap-3 text-center">
                       <div className="relative flex items-center justify-center rounded-2xl border border-yellow-500/25 bg-gradient-to-br from-yellow-500/20 via-yellow-500/10 to-gray-800/70 shadow-elev-2 h-16 w-16 sm:h-20 sm:w-20">
@@ -1139,8 +1177,8 @@ const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
           </div>
 
           {/* ── Input bar ── */}
-          <div className={`shrink-0 ${chatOnly ? 'px-4 py-3 pb-safe-4' : 'border-t border-line bg-gray-800/75 backdrop-blur-xl px-3 py-3 pb-safe-4 sm:px-6 sm:py-4'}`}>
-            <div className="max-w-3xl mx-auto space-y-2">
+          <div className={`shrink-0 ${chatOnly ? 'px-3 py-2 sm:px-4 sm:py-2.5 pb-safe' : 'border-t border-line bg-gray-800/75 backdrop-blur-xl px-3 py-3 pb-safe-4 sm:px-6 sm:py-4'}`}>
+            <div className="max-w-3xl mx-auto space-y-1.5 sm:space-y-2">
 
               {/* Action row */}
               {messages.length > 0 && !isLoading && !chatOnly && (
@@ -1187,27 +1225,27 @@ const AIAnalyst = ({ chatOnly = false, onClose }: AIAnalystProps = {}) => {
                   placeholder={chatOnly ? "Message Schema..." : "Ask Schema a market question…"}
                   disabled={isLoading}
                   aria-label="Ask Schema"
-                  className={`flex-1 resize-none overflow-y-auto bg-transparent leading-relaxed text-gray-100 placeholder-gray-500 focus:outline-none disabled:opacity-50 ${chatOnly ? 'max-h-[100px] min-h-[20px] px-3 py-1.5 text-xs' : 'max-h-[140px] min-h-10 px-3 py-2.5 text-sm'}`}
+                  className={`flex-1 resize-none overflow-y-auto bg-transparent leading-relaxed text-gray-100 placeholder-gray-500 focus:outline-none disabled:opacity-50 ${chatOnly ? 'max-h-[80px] min-h-[18px] px-2.5 py-1 text-xs' : 'max-h-[140px] min-h-10 px-3 py-2.5 text-sm'}`}
                   style={{ height: 'auto' }}
                 />
                 <Button
                   onClick={isLoading ? handleStop : () => handleSend()}
                   disabled={!isLoading && !input.trim()}
                   className={chatOnly
-                    ? `shrink-0 rounded-full bg-gray-400 hover:bg-gray-300 text-gray-900 h-7 w-7 p-0 flex items-center justify-center ${!isLoading && !input.trim() ? 'opacity-50' : ''}`
+                    ? `shrink-0 rounded-full bg-gray-400 hover:bg-gray-300 text-gray-900 h-6 w-6 sm:h-7 sm:w-7 p-0 flex items-center justify-center ${!isLoading && !input.trim() ? 'opacity-50' : ''}`
                     : isLoading
                       ? `shrink-0 gap-1.5 rounded-xl border border-red-500/30 bg-red-500/15 font-semibold text-red-300 hover:bg-red-500/25 h-10 px-3 sm:px-4`
                       : `shrink-0 gap-1.5 rounded-xl bg-yellow-500 font-semibold text-gray-900 hover:bg-yellow-400 h-10 px-3 sm:px-5`}
                   aria-label={isLoading ? 'Stop generating response' : 'Send message'}
                 >
-                  {isLoading ? <CircleStop className={chatOnly ? "h-3.5 w-3.5" : "h-4 w-4"} /> : <Send className={chatOnly ? "h-3.5 w-3.5 ml-0.5" : "h-4 w-4"} />}
+                  {isLoading ? <CircleStop className={chatOnly ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-4 w-4"} /> : <Send className={chatOnly ? "h-3 w-3 sm:h-3.5 sm:w-3.5 ml-0.5" : "h-4 w-4"} />}
                   {!chatOnly && <span className="hidden sm:inline text-sm">{isLoading ? 'Stop' : 'Send'}</span>}
                 </Button>
                 </div>
               </div>
 
               {chatOnly && (
-                <p className="text-center text-[9px] text-gray-500 mt-2">
+                <p className="text-center text-[8.5px] sm:text-[9px] text-zinc-500 mt-1 line-clamp-1">
                   Schema can make mistakes. Verify important information.
                 </p>
               )}

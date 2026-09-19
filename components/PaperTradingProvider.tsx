@@ -48,6 +48,7 @@ type PaperTradingContextValue = {
   annotate: (tradeId: string, note: string) => Promise<boolean>;
   ticket: TicketState;
   openTicket: (symbol?: string, assetType?: AssetType, options?: OpenTicketOptions) => void;
+  syncOpenTicketInstrument: (symbol: string, assetType: AssetType) => void;
   closeTicket: () => void;
   setTicketPresentation: (presentation: TicketPresentation) => void;
   registerOrderDock: () => () => void;
@@ -295,6 +296,16 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     }),
     [orderDockCount],
   );
+  const syncOpenTicketInstrument = useCallback((symbol: string, assetType: AssetType) => {
+    const normalizedSymbol = symbol.trim().toUpperCase();
+    if (!normalizedSymbol) return;
+
+    setTicket((current) => {
+      if (!current.open) return current;
+      if (current.symbol === normalizedSymbol && current.assetType === assetType) return current;
+      return { ...current, symbol: normalizedSymbol, assetType };
+    });
+  }, []);
   const closeTicket = useCallback(() => setTicket((t) => ({ ...t, open: false })), []);
   const setTicketPresentation = useCallback((presentation: TicketPresentation) => {
     setTicket((current) => ({ ...current, presentation }));
@@ -333,6 +344,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       annotate,
       ticket,
       openTicket,
+      syncOpenTicketInstrument,
       closeTicket,
       setTicketPresentation,
       registerOrderDock,
@@ -350,6 +362,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       annotate,
       ticket,
       openTicket,
+      syncOpenTicketInstrument,
       closeTicket,
       setTicketPresentation,
       registerOrderDock,

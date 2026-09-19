@@ -37,7 +37,7 @@ const WatchlistButton = ({
       <button
         title={`Remove ${symbol} from watchlist`}
         aria-label={`Remove ${symbol} from watchlist`}
-        className="tap-target flex h-7 w-7 sm:h-7.5 sm:w-7.5 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-zinc-400 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-400 transition-all duration-150 disabled:opacity-50"
+        className="tap-target flex h-7 w-7 sm:h-7.5 sm:w-7.5 items-center justify-center rounded-none border border-hairline bg-surface-2 text-zinc-400 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-400 transition-all duration-150 disabled:opacity-50"
         onClick={handleClick}
         disabled={pending}
       >

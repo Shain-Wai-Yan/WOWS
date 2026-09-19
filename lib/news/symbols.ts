@@ -1,4 +1,5 @@
-import { parseCryptoSymbol, displaySymbol } from "@/lib/symbol-logo";
+import { displaySymbol } from "@/lib/symbol-logo";
+import { parseCryptoSymbol } from "@/lib/instruments/crypto-symbol";
 import { formatForTVWidgets } from "@/lib/seo/symbol-format";
 
 /** Converts app symbols into TradingView's exchange:name format. */

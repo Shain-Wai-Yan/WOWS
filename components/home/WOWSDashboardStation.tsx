@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import Link from "next/link";
+
+import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import AdvancedChart from "@/components/AdvancedChart";
 import OrderTicket from "@/components/trade/OrderTicket";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
@@ -8,7 +10,14 @@ import WOWSWatchlist from "@/components/watchlist/WOWSWatchlist";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
-import { PanelRightClose, PanelRightOpen, ListFilter } from "lucide-react";
+import type { AssetType } from "@/lib/paper-trading/engine";
+import { classifyPaperAsset } from "@/lib/watchlist/format";
+import { PanelRightClose, PanelRightOpen, ListFilter, TrendingUp, ArrowLeftRight } from "lucide-react";
+
+type WebkitDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
 
 interface WOWSDashboardStationProps {
   watchlistItems: StockWithData[];
@@ -36,11 +45,24 @@ export default function WOWSDashboardStation({
   const [mobileView, setMobileView] = useState<"chart" | "watchlist" | "trade">("chart");
   const stationRef = useRef<HTMLDivElement>(null);
   const [isStationFullscreen, setIsStationFullscreen] = useState(false);
-  const { ticket, registerOrderDock } = usePaperTrading();
+  const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument } = usePaperTrading();
 
   const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
-  // Auto-switch to trade tab on mobile when the docked ticket is opened
+  const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
+    const assetType: AssetType = classifyPaperAsset({ symbol: activeSymbol });
+    openTicket(activeSymbol, assetType, { presentation: "dock", side });
+  }, [activeSymbol, openTicket]);
+
+  // The dock follows the chart selection without closing and reopening the
+  // order form. Closed tickets remain closed.
+  useEffect(() => {
+    if (orderDockOpen) {
+      syncOpenTicketInstrument(activeSymbol, classifyPaperAsset({ symbol: activeSymbol }));
+    }
+  }, [activeSymbol, orderDockOpen, syncOpenTicketInstrument]);
+
+  // Auto-switch to trade tab on mobile when the docked ticket is opened, return to chart when closed
   useEffect(() => {
     if (orderDockOpen) {
       setMobileView("trade");
@@ -56,11 +78,19 @@ export default function WOWSDashboardStation({
 
   useEffect(() => {
     const syncFullscreenState = () => {
-      setIsStationFullscreen(document.fullscreenElement === stationRef.current);
+      const doc = document as WebkitDocument;
+      setIsStationFullscreen(
+        document.fullscreenElement === stationRef.current ||
+        doc.webkitFullscreenElement === stationRef.current
+      );
     };
     syncFullscreenState();
     document.addEventListener("fullscreenchange", syncFullscreenState);
-    return () => document.removeEventListener("fullscreenchange", syncFullscreenState);
+    document.addEventListener("webkitfullscreenchange", syncFullscreenState);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreenState);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreenState);
+    };
   }, []);
 
   // A successful watchlist removal refreshes the server props but preserves
@@ -69,25 +99,29 @@ export default function WOWSDashboardStation({
   useEffect(() => {
     const availableSymbols = watchlistItems.length > 0
       ? watchlistItems.map((item) => item.symbol)
+      : previewMovers && previewMovers.length > 0
+      ? previewMovers.map((item) => item.symbol)
       : chartSymbols;
     const stillAvailable = availableSymbols.some(
       (symbol) => symbol.toUpperCase() === activeSymbol.toUpperCase(),
     );
-    if (!stillAvailable) {
-      setActiveSymbol(availableSymbols[0] ?? "AAPL");
+    if (!stillAvailable && availableSymbols.length > 0) {
+      setActiveSymbol(availableSymbols[0]);
     }
-  }, [activeSymbol, chartSymbols, watchlistItems]);
+  }, [activeSymbol, chartSymbols, watchlistItems, previewMovers]);
 
   const handleSelectSymbol = (symbol: string) => {
     setActiveSymbol(symbol);
     setMobileView("chart");
   };
 
-  // When activeSymbol is selected from watchlist, put it at the front of symbols for the chart
+  // Stable symbol list for chart — preserve natural order so tickers stay in place without moving or rearranging
   const effectiveChartSymbols = useMemo(() => {
-    if (!activeSymbol) return chartSymbols.length ? chartSymbols : ["AAPL"];
-    const rest = chartSymbols.filter((s) => s.toUpperCase() !== activeSymbol.toUpperCase());
-    return [activeSymbol, ...rest];
+    if (!chartSymbols || chartSymbols.length === 0) return activeSymbol ? [activeSymbol] : ["AAPL"];
+    if (activeSymbol && !chartSymbols.some((s) => s.toUpperCase() === activeSymbol.toUpperCase())) {
+      return [activeSymbol, ...chartSymbols];
+    }
+    return chartSymbols;
   }, [activeSymbol, chartSymbols]);
 
   const [visibleChartSymbols, setVisibleChartSymbols] = useState(effectiveChartSymbols);
@@ -108,7 +142,14 @@ export default function WOWSDashboardStation({
         : "relative flex flex-col gap-2"}
     >
       {/* Top toggle bar on desktop if user wants full screen chart */}
-      <div className={isStationFullscreen ? "hidden" : "hidden items-center justify-end lg:flex"}>
+      <div className={isStationFullscreen ? "hidden" : "hidden items-center justify-end gap-2 lg:flex"}>
+        <Link
+          href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs font-semibold text-accent-ink hover:bg-surface-2 transition-colors"
+          title="Open Dedicated Workstation"
+        >
+          Workstation Mode
+        </Link>
         <button
           type="button"
           onClick={() => setPanelOpen(!panelOpen)}
@@ -128,49 +169,6 @@ export default function WOWSDashboardStation({
         </button>
       </div>
 
-      <div className={isStationFullscreen ? "hidden" : "flex items-center rounded-xl border border-hairline bg-surface-1 p-1 lg:hidden"}>
-        <button
-          type="button"
-          onClick={() => setMobileView("chart")}
-          aria-pressed={mobileView === "chart"}
-          className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors ${
-            mobileView === "chart"
-              ? "bg-surface-2 text-gray-100 shadow-xs"
-              : "text-zinc-500 hover:text-gray-200"
-          }`}
-        >
-          <PanelRightOpen className="h-3.5 w-3.5 rotate-180" />
-          Chart
-        </button>
-        {orderDockOpen && (
-          <button
-            type="button"
-            onClick={() => setMobileView("trade")}
-            aria-pressed={mobileView === "trade"}
-            className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors ${
-              mobileView === "trade"
-                ? "bg-surface-2 text-gray-100 shadow-xs text-blue-400"
-                : "text-zinc-500 hover:text-gray-200"
-            }`}
-          >
-            Trade
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setMobileView("watchlist")}
-          aria-pressed={mobileView === "watchlist"}
-          className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors ${
-            mobileView === "watchlist"
-              ? "bg-surface-2 text-gray-100 shadow-xs"
-              : "text-zinc-500 hover:text-gray-200"
-          }`}
-        >
-          <ListFilter className="h-3.5 w-3.5" />
-          Watchlist
-        </button>
-      </div>
-
       {/* Side-by-side workstation layout. The order ticket becomes a genuine
           third dock column, so opening it never floats over the chart or
           squeezes the watchlist unpredictably. */}
@@ -179,6 +177,12 @@ export default function WOWSDashboardStation({
         <div className={`min-w-0 flex-1 ${isStationFullscreen ? "h-full min-h-0" : ""} ${mobileView === "chart" ? "block" : "hidden lg:block"}`}>
           <AdvancedChart
             symbols={effectiveChartSymbols}
+            activeSymbol={activeSymbol}
+            onActiveSymbolChange={(sym) => {
+              if (sym && sym.toUpperCase() !== activeSymbol.toUpperCase()) {
+                setActiveSymbol(sym);
+              }
+            }}
             connectedToWatchlist={panelOpen}
             fullscreenTargetRef={stationRef}
             onVisibleSymbolsChange={handleVisibleChartSymbolsChange}
@@ -186,7 +190,7 @@ export default function WOWSDashboardStation({
           />
         </div>
 
-        {orderDockOpen && (
+        {(orderDockOpen || mobileView === "trade") && (
           <div className={`flex min-h-0 w-full shrink-0 flex-col lg:h-[0px] lg:min-h-full ${isStationFullscreen ? "h-full" : "min-h-[560px] h-[min(78dvh,760px)]"} ${mobileView === "trade" ? "flex" : "hidden lg:flex"}`}>
             <OrderTicket mode="dock" />
           </div>
@@ -194,9 +198,15 @@ export default function WOWSDashboardStation({
 
         {/* Watchlist Side Panel (TradingView style) */}
         {panelOpen ? (
-          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:w-[330px] xl:w-[360px] ${isStationFullscreen ? "h-full" : "min-h-[360px] h-[min(70dvh,520px)] lg:h-auto xl:h-auto"} ${mobileView === "watchlist" ? "flex" : "hidden lg:flex"}`}>
+          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:w-[330px] xl:w-[360px] ${isStationFullscreen ? "h-full" : "min-h-[360px] h-[min(70dvh,520px)] lg:h-[0px] lg:min-h-full"} ${mobileView === "watchlist" ? "flex" : "hidden lg:flex"}`}>
             {previewMovers ? (
-              <WatchlistPreview movers={previewMovers} />
+              <WatchlistPreview
+                movers={previewMovers}
+                activeSymbol={activeSymbol}
+                onSelectSymbol={handleSelectSymbol}
+                onTogglePanel={isStationFullscreen ? () => setPanelOpen(false) : undefined}
+                className={`lg:rounded-l-none ${isStationFullscreen ? "rounded-none" : ""}`}
+              />
             ) : (
               <WOWSWatchlist
                 watchlist={watchlistItems}
@@ -228,6 +238,57 @@ export default function WOWSDashboardStation({
           </div>
         ) : null}
       </div>
+
+      {/* Mobile portrait bottom nav bar — permanent 3-item navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className={`shrink-0 z-30 flex items-center justify-around pb-safe rounded-none border-t border-hairline bg-surface-1/95 backdrop-blur-md px-2 py-1.5 min-h-[50px] lg:hidden workstation-landscape-hidden ${
+          isStationFullscreen ? 'hidden' : ''
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setMobileView("chart")}
+          aria-pressed={mobileView === "chart"}
+          className={`flex flex-col items-center justify-center gap-1 w-20 h-11 rounded-lg transition-colors ${
+            mobileView === "chart"
+              ? "text-accent-ink font-semibold"
+              : "text-zinc-500 hover:text-gray-200"
+          }`}
+        >
+          <TrendingUp className="h-4.5 w-4.5" />
+          <span className="text-[10px] font-medium leading-none">Chart</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileView("watchlist")}
+          aria-pressed={mobileView === "watchlist"}
+          className={`flex flex-col items-center justify-center gap-1 w-20 h-11 rounded-lg transition-colors ${
+            mobileView === "watchlist"
+              ? "text-accent-ink font-semibold"
+              : "text-zinc-500 hover:text-gray-200"
+          }`}
+        >
+          <ListFilter className="h-4.5 w-4.5" />
+          <span className="text-[10px] font-medium leading-none">Watchlist</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            ensureOrderTicketOpen();
+            setMobileView("trade");
+          }}
+          aria-pressed={mobileView === "trade"}
+          className={`flex flex-col items-center justify-center gap-1 w-20 h-11 rounded-lg transition-colors ${
+            mobileView === "trade"
+              ? "text-blue-400 font-semibold"
+              : "text-zinc-500 hover:text-gray-200"
+          }`}
+        >
+          <ArrowLeftRight className="h-4.5 w-4.5" />
+          <span className="text-[10px] font-medium leading-none">Trade</span>
+        </button>
+      </nav>
 
     </div>
   );

@@ -19,6 +19,7 @@ import { chartMetrics, readCacheOutcome } from './chart-metrics.ts';
 import { DATAFEED_CONFIG } from './datafeed-config.ts';
 import { foldTick, rolledPastBar, alignTrailingBar, type LiveBar } from './live-bar.ts';
 import { liveTicks, type LiveTick } from './live-ticks.ts';
+import { maxHistoryWindowSeconds } from './history-chunks.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
@@ -558,7 +559,13 @@ export class UDFDatafeed {
     return request;
   }
 
-  resolveSymbol = (symbolName: string, onSymbolResolvedCallback: (symbolInfo: any) => void, onResolveErrorCallback: (reason: string) => void) => {
+  resolveSymbol = (
+    symbolName: string,
+    onSymbolResolvedCallback: (symbolInfo: any) => void,
+    onResolveErrorCallback: (reason: string) => void,
+    extension?: unknown
+  ) => {
+    void extension;
     const decodedSymbol = decodeURIComponent(symbolName);
 
     const cached = this.symbolCache.get(decodedSymbol);
@@ -929,6 +936,61 @@ export class UDFDatafeed {
       })
       .catch(() => this.settle(signal));
   };
+
+  /**
+   * Fetches chronological bars strictly AFTER `afterMs` for the Replay engine.
+   * Checks the in-memory series cache first, falling back to a network history fetch.
+   */
+  getBarsAfter = async (symbol: string, resolution: string, afterMs: number, limit = 1000): Promise<any[]> => {
+    const bars = await this.getBarsFrom(symbol, resolution, afterMs, limit + 1);
+    return bars.filter((bar: any) => bar.time > afterMs).slice(0, limit);
+  };
+
+  /**
+   * Fetches chronological bars at or after `fromMs` for Bar Replay.
+   *
+   * Replay starts with the candle the user selected, not the candle after it.
+   * Keeping this inclusive operation separate from `getBarsAfter` makes that
+   * boundary explicit and preserves the latter's public semantics.
+   */
+  getBarsFrom = async (symbol: string, resolution: string, fromMs: number, limit = 1000): Promise<any[]> => {
+    const key = this.seriesKey(symbol, resolution);
+    const cached = this.seriesCache.get(key);
+    const fromSec = Math.floor(fromMs / 1000);
+
+    // A recent cache slice is not evidence that it covers an older replay
+    // cutoff. Using it would make playback jump straight from the selected
+    // date to the first recent cached bar.
+    if (cached && cached.bars.length > 0 && fromSec >= cached.coveredFrom) {
+      const idx = this.lowerBound(cached.bars, fromMs);
+      const slice = cached.bars.slice(idx, idx + limit);
+      if (slice.length > 0) {
+        return slice.map((b: any) => ({ ...b }));
+      }
+    }
+
+    // Fallback to network fetch if cache has no future bars
+    const nowSec = Math.floor(Date.now() / 1000);
+    // The public history route rejects oversized windows. Replay only needs the
+    // first forward page, so cap this request at the route/provider window
+    // instead of asking from an old cutoff all the way through today.
+    const requestWindow = maxHistoryWindowSeconds(resolution);
+    const toSec = Math.min(nowSec, fromSec + (requestWindow ?? 30 * DAY_SECONDS));
+    if (fromSec >= toSec) return [];
+
+    try {
+      const url = this.historyUrl(symbol, resolution, fromSec, toSec);
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      if (json.s !== 'ok' || !Array.isArray(json.t)) return [];
+      const mapped = this.mapBars(json);
+      return mapped.filter((b: any) => b.time >= fromMs).slice(0, limit);
+    } catch {
+      return [];
+    }
+  };
+
 
   // ── Realtime ───────────────────────────────────────────────────────────────
 

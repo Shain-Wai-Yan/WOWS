@@ -16,7 +16,7 @@
 // Relative and extensioned, like `lib/udf-datafeed.ts` and `lib/live-ticks.ts`:
 // the test runner loads these modules directly and does not resolve the `../`
 // alias.
-import { parseCryptoSymbol } from './symbol-logo.ts';
+import { parseCryptoSymbol } from './instruments/crypto-symbol.ts';
 
 /** The library's own ceiling: `MultipleChartsLayoutType` tops out at eight panes. */
 export const MAX_CHART_PANES = 8;
@@ -32,14 +32,19 @@ export const MAX_CHART_PANES = 8;
  */
 export function toChartSymbol(raw: string): string | null {
   const symbol = raw?.trim().toUpperCase();
-  if (!symbol) return null;
+  // Symbols are interpolated into datafeed requests. Keep this aligned with
+  // the server-side ticker validator instead of accepting arbitrary query text.
+  if (!/^[A-Z0-9.\-=]{1,15}$/.test(symbol)) return null;
 
   const crypto = parseCryptoSymbol(symbol);
   if (!crypto) return symbol;
 
-  // `parseCryptoSymbol` strips the collision id, so a base that no longer
-  // matches the input is exactly the case that must not be charted.
-  if (!symbol.startsWith(`${crypto.base}-`)) return null;
+  if (symbol.includes('-')) {
+    // `parseCryptoSymbol` strips Yahoo collision ids. If the raw base changed,
+    // charting the repaired ticker could silently show a different asset.
+    const rawBase = symbol.slice(0, symbol.lastIndexOf('-'));
+    if (rawBase !== crypto.base) return null;
+  }
 
   return `${crypto.base}${crypto.quote}`;
 }

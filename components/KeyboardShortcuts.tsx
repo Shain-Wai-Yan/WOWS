@@ -12,7 +12,8 @@ import {
 
 // `g` then key navigation jumps.
 const GO_TO: Record<string, string> = {
-  d: "/",
+  d: "/dashboard",
+  w: "/workstation",
   c: "/crypto-dashboard",
   a: "/ai-analyst",
   b: "/blogs",
@@ -22,6 +23,7 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ["⌘", "K"], label: "Open search" },
   { keys: ["?"], label: "Show this help" },
   { keys: ["G", "D"], label: "Go to Dashboard" },
+  { keys: ["G", "W"], label: "Go to Workstation" },
   { keys: ["G", "C"], label: "Go to Crypto Dashboard" },
   { keys: ["G", "A"], label: "Go to Schema AI" },
   { keys: ["G", "B"], label: "Go to Blogs" },

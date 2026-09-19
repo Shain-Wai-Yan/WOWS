@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped charting-library API */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import Link from 'next/link';
 import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea } from 'lucide-react';
@@ -259,6 +259,8 @@ interface AdvancedChartProps {
   activeSymbol?: string;
   /** Notifies parent when the active symbol or active pane changes */
   onActiveSymbolChange?: (symbol: string) => void;
+  /** Optional slot rendered between the ticker indicator and chart controls in the header */
+  headerCenterSlot?: React.ReactNode;
 }
 
 const AdvancedChart = ({
@@ -273,6 +275,7 @@ const AdvancedChart = ({
   isWorkstationRoute = false,
   activeSymbol: controlledActiveSymbol,
   onActiveSymbolChange,
+  headerCenterSlot,
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
@@ -397,6 +400,16 @@ const AdvancedChart = ({
       });
     }
   }, [paneSymbols, activeIndex]);
+
+  // When controlled active symbol changes externally, sync active pane
+  useEffect(() => {
+    if (controlledActiveSymbol) {
+      setOverrides((prev) => {
+        if (prev[activeIndex] === controlledActiveSymbol) return prev;
+        return { ...prev, [activeIndex]: controlledActiveSymbol };
+      });
+    }
+  }, [controlledActiveSymbol, activeIndex]);
 
   const shownSymbols = useMemo(
     () => paneSymbols.slice(0, visible).map((s, i) => overrides[i] ?? s),
@@ -598,10 +611,10 @@ const AdvancedChart = ({
   const activeSymbol = controlledActiveSymbol || (shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0]);
 
   useEffect(() => {
-    if (activeSymbol) {
+    if (activeSymbol && !controlledActiveSymbol) {
       onActiveSymbolChange?.(activeSymbol);
     }
-  }, [activeSymbol, onActiveSymbolChange]);
+  }, [activeSymbol, controlledActiveSymbol, onActiveSymbolChange]);
 
   const quickSymbols = useMemo(() => {
     const list = [activeSymbol, ...paneSymbols.filter((s) => s.toUpperCase() !== activeSymbol.toUpperCase())];
@@ -701,6 +714,12 @@ const AdvancedChart = ({
               <span className="font-mono text-accent-ink font-bold text-xs sm:text-sm">{activeSymbol}</span>
             </h2>
           </div>
+
+          {headerCenterSlot && (
+            <div className="flex items-center shrink-0 mx-1 sm:mx-1.5">
+              {headerCenterSlot}
+            </div>
+          )}
 
           {/* Controls — single row with no wrap */}
           <div className="flex items-center gap-1 sm:gap-1.5 ml-auto overflow-x-auto no-scrollbar">
@@ -888,10 +907,8 @@ const AdvancedChart = ({
           )}
         </div>
 
-        {/* Footer — hidden on mobile workstation to save vertical space for navigation */}
-        <div className={`items-center justify-between border-t border-hairline bg-tint px-4 py-1.5 ${
-          isWorkstationRoute ? 'hidden sm:flex' : 'flex'
-        }`}>
+        {/* Footer — hidden on mobile devices to preserve maximum chart canvas space, visible on desktop */}
+        <div className="hidden lg:flex workstation-landscape-hidden items-center justify-between border-t border-hairline bg-tint px-4 py-1.5">
           <span className="text-[10px] uppercase tracking-wide text-gray-500">
             WOWS Market Terminal
             {isSplit && (
@@ -924,4 +941,4 @@ const AdvancedChart = ({
   );
 };
 
-export default AdvancedChart;
+export default memo(AdvancedChart);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback, useRef, useTransition } from "react";
 import Link from "next/link";
 import AdvancedChart from "@/components/AdvancedChart";
 import OrderTicket from "@/components/trade/OrderTicket";
@@ -10,7 +10,7 @@ import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
-import { PanelRightOpen, ListFilter, ArrowLeft, Maximize2, Bookmark, X, TrendingUp, ArrowLeftRight, Bell, Newspaper } from "lucide-react";
+import { PanelRightOpen, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, ArrowLeftRight, Bell, Newspaper } from "lucide-react";
 import AlertDialog from "@/components/alerts/AlertDialog";
 import WorkstationNews from "@/components/watchlist/WorkstationNews";
 import AIAnalyst from "@/components/AIAnalyst";
@@ -62,8 +62,70 @@ export default function WorkstationScreen({
   const [activeToolTab, setActiveToolTab] = useState<"watchlist" | "alerts" | "news" | "schema">("watchlist");
   const [mobileView, setMobileView] = useState<"chart" | "watchlist" | "trade" | "alerts" | "news" | "schema">("chart");
   const [landscapeDrawer, setLandscapeDrawer] = useState<"watchlist" | "trade" | "alerts" | "news" | "schema" | null>(null);
+  const [visitedDrawers, setVisitedDrawers] = useState<Record<string, boolean>>({});
+  const [, startTransition] = useTransition();
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [dismissPill, setDismissPill] = useState(false);
+  const hasUserExitedFullscreenRef = useRef(false);
   const isMobileLandscape = useIsMobileLandscape();
   const { ticket, registerOrderDock, openTicket, closeTicket } = usePaperTrading();
+
+  // Helper to ensure order ticket is open for the active symbol
+  const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
+    const assetType: AssetType = /(?:USD|USDT|BTC|ETH|SOL|BNB|XRP|ADA|DOGE)$/i.test(activeSymbol.trim()) ? 'crypto' : 'stock';
+    openTicket(activeSymbol, assetType, { presentation: "dock", side });
+  }, [activeSymbol, openTicket]);
+
+  const orderDockOpen = ticket.open && ticket.presentation === "dock";
+
+  const toggleLandscapeDrawer = useCallback((drawer: "watchlist" | "trade" | "alerts" | "news" | "schema" | null) => {
+    startTransition(() => {
+      setLandscapeDrawer((prev) => {
+        const next = prev === drawer ? null : drawer;
+        if (next) {
+          setVisitedDrawers((v) => (v[next] ? v : { ...v, [next]: true }));
+        }
+        return next;
+      });
+      if (drawer && orderDockOpen && drawer !== "trade") {
+        closeTicket();
+      }
+    });
+  }, [orderDockOpen, closeTicket]);
+
+  const toggleLandscapeTrade = useCallback(() => {
+    startTransition(() => {
+      setLandscapeDrawer((prev) => {
+        if (prev === "trade") {
+          if (orderDockOpen) closeTicket();
+          return null;
+        } else {
+          setVisitedDrawers((v) => (v["trade"] ? v : { ...v, trade: true }));
+          ensureOrderTicketOpen();
+          return "trade";
+        }
+      });
+    });
+  }, [orderDockOpen, closeTicket, ensureOrderTicketOpen]);
+
+  const switchMobileView = useCallback((view: "chart" | "watchlist" | "trade" | "alerts" | "news" | "schema", toolTab?: "watchlist" | "alerts" | "news" | "schema") => {
+    startTransition(() => {
+      if (view === "trade") {
+        ensureOrderTicketOpen();
+      }
+      setMobileView(view);
+      if (toolTab) {
+        setActiveToolTab(toolTab);
+      }
+    });
+  }, [ensureOrderTicketOpen]);
+
+  const switchDesktopTool = useCallback((tool: "watchlist" | "alerts" | "news" | "schema") => {
+    startTransition(() => {
+      setPanelOpen(true);
+      setActiveToolTab(tool);
+    });
+  }, []);
 
   const activeStock = useMemo(() => {
     const found = watchlistItems.find(item => item.symbol.toUpperCase() === activeSymbol.toUpperCase());
@@ -93,14 +155,6 @@ export default function WorkstationScreen({
       setLandscapeDrawer(null);
     }
   }, [isMobileLandscape]);
-
-  // Helper to ensure order ticket is open for the active symbol
-  const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
-    const assetType: AssetType = /(?:USD|USDT|BTC|ETH|SOL|BNB|XRP|ADA|DOGE)$/i.test(activeSymbol.trim()) ? 'crypto' : 'stock';
-    openTicket(activeSymbol, assetType, { presentation: "dock", side });
-  }, [activeSymbol, openTicket]);
-
-  const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
   // Auto-switch to trade tab or drawer when docked ticket is opened, return to chart when closed
   useEffect(() => {
@@ -157,50 +211,81 @@ export default function WorkstationScreen({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const toggleNativeFullscreen = () => {
+  // Track native fullscreen state across mobile browsers (syncs with Chrome/Safari fullscreen events)
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const doc = document as WebkitDocument;
+      const inFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+      setIsNativeFullscreen(inFs);
+      if (!inFs && isMobileLandscape) {
+        hasUserExitedFullscreenRef.current = true;
+      }
+    };
+
+    handleFullscreenChange();
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
+    };
+  }, [isMobileLandscape]);
+
+  // Reset user-exited and dismiss flags whenever phone rotates into landscape
+  useEffect(() => {
+    if (isMobileLandscape) {
+      hasUserExitedFullscreenRef.current = false;
+      setDismissPill(false);
+    }
+  }, [isMobileLandscape]);
+
+  const toggleNativeFullscreen = useCallback(() => {
     const doc = document as WebkitDocument;
     if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      hasUserExitedFullscreenRef.current = true;
       if (document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       } else if (doc.webkitExitFullscreen) {
         doc.webkitExitFullscreen();
       }
     } else {
+      hasUserExitedFullscreenRef.current = false;
       const el = document.documentElement as WebkitHTMLElement;
       if (el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
+        el.requestFullscreen({ navigationUI: "hide" } as FullscreenOptions).catch(() => {
+          el.requestFullscreen?.().catch(() => {});
+        });
       } else if (el.webkitRequestFullscreen) {
         el.webkitRequestFullscreen();
       }
     }
-  };
+  }, []);
 
   // A successful watchlist removal refreshes the server props but preserves
-  // this client component. Move the chart to a valid symbol instead of
-  // leaving it focused on an asset that no longer appears in the list.
+  // this client component. Move the chart to a valid symbol only if the current symbol was removed.
+  const prevWatchlistLenRef = useRef(watchlistItems.length);
   useEffect(() => {
-    const availableSymbols = watchlistItems.length > 0
-      ? watchlistItems.map((item) => item.symbol)
-      : previewMovers && previewMovers.length > 0
-      ? previewMovers.map((item) => item.symbol)
-      : chartSymbols;
-    const allValidSymbols = [
-      ...availableSymbols,
-      ...chartSymbols,
-      ...(initialTargetSymbol ? [initialTargetSymbol] : []),
-    ];
-    const stillAvailable = allValidSymbols.some(
-      (symbol) => symbol.toUpperCase() === activeSymbol.toUpperCase(),
-    );
-    if (!stillAvailable && availableSymbols.length > 0) {
-      setActiveSymbol(availableSymbols[0]);
+    if (watchlistItems.length < prevWatchlistLenRef.current) {
+      const stillInList = watchlistItems.some(
+        (item) => item.symbol.toUpperCase() === activeSymbol.toUpperCase(),
+      );
+      if (!stillInList && watchlistItems.length > 0) {
+        setActiveSymbol(watchlistItems[0].symbol);
+      }
     }
-  }, [activeSymbol, chartSymbols, watchlistItems, previewMovers, initialTargetSymbol]);
+    prevWatchlistLenRef.current = watchlistItems.length;
+  }, [watchlistItems, activeSymbol]);
 
-  const handleSelectSymbol = (symbol: string) => {
+  const handleSelectSymbol = useCallback((symbol: string) => {
     setActiveSymbol(symbol);
     setMobileView("chart");
-  };
+  }, []);
+
+  const handleActiveSymbolChange = useCallback((sym: string) => {
+    if (sym && sym.toUpperCase() !== activeSymbol.toUpperCase()) {
+      setActiveSymbol(sym);
+    }
+  }, [activeSymbol]);
 
   // Synchronize browser URL query parameter with the active ticker symbol
   useEffect(() => {
@@ -234,12 +319,14 @@ export default function WorkstationScreen({
     return () => window.removeEventListener("popstate", handlePopState);
   }, [activeSymbol]);
 
-  // Sync if initialTargetSymbol prop changes externally
+  // Sync ONLY if initialTargetSymbol prop changes externally (e.g. Next.js navigation)
+  const prevInitialTargetRef = useRef(initialTargetSymbol);
   useEffect(() => {
-    if (initialTargetSymbol && initialTargetSymbol.toUpperCase() !== activeSymbol.toUpperCase()) {
+    if (initialTargetSymbol && initialTargetSymbol.toUpperCase() !== prevInitialTargetRef.current?.toUpperCase()) {
+      prevInitialTargetRef.current = initialTargetSymbol;
       setActiveSymbol(initialTargetSymbol.toUpperCase());
     }
-  }, [initialTargetSymbol, activeSymbol]);
+  }, [initialTargetSymbol]);
 
   // When activeSymbol is selected from watchlist, put it at the front of symbols for the chart
   const effectiveChartSymbols = useMemo(() => {
@@ -254,9 +341,37 @@ export default function WorkstationScreen({
     setVisibleChartSymbols(effectiveChartSymbols);
   }, [effectiveChartSymbols]);
 
-  const handleVisibleChartSymbolsChange = (symbols: string[]) => {
+  const handleVisibleChartSymbolsChange = useCallback((symbols: string[]) => {
     setVisibleChartSymbols(symbols.length > 0 ? symbols : effectiveChartSymbols);
-  };
+  }, [effectiveChartSymbols]);
+
+  const mobileFullscreenPill = useMemo(() => {
+    if (!isMobileLandscape || isNativeFullscreen || dismissPill) return null;
+    return (
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            hasUserExitedFullscreenRef.current = false;
+            toggleNativeFullscreen();
+          }}
+          className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-600/95 hover:bg-blue-500 text-white text-[10.5px] font-semibold shadow-xs backdrop-blur-md border border-blue-400/30 transition-all active:scale-95 whitespace-nowrap"
+        >
+          <Maximize2 className="h-3 w-3 shrink-0" />
+          <span>Hide browser bar (Full Screen)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDismissPill(true)}
+          className="flex h-5 w-5 items-center justify-center rounded-full bg-surface-2/90 text-zinc-400 hover:text-white border border-hairline transition-colors active:scale-95 shrink-0"
+          title="Dismiss"
+          aria-label="Dismiss fullscreen prompt"
+        >
+          <X className="h-2.5 w-2.5" />
+        </button>
+      </div>
+    );
+  }, [isMobileLandscape, isNativeFullscreen, dismissPill, toggleNativeFullscreen]);
 
   return (
     <div className={`relative flex h-full min-h-0 w-full flex-col workstation-landscape-row gap-0 bg-surface-0 overflow-hidden ${
@@ -273,15 +388,12 @@ export default function WorkstationScreen({
           <AdvancedChart
             symbols={effectiveChartSymbols}
             activeSymbol={activeSymbol}
-            onActiveSymbolChange={(sym) => {
-              if (sym && sym.toUpperCase() !== activeSymbol.toUpperCase()) {
-                setActiveSymbol(sym);
-              }
-            }}
+            onActiveSymbolChange={handleActiveSymbolChange}
             connectedToWatchlist={panelOpen}
             onVisibleSymbolsChange={handleVisibleChartSymbolsChange}
             enableDockedTrading
             isWorkstationRoute={true}
+            headerCenterSlot={mobileFullscreenPill}
           />
         </div>
 
@@ -389,7 +501,7 @@ export default function WorkstationScreen({
             <div className="flex flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={() => { setPanelOpen(true); setActiveToolTab("watchlist"); }}
+                onClick={() => switchDesktopTool("watchlist")}
                 title="Watchlist"
                 className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
               >
@@ -397,7 +509,7 @@ export default function WorkstationScreen({
               </button>
               <button
                 type="button"
-                onClick={() => { setPanelOpen(true); setActiveToolTab("alerts"); }}
+                onClick={() => switchDesktopTool("alerts")}
                 title="Price Alerts"
                 className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-yellow-400 hover:bg-surface-2 transition-colors"
               >
@@ -405,7 +517,7 @@ export default function WorkstationScreen({
               </button>
               <button
                 type="button"
-                onClick={() => { setPanelOpen(true); setActiveToolTab("news"); }}
+                onClick={() => switchDesktopTool("news")}
                 title="News"
                 className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-blue-400 hover:bg-surface-2 transition-colors"
               >
@@ -413,7 +525,7 @@ export default function WorkstationScreen({
               </button>
               <button
                 type="button"
-                onClick={() => { setPanelOpen(true); setActiveToolTab("schema"); }}
+                onClick={() => switchDesktopTool("schema")}
                 title="Schema AI"
                 className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-accent-ink hover:bg-surface-2 transition-colors"
               >
@@ -433,10 +545,11 @@ export default function WorkstationScreen({
       </div>
 
       {/* Mobile Landscape Co-existing Side Panel (Watchlist, Trade, Alerts, News, Schema) */}
-      {landscapeDrawer && (
+      {/* Mobile Landscape Co-existing Side Panel (Watchlist, Trade, Alerts, News, Schema) */}
+      {Object.keys(visitedDrawers).length > 0 && (
         <div
-          aria-label={`Mobile landscape ${landscapeDrawer} tool`}
-          className={`flex flex-col h-full shrink-0 border-l border-hairline bg-surface-1 z-20 ${
+          aria-label={`Mobile landscape ${landscapeDrawer ?? 'tool'} tool`}
+          className={`flex-col h-full shrink-0 border-l border-hairline bg-surface-1 z-20 ${
             landscapeDrawer === "schema"
               ? "w-[min(320px,calc(100vw-200px))]"
               : landscapeDrawer === "trade"
@@ -446,15 +559,19 @@ export default function WorkstationScreen({
               : landscapeDrawer === "alerts"
               ? "w-[min(300px,calc(100vw-200px))]"
               : "w-[min(280px,calc(100vw-200px))]"
-          } ${isMobileLandscape ? 'flex' : 'hidden workstation-landscape-flex'}`}
+          } ${
+            landscapeDrawer
+              ? (isMobileLandscape ? 'flex' : 'hidden workstation-landscape-flex')
+              : 'hidden'
+          }`}
         >
-          {landscapeDrawer === "watchlist" && (
-            <div className="flex flex-col h-full min-h-0">
+          {visitedDrawers["watchlist"] && (
+            <div className={landscapeDrawer === "watchlist" ? "flex flex-col h-full min-h-0" : "hidden"}>
               <div className="flex h-8 sm:h-9 items-center justify-between border-b border-hairline px-3 bg-surface-1 shrink-0">
                 <span className="text-xs font-bold text-gray-200">Watchlist</span>
                 <button
                   type="button"
-                  onClick={() => setLandscapeDrawer(null)}
+                  onClick={() => toggleLandscapeDrawer(null)}
                   className="rounded p-1 text-zinc-400 hover:text-gray-100 transition-colors"
                   title="Close Watchlist Panel"
                 >
@@ -466,23 +583,19 @@ export default function WorkstationScreen({
                   <WatchlistPreview
                     movers={previewMovers}
                     activeSymbol={activeSymbol}
-                    onSelectSymbol={(sym) => {
-                      handleSelectSymbol(sym);
-                    }}
-                    onTogglePanel={() => setLandscapeDrawer(null)}
+                    onSelectSymbol={handleSelectSymbol}
+                    onTogglePanel={() => toggleLandscapeDrawer(null)}
                     className="rounded-none border-0 h-full"
                   />
                 ) : (
                   <WOWSWatchlist
                     watchlist={watchlistItems}
                     activeSymbol={activeSymbol}
-                    onSelectSymbol={(sym) => {
-                      handleSelectSymbol(sym);
-                    }}
+                    onSelectSymbol={handleSelectSymbol}
                     newsSymbols={visibleChartSymbols}
                     mobileFullBleed
                     hideDockStrip={true}
-                    onTogglePanel={() => setLandscapeDrawer(null)}
+                    onTogglePanel={() => toggleLandscapeDrawer(null)}
                     className="rounded-none border-0 h-full"
                   />
                 )}
@@ -490,18 +603,18 @@ export default function WorkstationScreen({
             </div>
           )}
 
-          {landscapeDrawer === "trade" && (
-            <div className="flex h-full min-h-0 flex-col">
+          {visitedDrawers["trade"] && (
+            <div className={landscapeDrawer === "trade" ? "flex h-full min-h-0 flex-col" : "hidden"}>
               <OrderTicket mode="dock" />
             </div>
           )}
 
-          {landscapeDrawer === "alerts" && (
-            <div className="flex h-full min-h-0 flex-col">
+          {visitedDrawers["alerts"] && (
+            <div className={landscapeDrawer === "alerts" ? "flex h-full min-h-0 flex-col" : "hidden"}>
               <AlertDialog
                 inline={true}
                 open={true}
-                onOpenChange={(open) => { if (!open) setLandscapeDrawer(null); }}
+                onOpenChange={(open) => { if (!open) toggleLandscapeDrawer(null); }}
                 symbol={activeStock.symbol}
                 company={activeStock.company}
                 assetType={activeAssetType}
@@ -509,22 +622,22 @@ export default function WorkstationScreen({
             </div>
           )}
 
-          {landscapeDrawer === "news" && (
-            <div className="flex h-full min-h-0 flex-col">
+          {visitedDrawers["news"] && (
+            <div className={landscapeDrawer === "news" ? "flex h-full min-h-0 flex-col" : "hidden"}>
               <WorkstationNews
                 symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
                 activeSymbol={activeSymbol}
-                onClose={() => setLandscapeDrawer(null)}
+                onClose={() => toggleLandscapeDrawer(null)}
               />
             </div>
           )}
 
-          {landscapeDrawer === "schema" && (
-            <div className="flex h-full min-h-0 flex-col">
+          {visitedDrawers["schema"] && (
+            <div className={landscapeDrawer === "schema" ? "flex h-full min-h-0 flex-col" : "hidden"}>
               <AIAnalyst
                 chatOnly={true}
                 activeSymbol={activeSymbol}
-                onClose={() => setLandscapeDrawer(null)}
+                onClose={() => toggleLandscapeDrawer(null)}
               />
             </div>
           )}
@@ -553,10 +666,7 @@ export default function WorkstationScreen({
           {/* Main Chart Toggle (Implicitly closes drawers) */}
           <button
             type="button"
-            onClick={() => {
-              setLandscapeDrawer(null);
-              if (orderDockOpen) closeTicket();
-            }}
+            onClick={() => toggleLandscapeDrawer(null)}
             title="Chart"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
               !landscapeDrawer
@@ -570,10 +680,7 @@ export default function WorkstationScreen({
           {/* Toggle Watchlist Drawer */}
           <button
             type="button"
-            onClick={() => {
-              setLandscapeDrawer(landscapeDrawer === "watchlist" ? null : "watchlist");
-              if (orderDockOpen) closeTicket();
-            }}
+            onClick={() => toggleLandscapeDrawer("watchlist")}
             title="Watchlist"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
               landscapeDrawer === "watchlist"
@@ -587,15 +694,7 @@ export default function WorkstationScreen({
           {/* Toggle Trade Drawer */}
           <button
             type="button"
-            onClick={() => {
-              if (landscapeDrawer === "trade") {
-                setLandscapeDrawer(null);
-                if (orderDockOpen) closeTicket();
-              } else {
-                ensureOrderTicketOpen();
-                setLandscapeDrawer("trade");
-              }
-            }}
+            onClick={toggleLandscapeTrade}
             title="Trade"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
               landscapeDrawer === "trade"
@@ -609,10 +708,7 @@ export default function WorkstationScreen({
           {/* Toggle Alerts Drawer */}
           <button
             type="button"
-            onClick={() => {
-              setLandscapeDrawer(landscapeDrawer === "alerts" ? null : "alerts");
-              if (orderDockOpen) closeTicket();
-            }}
+            onClick={() => toggleLandscapeDrawer("alerts")}
             title="Price Alerts"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
               landscapeDrawer === "alerts"
@@ -626,10 +722,7 @@ export default function WorkstationScreen({
           {/* Toggle News Drawer */}
           <button
             type="button"
-            onClick={() => {
-              setLandscapeDrawer(landscapeDrawer === "news" ? null : "news");
-              if (orderDockOpen) closeTicket();
-            }}
+            onClick={() => toggleLandscapeDrawer("news")}
             title="News"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
               landscapeDrawer === "news"
@@ -643,10 +736,7 @@ export default function WorkstationScreen({
           {/* Toggle Schema AI Drawer */}
           <button
             type="button"
-            onClick={() => {
-              setLandscapeDrawer(landscapeDrawer === "schema" ? null : "schema");
-              if (orderDockOpen) closeTicket();
-            }}
+            onClick={() => toggleLandscapeDrawer("schema")}
             title="Schema AI"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
               landscapeDrawer === "schema"
@@ -663,10 +753,19 @@ export default function WorkstationScreen({
           <button
             type="button"
             onClick={toggleNativeFullscreen}
-            title="Toggle Fullscreen"
-            className="tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded text-zinc-400 hover:bg-surface-2 hover:text-accent-ink transition-colors"
+            title={isNativeFullscreen ? "Exit Fullscreen" : "Full Screen (Hide browser URL bar)"}
+            aria-label={isNativeFullscreen ? "Exit Fullscreen" : "Full Screen (Hide browser URL bar)"}
+            className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
+              isNativeFullscreen
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-zinc-400 hover:bg-surface-2 hover:text-accent-ink"
+            }`}
           >
-            <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            {isNativeFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            )}
           </button>
         </div>
       </aside>
@@ -688,7 +787,7 @@ export default function WorkstationScreen({
         </Link>
         <button
           type="button"
-          onClick={() => setMobileView("chart")}
+          onClick={() => switchMobileView("chart")}
           aria-pressed={mobileView === "chart"}
           className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
             mobileView === "chart"
@@ -701,10 +800,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => {
-            setMobileView("watchlist");
-            setActiveToolTab("watchlist");
-          }}
+          onClick={() => switchMobileView("watchlist", "watchlist")}
           aria-pressed={mobileView === "watchlist"}
           className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
             mobileView === "watchlist"
@@ -717,10 +813,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => {
-            setMobileView("alerts");
-            setActiveToolTab("alerts");
-          }}
+          onClick={() => switchMobileView("alerts", "alerts")}
           aria-pressed={mobileView === "alerts"}
           className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
             mobileView === "alerts"
@@ -733,10 +826,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => {
-            setMobileView("news");
-            setActiveToolTab("news");
-          }}
+          onClick={() => switchMobileView("news", "news")}
           aria-pressed={mobileView === "news"}
           className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
             mobileView === "news"
@@ -749,10 +839,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => {
-            ensureOrderTicketOpen();
-            setMobileView("trade");
-          }}
+          onClick={() => switchMobileView("trade")}
           aria-pressed={mobileView === "trade"}
           className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
             mobileView === "trade"
@@ -765,10 +852,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => {
-            setMobileView("schema");
-            setActiveToolTab("schema");
-          }}
+          onClick={() => switchMobileView("schema", "schema")}
           aria-pressed={mobileView === "schema"}
           className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
             mobileView === "schema"

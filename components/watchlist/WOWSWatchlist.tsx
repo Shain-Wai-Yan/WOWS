@@ -19,6 +19,8 @@ import {
   ExternalLink,
   Search,
   PanelRightClose,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
@@ -114,6 +116,46 @@ export default function WOWSWatchlist({
   const [isAiAnalystOpen, setIsAiAnalystOpen] = useState(false);
   const [isAlertOpen, setIsAlertOpen] = useState(false);
   const [isNewsOpen, setIsNewsOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    handleFullscreenChange();
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+      }
+    } else {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (el.requestFullscreen) {
+        el.requestFullscreen({ navigationUI: "hide" } as FullscreenOptions).catch(() => {
+          el.requestFullscreen?.().catch(() => {});
+        });
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    }
+  };
 
   const isWatchlistTabActive = !isAiAnalystOpen && !isAlertOpen && !isNewsOpen;
 
@@ -510,7 +552,7 @@ export default function WOWSWatchlist({
                           <div
                             key={stock.symbol}
                             onClick={() => handleSelectSymbol(stock.symbol)}
-                            className={`group relative grid grid-cols-[minmax(0,1fr)_60px_50px_54px] items-center px-2 py-2 cursor-pointer text-xs transition-colors ${flashClass} ${
+                            className={`group relative grid grid-cols-[minmax(0,1fr)_60px_50px_54px] items-center px-2 py-2 cursor-pointer text-xs transition-colors [content-visibility:auto] [contain-intrinsic-size:36px] ${flashClass} ${
                               isSelected
                                 ? "bg-blue-500/10 dark:bg-blue-500/15 border-l-2 border-blue-500 text-gray-100"
                                 : "hover:bg-surface-2/60 text-gray-300"
@@ -815,15 +857,33 @@ export default function WOWSWatchlist({
           </button>
         </div>
 
-        {/* Bottom helper */}
-        <button
-          type="button"
-          onClick={() => setIsAddModalOpen(true)}
-          title="Add Symbol"
-          className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-500 hover:text-accent-ink hover:bg-surface-2 transition-colors"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
+        {/* Bottom helper actions */}
+        <div className="flex flex-col items-center gap-1.5">
+          {/* Fullscreen Toggle Button */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+            aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+            className={`tap-target flex h-7 w-7 items-center justify-center rounded-none transition-colors ${
+              isFullscreen
+                ? "text-accent-ink bg-surface-1 shadow-xs border border-hairline"
+                : "text-zinc-500 hover:text-gray-200 hover:bg-surface-2"
+            }`}
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+
+          {/* Add Symbol */}
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(true)}
+            title="Add Symbol"
+            className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-500 hover:text-accent-ink hover:bg-surface-2 transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Target/Note Edit Dialog */}

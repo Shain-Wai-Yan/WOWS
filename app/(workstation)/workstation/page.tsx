@@ -7,11 +7,21 @@ import WorkstationScreen from "@/components/workstation/WorkstationScreen";
 import { buildMetadata } from "@/lib/seo";
 import type { Mover } from "@/lib/markets/screener";
 
-export const metadata: Metadata = buildMetadata({
-    title: "Market Workstation",
-    description: "Immersive trading terminal featuring advanced charts, technical indicators, order ticket, and your watchlist.",
-    path: "/workstation",
-});
+export const metadata: Metadata = {
+    ...buildMetadata({
+        title: "Market Workstation",
+        description: "Immersive trading terminal featuring advanced charts, technical indicators, order ticket, and your watchlist.",
+        path: "/workstation",
+    }),
+    appleWebApp: {
+        capable: true,
+        statusBarStyle: "black-translucent",
+        title: "WOWS Workstation",
+    },
+    other: {
+        "mobile-web-app-capable": "yes",
+    },
+};
 
 export const dynamic = "force-dynamic";
 

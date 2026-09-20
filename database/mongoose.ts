@@ -44,7 +44,7 @@ export const connectToDatabase = async () => {
         // cold start, which is noisy and looks like repeated reconnects in
         // log aggregators. Development keeps it for quick local feedback.
         if (process.env.NODE_ENV !== 'production') {
-            console.log(`Connected to database ${process.env.NODE_ENV}`);
+            console.log(`Connected to database ${cached.conn.connection.name}`);
         }
     } catch (err) {
         cached.promise = null;

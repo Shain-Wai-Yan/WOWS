@@ -1,6 +1,7 @@
 FROM node:22-bookworm-slim
 
 WORKDIR /app
+ENV NODE_ENV=production
 
 # The pinned Database Tools release keeps restore compatibility explicit. Age
 # is installed from Debian for non-interactive public-key encryption.

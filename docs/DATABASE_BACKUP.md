@@ -4,6 +4,21 @@ WOWS creates a consistent logical backup by blocking application writes while
 `mongodump` runs. It is not point-in-time recovery: data written after the last
 successful archive can be lost.
 
+The backup first drains writes that already hold a permit. Its change-stream
+observer treats those drain events as expected, then requires MongoDB to return
+an empty change-stream batch from a poll started after the permit count reached
+zero. That server-confirmed catch-up point, rather than a network timing delay,
+arms the observer immediately before the gate is frozen. Further server-confirmed
+catch-up follows the dump and collection snapshot. Any application change during
+that capture interval invalidates the run, including writes that bypass the permit
+system. The gate is released before encryption and R2 transfer because those steps
+operate only on the completed local artifacts.
+
+MongoDB TTL indexes can delete expired documents without acquiring an application
+permit. If a TTL sweep overlaps the short capture interval, the observer rejects
+that attempt and the job retries capture up to three times. No attempt containing
+a detected change is ever encrypted or promoted.
+
 Set `BACKUP_GATE_ENABLED=true` in every production process that can write the
 application database: the Next.js app, paper worker, Inngest job host, backup
 job, and watchdog. Keep R2 credentials and the `age` recipient limited to the
@@ -28,9 +43,9 @@ Create two independent cron jobs from `services/database-backup-job/Dockerfile`:
 | Backup watchdog | `npm run watchdog` | `* * * * *` UTC | Separate job/service and credentials |
 
 The backup lease is 300 seconds. The extra 60 seconds in the job deadline is
-only for process cleanup and status reporting. Do not enable the daily job until
-measured full frozen duration—including dump, encryption, staging upload,
-verification, and promotion—has comfortable margin below five minutes.
+only for process cleanup and status reporting. The write freeze covers drain,
+dump, collection snapshot, and the final observer checkpoint; encryption,
+staging upload, verification, and promotion continue after writes resume.
 
 Daily, Sunday-weekly, and first-of-month-monthly tier selection uses the
 `Asia/Yangon` calendar. The UTC cron runs at 17:30 on the preceding UTC day so

@@ -18,9 +18,12 @@ import {
 import { disconnectFromDatabase } from '../../../database/mongoose.ts';
 import { backupFinalPrefix, backupTiers } from '../../../lib/backup/schedule.ts';
 import { sendBackupAlert } from '../../../lib/backup/alert.ts';
+import { BackupChangeMonitor, isBackupDataChangedError } from './change-monitor.ts';
 
 const FREEZE_LEASE_MS = Number(process.env.BACKUP_FREEZE_LEASE_SECONDS ?? 300) * 1_000;
-const QUIET_WAIT_MS = 1_500;
+const CHANGE_STREAM_MAX_AWAIT_MS = 1_000;
+const OBSERVER_READY_TIMEOUT_MS = 10_000;
+const MAX_CAPTURE_ATTEMPTS = 3;
 
 type BackupConfig = {
   bucket: string;
@@ -31,6 +34,22 @@ type BackupConfig = {
   uri: string;
   database: string;
 };
+
+type Deferred = {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: Error) => void;
+};
+
+function deferred(): Deferred {
+  let resolvePromise: () => void = () => {};
+  let rejectPromise: (error: Error) => void = () => {};
+  const promise = new Promise<void>((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+  return { promise, resolve: resolvePromise, reject: rejectPromise };
+}
 
 function required(name: string): string {
   const value = process.env[name];
@@ -98,47 +117,102 @@ async function upload(client: S3Client, bucket: string, key: string, file: strin
   }).done();
 }
 
-type Observer = { assertHealthy: () => void; close: () => Promise<void> };
+type Observer = {
+  armAfterCatchUp: (timeoutMs: number) => Promise<void>;
+  waitForCatchUp: (timeoutMs: number) => Promise<void>;
+  assertHealthy: () => void;
+  close: () => Promise<void>;
+};
 
 async function observeApplicationChanges(runId: string): Promise<Observer> {
   const { app } = await backupDatabases();
-  const stream = app.watch([], { fullDocument: 'default', maxAwaitTimeMS: 1_000, batchSize: 1 });
-  let failure: Error | null = null;
-  let invalidated = false;
+  const stream = app.watch([], { fullDocument: 'default', maxAwaitTimeMS: CHANGE_STREAM_MAX_AWAIT_MS, batchSize: 1 });
+  const monitor = new BackupChangeMonitor();
   let closed = false;
+  let resumeTokenPersisted = false;
+  const ready = deferred();
+  const catchUp = { current: null as Deferred | null };
 
   const loop = (async () => {
     try {
       while (!closed) {
+        // A getMore already in flight when the permit count reaches zero is
+        // not a valid boundary. Only a poll begun afterwards may arm on an
+        // empty server batch.
+        const startedForBoundary = catchUp.current !== null;
         const event = await stream.tryNext();
-        if (stream.resumeToken) await updateBackupRun(runId, { observerResumeToken: stream.resumeToken });
-        if (event) {
-          invalidated = true;
+        const invalidatingChange = event ? monitor.noteChange() : false;
+        const caughtUp = monitor.finishBoundaryPoll(startedForBoundary, Boolean(event));
+
+        if (caughtUp && !stream.resumeToken) {
+          throw new Error('Change-stream catch-up batch did not provide a resume token');
+        }
+
+        if (stream.resumeToken && (event || !resumeTokenPersisted || caughtUp)) {
+          await updateBackupRun(runId, { observerResumeToken: stream.resumeToken });
+          resumeTokenPersisted = true;
+          ready.resolve();
+        }
+        if (invalidatingChange) {
           await updateBackupRun(runId, { status: 'invalid', invalidReason: 'application-data-change', invalidatedAt: new Date() });
+        }
+        if (caughtUp) {
+          catchUp.current?.resolve();
+          catchUp.current = null;
         }
       }
     } catch (error) {
       if (closed) return;
-      failure = error instanceof Error ? error : new Error(String(error));
+      const failure = monitor.noteFailure(error);
+      ready.reject(failure);
+      catchUp.current?.reject(failure);
       await updateBackupRun(runId, { status: 'invalid', invalidReason: `observer-error:${failure.message}`, invalidatedAt: new Date() }).catch(() => {});
     }
   })();
 
-  await new Promise((resolve) => setTimeout(resolve, QUIET_WAIT_MS));
-  if (!stream.resumeToken) {
+  let readyTimeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      ready.promise,
+      new Promise<never>((_, reject) => {
+        readyTimeout = setTimeout(
+          () => reject(new Error('Change-stream observer did not establish a durable resume token')),
+          OBSERVER_READY_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } catch (error) {
     closed = true;
     await stream.close().catch(() => {});
     await loop.catch(() => {});
-    throw new Error('Change-stream observer did not establish a durable resume token');
+    throw error;
+  } finally {
+    if (readyTimeout) clearTimeout(readyTimeout);
   }
 
+  const waitForCatchUp = (timeoutMs: number): Promise<void> => {
+    if (catchUp.current) throw new Error('Backup observer catch-up is already pending');
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('A positive observer catch-up timeout is required');
+    const boundary = deferred();
+    catchUp.current = boundary;
+    const timeout = setTimeout(() => {
+      if (catchUp.current === boundary) catchUp.current = null;
+      boundary.reject(new Error('Change-stream observer did not catch up before the backup deadline'));
+    }, timeoutMs);
+    return boundary.promise.finally(() => clearTimeout(timeout));
+  };
+
   return {
-    assertHealthy: () => {
-      if (failure) throw failure;
-      if (invalidated) throw new Error('Application data changed during backup freeze');
+    armAfterCatchUp: (timeoutMs) => {
+      monitor.notifyDrained();
+      return waitForCatchUp(timeoutMs);
     },
+    waitForCatchUp,
+    assertHealthy: () => monitor.assertHealthy(),
     close: async () => {
       closed = true;
+      catchUp.current?.reject(new Error('Change-stream observer closed before catch-up completed'));
+      catchUp.current = null;
       await stream.close();
       await loop;
     },
@@ -153,27 +227,76 @@ async function main(): Promise<void> {
   const deadline = started + FREEZE_LEASE_MS;
   const stagingPrefix = `staging/${runId}`;
   const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'wows-backup-'));
-  let observer: Observer | null = null;
+  const observer = { current: null as Observer | null };
+  let gateOwned = false;
+  let gateAcquiredAt = 0;
+  let frozenDurationMs = 0;
+  const archive = path.join(temporaryDirectory, 'application.archive.gz');
+  const encryptedArchive = `${archive}.age`;
+  let snapshot: Awaited<ReturnType<typeof snapshotApplicationCollections>> | null = null;
 
   try {
     await createBackupRun(runId);
-    observer = await observeApplicationChanges(runId);
-    await beginBackupDrain(runId, FREEZE_LEASE_MS);
-    while (await activeWritePermits() > 0) {
-      observer.assertHealthy();
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      remaining(deadline);
-    }
-    await freezeBackupGate(runId);
-    await new Promise((resolve) => setTimeout(resolve, QUIET_WAIT_MS));
-    observer.assertHealthy();
+    for (let attempt = 1; attempt <= MAX_CAPTURE_ATTEMPTS; attempt += 1) {
+      try {
+        const activeObserver = await observeApplicationChanges(runId);
+        observer.current = activeObserver;
+        await beginBackupDrain(runId, FREEZE_LEASE_MS);
+        gateOwned = true;
+        gateAcquiredAt = Date.now();
+        while (await activeWritePermits() > 0) {
+          activeObserver.assertHealthy();
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          remaining(deadline);
+        }
 
-    const archive = path.join(temporaryDirectory, 'application.archive.gz');
-    const encryptedArchive = `${archive}.age`;
-    await run('mongodump', [`--uri=${cfg.uri}`, `--db=${cfg.database}`, `--archive=${archive}`, '--gzip'], remaining(deadline));
-    observer.assertHealthy();
+        // Drain every delayed event from already-admitted writes. An empty
+        // MongoDB batch from a poll begun after permits reached zero is the
+        // causal boundary; this does not assume an Atlas-to-job latency.
+        await activeObserver.armAfterCatchUp(remaining(deadline));
+        await freezeBackupGate(runId);
+        activeObserver.assertHealthy();
+
+        await run('mongodump', [`--uri=${cfg.uri}`, `--db=${cfg.database}`, `--archive=${archive}`, '--gzip'], remaining(deadline));
+        snapshot = await snapshotApplicationCollections();
+        await activeObserver.waitForCatchUp(remaining(deadline));
+        activeObserver.assertHealthy();
+
+        // The database-backed artifact and its metadata snapshot are now fixed.
+        // Encryption and R2 transfer use only local files, so writes can resume.
+        await activeObserver.close();
+        observer.current = null;
+        await releaseBackupGate(runId);
+        gateOwned = false;
+        frozenDurationMs += Date.now() - gateAcquiredAt;
+        break;
+      } catch (error) {
+        await observer.current?.close().catch(() => {});
+        observer.current = null;
+        if (gateOwned) {
+          frozenDurationMs += Date.now() - gateAcquiredAt;
+          await releaseBackupGate(runId);
+          gateOwned = false;
+        }
+        if (!isBackupDataChangedError(error) || attempt === MAX_CAPTURE_ATTEMPTS) throw error;
+
+        // MongoDB TTL deletion is outside the application permit system. A
+        // bounded retry handles a sweep that overlaps capture without ever
+        // accepting a dump whose protected interval contained a write.
+        await updateBackupRun(runId, {
+          status: 'retrying',
+          captureAttempt: attempt + 1,
+          retryReason: error.message,
+          retriedAt: new Date(),
+        });
+        await fs.rm(archive, { force: true });
+        snapshot = null;
+        console.warn(`[database-backup] retrying capture run=${runId} attempt=${attempt + 1}`);
+      }
+    }
+    if (!snapshot) throw new Error('Database capture did not produce a collection snapshot');
+
     await run('age', ['-r', cfg.recipient, '-o', encryptedArchive, archive], remaining(deadline));
-    const snapshot = await snapshotApplicationCollections();
     const manifest = {
       version: 1,
       runId,
@@ -195,7 +318,6 @@ async function main(): Promise<void> {
     await upload(client, cfg.bucket, `${stagingPrefix}/manifest.json.age`, encryptedManifest);
     const staged = await client.send(new HeadObjectCommand({ Bucket: cfg.bucket, Key: `${stagingPrefix}/application.archive.gz.age` }));
     if (!staged.ContentLength || staged.ContentLength <= 0) throw new Error('Staged R2 archive is empty');
-    observer.assertHealthy();
 
     const now = new Date();
     for (const tier of backupTiers(now)) {
@@ -208,15 +330,14 @@ async function main(): Promise<void> {
         }));
       }
     }
-    observer.assertHealthy();
-    await updateBackupRun(runId, { status: 'completed', completedAt: new Date(), frozenDurationMs: Date.now() - started, manifest });
+    await updateBackupRun(runId, { status: 'completed', completedAt: new Date(), frozenDurationMs, manifest });
     console.log(`[database-backup] completed run=${runId} durationMs=${Date.now() - started}`);
   } catch (error) {
     await updateBackupRun(runId, { status: 'failed', failure: error instanceof Error ? error.message : String(error), failedAt: new Date() }).catch(() => {});
     throw error;
   } finally {
-    await observer?.close().catch(() => {});
-    await releaseBackupGate(runId).catch(() => {});
+    await observer.current?.close().catch(() => {});
+    if (gateOwned) await releaseBackupGate(runId).catch(() => {});
     await disconnectFromDatabase().catch(() => {});
     await fs.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
   }

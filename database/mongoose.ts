@@ -16,9 +16,10 @@ if(!cached) {
 }
 
 export const connectToDatabase = async () => {
+    const uri = process.env.MONGODB_URI ?? MONGODB_URI;
     // During build time, MongoDB connection might not be available
     // This is okay as auth pages are dynamic
-    if(!MONGODB_URI) {
+    if(!uri) {
         console.warn('MONGODB_URI is not set - database connection will be unavailable');
         throw new Error('MONGODB_URI must be set');
     }
@@ -26,7 +27,7 @@ export const connectToDatabase = async () => {
     if(cached.conn) return cached.conn;
 
     if(!cached.promise) {
-        cached.promise = mongoose.connect(MONGODB_URI, { 
+        cached.promise = mongoose.connect(uri, {
             bufferCommands: false,
             // 10 s gives Atlas M0 time to wake from its idle sleep.
             // The previous 5 s was set for build-time fail-fast and is too
@@ -44,7 +45,7 @@ export const connectToDatabase = async () => {
         // cold start, which is noisy and looks like repeated reconnects in
         // log aggregators. Development keeps it for quick local feedback.
         if (process.env.NODE_ENV !== 'production') {
-            console.log(`Connected to database ${cached.conn.connection.name}`);
+            console.log(`Connected to database ${cached.conn.connection.name || 'connected'}`);
         }
     } catch (err) {
         cached.promise = null;

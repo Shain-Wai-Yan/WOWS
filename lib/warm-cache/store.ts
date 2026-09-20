@@ -52,7 +52,51 @@ export interface WarmSeries {
 }
 
 let client: Client | null = null;
-let resolved = false;
+let lastUrl: string | undefined = undefined;
+let lastToken: string | undefined = undefined;
+let schemaReady: Promise<void> | null = null;
+let unavailableUntil = 0;
+
+const READ_TIMEOUT_MS = 1_500;
+const WRITE_TIMEOUT_MS = 15_000;
+const FAILURE_COOLDOWN_MS = 30_000;
+
+class WarmStoreTimeoutError extends Error {
+  constructor(operation: string, timeoutMs: number) {
+    super(`warm store ${operation} timed out after ${timeoutMs}ms`);
+    this.name = 'WarmStoreTimeoutError';
+  }
+}
+
+async function withTimeout<T>(operation: string, timeoutMs: number, promise: Promise<T>): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(
+      () => reject(new WarmStoreTimeoutError(operation, timeoutMs)),
+      timeoutMs,
+    );
+  });
+
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function discardClient(db: Client): void {
+  if (client !== db) return;
+  try {
+    db.close();
+  } catch {
+    // Closing is best-effort; the route has already fallen back to providers.
+  }
+  client = null;
+  lastUrl = undefined;
+  lastToken = undefined;
+  schemaReady = null;
+  unavailableUntil = Date.now() + FAILURE_COOLDOWN_MS;
+}
 
 /**
  * The libSQL client, or `null` when the store is not configured.
@@ -65,25 +109,36 @@ let resolved = false;
  * dependency of the app's most important endpoint.
  */
 export function warmStore(): Client | null {
-  if (resolved) return client;
-  resolved = true;
-
   const url = process.env.TURSO_DATABASE_URL;
+  const authToken = process.env.TURSO_AUTH_TOKEN;
   if (!url) return null;
 
+  if (Date.now() < unavailableUntil) return null;
+
+  if (client && url === lastUrl && authToken === lastToken) {
+    return client;
+  }
+
   try {
-    client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+    if (client) {
+      client.close();
+      schemaReady = null;
+    }
+    client = createClient({ url, authToken });
+    lastUrl = url;
+    lastToken = authToken;
+    unavailableUntil = 0;
   } catch {
     // A malformed URL should degrade to "no cache", not take the route down.
     client = null;
+    lastUrl = undefined;
+    lastToken = undefined;
   }
   return client;
 }
 
 /** Whether the store is configured at all — cheap enough to call per request. */
 export const warmStoreEnabled = (): boolean => Boolean(process.env.TURSO_DATABASE_URL);
-
-let schemaReady: Promise<void> | null = null;
 
 /**
  * Creates the table if it is not there yet, once per process.
@@ -94,21 +149,26 @@ let schemaReady: Promise<void> | null = null;
  */
 export function ensureSchema(db: Client): Promise<void> {
   if (!schemaReady) {
-    schemaReady = db.execute(`
-      CREATE TABLE IF NOT EXISTS ${TABLE} (
-        symbol     TEXT    NOT NULL,
-        resolution TEXT    NOT NULL,
-        payload    TEXT    NOT NULL,
-        first_time INTEGER NOT NULL,
-        last_time  INTEGER NOT NULL,
-        bar_count  INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (symbol, resolution)
-      )
-    `).then(() => undefined).catch((e) => {
-      // Let the next caller try again rather than caching the failure forever.
+    schemaReady = withTimeout(
+      'schema initialization',
+      WRITE_TIMEOUT_MS,
+      db.execute(`
+        CREATE TABLE IF NOT EXISTS ${TABLE} (
+          symbol     TEXT    NOT NULL,
+          resolution TEXT    NOT NULL,
+          payload    TEXT    NOT NULL,
+          first_time INTEGER NOT NULL,
+          last_time  INTEGER NOT NULL,
+          bar_count  INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (symbol, resolution)
+        )
+      `),
+    ).then(() => undefined).catch((error) => {
+      // Let a later run retry rather than caching the failure forever.
       schemaReady = null;
-      throw e;
+      if (error instanceof WarmStoreTimeoutError) discardClient(db);
+      throw error;
     });
   }
   return schemaReady;
@@ -127,11 +187,14 @@ export async function readSeries(symbol: string, resolution: string): Promise<Wa
   if (!db) return null;
 
   try {
-    await ensureSchema(db);
-    const result = await db.execute({
-      sql: `SELECT payload, last_time, updated_at FROM ${TABLE} WHERE symbol = ? AND resolution = ?`,
-      args: [symbol, resolution],
-    });
+    const result = await withTimeout(
+      'read',
+      READ_TIMEOUT_MS,
+      db.execute({
+        sql: `SELECT payload, last_time, updated_at FROM ${TABLE} WHERE symbol = ? AND resolution = ?`,
+        args: [symbol, resolution],
+      }),
+    );
 
     const row = result.rows[0];
     if (!row) return null;
@@ -146,7 +209,11 @@ export async function readSeries(symbol: string, resolution: string): Promise<Wa
       lastTime: Number(row.last_time),
       updatedAt: Number(row.updated_at),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof WarmStoreTimeoutError) discardClient(db);
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(`[warm-cache] read error for ${symbol}:${resolution}:`, error);
+    }
     return null;
   }
 }
@@ -165,22 +232,36 @@ export async function writeSeries(
   payload: WarmPayload,
 ): Promise<void> {
   const db = warmStore();
-  if (!db) throw new Error('warm store is not configured');
+  if (!db) {
+    if (!warmStoreEnabled()) {
+      throw new Error('warm store is not configured');
+    }
+    throw new Error('warm store is temporarily unavailable due to a recent timeout (cooldown)');
+  }
   if (payload.t.length === 0) throw new Error(`refusing to store an empty series for ${symbol}`);
 
   await ensureSchema(db);
-  await db.execute({
-    sql: `INSERT OR REPLACE INTO ${TABLE}
-            (symbol, resolution, payload, first_time, last_time, bar_count, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      symbol,
-      resolution,
-      JSON.stringify(payload),
-      payload.t[0],
-      payload.t[payload.t.length - 1],
-      payload.t.length,
-      Date.now(),
-    ],
-  });
+  try {
+    await withTimeout(
+      'write',
+      WRITE_TIMEOUT_MS,
+      db.execute({
+        sql: `INSERT OR REPLACE INTO ${TABLE}
+                (symbol, resolution, payload, first_time, last_time, bar_count, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          symbol,
+          resolution,
+          JSON.stringify(payload),
+          payload.t[0],
+          payload.t[payload.t.length - 1],
+          payload.t.length,
+          Date.now(),
+        ],
+      }),
+    );
+  } catch (error) {
+    if (error instanceof WarmStoreTimeoutError) discardClient(db);
+    throw error;
+  }
 }

@@ -1224,7 +1224,18 @@ iframe[src*="tradingview"] {
    third-party authors, this needs a real sanitiser (rehype-sanitize or
    DOMPurify) at the point of render, not more CSS. */
 .article-body {
-  color: var(--color-gray-300);
+  color: var(--text-body);
+  font-size: 1.0625rem; /* ~17px on mobile */
+  line-height: 1.8;
+  letter-spacing: -0.01em;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+@media (min-width: 640px) {
+  .article-body {
+    font-size: 1.125rem; /* 18px on tablet/desktop */
+  }
 }
 
 /* Strapi's rich-text editor writes literal colours into inline styles, picked
@@ -1236,69 +1247,105 @@ iframe[src*="tradingview"] {
   color: inherit !important;
 }
 
+.article-body [style*="background"] {
+  background-color: transparent !important;
+}
+
 .article-body p {
-  margin-bottom: 1rem;
-  line-height: 1.75;
+  margin-bottom: 1.5rem;
+  line-height: 1.8;
 }
 
 .article-body h1,
 .article-body h2,
 .article-body h3,
 .article-body h4 {
-  color: var(--color-gray-100);
+  color: var(--text-primary);
   font-weight: 700;
   text-wrap: balance;
+  letter-spacing: -0.02em;
 }
 
 /* The page's own <h1> is the post title, so a heading inside the body is at
    most a section heading. These sizes reflect that rather than competing. */
-.article-body h1 { font-size: 1.875rem; margin: 2rem 0 1rem; }
-.article-body h2 { font-size: 1.5rem;   margin: 2rem 0 1rem; }
-.article-body h3 { font-size: 1.25rem;  margin: 1.5rem 0 0.75rem; }
-.article-body h4 { font-size: 1.125rem; margin: 1.25rem 0 0.5rem; }
+.article-body h1 {
+  font-size: 1.75rem;
+  margin: 2.5rem 0 1rem;
+}
+@media (min-width: 640px) {
+  .article-body h1 { font-size: 2rem; }
+}
+
+.article-body h2 {
+  font-size: 1.375rem;
+  margin: 2.25rem 0 0.875rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--hairline);
+}
+@media (min-width: 640px) {
+  .article-body h2 { font-size: 1.5rem; }
+}
+
+.article-body h3 {
+  font-size: 1.2rem;
+  margin: 1.75rem 0 0.75rem;
+}
+@media (min-width: 640px) {
+  .article-body h3 { font-size: 1.25rem; }
+}
+
+.article-body h4 {
+  font-size: 1.0625rem;
+  margin: 1.5rem 0 0.5rem;
+}
 
 .article-body ul,
 .article-body ol {
-  margin: 1rem 0 1rem 1.5rem;
+  margin: 1.25rem 0 1.5rem 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.625rem;
 }
 .article-body ul { list-style: disc; }
 .article-body ol { list-style: decimal; }
 .article-body li { line-height: 1.75; }
 
 .article-body a {
-  color: var(--color-accent-ink);
+  color: var(--accent-ink);
   text-decoration: underline;
+  text-underline-offset: 3px;
   transition: color 140ms ease-out;
+}
+.article-body a:hover {
+  color: var(--brand-500);
 }
 
 .article-body blockquote {
-  border-left: 4px solid var(--color-yellow-500);
-  padding: 0.5rem 0 0.5rem 1rem;
-  margin: 1rem 0;
+  border-left: 3px solid var(--brand-500);
+  padding: 0.875rem 1.25rem;
+  margin: 1.75rem 0;
   font-style: italic;
-  background: var(--color-surface-2);
-  border-radius: 0.375rem;
+  background: var(--surface-2);
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: var(--text-strong);
 }
 
 .article-body code {
-  background: var(--color-surface-3);
-  color: var(--color-accent-ink);
-  padding: 0.125rem 0.375rem;
-  border-radius: 0.25rem;
+  background: var(--surface-3);
+  color: var(--accent-ink);
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.375rem;
   font-size: 0.875em;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .article-body pre {
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-hairline);
-  padding: 1rem;
-  border-radius: 0.5rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 1.25rem;
+  border-radius: 0.75rem;
   overflow-x: auto;
-  margin: 1rem 0;
+  margin: 1.75rem 0;
 }
 
 /* A code block inside <pre> must not repeat the inline chip treatment. */
@@ -1311,41 +1358,62 @@ iframe[src*="tradingview"] {
 .article-body img {
   max-width: 100%;
   height: auto;
-  border-radius: 0.5rem;
-  border: 1px solid var(--color-hairline);
-  margin: 1.5rem 0;
+  border-radius: 0.75rem;
+  border: 1px solid var(--hairline);
+  margin: 2rem auto;
+  display: block;
+}
+
+.article-body figure {
+  margin: 2rem 0;
+}
+
+.article-body figure img {
+  margin-top: 0;
+  margin-bottom: 0.5rem;
+}
+
+.article-body figcaption {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  text-align: center;
+  font-style: italic;
+}
+
+.article-body hr {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 2.5rem 0;
 }
 
 /* A wide CMS table must scroll inside the article, not push the page sideways. */
 .article-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1rem 0;
+  margin: 1.75rem 0;
   display: block;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 0.5rem;
+  border: 1px solid var(--hairline);
 }
 
 .article-body th,
 .article-body td {
-  border: 1px solid var(--color-hairline);
-  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--hairline);
+  padding: 0.625rem 0.875rem;
   text-align: left;
+  font-size: 0.9375rem;
 }
 
 .article-body th {
-  background: var(--color-surface-2);
-  color: var(--color-accent-ink);
+  background: var(--surface-2);
+  color: var(--accent-ink);
   font-weight: 700;
 }
 
 .article-body strong,
 .article-body b {
-  color: var(--color-gray-100);
+  color: var(--text-primary);
   font-weight: 700;
-}
-
-.article-body hr {
-  border: 0;
-  border-top: 1px solid var(--color-hairline);
-  margin: 2rem 0;
 }

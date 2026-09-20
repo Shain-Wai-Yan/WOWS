@@ -1,44 +1,122 @@
+import sanitize from 'sanitize-html';
+
 /**
- * Small, dependency-free sanitizer for HTML coming from the CMS or an LLM.
+ * Parser-based sanitizer for HTML coming from Strapi or an LLM.
  *
- * This is intentionally an allowlist. It is not a general-purpose HTML
- * renderer: only the elements and attributes used by WOWS article/email
- * templates survive, and links are restricted to http(s).
+ * Inline styles are intentionally not accepted. Even when CSS does not execute
+ * JavaScript, properties such as `position: fixed` and a high `z-index` let
+ * untrusted content cover the application with a convincing fake interface.
  */
-const ALLOWED_TAGS = new Set(['a', 'br', 'div', 'h3', 'li', 'ol', 'p', 'span', 'strong', 'ul']);
-const ALLOWED_ATTRIBUTES = new Set(['class', 'style']);
+const ALLOWED_TAGS = [
+  'a',
+  'b',
+  'blockquote',
+  'br',
+  'caption',
+  'code',
+  'div',
+  'em',
+  'figcaption',
+  'figure',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+  'i',
+  'li',
+  'ol',
+  'p',
+  'pre',
+  's',
+  'span',
+  'strike',
+  'strong',
+  'sub',
+  'sup',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'u',
+  'ul',
+] as const;
 
-export function sanitizeHtml(input: string): string {
-  return input
-    .replace(/<!--[\s\S]*?-->/g, '')
-    // Disallowed container elements can carry executable text between their
-    // tags. Remove the complete container before applying the tag allowlist;
-    // stripping only `<script>` would leave `alert(1)` in the rendered output.
-    .replace(/<\s*(script|style|iframe|object|embed|svg|math|template)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-    .replace(/<\s*(\/?)\s*([a-z0-9]+)([^>]*)>/gi, (_match, closing: string, rawTag: string, rawAttributes: string) => {
-      const tag = rawTag.toLowerCase();
-      if (!ALLOWED_TAGS.has(tag)) return '';
-      if (closing) return '</' + tag + '>';
-      if (tag === 'br') return '<br>';
+const STRAPI_BASE = (process.env.NEXT_PUBLIC_STRAPI_API_URL || 'https://api.shainwaiyan.com/api')
+  .replace(/\/api\/?$/, '');
 
-      const attributes: string[] = [];
-      rawAttributes.replace(
-        /([a-zA-Z:-]+)\s*=\s*(['"])(.*?)\2/gs,
-        (_attributeMatch, rawName: string, _quote: string, rawValue: string) => {
-          const name = rawName.toLowerCase();
-          const value = rawValue.trim();
-          if (ALLOWED_ATTRIBUTES.has(name)) {
-            if (name === 'style' && /(url\s*\(|expression\s*\(|javascript:)/i.test(value)) return rawValue;
-            attributes.push(name + '="' + value.replace(/"/g, '&quot;') + '"');
-          } else if (name === 'href' && /^https?:\/\//i.test(value)) {
-            attributes.push('href="' + value.replace(/"/g, '&quot;') + '"');
-            attributes.push('target="_blank"');
-            attributes.push('rel="noopener noreferrer"');
-          }
-          return rawValue;
-        },
-      );
+export interface SanitizeHtmlOptions {
+  /**
+   * Article bodies may contain editorial images. Email/LLM content defaults to
+   * false so it cannot add an invisible third-party tracking request.
+   */
+  allowImages?: boolean;
+}
 
-      return attributes.length > 0 ? '<' + tag + ' ' + attributes.join(' ') + '>' : '<' + tag + '>';
-    });
+function transformHref(attribs: sanitize.Attributes): sanitize.Tag {
+  const href = attribs.href?.trim();
+  const next: sanitize.Attributes = {};
+
+  if (href && !href.startsWith('//')) {
+    next.href = href;
+    if (/^https?:\/\//i.test(href)) {
+      next.target = '_blank';
+      next.rel = 'noopener noreferrer';
+    }
+  }
+
+  if (attribs.title) next.title = attribs.title;
+  return { tagName: 'a', attribs: next };
+}
+
+function transformImage(attribs: sanitize.Attributes): sanitize.Tag {
+  let src = attribs.src?.trim();
+  if (src?.startsWith('/uploads/')) src = `${STRAPI_BASE}${src}`;
+
+  const next: sanitize.Attributes = {
+    loading: 'lazy',
+    decoding: 'async',
+    referrerpolicy: 'no-referrer',
+  };
+
+  if (src && !src.startsWith('//')) next.src = src;
+  if (attribs.alt) next.alt = attribs.alt;
+  if (/^\d{1,5}$/.test(attribs.width ?? '')) next.width = attribs.width;
+  if (/^\d{1,5}$/.test(attribs.height ?? '')) next.height = attribs.height;
+
+  return { tagName: 'img', attribs: next };
+}
+
+export function sanitizeHtml(input: string, options: SanitizeHtmlOptions = {}): string {
+  const allowedTags = options.allowImages ? [...ALLOWED_TAGS, 'img'] : [...ALLOWED_TAGS];
+
+  return sanitize(input, {
+    allowedTags,
+    allowedAttributes: {
+      '*': ['title', 'dir'],
+      a: ['href', 'title', 'target', 'rel'],
+      img: ['src', 'alt', 'width', 'height', 'loading', 'decoding', 'referrerpolicy'],
+      td: ['colspan', 'rowspan', 'align', 'valign'],
+      th: ['colspan', 'rowspan', 'scope', 'align', 'valign'],
+    },
+    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+    allowedSchemesByTag: {
+      a: ['http', 'https', 'mailto', 'tel'],
+      img: ['http', 'https'],
+    },
+    allowProtocolRelative: false,
+    disallowedTagsMode: 'discard',
+    nonTextTags: ['script', 'style', 'textarea', 'option', 'noscript'],
+    transformTags: {
+      a: (_tagName, attribs) => transformHref(attribs),
+      ...(options.allowImages
+        ? { img: (_tagName: string, attribs: sanitize.Attributes) => transformImage(attribs) }
+        : {}),
+    },
+  });
 }

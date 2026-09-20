@@ -133,15 +133,19 @@ export function normalizeBars(bars: BarData[]): BarData[] {
     }, [] as BarData[]);
 }
 
-// ── YAHOO ───────────────────────────────────────────────────────────────
+export interface FetchYahooOptions {
+  skipCircuitBreaker?: boolean;
+}
 
 export async function fetchFromYahoo(
   yahooTicker: string,
   mapped: ResolutionMaps,
   from: number,
-  to: number
+  to: number,
+  options?: FetchYahooOptions
 ): Promise<BarData[]> {
-  if (isCircuitOpen('yahoo')) {
+  const skipCircuitBreaker = options?.skipCircuitBreaker ?? false;
+  if (!skipCircuitBreaker && isCircuitOpen('yahoo')) {
     console.log('[History] ⏭️ Yahoo circuit OPEN, skipping');
     return [];
   }
@@ -151,19 +155,17 @@ export async function fetchFromYahoo(
 
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=${mapped.yahoo}&period1=${from}&period2=${to}&includePrePost=false`;
 
-    const res = await Promise.race([
-      fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Yahoo timeout')), 10000)
-      ),
-    ]) as Response;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
 
     // 400/404 mean "bad symbol or out-of-range request" for THIS query (e.g. a
     // recent listing asked for old dates) — Yahoo is still healthy, so treat it
     // as no-data and DON'T trip the global breaker. Only 429/5xx (and network/
     // timeout in catch) count as real provider-health failures.
     if (res.status === 400 || res.status === 404) {
-      recordProviderSuccess('yahoo');
+      if (!skipCircuitBreaker) recordProviderSuccess('yahoo');
       console.log(`[History] ⚪ Yahoo: ${res.status} for ${yahooTicker} (bad symbol/range)`);
       return [];
     }
@@ -174,15 +176,15 @@ export async function fetchFromYahoo(
 
     // A 200 response proves Yahoo is healthy — reset its breaker even if this
     // particular range has no bars. Empty is NOT a provider failure.
-    recordProviderSuccess('yahoo');
+    if (!skipCircuitBreaker) recordProviderSuccess('yahoo');
 
-    if (!result?.timestamp?.length) {
+    const timestamps: number[] | undefined = result?.timestamp;
+    const quote = result?.indicators?.quote?.[0];
+    if (!timestamps?.length || !quote?.close) {
       console.log('[History] ⚪ Yahoo: no data for this range');
       return [];
     }
 
-    const timestamps: number[] = result.timestamp;
-    const quote = result.indicators.quote[0];
     const bars: BarData[] = [];
 
     for (let i = 0; i < timestamps.length; i++) {
@@ -191,11 +193,11 @@ export async function fetchFromYahoo(
 
       bars.push({
         time: timestamps[i],
-        open: quote.open[i] ?? close,
-        high: quote.high[i] ?? close,
-        low: quote.low[i] ?? close,
+        open: quote.open?.[i] ?? close,
+        high: quote.high?.[i] ?? close,
+        low: quote.low?.[i] ?? close,
         close,
-        volume: quote.volume[i] ?? 0,
+        volume: quote.volume?.[i] ?? 0,
       });
     }
 
@@ -207,7 +209,7 @@ export async function fetchFromYahoo(
     console.log(`[History] ✅ Yahoo: ${bars.length} bars`);
     return normalizeBars(bars);
   } catch (e) {
-    recordProviderFailure('yahoo');
+    if (!skipCircuitBreaker) recordProviderFailure('yahoo');
     console.error(`[History] ❌ Yahoo failed: ${e}`);
     return [];
   }

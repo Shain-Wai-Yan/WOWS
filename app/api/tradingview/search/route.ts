@@ -124,12 +124,8 @@ function deduplicateAndRank(results: SearchResult[], query: string): SearchResul
 
 async function fetchFinnhubResults(query: string, finnhubKey: string): Promise<SearchResult[]> {
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), SEARCH_TIMEOUT);
-
     const url = `https://finnhub.io/api/v1/search?q=${encodeURIComponent(query)}&token=${finnhubKey}`;
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    const res = await fetch(url, { signal: AbortSignal.timeout(SEARCH_TIMEOUT) });
 
     if (!res.ok) throw new Error(`Finnhub HTTP ${res.status}`);
 
@@ -164,15 +160,11 @@ async function fetchFinnhubResults(query: string, finnhubKey: string): Promise<S
 
 async function fetchYahooResults(query: string): Promise<SearchResult[]> {
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), SEARCH_TIMEOUT);
-
     const url = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&lang=en-US&quotesCount=40&newsCount=0&enableFuzzyQuery=false`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: controller.signal,
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT),
     });
-    clearTimeout(timeoutId);
 
     if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
 

@@ -1,4 +1,4 @@
-import { connectToDatabase } from '../../../database/mongoose.ts';
+import { connectToDatabase, disconnectFromDatabase } from '../../../database/mongoose.ts';
 import { runDailyNews } from '../../../lib/background/news.ts';
 
 async function main() {
@@ -8,9 +8,21 @@ async function main() {
     }
     console.log('[daily-news-job] starting...');
     await connectToDatabase();
-    const result = await runDailyNews();
-    console.log(`[daily-news-job] sent=${result.sent} errors=${result.errors}`);
-    process.exit(result.errors > 0 ? 1 : 0);
+    try {
+        const result = await runDailyNews();
+        console.log(`[daily-news-job] sent=${result.sent} errors=${result.errors}`);
+        await disconnectFromDatabase();
+        // Any missed recipient keeps the run retryable. Delivery has stable
+        // idempotency keys, so retrying will not duplicate messages that were
+        // already accepted during a partially successful attempt.
+        if (result.errors > 0) {
+            process.exit(1);
+        }
+        process.exit(0);
+    } catch (e) {
+        await disconnectFromDatabase().catch(() => {});
+        throw e;
+    }
 }
 
 main().catch(e => {

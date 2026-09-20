@@ -54,7 +54,9 @@ export async function refreshSymbol(symbol: string): Promise<RefreshOutcome> {
     const to = Math.floor(Date.now() / 1000);
     const from = to - WARM_WINDOW_DAYS * 24 * 3600;
 
-    const bars = await fetchFromYahoo(symbol, mapResolution(WARM_RESOLUTION), from, to);
+    const bars = await fetchFromYahoo(symbol, mapResolution(WARM_RESOLUTION), from, to, {
+      skipCircuitBreaker: true,
+    });
     if (bars.length === 0) {
       // Not an error: a delisted or renamed ticker legitimately has nothing.
       // Leaving the existing row untouched is deliberate — stale bars a reader

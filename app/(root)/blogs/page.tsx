@@ -5,13 +5,6 @@ import { absoluteUrl, breadcrumbJsonLd, buildMetadata, jsonLdGraph, orgRef } fro
 
 export const revalidate = 3600;
 
-/**
- * Metadata used to live in a sibling `layout.tsx` because this page was
- * `'use client'` and could not export it. That layout hardcoded
- * `wows-stock-analyzer.vercel.app` as both the canonical and the OG url, so
- * production was telling Google the Vercel subdomain was the authoritative copy
- * of the blog. It also pointed at `/og-image.jpg`, which does not exist.
- */
 export const metadata: Metadata = buildMetadata({
   title: 'Market insights & trading guides',
   description:
@@ -44,30 +37,35 @@ export default async function BlogsPage() {
   );
 
   return (
-    <div className="text-gray-100">
+    <div className="min-h-screen text-foreground">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
-      <div className="border-b border-hairline bg-gradient-to-br from-tint to-transparent">
-        <div className="container py-8 sm:py-10 lg:py-12">
+      {/* Editorial Header */}
+      <header className="border-b border-hairline bg-gradient-to-br from-tint to-transparent">
+        <div className="container max-w-[1400px] py-8 sm:py-10 lg:py-12">
           <div className="max-w-3xl">
-            <h1 className="mb-2 text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl lg:text-4xl">
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-2 px-3 py-1 text-xs font-semibold text-muted-foreground">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse" />
+              WOWS Editorial
+            </div>
+            <h1 className="mb-2.5 text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
               Insights &amp; Analysis
             </h1>
-            <p className="text-sm text-gray-400 sm:text-base lg:text-lg">
+            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base lg:text-lg">
               Market trends, investment strategy and stock analysis — plus notes on how the
               terminal itself is built.
             </p>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* The posts are fetched here, on the server, and handed to the browser
-          component as a prop. It used to fetch them itself on mount, which left
-          the crawler with an empty grid and no link to a single article. */}
-      <BlogsBrowser posts={posts} />
+      {/* Blog Explorer with Featured Post, Filters, and Frameless Grid */}
+      <main>
+        <BlogsBrowser posts={posts} />
+      </main>
     </div>
   );
 }

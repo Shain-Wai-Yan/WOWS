@@ -16,6 +16,7 @@
  */
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || 'https://api.shainwaiyan.com/api';
+const STRAPI_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, '');
 
 /** Strapi is the slowest thing in an article render; an hour is plenty fresh
  *  for content that is edited by hand. */
@@ -59,6 +60,8 @@ export interface BlogPost {
   excerpt?: string;
   content: string;
   featuredImage: string;
+  featuredImageWidth?: number;
+  featuredImageHeight?: number;
   publishDate: string;
   updatedAt?: string;
   author?: string;
@@ -101,18 +104,44 @@ function extractNames(
     .filter(Boolean);
 }
 
+function resolveStrapiMediaUrl(url: unknown): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/uploads/')) {
+    return `${STRAPI_ORIGIN}${trimmed}`;
+  }
+  return trimmed;
+}
+
 function extractImageUrl(featuredImage: any): string {
   if (!featuredImage) return PLACEHOLDER_IMAGE;
-  if (featuredImage.url) return featuredImage.url;
-  if (featuredImage.data?.attributes?.url) return featuredImage.data.attributes.url;
+
+  const direct = resolveStrapiMediaUrl(featuredImage.url);
+  if (direct) return direct;
+
+  const nested = resolveStrapiMediaUrl(featuredImage.data?.attributes?.url);
+  if (nested) return nested;
 
   if (featuredImage.formats) {
     for (const format of ['large', 'medium', 'small', 'thumbnail']) {
-      if (featuredImage.formats[format]?.url) return featuredImage.formats[format].url;
+      const formatted = resolveStrapiMediaUrl(featuredImage.formats[format]?.url);
+      if (formatted) return formatted;
     }
   }
 
   return PLACEHOLDER_IMAGE;
+}
+
+function extractImageDimensions(featuredImage: any): { width?: number; height?: number } {
+  if (!featuredImage) return {};
+  const raw = featuredImage.data?.attributes || featuredImage;
+  const width = raw?.width ?? featuredImage?.width;
+  const height = raw?.height ?? featuredImage?.height;
+  return {
+    width: typeof width === 'number' && width > 0 ? width : undefined,
+    height: typeof height === 'number' && height > 0 ? height : undefined,
+  };
 }
 
 export function transformPostData(strapiPost: StrapiPost): BlogPost | null {
@@ -130,6 +159,7 @@ export function transformPostData(strapiPost: StrapiPost): BlogPost | null {
     if (tags.length === 0 && data.tag?.name) tags.push(data.tag.name.trim());
 
     const content = data.content || '';
+    const imgDimensions = extractImageDimensions(data.featuredImage);
 
     return {
       id: strapiPost.id,
@@ -138,6 +168,8 @@ export function transformPostData(strapiPost: StrapiPost): BlogPost | null {
       excerpt: data.excerpt || '',
       content,
       featuredImage: extractImageUrl(data.featuredImage),
+      featuredImageWidth: imgDimensions.width,
+      featuredImageHeight: imgDimensions.height,
       publishDate: data.publishDate || data.createdAt || new Date().toISOString(),
       updatedAt: data.updatedAt,
       author: data.author || undefined,

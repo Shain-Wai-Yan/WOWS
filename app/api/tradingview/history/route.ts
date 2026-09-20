@@ -213,12 +213,10 @@ async function fetchBinanceKlines(path: string, headers: Record<string, string>)
 
   for (const host of hosts) {
     try {
-      const res = await Promise.race([
-        fetch(`${host}${path}`, { headers }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Binance timeout')), 10000)
-        ),
-      ]) as Response;
+      const res = await fetch(`${host}${path}`, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
 
       if (!res.ok) {
         if (isHostRefusal(res.status)) {
@@ -364,12 +362,9 @@ async function fetchFromPolygon(
     const toDate = new Date(to * 1000).toISOString().slice(0, 10);
     const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/${mapped.polyMult}/${mapped.poly}/${fromDate}/${toDate}?adjusted=true&sort=asc&limit=50000&apiKey=${apiKey}`;
 
-    const res = await Promise.race([
-      fetch(url),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Polygon timeout')), 10000)
-      ),
-    ]) as Response;
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(10_000),
+    });
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 

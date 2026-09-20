@@ -245,7 +245,22 @@ export const warmDailyBars = inngest.createFunction(
 
         for (let i = 0; i < symbols.length; i += WARM_CHUNK_SIZE) {
             const chunk = symbols.slice(i, i + WARM_CHUNK_SIZE);
-            const outcomes = await step.run(`warm-${i / WARM_CHUNK_SIZE}`, () => refreshBatch(chunk));
+            const outcomes = await step.run(`warm-${i / WARM_CHUNK_SIZE}`, async () => {
+                const batchOutcomes = await refreshBatch(chunk);
+
+                // Throw inside the durable step, not after it. Inngest memoizes a
+                // successful step result, so returning an all-failure result and
+                // throwing later would replay that result on every function retry
+                // without contacting Yahoo or Turso again.
+                if (batchOutcomes.length > 0 && batchOutcomes.every((outcome) => !outcome.ok)) {
+                    throw new Error(
+                        `Warm cache batch completely failed: 0/${batchOutcomes.length} refreshed. ` +
+                        `First failure: ${batchOutcomes[0]?.error ?? 'unknown'}`,
+                    );
+                }
+
+                return batchOutcomes;
+            });
 
             for (const outcome of outcomes) {
                 if (outcome.ok) refreshed += 1;
@@ -253,10 +268,6 @@ export const warmDailyBars = inngest.createFunction(
             }
         }
 
-        // Returned rather than only logged so the count is visible in Inngest's
-        // run history: a job that quietly refreshes nothing looks identical to
-        // one that works, until the read side starts rejecting everything as
-        // stale three days later.
         return { symbols: symbols.length, refreshed, failed: failures.length, failures: failures.slice(0, 20) };
     }
 );

@@ -91,7 +91,19 @@ export default async function BlogPostPage({
   const { posts } = await listPosts();
   const index = posts.findIndex((entry) => entry.slug === slug);
   const pick = (entry: (typeof posts)[number] | undefined) =>
-    entry ? { slug: entry.slug, title: entry.title } : null;
+    entry
+      ? {
+          slug: entry.slug,
+          title: entry.title,
+          excerpt: entry.excerpt,
+          featuredImage: entry.featuredImage,
+          featuredImageWidth: entry.featuredImageWidth,
+          featuredImageHeight: entry.featuredImageHeight,
+          categories: entry.categories,
+          publishDate: entry.publishDate,
+          readingTime: entry.readingTime,
+        }
+      : null;
 
   return (
     <BlogPost

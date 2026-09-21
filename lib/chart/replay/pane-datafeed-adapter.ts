@@ -16,18 +16,27 @@ import type {
 } from '@/public/charting_library/datafeed-api';
 import type { UDFDatafeed } from '@/lib/udf-datafeed';
 import type { ReplayController } from './replay-controller';
-import { msToSeconds } from '../chart-time';
+import { msToSeconds } from '../chart-time.ts';
 
 /**
  * Wraps the shared UDFDatafeed per ChartPane.
  * Intercepts getBars and subscribeBars with pane-scoped replay isolation.
  */
 export class PaneDatafeedAdapter implements IDatafeedChartApi {
+  private readonly activeSubscribers = new Set<string>();
+  private readonly paneId: string;
+  private readonly sharedDatafeed: UDFDatafeed;
+  private readonly replayController: ReplayController;
+
   constructor(
-    private paneId: string,
-    private sharedDatafeed: UDFDatafeed,
-    private replayController: ReplayController
-  ) {}
+    paneId: string,
+    sharedDatafeed: UDFDatafeed,
+    replayController: ReplayController
+  ) {
+    this.paneId = paneId;
+    this.sharedDatafeed = sharedDatafeed;
+    this.replayController = replayController;
+  }
 
   /** Ensures subscription IDs from different widget instances cannot collide */
   private upstreamUid(localUid: string): string {
@@ -135,6 +144,13 @@ export class PaneDatafeedAdapter implements IDatafeedChartApi {
     subscriberUID: string,
     onResetCacheNeededCallback: () => void
   ): void {
+    // Defensive against a library reusing a local UID without first releasing
+    // it. Keeping both would make teardown order decide which stream survives.
+    if (this.activeSubscribers.has(subscriberUID)) {
+      this.unsubscribeBars(subscriberUID);
+    }
+
+    const scopedUid = this.upstreamUid(subscriberUID);
     const wrappedTick: SubscribeBarsCallback = (bar: Bar) => {
       // Check the dedicated suppression gate
       if (this.replayController.shouldSuppressLiveTicks()) {
@@ -143,27 +159,45 @@ export class PaneDatafeedAdapter implements IDatafeedChartApi {
       onTick(bar);
     };
 
-    // Register TradingView callback with ReplayController using local subscriberUID
+    // Scope both registries. A removed iframe may unsubscribe after its
+    // replacement has already reused the same TradingView-local UID; without
+    // the widget namespace, that late cleanup can remove the new callback.
     const symbolKey = (symbolInfo.ticker || symbolInfo.name || '').trim();
     this.replayController.registerRealtimeCallback(
-      subscriberUID,
+      scopedUid,
       symbolKey,
       resolution,
       onTick
     );
+    this.activeSubscribers.add(subscriberUID);
 
-    this.sharedDatafeed.subscribeBars(
-      symbolInfo,
-      resolution,
-      wrappedTick,
-      this.upstreamUid(subscriberUID),
-      onResetCacheNeededCallback
-    );
+    try {
+      this.sharedDatafeed.subscribeBars(
+        symbolInfo,
+        resolution,
+        wrappedTick,
+        scopedUid,
+        onResetCacheNeededCallback
+      );
+    } catch (error) {
+      this.activeSubscribers.delete(subscriberUID);
+      this.replayController.unregisterRealtimeCallback(scopedUid);
+      throw error;
+    }
   }
 
   public unsubscribeBars(subscriberUID: string): void {
-    this.replayController.unregisterRealtimeCallback(subscriberUID);
-    this.sharedDatafeed.unsubscribeBars(this.upstreamUid(subscriberUID));
+    const scopedUid = this.upstreamUid(subscriberUID);
+    this.activeSubscribers.delete(subscriberUID);
+    this.replayController.unregisterRealtimeCallback(scopedUid);
+    this.sharedDatafeed.unsubscribeBars(scopedUid);
+  }
+
+  /** Releases subscriptions even if a removed widget forgets to do so. */
+  public dispose(): void {
+    for (const subscriberUID of Array.from(this.activeSubscribers)) {
+      this.unsubscribeBars(subscriberUID);
+    }
   }
 
   /**

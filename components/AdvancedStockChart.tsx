@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useMemo, useState } from "react";
 import { UDFDatafeed } from "@/lib/udf-datafeed";
 import { loadChartingLibrary } from "@/lib/charting-library-loader";
 import { ChartError } from "@/components/ChartSkeleton";
+import ChartTradeOverlay from "@/components/charts/ChartTradeOverlay";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
 import useIsCompactViewport from "@/hooks/useIsCompactViewport";
 import { chartingLibraryOverrides } from "@/lib/widget-theme";
@@ -50,6 +51,7 @@ const AdvancedStockChart = ({
   const datafeedRef    = useRef<UDFDatafeed | null>(null);
   const chartReadyRef  = useRef<boolean>(false);
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const theme = useResolvedTheme();
   const compact = useIsCompactViewport();
@@ -72,6 +74,7 @@ const AdvancedStockChart = ({
 
     let isMounted = true;
     setFailed(false);
+    setReady(false);
 
     const applyStyle = () => {
       if (!widgetRef.current || !chartReadyRef.current) return;
@@ -177,12 +180,16 @@ const AdvancedStockChart = ({
           .then(() => {
             if (!isMounted) return;
             chartReadyRef.current = true;
+            setReady(true);
             setTimeout(applyStyle, 300);
           })
           .catch(() => { /* torn down before ready */ });
       } catch (e) {
         console.error("Chart init error:", e);
-        if (isMounted) setFailed(true);
+        if (isMounted) {
+          setReady(false);
+          setFailed(true);
+        }
       }
     };
 
@@ -217,14 +224,27 @@ const AdvancedStockChart = ({
 
       {/* Chart mount target + error overlay */}
       <div
+        data-chart-trade-host
         className="relative w-full flex-1"
-        style={height !== undefined ? { height: `${height}px` } : { flex: "1 1 0" }}
+        style={{
+          ...(height !== undefined ? { height: `${height}px` } : { flex: "1 1 0" }),
+          containerName: 'chart-pane',
+          containerType: 'inline-size',
+        }}
       >
         <div
           ref={containerRef}
           data-chart-id={stableContainerId}
           className="w-full h-full"
         />
+        {ready && !failed && (
+          <ChartTradeOverlay
+            symbol={symbol}
+            isSplitMode={false}
+            canDock={false}
+            observeChartChrome
+          />
+        )}
         {failed && <ChartError onRetry={() => setRetryKey((k) => k + 1)} />}
       </div>
     </div>

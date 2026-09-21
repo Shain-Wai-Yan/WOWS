@@ -7,6 +7,7 @@ import useTradingViewEmbedStatus from "@/hooks/useTradingViewEmbedStatus";
 import WidgetUnavailable from "@/components/WidgetUnavailable";
 import { themeWidgetConfig } from "@/lib/widget-theme";
 import { cn } from "@/lib/utils";
+import ChartTradeOverlay from "@/components/charts/ChartTradeOverlay";
 
 interface TradingViewWidgetProps {
     title?: string;
@@ -23,6 +24,8 @@ interface TradingViewWidgetProps {
      * Named in the notice shown when TradingView is unreachable.
      */
     fallbackLabel?: string;
+    /** Adds authenticated paper-trading controls to a self-hosted advanced chart. */
+    tradeSymbol?: string;
 }
 
 export default function TradingViewWidget({
@@ -34,6 +37,7 @@ export default function TradingViewWidget({
     containerId,
     hideAttribution = false,
     fallbackLabel,
+    tradeSymbol,
 }: TradingViewWidgetProps) {
     const id = React.useId();
 
@@ -100,13 +104,35 @@ export default function TradingViewWidget({
             {title && (
                 <h3 className="font-semibold text-xl text-gray-100 mb-4 px-1">{title}</h3>
             )}
-            <div
-                id={uniqueId}
-                className="tradingview-widget-container w-full h-full"
-                ref={containerRef}
-            >
-                <div className="tradingview-widget-container__widget w-full h-full" />
-            </div>
+            {tradeSymbol ? (
+                <div
+                    data-chart-trade-host
+                    className="relative h-full w-full"
+                    style={{ containerName: 'chart-pane', containerType: 'inline-size' }}
+                >
+                    <div
+                        id={uniqueId}
+                        className="tradingview-widget-container w-full h-full"
+                        ref={containerRef}
+                    >
+                        <div className="tradingview-widget-container__widget w-full h-full" />
+                    </div>
+                    <ChartTradeOverlay
+                        symbol={tradeSymbol}
+                        isSplitMode={false}
+                        canDock={false}
+                        observeChartChrome
+                    />
+                </div>
+            ) : (
+                <div
+                    id={uniqueId}
+                    className="tradingview-widget-container w-full h-full"
+                    ref={containerRef}
+                >
+                    <div className="tradingview-widget-container__widget w-full h-full" />
+                </div>
+            )}
 
             {/* Attribution — hidden when the parent component provides its own */}
             {!hideAttribution && (

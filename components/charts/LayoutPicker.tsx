@@ -23,10 +23,15 @@ const OFFSET = 8;
  * `lib/chart-layouts.ts` gives it a correct icon for free.
  */
 function LayoutGlyph({ layout }: { layout: ChartLayout }) {
+  const columns = layout.areas[0]?.trim().split(/\s+/).length ?? 1;
   return (
     <div
-      className="grid h-4 w-4 gap-[1.5px]"
-      style={{ gridTemplateAreas: templateAreas(layout) }}
+      className="grid h-5 w-5 gap-[1.5px]"
+      style={{
+        gridTemplateAreas: templateAreas(layout),
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${layout.areas.length}, minmax(0, 1fr))`,
+      }}
       aria-hidden="true"
     >
       {SLOTS.slice(0, layout.count).map((slot) => (
@@ -47,17 +52,27 @@ interface LayoutPickerProps {
 
 export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandscape }: LayoutPickerProps) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const place = useCallback(() => {
     const r = triggerRef.current?.getBoundingClientRect();
     if (!r) return;
+    const panelWidth = Math.min(704, window.innerWidth - OFFSET * 2);
+    const panelHeight = Math.min(580, window.innerHeight * 0.72);
+    const roomBelow = window.innerHeight - r.bottom - OFFSET;
+    const roomAbove = r.top - OFFSET;
+    const top = roomBelow >= Math.min(panelHeight, 240) || roomBelow >= roomAbove
+      ? r.bottom + OFFSET
+      : Math.max(OFFSET, r.top - OFFSET - panelHeight);
     setPos({
-      top: Math.round(r.bottom + OFFSET),
-      // Right-anchored to the trigger, then held clear of the viewport edge.
-      right: Math.round(Math.max(OFFSET, window.innerWidth - r.right)),
+      top: Math.round(top),
+      // Prefer right-aligning with the trigger, but keep both panel edges visible.
+      left: Math.round(Math.min(
+        window.innerWidth - OFFSET - panelWidth,
+        Math.max(OFFSET, r.right - panelWidth),
+      )),
     });
   }, []);
 
@@ -71,7 +86,12 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
       if (triggerRef.current?.contains(t) || panelRef.current?.contains(t)) return;
       setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
 
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKey);
@@ -111,31 +131,38 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
           ref={panelRef}
           role="dialog"
           aria-label="Choose a chart layout"
-          style={{ position: 'fixed', top: pos.top, right: pos.right }}
-          className="z-[60] w-max rounded-xl border border-hairline bg-surface-1 p-1.5 shadow-elev-2 backdrop-blur-md"
+          style={{ position: 'fixed', top: pos.top, left: pos.left }}
+          className="z-[60] max-h-[min(72vh,580px)] w-[min(44rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-hairline bg-surface-1 p-2 shadow-elev-2 backdrop-blur-md"
         >
           {counts.map((count, i) => (
             <div
               key={count}
-              className={`flex items-center gap-1.5 px-1 py-1 ${i > 0 ? 'border-t border-hairline' : ''}`}
+              className={`flex items-start gap-2 px-1 py-2 ${i > 0 ? 'border-t border-hairline' : ''}`}
             >
-              <span className="w-3 shrink-0 text-right font-mono text-[10px] text-text-muted">{count}</span>
-              {layoutsForCount(count).map((layout) => (
-                <button
-                  key={layout.id}
-                  onClick={() => { onChange(layout); setOpen(false); }}
-                  aria-pressed={value === layout.id}
-                  aria-label={layout.label}
-                  title={layout.label}
-                  className={`rounded-md p-1.5 transition-colors ${
-                    value === layout.id
-                      ? 'bg-brand-500 text-ink shadow-xs'
-                      : 'text-text-secondary hover:bg-surface-3 hover:text-text-primary'
-                  }`}
-                >
-                  <LayoutGlyph layout={layout} />
-                </button>
-              ))}
+              <span className="mt-2 w-4 shrink-0 text-right font-mono text-xs text-text-muted">{count}</span>
+              <div className="flex min-w-0 flex-wrap gap-1" role="group" aria-label={`${count} chart layouts`}>
+                {layoutsForCount(count).map((layout) => (
+                  <button
+                    type="button"
+                    key={layout.id}
+                    onClick={() => {
+                      onChange(layout);
+                      setOpen(false);
+                      triggerRef.current?.focus();
+                    }}
+                    aria-pressed={value === layout.id}
+                    aria-label={layout.label}
+                    title={layout.label}
+                    className={`rounded-md border p-2 transition-colors ${
+                      value === layout.id
+                        ? 'border-[#2962ff] bg-[#2962ff] text-white shadow-xs'
+                        : 'border-transparent text-text-secondary hover:border-hairline hover:bg-surface-3 hover:text-text-primary'
+                    }`}
+                  >
+                    <LayoutGlyph layout={layout} />
+                  </button>
+                ))}
+              </div>
             </div>
           ))}
         </div>,
@@ -148,6 +175,7 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
       isMobileLandscape ? '!h-5' : ''
     }`}>
       <button
+        type="button"
         ref={triggerRef}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}

@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- interfaces with the untyped window.TradingView global */
 
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ForwardedRef } from 'react';
 import { loadChartingLibrary } from '@/lib/charting-library-loader';
 import { chartingLibraryOverrides } from '@/lib/widget-theme';
@@ -10,6 +10,7 @@ import type { ScaleReport } from '@/lib/chart-sync';
 import { ReplayController } from '@/lib/chart/replay/replay-controller';
 import { PaneDatafeedAdapter } from '@/lib/chart/replay/pane-datafeed-adapter';
 import { ChartReplayBar } from '@/components/charts/ChartReplayBar';
+import { ChartError } from '@/components/ChartSkeleton';
 import { getDefaultReplayResolution, type ReplayStateReport } from '@/lib/chart/replay/replay-types';
 import type { UDFDatafeed } from '@/lib/udf-datafeed';
 import { toast } from 'sonner';
@@ -28,6 +29,13 @@ const RANGE_ATTEMPTS = 5;
 
 /** Base gap between retries; it lengthens with each attempt. */
 const RANGE_RETRY_MS = 400;
+
+/**
+ * Stop leaving a genuinely dead pane behind an endless spinner. The timer is
+ * armed only after widget construction; later panes in a large grid should not
+ * spend their readiness budget waiting for the shared library to load.
+ */
+const READY_TIMEOUT_MS = 45_000;
 
 const EMPTY_REPLAY_STATE: ReplayStateReport = {
   isActive: false,
@@ -52,7 +60,6 @@ interface ChartPaneProps {
   theme: ResolvedTheme;
   datafeed: UDFDatafeed;
   isActive: boolean;
-  showRing: boolean;
   isSplit: boolean;
   isWorkstationRoute?: boolean;
   onActivate: (index: number) => void;
@@ -61,7 +68,6 @@ interface ChartPaneProps {
   onRemoved: (index: number) => void;
   shouldReportRange: (index: number) => boolean;
   onSymbolChange?: (index: number, symbol: string) => void;
-  onMenuOpenChange?: (index: number, open: boolean) => void;
 }
 
 function ChartPaneInner(
@@ -74,7 +80,6 @@ function ChartPaneInner(
     theme,
     datafeed,
     isActive,
-    showRing,
     isSplit,
     isWorkstationRoute,
     onActivate,
@@ -83,7 +88,6 @@ function ChartPaneInner(
     onRemoved,
     shouldReportRange,
     onSymbolChange,
-    onMenuOpenChange,
   }: ChartPaneProps,
   ref: ForwardedRef<ChartPaneHandle>
 ) {
@@ -91,10 +95,13 @@ function ChartPaneInner(
   const widgetRef = useRef<any>(null);
   const chartRef = useRef<any>(null);
   const readyRef = useRef(false);
-  const menuObserverRef = useRef<MutationObserver | null>(null);
   const removeDocListenersRef = useRef<(() => void) | null>(null);
+  const widgetGenerationRef = useRef(0);
   const replayStartGenerationRef = useRef(0);
   const [readyTick, setReadyTick] = useState(0);
+  const [isReady, setIsReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryGeneration, setRetryGeneration] = useState(0);
 
   // Pane-scoped ReplayController & Datafeed Adapter
   const paneId = `pane_${index}`;
@@ -105,11 +112,6 @@ function ChartPaneInner(
     replayControllerRef.current = new ReplayController(paneId, setReplayState);
   }
   const replayController = replayControllerRef.current;
-
-  const paneDatafeed = useMemo(
-    () => new PaneDatafeedAdapter(paneId, datafeed, replayController),
-    [paneId, datafeed, replayController]
-  );
 
   const startReplay = useCallback(async () => {
     const widget = widgetRef.current;
@@ -217,13 +219,54 @@ function ChartPaneInner(
   }), [replayController, startReplay]);
 
   // Latest callbacks
-  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onMenuOpenChange });
-  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onMenuOpenChange };
+  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange });
+  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange };
 
   // Build once per theme and split mode
   useEffect(() => {
     let isMounted = true;
+    let readyTimer = 0;
+    let readinessGraceRemaining = 1;
+    const chartSubscriptions: Array<() => void> = [];
+    // TradingView subscriber IDs are only unique inside one widget. Include a
+    // generation so delayed teardown from an old iframe cannot unsubscribe a
+    // replacement created for theme/split/retry changes.
+    const widgetGeneration = ++widgetGenerationRef.current;
+    const paneDatafeed = new PaneDatafeedAdapter(
+      `${paneId}:widget_${widgetGeneration}`,
+      datafeed,
+      replayController,
+    );
     readyRef.current = false;
+    setIsReady(false);
+    setLoadError(false);
+
+    const armReadyTimer = () => {
+      window.clearTimeout(readyTimer);
+      readyTimer = window.setTimeout(() => {
+        if (!isMounted || readyRef.current) return;
+
+        // Background tabs can throttle iframe work and timers for minutes. A
+        // timeout observed while hidden says nothing about widget health.
+        if (document.visibilityState !== 'visible') {
+          armReadyTimer();
+          return;
+        }
+
+        // A connected iframe means construction succeeded and TradingView is
+        // still resolving data/layout. Give it one bounded grace window; this
+        // is common for later panes when a large grid starts concurrently.
+        const iframeAlive = Boolean(containerRef.current?.querySelector('iframe')?.isConnected);
+        if (iframeAlive && readinessGraceRemaining > 0) {
+          readinessGraceRemaining -= 1;
+          armReadyTimer();
+          return;
+        }
+
+        console.warn(`[ChartPane ${index}] Chart did not become ready within the allowed time`);
+        setLoadError(true);
+      }, READY_TIMEOUT_MS);
+    };
 
     loadChartingLibrary()
       .then(() => {
@@ -277,6 +320,7 @@ function ChartPaneInner(
           },
         });
         widgetRef.current = widget;
+        armReadyTimer();
 
         const whenReady: Promise<void> = typeof widget.chartReady === 'function'
           ? widget.chartReady()
@@ -285,7 +329,9 @@ function ChartPaneInner(
         whenReady
           .then(() => {
             if (!isMounted) return;
+            window.clearTimeout(readyTimer);
             readyRef.current = true;
+            setLoadError(false);
 
             const chart = widget.activeChart();
             chartRef.current = chart;
@@ -302,12 +348,19 @@ function ChartPaneInner(
                   }
                 } catch { /* silent */ }
               };
-              scale.barSpacingChanged().subscribe(null, announce);
-              scale.rightOffsetChanged().subscribe(null, announce);
+              const spacingChanged = scale.barSpacingChanged();
+              const offsetChanged = scale.rightOffsetChanged();
+              spacingChanged.subscribe(null, announce);
+              offsetChanged.subscribe(null, announce);
+              chartSubscriptions.push(
+                () => spacingChanged.unsubscribe(null, announce),
+                () => offsetChanged.unsubscribe(null, announce),
+              );
             } catch { /* sync unavailable */ }
 
             try {
-              chart.onSymbolChanged().subscribe(null, (symbolInfo: any) => {
+              const symbolChanged = chart.onSymbolChanged();
+              const announceSymbol = (symbolInfo: any) => {
                 const sym = typeof symbolInfo === 'string'
                   ? symbolInfo
                   : (symbolInfo?.ticker || symbolInfo?.name || symbolInfo?.pro_name || '');
@@ -315,148 +368,101 @@ function ChartPaneInner(
                   const cleanSym = sym.includes(':') ? sym.split(':')[1] : sym;
                   cbRef.current.onSymbolChange?.(index, cleanSym);
                 }
-              });
+              };
+              symbolChanged.subscribe(null, announceSymbol);
+              chartSubscriptions.push(() => symbolChanged.unsubscribe(null, announceSymbol));
             } catch { /* onSymbolChanged unavailable */ }
 
-            // Observe iframe DOM to detect when TradingView dropdowns, mobile drawers, or dialogs open
+            // Events inside an iframe never bubble to the pane wrapper. Keep
+            // pane activation here; trade-control positioning/menu detection is
+            // owned by ChartTradeOverlay so every advanced-chart host uses one
+            // identical implementation.
             try {
               const iframe = containerRef.current?.querySelector('iframe');
               const iframeDoc = iframe?.contentDocument || iframe?.contentWindow?.document;
               if (iframeDoc?.body) {
-                let prevOpen = false;
-                const checkMenus = () => {
-                  try {
-                    // 1. Check for mobile drawers, bottom sheets, backdrops, popup menus, or dialogs
-                    const candidate = iframeDoc.querySelector(
-                      '[class*="drawer"], [class*="positionBottom"], [class*="backdrop"], [data-role="menu"], [data-name="menu-inner"], [data-name="popup-menu-container"], [class*="menuWrap"], [class*="menuBox"], [class*="popup-menu"], [data-role="dialog"], [class*="dialog-"], .tv-dialog, [class*="contentDefaultAppearanceMobile"]'
-                    );
-
-                    let hasMenu = false;
-                    if (candidate) {
-                      if (candidate instanceof HTMLElement) {
-                        const style = iframeDoc.defaultView?.getComputedStyle(candidate);
-                        hasMenu = style?.display !== 'none' && style?.visibility !== 'hidden' && style?.opacity !== '0';
-                      } else {
-                        hasMenu = true;
-                      }
-                    }
-
-                    // 2. Check overlap-manager-root for any active menu/dialog window
-                    if (!hasMenu) {
-                      const overlapRoot = iframeDoc.getElementById('overlap-manager-root') || iframeDoc.querySelector('[data-qa-id="overlap-manager-root"]');
-                      if (overlapRoot && overlapRoot.children.length > 0) {
-                        for (let c = 0; c < overlapRoot.children.length; c++) {
-                          const child = overlapRoot.children[c] as HTMLElement;
-                          if (child && child.style.display !== 'none') {
-                            const isTooltipOnly = child.querySelector('[class*="tooltip"], [class*="lollipop"], [class*="hint"]');
-                            if (!isTooltipOnly && (child.offsetWidth > 40 || child.offsetHeight > 40 || child.children.length > 0)) {
-                              hasMenu = true;
-                              break;
-                            }
-                          }
-                        }
-                      }
-                    }
-
-                    if (hasMenu !== prevOpen) {
-                      prevOpen = hasMenu;
-                      cbRef.current.onMenuOpenChange?.(index, hasMenu);
-                    }
-                  } catch { /* silent */ }
-                };
-
-                // Mutation observer on body + attributes so drawer animations and mount/unmount trigger instantly
-                const observer = new MutationObserver(checkMenus);
-                observer.observe(iframeDoc.body, {
-                  childList: true,
-                  subtree: true,
-                  attributes: true,
-                  attributeFilter: ['class', 'style', 'aria-expanded'],
-                });
-                menuObserverRef.current = observer;
-
-                // Also listen to interactions to capture instantaneous open/close events on touch and click
-                const handleInteraction = () => {
-                  requestAnimationFrame(checkMenus);
-                  setTimeout(checkMenus, 50);
-                  setTimeout(checkMenus, 200);
-                };
-                iframeDoc.addEventListener('pointerdown', handleInteraction, { passive: true });
-                iframeDoc.addEventListener('pointerup', handleInteraction, { passive: true });
-                iframeDoc.addEventListener('click', handleInteraction, { passive: true });
-                iframeDoc.addEventListener('touchstart', handleInteraction, { passive: true });
-                iframeDoc.addEventListener('touchend', handleInteraction, { passive: true });
+                const activatePane = () => cbRef.current.onActivate(index);
+                iframeDoc.addEventListener('pointerdown', activatePane, { passive: true });
 
                 removeDocListenersRef.current = () => {
-                  iframeDoc.removeEventListener('pointerdown', handleInteraction);
-                  iframeDoc.removeEventListener('pointerup', handleInteraction);
-                  iframeDoc.removeEventListener('click', handleInteraction);
-                  iframeDoc.removeEventListener('touchstart', handleInteraction);
-                  iframeDoc.removeEventListener('touchend', handleInteraction);
+                  iframeDoc.removeEventListener('pointerdown', activatePane);
                 };
-
-                // Initial check
-                checkMenus();
               }
-            } catch { /* cross-origin or observer unavailable */ }
+            } catch { /* same-origin iframe interaction unavailable */ }
 
             cbRef.current.onReady(index, chart);
             setReadyTick((n) => n + 1);
+            setIsReady(true);
           })
           .catch((e) => {
-            if (isMounted) console.error(`[ChartPane ${index}] Ready failed:`, e);
+            if (isMounted) {
+              window.clearTimeout(readyTimer);
+              console.error(`[ChartPane ${index}] Ready failed:`, e);
+              setLoadError(true);
+            }
           });
       })
       .catch((e) => {
-        if (isMounted) console.error(`[ChartPane ${index}] Library load failed:`, e);
+        if (isMounted) {
+          window.clearTimeout(readyTimer);
+          console.error(`[ChartPane ${index}] Library load failed:`, e);
+          setLoadError(true);
+        }
       });
 
     return () => {
       isMounted = false;
+      window.clearTimeout(readyTimer);
       readyRef.current = false;
-      menuObserverRef.current?.disconnect();
-      menuObserverRef.current = null;
       removeDocListenersRef.current?.();
       removeDocListenersRef.current = null;
-      cbRef.current.onMenuOpenChange?.(index, false);
       replayStartGenerationRef.current += 1;
       const chart = chartRef.current;
+      for (const unsubscribe of chartSubscriptions.splice(0)) {
+        try { unsubscribe(); } catch { /* widget may already be tearing down */ }
+      }
       replayController.dispose(chart);
       if (widgetRef.current) {
         try { widgetRef.current.remove?.(); } catch { /* silent */ }
         widgetRef.current = null;
       }
+      paneDatafeed.dispose();
       chartRef.current = null;
       cbRef.current.onRemoved(index);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, index, isSplit]);
+  }, [theme, index, isSplit, retryGeneration, datafeed, replayController]);
 
   // Handle symbol changes cleanly with replay exit
   useEffect(() => {
-    if (!readyRef.current || !chartRef.current) return;
-    try {
-      const rawCurrent = chartRef.current.symbol?.();
-      const current = (typeof rawCurrent === 'string' ? rawCurrent : '').toUpperCase();
-      const target = symbol.toUpperCase();
-      if (current === target || current.endsWith(`:${target}`) || current.endsWith(`/${target}`)) return;
-      const widget = widgetRef.current;
-      if (widget && replayController.isReplayActive()) {
-        void replayController.exitReplay(widget, chartRef.current);
-      }
-      chartRef.current.setSymbol(symbol)?.catch?.(() => {});
-    } catch { /* silent */ }
+    const chart = chartRef.current;
+    if (!readyRef.current || !chart) return;
+    let cancelled = false;
+
+    const applySymbol = async () => {
+      try {
+        const rawCurrent = chart.symbol?.();
+        const current = (typeof rawCurrent === 'string' ? rawCurrent : '').toUpperCase();
+        const target = symbol.toUpperCase();
+        if (current === target || current.endsWith(`:${target}`) || current.endsWith(`/${target}`)) return;
+
+        const widget = widgetRef.current;
+        if (widget && replayController.isReplayActive()) {
+          await replayController.exitReplay(widget, chart);
+        }
+        if (cancelled || chartRef.current !== chart) return;
+        await chart.setSymbol(symbol);
+      } catch { /* silent */ }
+    };
+
+    void applySymbol();
+    return () => { cancelled = true; };
   }, [symbol, readyTick, replayController]);
 
   // Handle resolution changes cleanly with replay exit
   useEffect(() => {
     const chart = chartRef.current;
     if (!readyRef.current || !chart) return;
-
-    const widget = widgetRef.current;
-    if (widget && replayController.isReplayActive()) {
-      void replayController.exitReplay(widget, chart);
-    }
 
     let cancelled = false;
     let attempt = 0;
@@ -481,11 +487,19 @@ function ChartPaneInner(
       }
     };
 
-    try {
-      const pending = chart.setResolution(interval);
-      if (pending?.then) pending.then(applyRange).catch(() => {});
-      else applyRange();
-    } catch { /* silent */ }
+    const applyResolution = async () => {
+      try {
+        const widget = widgetRef.current;
+        if (widget && replayController.isReplayActive()) {
+          await replayController.exitReplay(widget, chart);
+        }
+        if (cancelled || chartRef.current !== chart) return;
+        await chart.setResolution(interval);
+        applyRange();
+      } catch { /* silent */ }
+    };
+
+    void applyResolution();
 
     return () => {
       cancelled = true;
@@ -508,6 +522,23 @@ function ChartPaneInner(
       }`}
     >
       <div ref={containerRef} className="h-full w-full" />
+
+      {!isReady && !loadError && (
+        <div
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-surface-1"
+          role="status"
+          aria-label={`Loading ${symbol} chart`}
+        >
+          <div className="flex items-center gap-2 text-[11px] font-medium text-text-muted">
+            <span className="h-3 w-3 animate-spin rounded-full border-2 border-hairline border-t-brand-500" />
+            Loading {symbol}
+          </div>
+        </div>
+      )}
+
+      {loadError && (
+        <ChartError onRetry={() => setRetryGeneration((generation) => generation + 1)} />
+      )}
 
       {/* Floating Replay HUD / Selection Banner */}
       <ChartReplayBar
@@ -535,8 +566,8 @@ function ChartPaneInner(
           aria-hidden="true"
           className={`pointer-events-none absolute inset-0 ${
             isWorkstationRoute ? 'rounded-none' : 'rounded-lg'
-          } ring-2 ring-inset ring-accent-ink transition-opacity duration-700 ${
-            showRing && isActive ? 'opacity-100' : 'opacity-0'
+          } ring-2 ring-inset ring-[#2962ff] transition-opacity duration-200 ${
+            isActive ? 'opacity-100' : 'opacity-0'
           }`}
         />
       )}

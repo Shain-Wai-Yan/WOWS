@@ -101,6 +101,12 @@ describe('lookup helpers', () => {
     assert.equal(layoutById('4-grid')?.id, '4-grid');
     assert.equal(layoutById('nope'), undefined);
   });
+
+  test('keeps previously persisted layout ids available', () => {
+    for (const id of ['6-top', '7-top', '8-left']) {
+      assert.equal(layoutById(id)?.id, id);
+    }
+  });
 });
 
 describe('stackedLayout', () => {
@@ -147,4 +153,5 @@ describe('CSS output', () => {
     assert.deepEqual(templateDimensions(layoutById('4-left')!), { columns: 2, rows: 3 });
     assert.deepEqual(templateDimensions(layoutById('8-grid')!), { columns: 4, rows: 2 });
   });
+
 });

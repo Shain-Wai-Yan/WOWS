@@ -13,10 +13,11 @@ export function ChartError({ onRetry }: { onRetry?: () => void }) {
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-rose-500/10 border border-rose-500/20">
           <AlertTriangle className="h-6 w-6 text-rose-400" />
         </div>
-        <p className="text-sm text-zinc-300 mb-1">Chart failed to load</p>
-        <p className="text-xs text-zinc-500 mb-4">This is usually temporary.</p>
+        <p className="mb-1 text-sm text-text-primary">Chart failed to load</p>
+        <p className="mb-4 text-xs text-text-muted">This is usually temporary.</p>
         {onRetry && (
           <button
+            type="button"
             onClick={onRetry}
             className="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-ink font-semibold px-3 py-1.5 text-xs transition-colors"
           >

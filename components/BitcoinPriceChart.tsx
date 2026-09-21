@@ -90,6 +90,7 @@ const BitcoinPriceChart = () => {
           containerId="bitcoin_price_chart_container"
           className="h-full w-full"
           hideAttribution
+          tradeSymbol="BTCUSDT"
         />
       </div>
     </div>

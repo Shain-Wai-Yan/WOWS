@@ -39,31 +39,49 @@ export const CHART_LAYOUTS: ChartLayout[] = [
   { id: '3-cols', count: 3, areas: ['a b c'], label: 'Three side by side' },
   { id: '3-rows', count: 3, areas: ['a', 'b', 'c'], label: 'Three stacked' },
   { id: '3-left', count: 3, areas: ['a b', 'a c'], label: 'One left, two right' },
-  { id: '3-top', count: 3, areas: ['a a', 'b c'], label: 'One top, two below' },
+  { id: '3-right', count: 3, areas: ['a c', 'b c'], label: 'Two left, one right' },
   { id: '3-bottom', count: 3, areas: ['a b', 'c c'], label: 'Two top, one below' },
+  { id: '3-top', count: 3, areas: ['a a', 'b c'], label: 'One top, two below' },
 
   { id: '4-grid', count: 4, areas: ['a b', 'c d'], label: 'Two by two' },
-  { id: '4-cols', count: 4, areas: ['a b c d'], label: 'Four side by side' },
   { id: '4-rows', count: 4, areas: ['a', 'b', 'c', 'd'], label: 'Four stacked' },
+  { id: '4-cols', count: 4, areas: ['a b c d'], label: 'Four side by side' },
   { id: '4-left', count: 4, areas: ['a b', 'a c', 'a d'], label: 'One left, three right' },
+  { id: '4-right', count: 4, areas: ['a d', 'b d', 'c d'], label: 'Three left, one right' },
   { id: '4-top', count: 4, areas: ['a a a', 'b c d'], label: 'One top, three below' },
   { id: '4-bottom', count: 4, areas: ['a b c', 'd d d'], label: 'Three top, one below' },
+  { id: '4-left-pair', count: 4, areas: ['a b c', 'a b d'], label: 'Two tall left, two stacked right' },
+  { id: '4-right-pair', count: 4, areas: ['a c d', 'b c d'], label: 'Two stacked left, two tall right' },
+  { id: '4-top-pair', count: 4, areas: ['a b', 'c c', 'd d'], label: 'Two top, two full-width below' },
 
   { id: '5-top', count: 5, areas: ['a a a a', 'b c d e'], label: 'One top, four below' },
-  { id: '5-left', count: 5, areas: ['a b', 'a c', 'a d', 'a e'], label: 'One left, four right' },
   { id: '5-cols', count: 5, areas: ['a b c d e'], label: 'Five side by side' },
   { id: '5-rows', count: 5, areas: ['a', 'b', 'c', 'd', 'e'], label: 'Five stacked' },
+  { id: '5-left', count: 5, areas: ['a b', 'a c', 'a d', 'a e'], label: 'One left, four right' },
+  { id: '5-right', count: 5, areas: ['a e', 'b e', 'c e', 'd e'], label: 'Four left, one right' },
+  { id: '5-top2-bottom3', count: 5, areas: ['a a a b b b', 'c c d d e e'], label: 'Two top, three below' },
+  { id: '5-top3-bottom2', count: 5, areas: ['a a b b c c', 'd d d e e e'], label: 'Three top, two below' },
+  { id: '5-bottom', count: 5, areas: ['a b c d', 'e e e e'], label: 'Four top, one below' },
+  { id: '5-left-pair', count: 5, areas: ['a b c', 'a b d', 'a b e'], label: 'Two tall left, three stacked right' },
+  { id: '5-right-pair', count: 5, areas: ['a d e', 'b d e', 'c d e'], label: 'Three stacked left, two tall right' },
 
   { id: '6-grid', count: 6, areas: ['a b c', 'd e f'], label: 'Three by two' },
+  { id: '6-cols', count: 6, areas: ['a b c d e f'], label: 'Six side by side' },
+  { id: '6-rows', count: 6, areas: ['a', 'b', 'c', 'd', 'e', 'f'], label: 'Six stacked' },
   { id: '6-tall', count: 6, areas: ['a b', 'c d', 'e f'], label: 'Two by three' },
   { id: '6-top', count: 6, areas: ['a a a a a', 'b c d e f'], label: 'One top, five below' },
-  { id: '6-rows', count: 6, areas: ['a', 'b', 'c', 'd', 'e', 'f'], label: 'Six stacked' },
+  { id: '6-top2-bottom4', count: 6, areas: ['a a b b', 'c d e f'], label: 'Two top, four below' },
+  { id: '6-top4-bottom2', count: 6, areas: ['a b c d', 'e e f f'], label: 'Four top, two below' },
 
-  { id: '7-left', count: 7, areas: ['a b c', 'a d e', 'a f g'], label: 'One left, six right' },
+  { id: '7-top3-bottom4', count: 7, areas: ['a a a a b b b b c c c c', 'd d d e e e f f f g g g'], label: 'Three top, four below' },
+  { id: '7-cols', count: 7, areas: ['a b c d e f g'], label: 'Seven side by side' },
+  { id: '7-left', count: 7, areas: ['a b', 'a c', 'a d', 'a e', 'a f', 'a g'], label: 'One left, six right' },
   { id: '7-top', count: 7, areas: ['a a a', 'b c d', 'e f g'], label: 'One top, six below' },
 
   { id: '8-grid', count: 8, areas: ['a b c d', 'e f g h'], label: 'Four by two' },
   { id: '8-tall', count: 8, areas: ['a b', 'c d', 'e f', 'g h'], label: 'Two by four' },
+  { id: '8-cols', count: 8, areas: ['a b c d e f g h'], label: 'Eight side by side' },
+  { id: '8-rows', count: 8, areas: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], label: 'Eight stacked' },
   { id: '8-left', count: 8, areas: ['a b c', 'a d e', 'a f g', 'a h h'], label: 'One left, seven right' },
 ];
 
@@ -74,8 +92,8 @@ export const CHART_LAYOUTS: ChartLayout[] = [
  * expressed a preference.
  */
 const PRIMARY: Record<number, string> = {
-  1: '1', 2: '2-cols', 3: '3-left', 4: '4-grid',
-  5: '5-top', 6: '6-grid', 7: '7-left', 8: '8-grid',
+  1: '1', 2: '2-cols', 3: '3-cols', 4: '4-grid',
+  5: '5-top', 6: '6-grid', 7: '7-top3-bottom4', 8: '8-grid',
 };
 
 export function layoutById(id: string): ChartLayout | undefined {

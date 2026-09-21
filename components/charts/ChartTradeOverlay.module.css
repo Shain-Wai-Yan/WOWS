@@ -1,0 +1,136 @@
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.controls {
+  position: absolute;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 20%));
+  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms;
+}
+
+.single { top: var(--chart-trade-top, 70px); left: 66px; }
+.split { top: var(--chart-trade-top, 46px); left: 8px; }
+.short { top: var(--chart-trade-top, 24px); }
+
+.under {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-3px) scale(0.97);
+  pointer-events: none;
+}
+
+.button {
+  display: flex;
+  width: auto;
+  min-width: 58px;
+  height: 34px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 8px;
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(0 0 0 / 18%);
+  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+
+.button:active { transform: translateY(1px); }
+.button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.buy { border-color: #5b82ff; background: #2962ff; }
+.buy:hover { border-color: #7293ff; background: #1e53de; }
+.sell { border-color: #ff6672; background: #f23645; }
+.sell:hover { border-color: #ff7a84; background: #d92d3b; }
+
+.price {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.side {
+  margin-top: 3px;
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+.market {
+  display: flex;
+  min-width: 28px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(8px);
+}
+
+@container chart-pane (max-width: 520px) {
+  .single { top: var(--chart-trade-top, 88px); left: 66px; }
+  .button { min-width: 52px; padding-inline: 6px; }
+}
+
+@container chart-pane (max-width: 420px) {
+  .single { top: var(--chart-trade-top, 96px); left: 48px; }
+  .controls { gap: 2px; }
+  .button { min-width: 47px; height: 32px; padding-inline: 4px; }
+  .market { min-width: 24px; height: 32px; font-size: 6.5px; }
+  .price { font-size: 9.5px; }
+}
+
+/* Narrow desktop grid panes need the same compact vertical treatment as the
+   smallest panes; otherwise a horizontal trade strip obscures the chart. */
+@container chart-pane (max-width: 360px) {
+  .controls { width: 58px; flex-direction: column; }
+  .single,
+  .split { top: var(--chart-trade-top, 38px); left: 8px; }
+  .short { top: var(--chart-trade-top, 22px); }
+  .button { width: 100%; min-width: 0; height: 30px; }
+  .market { display: none; }
+  .price { font-size: 8px; }
+}
+
+/* A phone in portrait always stacks Buy above Sell, including wider phones
+   whose single chart pane does not cross the container threshold above. */
+@media (max-width: 767px) and (orientation: portrait) {
+  .controls { width: 58px; flex-direction: column; gap: 2px; }
+  .single { left: 66px; }
+  .split { left: 8px; }
+  .button { width: 100%; min-width: 0; height: 30px; }
+  .market { display: none; }
+  .price { font-size: 8px; }
+}
+
+@media (orientation: landscape) and (max-height: 550px) and (max-width: 1023px) {
+  .single { top: var(--chart-trade-top, 78px); left: 66px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls,
+  .button { transition: none; }
+}

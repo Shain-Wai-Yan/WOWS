@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea } from 'lucide-react';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
 import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
+import ChartTradeOverlay from '@/components/charts/ChartTradeOverlay';
 import { IndicatorModal } from '@/components/charts/IndicatorModal';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
@@ -23,13 +24,8 @@ import useResolvedTheme from '@/hooks/useResolvedTheme';
 import useLiveSymbolStatus from '@/hooks/useLiveSymbolStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
-import { probeFrameRate, type FrameProbe } from '@/lib/frame-probe';
 import useIsMobileLandscape from '@/hooks/useIsMobileLandscape';
 import { chartMetrics } from '@/lib/chart-metrics';
-import { usePaperTrading } from '@/components/PaperTradingProvider';
-import { getLivePrice } from '@/lib/actions/paperTrading.actions';
-import { liveTicks } from '@/lib/live-ticks';
-import { classifyPaperAsset } from '@/lib/watchlist/format';
 
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
@@ -64,120 +60,7 @@ const CHART_STYLES = [
   { label: 'Area', value: 3, icon: ChartArea },
 ];
 
-/** The rungs automatic sizing moves between, ascending. */
-const PANE_LADDER = [1, 2, 4, 6, 8];
-
-/** How long the selection outline stays up after a pane is chosen. */
-const RING_MS = 2200;
-
-/** How long a pane count survives before the frame rate is measured. */
-const SETTLE_MS = 2500;
-
-/** Median frame time above which the grid sheds a pane: ~36fps sustained. */
-const SLOW_FRAME_MS = 28;
-
-/** A session sheds at most this many rungs, so an unrelated CPU spike cannot walk it to one. */
-const MAX_DOWNGRADES = 3;
-
 const DEFAULT_STORAGE_KEY = 'wows:multi-chart';
-
-function chartAssetType(symbol: string) {
-  return classifyPaperAsset({ symbol });
-}
-
-/**
- * TradingView-style quick actions anchored to the chart, not the surrounding
- * page. The initial quote comes from the same execution-price source as the
- * order ticket; the shared tick source then keeps the displayed quote fresh
- * without opening another stream connection.
- */
-function ChartTradeOverlay({
-  symbol,
-  isSplitMode,
-  canDock,
-  isUnder = false,
-}: {
-  symbol: string;
-  isSplitMode: boolean;
-  canDock: boolean;
-  isUnder?: boolean;
-}) {
-  const { openTicket, authenticated } = usePaperTrading();
-  const [price, setPrice] = useState<number | null>(null);
-  const assetType = chartAssetType(symbol);
-  const isMobileLandscape = useIsMobileLandscape();
-
-  useEffect(() => {
-    if (!authenticated) {
-      setPrice(null);
-      return;
-    }
-
-    let active = true;
-    const refresh = async () => {
-      try {
-        const next = await getLivePrice(symbol, assetType);
-        if (active && next !== null) setPrice(next);
-      } catch {
-        // The chart remains usable when quote lookup is unavailable
-      }
-    };
-
-    void refresh();
-    const release = liveTicks.subscribe(symbol, (tick) => {
-      if (active && Number.isFinite(tick.price) && tick.price > 0) setPrice(tick.price);
-    });
-    const timer = window.setInterval(() => { void refresh(); }, 30_000);
-
-    return () => {
-      active = false;
-      release();
-      window.clearInterval(timer);
-    };
-  }, [assetType, authenticated, symbol]);
-
-  // Hide the overlay if the user is not authenticated
-  if (!authenticated) return null;
-
-  const quote = price === null ? '—' : price.toFixed(2);
-
-  // Dynamic positioning based on whether the TradingView toolbars are visible
-  const topClass = isSplitMode || isMobileLandscape ? 'top-[34px]' : 'top-[92px] sm:top-[70px]';
-  const leftClass = isSplitMode || isMobileLandscape ? 'left-[108px]' : 'left-[116px] sm:left-[162px]';
-
-  return (
-    <div
-      className={`pointer-events-none absolute ${leftClass} ${topClass} flex items-stretch overflow-hidden rounded-md border border-white/15 bg-surface-1/95 backdrop-blur-sm shadow-md transition-all duration-200 select-none ${
-        isUnder
-          ? 'z-0 opacity-0 invisible pointer-events-none -translate-y-1 scale-95'
-          : 'z-20 opacity-100 visible'
-      }`}
-      aria-label={`Trade ${symbol}`}
-    >
-      <button
-        type="button"
-        onClick={() => openTicket(symbol, assetType, { presentation: canDock ? 'dock' : 'modal', side: 'sell' })}
-        className="pointer-events-auto flex min-w-[46px] sm:min-w-[60px] flex-col items-center justify-center px-1.5 py-1 sm:px-2.5 sm:py-1 text-center transition-all bg-[#f23645] hover:bg-[#d62835] active:scale-[0.98] text-white focus-visible:outline-none"
-        title={`Sell ${symbol}`}
-      >
-        <span className="font-mono text-[10.5px] sm:text-[12px] font-bold leading-none tracking-tight">{quote}</span>
-        <span className="text-[7.5px] sm:text-[8.5px] font-bold uppercase tracking-wider leading-none opacity-90 mt-0.5">Sell</span>
-      </button>
-      <div className="flex items-center justify-center px-1 sm:px-1.5 bg-surface-2/90 text-[8px] sm:text-[9.5px] font-mono font-medium text-zinc-400 border-x border-white/15">
-        0.00
-      </div>
-      <button
-        type="button"
-        onClick={() => openTicket(symbol, assetType, { presentation: canDock ? 'dock' : 'modal', side: 'buy' })}
-        className="pointer-events-auto flex min-w-[46px] sm:min-w-[60px] flex-col items-center justify-center px-1.5 py-1 sm:px-2.5 sm:py-1 text-center transition-all bg-[#2962ff] hover:bg-[#1e4ebd] active:scale-[0.98] text-white focus-visible:outline-none"
-        title={`Buy ${symbol}`}
-      >
-        <span className="font-mono text-[10.5px] sm:text-[12px] font-bold leading-none tracking-tight">{quote}</span>
-        <span className="text-[7.5px] sm:text-[8.5px] font-bold uppercase tracking-wider leading-none opacity-90 mt-0.5">Buy</span>
-      </button>
-    </div>
-  );
-}
 
 /**
  * The visitor's own layout choice.
@@ -203,12 +86,6 @@ function readStoredLayout(key: string): ChartLayout | null {
 
 function writeStoredLayout(key: string, id: string): void {
   try { window.localStorage.setItem(key, id); } catch { /* see readStoredLayout */ }
-}
-
-/** The next rung below `n`, or `n` when it is already at the bottom. */
-function stepDown(n: number): number {
-  const lower = PANE_LADDER.filter((v) => v < n);
-  return lower.length ? lower[lower.length - 1] : n;
 }
 
 interface AdvancedChartProps {
@@ -285,13 +162,19 @@ const AdvancedChart = ({
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
-  const [ringVisible, setRingVisible] = useState(false);
   const [syncRanges, setSyncRanges] = useState(true);
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
 
   const paneHandlesRef = useRef(new Map<number, ChartPaneHandle>());
+  const paneRefCallbacks = useMemo(
+    () => SLOTS.map((_, index) => (handle: ChartPaneHandle | null) => {
+      if (handle) paneHandlesRef.current.set(index, handle);
+      else paneHandlesRef.current.delete(index);
+    }),
+    [],
+  );
 
   const theme = useResolvedTheme();
   const desktop = useIsDesktopViewport();
@@ -299,7 +182,6 @@ const AdvancedChart = ({
   const ceiling = useDeviceTier();
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const downgradesRef = useRef(0);
 
   /**
    * One datafeed for the whole grid, created in an effect rather than in render
@@ -370,16 +252,6 @@ const AdvancedChart = ({
   const visible = layout?.count ?? 1;
   const isSplit = visible > 1;
 
-  // The selection outline is transient: raised whenever the active pane
-  // changes, then lowered so the grid is not permanently framed. `activeIndex`
-  // alone drives it, so the timer restarts on each selection.
-  useEffect(() => {
-    if (!isSplit) return;
-    setRingVisible(true);
-    const t = window.setTimeout(() => setRingVisible(false), RING_MS);
-    return () => window.clearTimeout(t);
-  }, [activeIndex, isSplit, visible]);
-
   /**
    * Per-pane symbol changes made from the shared picker, by pane index.
    *
@@ -402,14 +274,28 @@ const AdvancedChart = ({
     }
   }, [paneSymbols, activeIndex]);
 
-  // When controlled active symbol changes externally, sync active pane
+  // When the controlled symbol genuinely changes, move the selected pane to it.
+  //
+  // Do not also run this merely because `activeIndex` changed. Pane activation
+  // updates the parent and child in separate React commits; treating the old
+  // controlled value as a fresh command during that gap made the newly selected
+  // pane flash back to the previously active symbol (and could race two
+  // `setSymbol` calls inside TradingView).
+  const previousControlledSymbolRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (controlledActiveSymbol) {
-      setOverrides((prev) => {
-        if (prev[activeIndex] === controlledActiveSymbol) return prev;
-        return { ...prev, [activeIndex]: controlledActiveSymbol };
-      });
+    if (!controlledActiveSymbol) {
+      previousControlledSymbolRef.current = controlledActiveSymbol;
+      return;
     }
+
+    const previous = previousControlledSymbolRef.current;
+    previousControlledSymbolRef.current = controlledActiveSymbol;
+    if (previous?.toUpperCase() === controlledActiveSymbol.toUpperCase()) return;
+
+    setOverrides((prev) => {
+      if (prev[activeIndex]?.toUpperCase() === controlledActiveSymbol.toUpperCase()) return prev;
+      return { ...prev, [activeIndex]: controlledActiveSymbol };
+    });
   }, [controlledActiveSymbol, activeIndex]);
 
   const shownSymbols = useMemo(
@@ -419,6 +305,18 @@ const AdvancedChart = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [symbolsKey, visible, overrides],
   );
+
+  // Responsive collapse and a lower device ceiling can reduce the pane count
+  // without going through `chooseLayout`. Keep the
+  // selected pane inside the rendered range or Focus/Replay/Indicators would
+  // target a missing handle and maximizing could render an entirely blank grid.
+  useEffect(() => {
+    if (activeIndex < visible) return;
+    const nextIndex = Math.max(0, visible - 1);
+    setActiveIndex(nextIndex);
+    const nextSymbol = shownSymbols[nextIndex];
+    if (nextSymbol) onActiveSymbolChange?.(nextSymbol);
+  }, [activeIndex, onActiveSymbolChange, shownSymbols, visible]);
 
   useEffect(() => {
     onVisibleSymbolsChange?.(shownSymbols);
@@ -485,7 +383,7 @@ const AdvancedChart = ({
   // Every belief the engine holds is about a series that no longer exists once
   // the timeframe or the symbol set changes — including which panes had run out
   // of history, since that answer is per resolution.
-  useEffect(() => { sync?.reset(); }, [sync, timeframe, symbolsKey]);
+  useEffect(() => { sync?.reset(); }, [sync, timeframe, shownSymbols]);
 
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
@@ -504,7 +402,6 @@ const AdvancedChart = ({
 
   const handleRemoved = useCallback((index: number) => {
     chartsRef.current.delete(index);
-    paneHandlesRef.current.delete(index);
     sync?.detach(index);
   }, [sync]);
 
@@ -527,45 +424,6 @@ const AdvancedChart = ({
       onActiveSymbolChange?.(newSymbol);
     }
   }, [activeIndex, onActiveSymbolChange]);
-
-  const [menuOpenPanes, setMenuOpenPanes] = useState<Record<number, boolean>>({});
-
-  const handleMenuOpenChange = useCallback((paneIdx: number, isOpen: boolean) => {
-    setMenuOpenPanes((prev) => {
-      if (prev[paneIdx] === isOpen) return prev;
-      return { ...prev, [paneIdx]: isOpen };
-    });
-  }, []);
-
-  // ── Automatic downgrade on a struggling machine ────────────────────────────
-  useEffect(() => {
-    if (layout === null || !datafeed) return;
-    if (layout.count <= 1 || downgradesRef.current >= MAX_DOWNGRADES) return;
-
-    let cancelled = false;
-    let probe: FrameProbe | null = null;
-
-    const settle = window.setTimeout(() => {
-      if (cancelled) return;
-      probe = probeFrameRate();
-      probe.result.then((r) => {
-        // `null` is "no opinion" — a hidden tab or too few samples — and must
-        // never be read as slow.
-        if (cancelled || !r || r.medianFrameMs <= SLOW_FRAME_MS) return;
-        downgradesRef.current += 1;
-        // The arrangement this viewport would have been given at the smaller
-        // count, not a nearest-shape match: the visitor did not ask for this
-        // change, so it should land where they would have started anyway.
-        setLayout((prev) => (prev === null ? prev : arrange(stepDown(prev.count))));
-      });
-    }, SETTLE_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(settle);
-      probe?.cancel();
-    };
-  }, [layout, datafeed, arrange]);
 
   // ── Fullscreen for the whole grid ──────────────────────────────────────────
   // The browser's own fullscreen on the grid container, not the library's
@@ -606,7 +464,6 @@ const AdvancedChart = ({
   }, [fullscreenTargetRef]);
 
   const chooseLayout = (next: ChartLayout) => {
-    downgradesRef.current = 0;
     setMaximized(false);
     setActiveIndex((i) => Math.min(i, next.count - 1));
     setLayout(next);
@@ -651,9 +508,12 @@ const AdvancedChart = ({
   //
   // A split pane is almost all plot area, its header, drawing rail and bottom
   // bars stripped, so it reads well far shorter than a full chart needs.
-  const rowCount = layout ? templateDimensions(layout).rows : 1;
+  const { columns: columnCount, rows: rowCount } = layout
+    ? templateDimensions(layout)
+    : { columns: 1, rows: 1 };
   const rowSize = isFullscreen || isWorkstationRoute ? 'minmax(0, 1fr)' : 'minmax(300px, 1fr)';
   const gridRows = `repeat(${rowCount}, ${rowSize})`;
+  const gridColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
 
   // The container only needs a height of its own when the rows do not give it
   // one: a single chart keeps its original fixed sizing, and fullscreen fills.
@@ -741,6 +601,7 @@ const AdvancedChart = ({
                 const isActive = activeSymbol?.toUpperCase() === s.toUpperCase();
                 return (
                   <button
+                    type="button"
                     key={s}
                     onClick={() => {
                       setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
@@ -761,6 +622,7 @@ const AdvancedChart = ({
             }`}>
               {CHART_STYLES.map((cs) => (
                 <button
+                  type="button"
                   key={cs.value}
                   onClick={() => setChartStyle(cs.value)}
                   aria-pressed={chartStyle === cs.value}
@@ -829,6 +691,7 @@ const AdvancedChart = ({
                 isMobileLandscape ? '!h-5' : ''
               }`}>
                 <button
+                  type="button"
                   onClick={() => setSyncRanges((v) => !v)}
                   aria-pressed={syncRanges}
                   title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
@@ -839,6 +702,7 @@ const AdvancedChart = ({
                     : <Link2Off className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </button>
                 <button
+                  type="button"
                   onClick={() => setMaximized((v) => !v)}
                   aria-pressed={maximized}
                   title={maximized ? 'Show all charts' : 'Focus selected chart'}
@@ -909,7 +773,11 @@ const AdvancedChart = ({
               // picker, so the two can never disagree.
               style={maximized
                 ? undefined
-                : { gridTemplateAreas: templateAreas(layout), gridTemplateRows: gridRows }}
+                : {
+                    gridTemplateAreas: templateAreas(layout),
+                    gridTemplateColumns: gridColumns,
+                    gridTemplateRows: gridRows,
+                  }}
             >
               {shownSymbols.map((sym, i) => (
                 (!maximized || i === activeIndex) && (
@@ -917,14 +785,16 @@ const AdvancedChart = ({
                     // Keyed by position, not symbol: a symbol change should move
                     // a live chart, not throw away its iframe and build another.
                     key={i}
+                    data-chart-trade-host
                     className="min-h-0 min-w-0 relative"
-                    style={maximized ? undefined : { gridArea: SLOTS[i] }}
+                    style={{
+                      ...(maximized ? {} : { gridArea: SLOTS[i] }),
+                      containerName: 'chart-pane',
+                      containerType: 'inline-size',
+                    }}
                   >
                     <ChartPane
-                      ref={(el) => {
-                        if (el) paneHandlesRef.current.set(i, el);
-                        else paneHandlesRef.current.delete(i);
-                      }}
+                      ref={paneRefCallbacks[i]}
                       index={i}
                       symbol={sym}
                       interval={timeframe.resolution}
@@ -933,7 +803,6 @@ const AdvancedChart = ({
                       theme={theme}
                       datafeed={datafeed}
                       isActive={i === activeIndex}
-                      showRing={ringVisible}
                       isSplit={isSplit && !maximized}
                       isWorkstationRoute={isWorkstationRoute}
                       onActivate={handleActivate}
@@ -942,13 +811,14 @@ const AdvancedChart = ({
                       onRemoved={handleRemoved}
                       shouldReportRange={shouldReportRange}
                       onSymbolChange={handlePaneSymbolChange}
-                      onMenuOpenChange={handleMenuOpenChange}
                     />
                     <ChartTradeOverlay
                       symbol={sym}
                       isSplitMode={isSplit && !maximized}
+                      totalRows={maximized || !layout ? 1 : templateDimensions(layout).rows}
                       canDock={enableDockedTrading}
-                      isUnder={indicatorModalOpen || Boolean(menuOpenPanes[i])}
+                      isUnder={indicatorModalOpen}
+                      observeChartChrome
                     />
                   </div>
                 )

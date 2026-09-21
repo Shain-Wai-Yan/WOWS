@@ -16,9 +16,9 @@ import { useEffect, useState } from "react"
  *
  * This is a ceiling, not the opening count. The grid opens at
  * `DEFAULT_PANES` (or fewer, when the visitor has fewer symbols), and the
- * ceiling is how far the visitor may raise it by hand. `lib/frame-probe.ts`
- * measures the real frame rate afterwards and lowers the count if the static
- * guess was optimistic.
+ * ceiling is how far the visitor may raise it by hand. Once a layout is shown,
+ * it stays under the visitor's control: startup work, a busy network response,
+ * or a temporary dropped frame must never silently replace their layout.
  */
 export type PaneCeiling = 1 | 4 | 6 | 8
 
@@ -38,14 +38,20 @@ const ASSUMED = 4
  * where the machine is busy, on battery, or driving an external display.
  * Re-deriving it costs two property reads per page load.
  */
-function readCeiling(): PaneCeiling {
-  const cores = navigator.hardwareConcurrency ?? ASSUMED
-
+export function paneCeilingFor(
+  reportedCores: number | undefined,
+  reportedMemory: number | undefined,
+): PaneCeiling {
+  const cores = reportedCores ?? ASSUMED
   // Chromium-only, quantised to powers of two and capped at 8 by the spec, so
-  // a 64GB workstation also reports 8. Absent in Safari and Firefox, where the
-  // fallback lands on the middle rung rather than assuming the best — guessing
-  // high is what puts eight live charts on a machine that cannot paint them.
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? ASSUMED
+  // a 64GB workstation also reports 8. Safari and Firefox omit it entirely;
+  // absence must not penalise capable Macs by pretending they only have 4GB.
+  if (reportedMemory === undefined) {
+    if (cores >= 8) return 8
+    return cores >= 4 ? 4 : 1
+  }
+
+  const memory = reportedMemory
 
   // Below four cores, splitting is not a feature worth offering. Two charts on
   // a machine like this are two bad charts, so the grid stays single and the
@@ -55,6 +61,13 @@ function readCeiling(): PaneCeiling {
   if (cores >= 8 && memory >= 8) return 8
   if (cores >= 8 || memory >= 8) return 6
   return 4
+}
+
+function readCeiling(): PaneCeiling {
+  return paneCeilingFor(
+    navigator.hardwareConcurrency,
+    (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+  )
 }
 
 /**

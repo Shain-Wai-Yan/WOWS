@@ -1,0 +1,232 @@
+# TradingView Advanced Charts
+
+> Official documentation for TradingView Advanced Charts (the Charting Library), a standalone charting solution you embed in your own web application. Every page below is available as Markdown by appending `.md` to its URL. See docs_map.md for a version that also lists each page's headings.
+
+> Last updated: 2026-09-11 15:46:04 UTC
+
+
+## Overview
+
+- [Introduction](https://www.tradingview.com/charting-library-docs/latest/introduction.md)
+- [Get started](https://www.tradingview.com/charting-library-docs/latest/quick-start.md)
+- [Mobile app development](https://www.tradingview.com/charting-library-docs/latest/mobile_specifics.md)
+- [Product comparison](https://www.tradingview.com/charting-library-docs/latest/product-comparison.md)
+- [Troubleshooting](https://www.tradingview.com/charting-library-docs/latest/troubleshooting.md)
+
+## Build with AI
+
+- [Build with AI](https://www.tradingview.com/charting-library-docs/latest/ai.md)
+- [AI-friendly documentation](https://www.tradingview.com/charting-library-docs/latest/ai/ai-friendly-docs.md)
+- [Create AI library assistant](https://www.tradingview.com/charting-library-docs/latest/ai/build-ai-assistant.md)
+
+## Configuration
+
+- [Widget Constructor](https://www.tradingview.com/charting-library-docs/latest/configuration/Widget-Constructor.md)
+- [Widget methods](https://www.tradingview.com/charting-library-docs/latest/configuration/widget-methods.md)
+- [Events and subscriptions](https://www.tradingview.com/charting-library-docs/latest/configuration/events-and-subscriptions.md)
+- [Localization](https://www.tradingview.com/charting-library-docs/latest/configuration/Localization.md)
+- [Accessibility](https://www.tradingview.com/charting-library-docs/latest/configuration/accessibility.md)
+- [Keyboard shortcuts](https://www.tradingview.com/charting-library-docs/latest/configuration/Shortcuts.md)
+- [Cross-Origin hosting](https://www.tradingview.com/charting-library-docs/latest/configuration/Hosting-Library-Cross-Origin.md)
+
+## Connecting data
+
+- [Connecting data](https://www.tradingview.com/charting-library-docs/latest/connecting_data.md)
+
+### Datafeed API
+
+- [Datafeed API](https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api.md)
+- [Required methods](https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api/required-methods.md)
+- [Datafeed subscriptions](https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api/datafeed-subscriptions.md)
+- [Trading Platform methods](https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api/trading-platform-methods.md)
+- [Additional methods](https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api/additional-methods.md)
+- [UDF adapter](https://www.tradingview.com/charting-library-docs/latest/connecting_data/UDF.md)
+- [Symbology](https://www.tradingview.com/charting-library-docs/latest/connecting_data/Symbology.md)
+
+### Time and sessions
+
+- [Time and sessions](https://www.tradingview.com/charting-library-docs/latest/connecting_data/time-and-sessions.md)
+- [Configure resolutions in datafeed](https://www.tradingview.com/charting-library-docs/latest/connecting_data/time-and-sessions/configure-datafeed-resolutions.md)
+- [Trading sessions](https://www.tradingview.com/charting-library-docs/latest/connecting_data/time-and-sessions/Trading-Sessions.md)
+- [Extended sessions](https://www.tradingview.com/charting-library-docs/latest/connecting_data/time-and-sessions/Extended-Sessions.md)
+- [Datafeed: common issues](https://www.tradingview.com/charting-library-docs/latest/connecting_data/Datafeed-Issues.md)
+
+## UI elements
+
+- [UI elements](https://www.tradingview.com/charting-library-docs/latest/ui_elements.md)
+- [Chart](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Chart.md)
+- [Toolbars](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Toolbars.md)
+- [Resolution](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Resolution.md)
+- [Symbol Search](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Symbol-Search.md)
+- [Legend](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Legend.md)
+- [Time zones](https://www.tradingview.com/charting-library-docs/latest/ui_elements/timezones.md)
+- [Price scale](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Price-Scale.md)
+- [Time scale](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Time-Scale.md)
+- [Marks](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Marks.md)
+
+### Indicators
+
+- [Indicators](https://www.tradingview.com/charting-library-docs/latest/ui_elements/indicators.md)
+- [Indicator placement](https://www.tradingview.com/charting-library-docs/latest/ui_elements/indicators/indicator-placement.md)
+- [Indicators List](https://www.tradingview.com/charting-library-docs/latest/ui_elements/indicators/Indicators-List.md)
+
+### Drawings
+
+- [Drawings](https://www.tradingview.com/charting-library-docs/latest/ui_elements/drawings.md)
+- [Drawings List](https://www.tradingview.com/charting-library-docs/latest/ui_elements/drawings/Drawings-List.md)
+- [Drawings API](https://www.tradingview.com/charting-library-docs/latest/ui_elements/drawings/drawings-api.md)
+- [Context menu](https://www.tradingview.com/charting-library-docs/latest/ui_elements/context-menu.md)
+- [Snapshots](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Snapshots.md)
+- [Market Status](https://www.tradingview.com/charting-library-docs/latest/ui_elements/market-status.md)
+- [Object tree](https://www.tradingview.com/charting-library-docs/latest/ui_elements/object-tree.md)
+- [Watermarks](https://www.tradingview.com/charting-library-docs/latest/ui_elements/watermarks.md)
+- [Panes and Scales Behavior](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Panes-And-Scales-Behavior.md)
+
+## Customization
+
+- [Customization overview](https://www.tradingview.com/charting-library-docs/latest/customization.md)
+- [Featuresets](https://www.tradingview.com/charting-library-docs/latest/customization/Featuresets.md)
+
+### Overrides
+
+- [Overrides](https://www.tradingview.com/charting-library-docs/latest/customization/overrides.md)
+- [Chart overrides](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/chart-overrides.md)
+- [Drawing overrides](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/Drawings-Overrides.md)
+- [Indicator overrides](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/indicator-overrides.md)
+- [Trading overrides](https://www.tradingview.com/charting-library-docs/latest/customization/overrides/trading-overrides.md)
+
+### Styles
+
+- [Styles](https://www.tradingview.com/charting-library-docs/latest/customization/styles.md)
+- [Custom themes API](https://www.tradingview.com/charting-library-docs/latest/customization/styles/custom-themes.md)
+- [CSS Color Themes](https://www.tradingview.com/charting-library-docs/latest/customization/styles/CSS-Color-Themes.md)
+- [Theme](https://www.tradingview.com/charting-library-docs/latest/customization/theme.md)
+- [Customization precedence](https://www.tradingview.com/charting-library-docs/latest/customization/customization-precedence.md)
+- [Common issues](https://www.tradingview.com/charting-library-docs/latest/customization/customization-issues.md)
+
+## Saving and loading charts
+
+- [Saving and loading charts](https://www.tradingview.com/charting-library-docs/latest/saving_loading.md)
+
+### REST API
+
+- [Save and load REST API](https://www.tradingview.com/charting-library-docs/latest/saving_loading/save-load-rest-api.md)
+- [Chart layout methods](https://www.tradingview.com/charting-library-docs/latest/saving_loading/save-load-rest-api/chart-layout-methods.md)
+- [Indicator template methods](https://www.tradingview.com/charting-library-docs/latest/saving_loading/save-load-rest-api/indicator-template-methods.md)
+- [Drawing methods](https://www.tradingview.com/charting-library-docs/latest/saving_loading/save-load-rest-api/drawing-methods.md)
+- [Drawing template methods](https://www.tradingview.com/charting-library-docs/latest/saving_loading/save-load-rest-api/drawing-template-methods.md)
+- [API handlers for saving and loading](https://www.tradingview.com/charting-library-docs/latest/saving_loading/save-load-adapter.md)
+- [Low-level API for saving and loading](https://www.tradingview.com/charting-library-docs/latest/saving_loading/low-level-api.md)
+- [Save drawings separately](https://www.tradingview.com/charting-library-docs/latest/saving_loading/saving_drawings_separately.md)
+- [Save user settings](https://www.tradingview.com/charting-library-docs/latest/saving_loading/user-settings.md)
+
+## Custom indicators
+
+- [Custom indicators](https://www.tradingview.com/charting-library-docs/latest/custom_studies.md)
+
+### Metainfo
+
+- [Metainfo](https://www.tradingview.com/charting-library-docs/latest/custom_studies/metainfo.md)
+- [Inputs](https://www.tradingview.com/charting-library-docs/latest/custom_studies/metainfo/Custom-Studies-Inputs.md)
+- [Custom Studies Defaults](https://www.tradingview.com/charting-library-docs/latest/custom_studies/metainfo/Custom-Studies-Defaults.md)
+- [Constructor](https://www.tradingview.com/charting-library-docs/latest/custom_studies/custom-indicator-constructor.md)
+- [PineJS Utility Functions](https://www.tradingview.com/charting-library-docs/latest/custom_studies/PineJS-Utility-Functions.md)
+- [Custom Studies Plots](https://www.tradingview.com/charting-library-docs/latest/custom_studies/Custom-Studies-Plots.md)
+- [Custom Studies OHLC Plots](https://www.tradingview.com/charting-library-docs/latest/custom_studies/Custom-Studies-OHLC-Plots.md)
+- [Custom Studies Examples](https://www.tradingview.com/charting-library-docs/latest/custom_studies/Custom-Studies-Examples.md)
+- [Extending the time scale](https://www.tradingview.com/charting-library-docs/latest/custom_studies/Studies-Extending-The-Time-Scale.md)
+
+## Trading Platform
+
+- [Trading Platform](https://www.tradingview.com/charting-library-docs/latest/trading_terminal.md)
+
+### Core concepts
+
+- [Core trading concepts](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts.md)
+- [Quotes](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/quotes.md)
+- [Orders](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/orders.md)
+- [Positions](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/positions.md)
+- [Profit and loss](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/profit-and-loss.md)
+- [Bracket orders](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/brackets.md)
+- [Authentication](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/authentication.md)
+- [Trading features configuration](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/trading-concepts/trading-features-configuration.md)
+- [Common Broker API issues](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/common-issues.md)
+
+### Account Manager
+
+- [Account Manager](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/account-manager.md)
+- [Value formatters](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/account-manager/value-formatters.md)
+- [Multiple accounts](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/account-manager/multiple-accounts.md)
+- [Order Ticket](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/order-ticket.md)
+- [Depth of Market](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/depth-of-market.md)
+- [News](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/news.md)
+- [Multiple-chart layout](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/multiple-chart-layout.md)
+- [Trading primitives](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/Trading-Primitives.md)
+- [Watchlist](https://www.tradingview.com/charting-library-docs/latest/trading_terminal/Watch-List.md)
+
+## Releases
+
+- [Update the library](https://www.tradingview.com/charting-library-docs/latest/releases/Update-Library.md)
+- [Release Notes](https://www.tradingview.com/charting-library-docs/latest/releases/release-notes.md)
+
+## Resources
+
+- [Best practices](https://www.tradingview.com/charting-library-docs/latest/resources/Best-Practices.md)
+- [Frequently Asked Questions](https://www.tradingview.com/charting-library-docs/latest/resources/Frequently-Asked-Questions.md)
+- [Glossary](https://www.tradingview.com/charting-library-docs/latest/resources/glossary.md)
+
+## Tutorials
+
+- [Overview](https://www.tradingview.com/charting-library-docs/latest/tutorials.md)
+
+### Tutorials
+
+- [Tutorials](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials.md)
+- [How to enable debug mode](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/enable-debug-mode.md)
+
+#### Connect data via Datafeed API
+
+- [Connect data via datafeed API](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial.md)
+- [Set up the widget](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/Widget-Setup.md)
+- [Implement datafeed](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/Datafeed-Implementation.md)
+- [Implement streaming](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/Streaming-Implementation.md)
+
+##### Extend to TP
+
+- [Extend the datafeed to Trading Platform](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/extend-to-trading-platform.md)
+- [Broker integration](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/extend-to-trading-platform/broker-integration.md)
+- [Quotes and the DOM](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/extend-to-trading-platform/quotes-and-dom.md)
+- [Save/load, news, and watchlist](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement_datafeed_tutorial/extend-to-trading-platform/save-load-news-watchlist.md)
+
+#### Implement Broker API
+
+- [Implement Broker API](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement-broker-api.md)
+- [Enable trading UI](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement-broker-api/enable-ui.md)
+- [Manage orders](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement-broker-api/manage-orders.md)
+- [Next steps](https://www.tradingview.com/charting-library-docs/latest/tutorials/tutorials/implement-broker-api/next-steps.md)
+
+### How-to guides
+
+- [How-to guides](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides.md)
+
+#### Create a custom indicator
+
+- [How to create a custom indicator](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/create-custom-indicator.md)
+- [Implement metainfo](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/create-custom-indicator/metainfo-implementation.md)
+- [Implement constructor](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/create-custom-indicator/constructor-implementation.md)
+- [How to create custom page in Account Manager](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/create-custom-page-in-account-manager.md)
+- [How to add custom button to top toolbar](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/add-custom-button-to-top-toolbar.md)
+- [How to implement a server to host snapshots](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/implement-snapshots-server.md)
+- [How to customize mark tooltips](https://www.tradingview.com/charting-library-docs/latest/tutorials/how-to-guides/customize-mark-tooltips.md)
+- [Framework integrations](https://www.tradingview.com/charting-library-docs/latest/tutorials/framework-integrations.md)
+- [Online playgrounds](https://www.tradingview.com/charting-library-docs/latest/tutorials/Online-Editors.md)
+
+## Type Definitions
+
+- [Charting Library API](https://www.tradingview.com/charting-library-docs/charting_library.d.ts)
+- [Datafeed API](https://www.tradingview.com/charting-library-docs/datafeed-api.d.ts)
+- [Broker API](https://www.tradingview.com/charting-library-docs/broker-api.d.ts)
+
+## Optional
+
+- [Complete documentation bundle (single file)](https://www.tradingview.com/charting-library-docs/charting-library-context.txt)

@@ -1,6 +1,6 @@
 {
   "private": true,
-  "description": "CL v32.0.0 (internal id 408fb3495ccfa84445736f630f9a728f130fc6e9 @ 2026-07-02T13:24:06.161Z)",
+  "description": "CL v32.2.0 (internal id 8846a2fc43d5d351fe311999c84408cc85044f77 @ 2026-09-11T13:30:56.949Z)",
   "type": "module",
   "main": "charting_library.cjs.js",
   "module": "charting_library.esm.js",

@@ -21,10 +21,12 @@ export class DataPulseProvider implements IDataPulseProvider {
 	private readonly _subscribers: DataSubscribers = {};
 	private _requestsPending: number = 0;
 	private readonly _historyProvider: IHistoryProvider;
+	private readonly _updateFrequency: number;
+	private _updateTimer: number | null = null;
 
 	public constructor(historyProvider: IHistoryProvider, updateFrequency: number) {
 		this._historyProvider = historyProvider;
-		setInterval(this._updateData.bind(this), updateFrequency);
+		this._updateFrequency = updateFrequency;
 	}
 
 	public subscribeBars(symbolInfo: LibrarySymbolInfo, resolution: ResolutionString, newDataCallback: SubscribeBarsCallback, listenerGuid: string): void {
@@ -40,12 +42,30 @@ export class DataPulseProvider implements IDataPulseProvider {
 			symbolInfo: symbolInfo,
 		};
 
+		this._createTimerIfRequired();
+
 		logMessage(`DataPulseProvider: subscribed for #${listenerGuid} - {${symbolInfo.name}, ${resolution}}`);
 	}
 
 	public unsubscribeBars(listenerGuid: string): void {
 		delete this._subscribers[listenerGuid];
+		if (Object.keys(this._subscribers).length === 0) {
+			this._destroyTimer();
+		}
 		logMessage(`DataPulseProvider: unsubscribed for #${listenerGuid}`);
+	}
+
+	private _createTimerIfRequired(): void {
+		if (this._updateTimer === null) {
+			this._updateTimer = window.setInterval(this._updateData.bind(this), this._updateFrequency);
+		}
+	}
+
+	private _destroyTimer(): void {
+		if (this._updateTimer !== null) {
+			window.clearInterval(this._updateTimer);
+			this._updateTimer = null;
+		}
 	}
 
 	private _updateData(): void {

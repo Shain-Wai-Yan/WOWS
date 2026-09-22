@@ -10,6 +10,9 @@ export function submissionIdentity(userId: string, input: OrderSubmissionInput) 
     input.symbol, input.assetType, input.side, input.type, input.quantity,
     input.limitPrice ?? null, input.stopPrice ?? null, input.timeInForce ?? 'gtc',
     input.thesis ?? null, input.takeProfitPrice ?? null, input.stopLossPrice ?? null,
+    input.riskSizing?.mode ?? null,
+    input.riskSizing?.riskPercent ?? null,
+    input.riskSizing?.riskBudgetUsd ?? null,
   ]);
   return {
     _id: createHash('sha256').update(JSON.stringify([userId, input.requestId])).digest('hex'),

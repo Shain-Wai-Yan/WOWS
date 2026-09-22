@@ -24,6 +24,7 @@ export interface ChartPaneHandle {
   isReplayActive(): boolean;
 }
 
+
 /** How many times the opening range is retried before the pane keeps what it has. */
 const RANGE_ATTEMPTS = 5;
 
@@ -68,6 +69,8 @@ interface ChartPaneProps {
   onRemoved: (index: number) => void;
   shouldReportRange: (index: number) => boolean;
   onSymbolChange?: (index: number, symbol: string) => void;
+  onWorkspaceChange?: () => void;
+  onTerminalShortcut?: (action: 'next-symbol' | 'previous-symbol') => void;
 }
 
 function ChartPaneInner(
@@ -88,6 +91,8 @@ function ChartPaneInner(
     onRemoved,
     shouldReportRange,
     onSymbolChange,
+    onWorkspaceChange,
+    onTerminalShortcut,
   }: ChartPaneProps,
   ref: ForwardedRef<ChartPaneHandle>
 ) {
@@ -219,8 +224,8 @@ function ChartPaneInner(
   }), [replayController, startReplay]);
 
   // Latest callbacks
-  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange });
-  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange };
+  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onWorkspaceChange, onTerminalShortcut });
+  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onWorkspaceChange, onTerminalShortcut };
 
   // Build once per theme and split mode
   useEffect(() => {
@@ -373,6 +378,21 @@ function ChartPaneInner(
               chartSubscriptions.push(() => symbolChanged.unsubscribe(null, announceSymbol));
             } catch { /* onSymbolChanged unavailable */ }
 
+            // This event only marks the current workspace as changed. Saving is
+            // always an explicit user action in the workspace manager.
+            try {
+              const announceWorkspaceChange = () => cbRef.current.onWorkspaceChange?.();
+              widget.subscribe('onAutoSaveNeeded', announceWorkspaceChange);
+              chartSubscriptions.push(() => widget.unsubscribe('onAutoSaveNeeded', announceWorkspaceChange));
+            } catch { /* change notification unavailable */ }
+
+            // Key-code definitions are the v32 API; printable shortcut strings
+            // are deprecated. Space is safe to claim because it does not begin
+            // TradingView's type-to-search flow.
+            try {
+              widget.onShortcut(32, () => cbRef.current.onTerminalShortcut?.('next-symbol'));
+              widget.onShortcut(['shift', 32], () => cbRef.current.onTerminalShortcut?.('previous-symbol'));
+            } catch { /* shortcut API unavailable */ }
             // Events inside an iframe never bubble to the pane wrapper. Keep
             // pane activation here; trade-control positioning/menu detection is
             // owned by ChartTradeOverlay so every advanced-chart host uses one

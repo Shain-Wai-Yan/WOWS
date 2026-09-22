@@ -14,10 +14,12 @@
  *
  *   npm run warm:bars              # everything in the curated directory
  *   npm run warm:bars -- AAPL MSFT # just these, for a quick check
+ *   npm run warm:commodities       # every supported commodity future
  *
  * Reads TURSO_DATABASE_URL and TURSO_AUTH_TOKEN from .env via --env-file.
  */
 import { SYMBOL_UNIVERSE } from '../lib/seo/symbol-universe.ts';
+import { COMMODITY_SYMBOLS } from '../lib/markets/commodity-futures.ts';
 import { refreshBatch, WARM_RESOLUTION } from '../lib/warm-cache/refresh.ts';
 import { warmStoreEnabled } from '../lib/warm-cache/store.ts';
 
@@ -37,8 +39,15 @@ if (!warmStoreEnabled()) {
   );
 }
 
-const requested = process.argv.slice(2).map((s) => s.toUpperCase());
-const symbols = requested.length > 0 ? requested : [...SYMBOL_UNIVERSE];
+const args = process.argv.slice(2);
+const commodityOnly = args.includes('--commodities');
+const requested = args.filter((s) => !s.startsWith('--')).map((s) => s.toUpperCase());
+const defaultUniverse = Array.from(new Set([...SYMBOL_UNIVERSE, ...COMMODITY_SYMBOLS]));
+const symbols = requested.length > 0
+  ? requested
+  : commodityOnly
+    ? [...COMMODITY_SYMBOLS]
+    : defaultUniverse;
 
 console.log(`\nWarming ${symbols.length} symbols at ${WARM_RESOLUTION} resolution.`);
 console.log('Two years of daily bars each, straight from Yahoo, five at a time.\n');

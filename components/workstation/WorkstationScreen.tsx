@@ -6,11 +6,12 @@ import AdvancedChart from "@/components/AdvancedChart";
 import OrderTicket from "@/components/trade/OrderTicket";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import WOWSWatchlist from "@/components/watchlist/WOWSWatchlist";
+import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
-import { PanelRightOpen, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, ArrowLeftRight, Bell, Newspaper } from "lucide-react";
+import { PanelRightOpen, PanelRightClose, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Plus, Undo2 } from "lucide-react";
 import AlertDialog from "@/components/alerts/AlertDialog";
 import WorkstationNews from "@/components/watchlist/WorkstationNews";
 import AIAnalyst from "@/components/AIAnalyst";
@@ -19,6 +20,11 @@ import useIsMobileLandscape from "@/hooks/useIsMobileLandscape";
 import { classifyPaperAsset } from "@/lib/watchlist/format";
 import useIsDesktopViewport from "@/hooks/useIsDesktopViewport";
 import { toChartSymbol } from "@/lib/chart-symbols";
+import WorkstationPortfolio from "@/components/workstation/WorkstationPortfolio";
+
+type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema";
+type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema";
+type LandscapeDrawer = "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema";
 
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -62,17 +68,24 @@ export default function WorkstationScreen({
 
   const [activeSymbol, setActiveSymbol] = useState<string>(initialSymbol);
   const [panelOpen, setPanelOpen] = useState(true);
-  const [activeToolTab, setActiveToolTab] = useState<"watchlist" | "alerts" | "news" | "schema">("watchlist");
-  const [mobileView, setMobileView] = useState<"chart" | "watchlist" | "trade" | "alerts" | "news" | "schema">("chart");
-  const [landscapeDrawer, setLandscapeDrawer] = useState<"watchlist" | "trade" | "alerts" | "news" | "schema" | null>(null);
+  const [activeToolTab, setActiveToolTab] = useState<ToolTab>("watchlist");
+  const [mobileView, setMobileView] = useState<MobileView>("chart");
+  const [landscapeDrawer, setLandscapeDrawer] = useState<LandscapeDrawer | null>(null);
   const [visitedDrawers, setVisitedDrawers] = useState<Record<string, boolean>>({});
   const [, startTransition] = useTransition();
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isAddSymbolOpen, setIsAddSymbolOpen] = useState(false);
   const [dismissPill, setDismissPill] = useState(false);
   const hasUserExitedFullscreenRef = useRef(false);
   const isMobileLandscape = useIsMobileLandscape();
   const isDesktop = useIsDesktopViewport();
   const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
+
+  const openAddSymbol = useCallback(() => {
+    setPanelOpen(true);
+    setActiveToolTab("watchlist");
+    setIsAddSymbolOpen(true);
+  }, []);
 
   // Helper to ensure order ticket is open for the active symbol
   const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
@@ -82,7 +95,7 @@ export default function WorkstationScreen({
 
   const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
-  const toggleLandscapeDrawer = useCallback((drawer: "watchlist" | "trade" | "alerts" | "news" | "schema" | null) => {
+  const toggleLandscapeDrawer = useCallback((drawer: LandscapeDrawer | null) => {
     const nextDrawer = landscapeDrawer === drawer ? null : drawer;
 
     startTransition(() => {
@@ -99,33 +112,14 @@ export default function WorkstationScreen({
     }
   }, [landscapeDrawer, orderDockOpen, closeTicket]);
 
-  const toggleLandscapeTrade = useCallback(() => {
-    const openingTradeDrawer = landscapeDrawer !== "trade";
-
-    startTransition(() => {
-      setLandscapeDrawer(openingTradeDrawer ? "trade" : null);
-      if (openingTradeDrawer) {
-        setVisitedDrawers((visited) =>
-          visited.trade ? visited : { ...visited, trade: true },
-        );
-      }
-    });
-
-    if (openingTradeDrawer) {
-      ensureOrderTicketOpen();
-    } else if (orderDockOpen) {
-      closeTicket();
-    }
-  }, [landscapeDrawer, orderDockOpen, closeTicket, ensureOrderTicketOpen]);
-
-  const switchMobileView = useCallback((view: "chart" | "watchlist" | "trade" | "alerts" | "news" | "schema", toolTab?: "watchlist" | "alerts" | "news" | "schema") => {
+  const switchMobileView = useCallback((view: MobileView, toolTab?: ToolTab) => {
     startTransition(() => {
       if (view === "trade") {
         ensureOrderTicketOpen();
       } else if (orderDockOpen) {
         closeTicket();
       }
-      if (view === "watchlist" || view === "alerts" || view === "news" || view === "schema") {
+      if (view === "watchlist" || view === "portfolio" || view === "alerts" || view === "news" || view === "schema") {
         setPanelOpen(true);
       }
       setMobileView(view);
@@ -135,7 +129,7 @@ export default function WorkstationScreen({
     });
   }, [closeTicket, ensureOrderTicketOpen, orderDockOpen]);
 
-  const switchDesktopTool = useCallback((tool: "watchlist" | "alerts" | "news" | "schema") => {
+  const switchDesktopTool = useCallback((tool: ToolTab) => {
     startTransition(() => {
       setPanelOpen(true);
       setActiveToolTab(tool);
@@ -184,6 +178,9 @@ export default function WorkstationScreen({
     if (orderDockOpen) {
       if (isMobileLandscape) {
         setLandscapeDrawer("trade");
+        setVisitedDrawers((visited) =>
+          visited.trade ? visited : { ...visited, trade: true },
+        );
       } else if (isDesktop === false) {
         setMobileView("trade");
       }
@@ -284,6 +281,36 @@ export default function WorkstationScreen({
     }
   }, []);
 
+  useEffect(() => {
+    const symbols = (watchlistItems.length > 0
+      ? watchlistItems.map((item) => item.symbol)
+      : previewMovers?.map((item) => item.symbol) ?? chartSymbols
+    ).filter(Boolean);
+    const handleTerminalShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target && (target.matches('input, textarea, select, button') || target.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+      const key = event.key.toLowerCase();
+      if (event.key === ' ') {
+        if (symbols.length === 0) return;
+        event.preventDefault();
+        const current = symbols.findIndex((symbol) => symbol.toUpperCase() === activeSymbol.toUpperCase());
+        const direction = event.shiftKey ? -1 : 1;
+        const next = (Math.max(current, 0) + direction + symbols.length) % symbols.length;
+        setActiveSymbol(symbols[next]);
+      } else if (key === 'b' || key === 's') {
+        event.preventDefault();
+        ensureOrderTicketOpen(key === 'b' ? 'buy' : 'sell');
+      } else if (key === 'f') {
+        event.preventDefault();
+        toggleNativeFullscreen();
+      }
+    };
+    window.addEventListener('keydown', handleTerminalShortcut);
+    return () => window.removeEventListener('keydown', handleTerminalShortcut);
+  }, [activeSymbol, chartSymbols, ensureOrderTicketOpen, previewMovers, toggleNativeFullscreen, watchlistItems]);
+
   // A successful watchlist removal refreshes the server props but preserves
   // this client component. Move the chart to a valid symbol only if the current symbol was removed.
   const prevWatchlistLenRef = useRef(watchlistItems.length);
@@ -304,6 +331,17 @@ export default function WorkstationScreen({
     setMobileView("chart");
     if (isDesktop === false && !isMobileLandscape && orderDockOpen) closeTicket();
   }, [closeTicket, isDesktop, isMobileLandscape, orderDockOpen]);
+
+  const cycleWatchlist = useCallback((direction: 1 | -1) => {
+    const symbols = (watchlistItems.length > 0
+      ? watchlistItems.map((item) => item.symbol)
+      : previewMovers?.map((item) => item.symbol) ?? chartSymbols
+    ).filter(Boolean);
+    if (symbols.length === 0) return;
+    const current = symbols.findIndex((symbol) => symbol.toUpperCase() === activeSymbol.toUpperCase());
+    const next = (Math.max(current, 0) + direction + symbols.length) % symbols.length;
+    setActiveSymbol(symbols[next]);
+  }, [activeSymbol, chartSymbols, previewMovers, watchlistItems]);
 
   const handleActiveSymbolChange = useCallback((sym: string) => {
     if (sym && sym.toUpperCase() !== activeSymbol.toUpperCase()) {
@@ -410,7 +448,15 @@ export default function WorkstationScreen({
     }`}>
 
       {/* Main workstation area (chart + desktop panels) */}
-      <div className={`grid grid-cols-1 gap-0 items-stretch min-h-0 flex-1 overflow-hidden ${orderDockOpen ? "lg:grid-cols-[minmax(0,1fr)_320px_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
+      <div className={`grid grid-cols-1 gap-0 items-stretch min-h-0 flex-1 overflow-hidden ${
+        orderDockOpen
+          ? panelOpen
+            ? "lg:grid-cols-[minmax(320px,1fr)_300px_320px_40px] xl:grid-cols-[minmax(0,1fr)_320px_350px_40px]"
+            : "lg:grid-cols-[minmax(0,1fr)_320px_40px]"
+          : panelOpen
+            ? "lg:grid-cols-[minmax(0,1fr)_320px_40px] xl:grid-cols-[minmax(0,1fr)_350px_40px]"
+            : "lg:grid-cols-[minmax(0,1fr)_40px]"
+      }`}>
 
         {/* Main Chart Area */}
         <div className={`min-w-0 flex-1 h-full min-h-0 overflow-hidden ${mobileView === "chart" ? "block" : "hidden lg:block"} workstation-landscape-block ${
@@ -425,6 +471,7 @@ export default function WorkstationScreen({
             enableDockedTrading
             isWorkstationRoute={true}
             headerCenterSlot={mobileFullscreenPill}
+            onTerminalShortcut={(action) => cycleWatchlist(action === 'next-symbol' ? 1 : -1)}
           />
         </div>
 
@@ -438,9 +485,9 @@ export default function WorkstationScreen({
         )}
 
         {/* Watchlist & Tools Side Panel (Desktop and Portrait view) */}
-        {panelOpen ? (
-          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:w-[340px] xl:w-[380px] h-full rounded-none ${
-            mobileView === "watchlist" || mobileView === "alerts" || mobileView === "news" || mobileView === "schema"
+        {panelOpen && (
+          <div className={`flex min-h-0 w-full shrink-0 flex-col lg:w-full h-full rounded-none ${
+            mobileView === "watchlist" || mobileView === "portfolio" || mobileView === "alerts" || mobileView === "news" || mobileView === "schema"
               ? "flex"
               : "hidden lg:flex"
           } workstation-landscape-hidden ${
@@ -470,10 +517,22 @@ export default function WorkstationScreen({
                     }}
                     newsSymbols={visibleChartSymbols}
                     mobileFullBleed
+                    hideDockStrip
                     onTogglePanel={() => setPanelOpen(false)}
                     className="rounded-none sm:rounded-none border-0 h-full"
                   />
                 )
+              )}
+
+              {(mobileView === "portfolio" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "news" && mobileView !== "schema" && activeToolTab === "portfolio")) && (
+                <WorkstationPortfolio
+                  activeSymbol={activeSymbol}
+                  onSelectSymbol={handleSelectSymbol}
+                  onClose={() => {
+                    setActiveToolTab("watchlist");
+                    if (mobileView === "portfolio") setMobileView("chart");
+                  }}
+                />
               )}
 
               {(mobileView === "alerts" || (mobileView !== "watchlist" && mobileView !== "news" && mobileView !== "schema" && activeToolTab === "alerts")) && (
@@ -521,11 +580,12 @@ export default function WorkstationScreen({
               )}
             </div>
           </div>
-        ) : (
-          /* Keep a full tool rail on desktop so any tool can be opened in 1 tap */
+        )}
+
+          {/* Persistent desktop rail stays available beside charts, panels, and tickets. */}
           <div
             aria-label="Workstation tools rail"
-            className={`hidden lg:flex h-full w-11 shrink-0 flex-col items-center justify-between border-l border-hairline bg-surface-2/40 py-2 sm:w-10 rounded-none workstation-landscape-hidden ${
+            className={`hidden lg:flex h-full w-10 shrink-0 flex-col items-center justify-between border-l border-hairline bg-surface-2/40 py-2 rounded-none workstation-landscape-hidden ${
               isMobileLandscape ? 'hidden' : ''
             }`}
           >
@@ -534,7 +594,7 @@ export default function WorkstationScreen({
                 type="button"
                 onClick={() => switchDesktopTool("watchlist")}
                 title="Watchlist"
-                className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "watchlist" ? "bg-surface-2 text-gray-100 ring-1 ring-hairline" : "text-zinc-400 hover:bg-surface-2 hover:text-gray-100"}`}
               >
                 <Bookmark className="h-3.5 w-3.5" />
               </button>
@@ -542,15 +602,23 @@ export default function WorkstationScreen({
                 type="button"
                 onClick={() => switchDesktopTool("alerts")}
                 title="Price Alerts"
-                className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-yellow-400 hover:bg-surface-2 transition-colors"
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "alerts" ? "bg-yellow-500/10 text-yellow-400 ring-1 ring-yellow-500/20" : "text-zinc-400 hover:bg-surface-2 hover:text-yellow-400"}`}
               >
                 <Bell className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
+                onClick={() => switchDesktopTool("portfolio")}
+                title="Portfolio"
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "portfolio" ? "bg-blue-500/10 text-blue-400 ring-1 ring-blue-500/20" : "text-zinc-400 hover:bg-surface-2 hover:text-blue-400"}`}
+              >
+                <BriefcaseBusiness className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => switchDesktopTool("news")}
                 title="News"
-                className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-blue-400 hover:bg-surface-2 transition-colors"
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "news" ? "bg-blue-500/10 text-blue-400 ring-1 ring-blue-500/20" : "text-zinc-400 hover:bg-surface-2 hover:text-blue-400"}`}
               >
                 <Newspaper className="h-3.5 w-3.5" />
               </button>
@@ -558,38 +626,63 @@ export default function WorkstationScreen({
                 type="button"
                 onClick={() => switchDesktopTool("schema")}
                 title="Schema AI"
-                className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-400 hover:text-accent-ink hover:bg-surface-2 transition-colors"
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "schema" ? "bg-accent-ink/10 text-accent-ink ring-1 ring-accent-ink/20" : "text-zinc-400 hover:bg-surface-2 hover:text-accent-ink"}`}
               >
                 <SchemaMark className="h-3.5 w-3.5" />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setPanelOpen(true)}
-              title="Expand Side Panel"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-500 hover:text-gray-100 hover:bg-surface-2 transition-colors"
-            >
-              <PanelRightOpen className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex flex-col items-center gap-2">
+              {isNativeFullscreen && (
+                <Link
+                  href="/dashboard"
+                  title="Back to dashboard"
+                  aria-label="Back to dashboard"
+                  className="tap-target flex h-7 w-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-500 ring-1 ring-blue-500/20 transition-colors hover:bg-blue-500/15 hover:text-blue-400"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={openAddSymbol}
+                title="Add symbol"
+                aria-label="Add symbol to watchlist"
+                className="tap-target flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-surface-2 hover:text-accent-ink"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleNativeFullscreen}
+                title={isNativeFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                aria-label={isNativeFullscreen ? "Exit fullscreen" : "Open workstation fullscreen"}
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                  isNativeFullscreen
+                    ? "bg-surface-2 text-accent-ink ring-1 ring-hairline"
+                    : "text-zinc-500 hover:bg-surface-2 hover:text-gray-100"
+                }`}
+              >
+                {isNativeFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+              <div className="h-px w-5 bg-hairline" />
+              <button
+                type="button"
+                onClick={() => setPanelOpen((open) => !open)}
+                title={panelOpen ? "Collapse side panel" : "Expand side panel"}
+                aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"}
+                className="tap-target flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-surface-2 hover:text-gray-100"
+              >
+                {panelOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
-        )}
       </div>
 
-      {/* Mobile Landscape Co-existing Side Panel (Watchlist, Trade, Alerts, News, Schema) */}
+      {/* Mobile Landscape Co-existing Side Panel */}
       {Object.keys(visitedDrawers).length > 0 && (
         <div
           aria-label={`Mobile landscape ${landscapeDrawer ?? 'tool'} tool`}
-          className={`flex-col h-full shrink-0 border-l border-hairline bg-surface-1 z-20 ${
-            landscapeDrawer === "schema"
-              ? "w-[min(320px,calc(100vw-200px))]"
-              : landscapeDrawer === "trade"
-              ? "w-[min(300px,calc(100vw-200px))]"
-              : landscapeDrawer === "news"
-              ? "w-[min(300px,calc(100vw-200px))]"
-              : landscapeDrawer === "alerts"
-              ? "w-[min(300px,calc(100vw-200px))]"
-              : "w-[min(280px,calc(100vw-200px))]"
-          } ${
+          className={`flex-col h-full w-[min(280px,calc(100vw-200px))] shrink-0 border-l border-hairline bg-surface-1 z-20 ${
             landscapeDrawer
               ? (isMobileLandscape ? 'flex' : 'hidden workstation-landscape-flex')
               : 'hidden'
@@ -636,6 +729,17 @@ export default function WorkstationScreen({
           {visitedDrawers["trade"] && (
             <div className={landscapeDrawer === "trade" ? "flex h-full min-h-0 flex-col" : "hidden"}>
               <OrderTicket mode="dock" />
+            </div>
+          )}
+
+          {visitedDrawers["portfolio"] && (
+            <div className={landscapeDrawer === "portfolio" ? "flex h-full min-h-0 flex-col" : "hidden"}>
+              <WorkstationPortfolio
+                compact
+                activeSymbol={activeSymbol}
+                onSelectSymbol={handleSelectSymbol}
+                onClose={() => toggleLandscapeDrawer(null)}
+              />
             </div>
           )}
 
@@ -721,18 +825,17 @@ export default function WorkstationScreen({
             <ListFilter className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
 
-          {/* Toggle Trade Drawer */}
           <button
             type="button"
-            onClick={toggleLandscapeTrade}
-            title="Trade"
+            onClick={() => toggleLandscapeDrawer("portfolio")}
+            title="Portfolio"
             className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
-              landscapeDrawer === "trade"
+              landscapeDrawer === "portfolio"
                 ? "bg-blue-500/20 text-blue-400 shadow-sm ring-1 ring-blue-500/30"
                 : "text-zinc-500 hover:bg-surface-2 hover:text-blue-400"
             }`}
           >
-            <ArrowLeftRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <BriefcaseBusiness className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
 
           {/* Toggle Alerts Drawer */}
@@ -803,97 +906,99 @@ export default function WorkstationScreen({
       {/* Mobile portrait bottom nav bar — permanent navigation with Alerts and News */}
       <nav
         aria-label="Mobile navigation"
-        className={`shrink-0 z-30 flex items-center justify-between pb-safe rounded-none border-t border-hairline bg-surface-1/95 backdrop-blur-md px-1 py-1 min-h-[50px] lg:hidden workstation-landscape-hidden ${
+        className={`sticky bottom-0 shrink-0 z-30 grid grid-cols-7 items-center pb-safe rounded-none border-t border-hairline bg-surface-1/95 backdrop-blur-md px-0.5 py-1 min-h-[50px] lg:hidden workstation-landscape-hidden ${
           isMobileLandscape ? 'hidden' : ''
         }`}
       >
         <Link
           href="/dashboard"
-          className="flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg text-zinc-500 hover:text-gray-100 transition-colors"
+          className="flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-zinc-500 transition-colors hover:text-gray-100"
           title="Back to Dashboard"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" />
-          <span className="text-[9px] font-medium leading-none truncate">Back</span>
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">Back</span>
         </Link>
         <button
           type="button"
           onClick={() => switchMobileView("chart")}
           aria-pressed={mobileView === "chart"}
-          className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
+          className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg transition-colors ${
             mobileView === "chart"
               ? "text-accent-ink font-semibold"
               : "text-zinc-500 hover:text-gray-200"
           }`}
         >
           <TrendingUp className="h-4 w-4 shrink-0" />
-          <span className="text-[9px] font-medium leading-none truncate">Chart</span>
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">Chart</span>
         </button>
         <button
           type="button"
           onClick={() => switchMobileView("watchlist", "watchlist")}
           aria-pressed={mobileView === "watchlist"}
-          className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
+          className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg transition-colors ${
             mobileView === "watchlist"
               ? "text-accent-ink font-semibold"
               : "text-zinc-500 hover:text-gray-200"
           }`}
         >
           <ListFilter className="h-4 w-4 shrink-0" />
-          <span className="text-[9px] font-medium leading-none truncate">Watchlist</span>
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">Watchlist</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => switchMobileView("portfolio", "portfolio")}
+          aria-pressed={mobileView === "portfolio"}
+          className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg transition-colors ${
+            mobileView === "portfolio"
+              ? "text-blue-400 font-semibold"
+              : "text-zinc-500 hover:text-blue-400"
+          }`}
+        >
+          <BriefcaseBusiness className="h-4 w-4 shrink-0" />
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">Portfolio</span>
         </button>
         <button
           type="button"
           onClick={() => switchMobileView("alerts", "alerts")}
           aria-pressed={mobileView === "alerts"}
-          className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
+          className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg transition-colors ${
             mobileView === "alerts"
               ? "text-yellow-400 font-semibold"
               : "text-zinc-500 hover:text-yellow-400"
           }`}
         >
           <Bell className="h-4 w-4 shrink-0" />
-          <span className="text-[9px] font-medium leading-none truncate">Alerts</span>
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">Alerts</span>
         </button>
         <button
           type="button"
           onClick={() => switchMobileView("news", "news")}
           aria-pressed={mobileView === "news"}
-          className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
+          className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg transition-colors ${
             mobileView === "news"
               ? "text-blue-400 font-semibold"
               : "text-zinc-500 hover:text-blue-400"
           }`}
         >
           <Newspaper className="h-4 w-4 shrink-0" />
-          <span className="text-[9px] font-medium leading-none truncate">News</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => switchMobileView("trade")}
-          aria-pressed={mobileView === "trade"}
-          className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
-            mobileView === "trade"
-              ? "text-blue-400 font-semibold"
-              : "text-zinc-500 hover:text-gray-200"
-          }`}
-        >
-          <ArrowLeftRight className="h-4 w-4 shrink-0" />
-          <span className="text-[9px] font-medium leading-none truncate">Trade</span>
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">News</span>
         </button>
         <button
           type="button"
           onClick={() => switchMobileView("schema", "schema")}
           aria-pressed={mobileView === "schema"}
-          className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 h-11 rounded-lg transition-colors ${
+          className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg transition-colors ${
             mobileView === "schema"
               ? "text-accent-ink font-semibold"
               : "text-zinc-500 hover:text-gray-200"
           }`}
         >
           <SchemaMark className="h-4 w-4 shrink-0 text-current" />
-          <span className="text-[9px] font-medium leading-none truncate">Schema</span>
+          <span className="max-w-full truncate px-0.5 text-[8px] font-medium leading-none">Schema</span>
         </button>
       </nav>
+
+      <AddSymbolModal open={isAddSymbolOpen} onOpenChange={setIsAddSymbolOpen} />
 
     </div>
   );

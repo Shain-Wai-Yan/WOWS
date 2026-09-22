@@ -52,6 +52,13 @@ export async function getExecutionPrice(symbol: string, assetType: AssetType): P
 export interface SymbolQuote {
   price: number;
   changePercent: number;
+  /** Absolute move from the previous regular-session close, when supplied. */
+  change?: number;
+  /** Current session volume, when the quote provider supplies it. */
+  volume?: number;
+  currency?: string;
+  exchange?: string;
+  name?: string;
 }
 
 /**
@@ -59,12 +66,9 @@ export interface SymbolQuote {
  * symbol.
  *
  * Deliberately does not take the live-tick fast path `getExecutionPrice` and
- * `getPricesForSymbols` do. Those only need a price; this also needs
- * `changePercent`, which the worker cannot supply — it only ever sees a trade
- * price, never a session's previous close, so there is nothing to compute a
- * percentage against. Serving `price` from the cache while still hitting
- * Yahoo for `changePercent` on every call would spend the request anyway,
- * so this stays Yahoo-only rather than half-optimized.
+ * `getPricesForSymbols` do. Those only need a price; this also needs the
+ * previous close. US stocks use Alpaca's bulk snapshots, while Yahoo handles
+ * unsupported, international and crypto symbols with bounded concurrency.
  */
 export async function getQuotesForSymbols(
   items: { symbol: string; assetType: AssetType }[],
@@ -77,7 +81,12 @@ export async function getQuotesForSymbols(
 
   for (const [symbol, assetType] of unique.entries()) {
     // US stocks are assetType 'stock' with no Yahoo exchange suffix (like .L, .PA)
-    if (assetType === 'stock' && !symbol.includes('.')) {
+    if (
+      assetType === 'stock' &&
+      !symbol.includes('.') &&
+      !symbol.includes('=') &&
+      !symbol.startsWith('^')
+    ) {
       usStocks.push(symbol);
     } else {
       otherSymbols.push(symbol);
@@ -108,7 +117,18 @@ export async function getQuotesForSymbols(
           const quote = await getStockQuote(ticker);
           if (quote?.price > 0) {
             const normalized = normalizeQuote(quote.price, quote.currency);
-            return [symbol, { price: normalized.priceNative, changePercent: Number(quote.changePercent) || 0 }] as const;
+            const changePercent = Number(quote.changePercent) || 0;
+            return [symbol, {
+              price: normalized.priceNative,
+              change: changePercent > -100
+                ? normalized.priceNative - normalized.priceNative / (1 + changePercent / 100)
+                : undefined,
+              changePercent,
+              volume: Number.isFinite(Number(quote.volume)) ? Number(quote.volume) : undefined,
+              currency: normalized.accountingCurrency,
+              exchange: quote.fullExchangeName ? String(quote.fullExchangeName) : undefined,
+              name: quote.longName ? String(quote.longName) : undefined,
+            }] as const;
           }
         } catch {
           /* skip */

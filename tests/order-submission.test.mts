@@ -14,6 +14,14 @@ test('submission identity is user scoped and rejects missing IDs', () => {
   assert.notEqual(submissionIdentity('a', { ...input, requestId }).fingerprint, submissionIdentity('a', { ...input, requestId, quantity: 3 }).fingerprint);
 });
 
+test('risk-plan changes alter the idempotency fingerprint', () => {
+  const base = { ...input, requestId, riskSizing: { mode: 'risk_dollars' as const, riskBudgetUsd: 100 } };
+  assert.notEqual(
+    submissionIdentity('user-a', base).fingerprint,
+    submissionIdentity('user-a', { ...base, riskSizing: { ...base.riskSizing, riskBudgetUsd: 200 } }).fingerprint,
+  );
+});
+
 test('lost responses reuse the saved ID across remounts and intervening edits', () => {
   const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };

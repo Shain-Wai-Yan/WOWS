@@ -5,7 +5,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import Link from 'next/link';
 import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea } from 'lucide-react';
-import { UDFDatafeed } from '@/lib/udf-datafeed';
 import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
 import ChartTradeOverlay from '@/components/charts/ChartTradeOverlay';
 import { IndicatorModal } from '@/components/charts/IndicatorModal';
@@ -26,6 +25,10 @@ import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
 import useIsMobileLandscape from '@/hooks/useIsMobileLandscape';
 import { chartMetrics } from '@/lib/chart-metrics';
+import { toast } from 'sonner';
+import WorkspaceMenu from '@/components/charts/WorkspaceMenu';
+import type { ChartWorkspaceState, WorkspacePaneState } from '@/lib/chart-workspaces';
+import { UDFDatafeed } from '@/lib/udf-datafeed';
 
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
@@ -139,6 +142,8 @@ interface AdvancedChartProps {
   onActiveSymbolChange?: (symbol: string) => void;
   /** Optional slot rendered between the ticker indicator and chart controls in the header */
   headerCenterSlot?: React.ReactNode;
+  /** Terminal navigation forwarded from shortcuts pressed inside chart iframes. */
+  onTerminalShortcut?: (action: 'next-symbol' | 'previous-symbol') => void;
 }
 
 const AdvancedChart = ({
@@ -154,6 +159,7 @@ const AdvancedChart = ({
   activeSymbol: controlledActiveSymbol,
   onActiveSymbolChange,
   headerCenterSlot,
+  onTerminalShortcut,
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
@@ -166,7 +172,14 @@ const AdvancedChart = ({
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
+  const [workspaceChangeVersion, setWorkspaceChangeVersion] = useState(0);
+  const restoringWorkspaceRef = useRef(false);
+  const restoreGenerationRef = useRef(0);
+  const restoreTimerRef = useRef<number | null>(null);
+  const pendingWorkspacePanesRef = useRef(new Map<number, Record<string, unknown>>());
+  const preservedWorkspacePanesRef = useRef(new Map<number, WorkspacePaneState>());
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const paneHandlesRef = useRef(new Map<number, ChartPaneHandle>());
   const paneRefCallbacks = useMemo(
     () => SLOTS.map((_, index) => (handle: ChartPaneHandle | null) => {
@@ -181,7 +194,6 @@ const AdvancedChart = ({
   const isMobileLandscape = useIsMobileLandscape();
   const ceiling = useDeviceTier();
 
-  const rootRef = useRef<HTMLDivElement>(null);
 
   /**
    * One datafeed for the whole grid, created in an effect rather than in render
@@ -388,6 +400,12 @@ const AdvancedChart = ({
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
     sync?.attach(index, chart);
+    const pending = pendingWorkspacePanesRef.current.get(index);
+    const widget = paneHandlesRef.current.get(index)?.getWidget();
+    if (pending && widget) {
+      pendingWorkspacePanesRef.current.delete(index);
+      void widget.load(pending).catch((error: unknown) => console.warn('[charts] workspace pane restore failed', error));
+    }
     if (index === 0) chartMetrics.markChartReady();
     // A handle on the live charts for debugging the sync, which is otherwise
     // invisible: the visible range lives on the chart API, and the legend and
@@ -424,6 +442,10 @@ const AdvancedChart = ({
       onActiveSymbolChange?.(newSymbol);
     }
   }, [activeIndex, onActiveSymbolChange]);
+
+  const markWorkspaceChanged = useCallback(() => {
+    if (!restoringWorkspaceRef.current) setWorkspaceChangeVersion((version) => version + 1);
+  }, []);
 
   // ── Fullscreen for the whole grid ──────────────────────────────────────────
   // The browser's own fullscreen on the grid container, not the library's
@@ -463,11 +485,72 @@ const AdvancedChart = ({
     }
   }, [fullscreenTargetRef]);
 
-  const chooseLayout = (next: ChartLayout) => {
+
+  const captureWorkspace = useCallback(async (): Promise<ChartWorkspaceState> => {
+    if ([...paneHandlesRef.current.values()].some((handle) => handle.isReplayActive())) {
+      throw new Error('Exit bar replay before saving a workspace.');
+    }
+    const mountedPanes = await Promise.all([...paneHandlesRef.current.entries()].map(async ([index, handle]) => {
+      const widget = handle.getWidget();
+      const chart = handle.getChart();
+      return {
+        index,
+        symbol: shownSymbols[index] ?? '',
+        interval: String(chart?.resolution?.() ?? timeframe.resolution),
+        chartState: await widget.save({ includeDrawings: true }) as Record<string, unknown>,
+      };
+    }));
+    mountedPanes.forEach((pane) => preservedWorkspacePanesRef.current.set(pane.index, pane));
+    const panes = [...preservedWorkspacePanesRef.current.values()].sort((a, b) => a.index - b.index);
+    return {
+      layoutId: layout?.id ?? '1', activePane: activeIndex, chartStyle, syncRanges,
+      panes,
+    };
+  }, [activeIndex, chartStyle, layout?.id, shownSymbols, syncRanges, timeframe.resolution]);
+
+  const applyWorkspace = useCallback(async (state: ChartWorkspaceState): Promise<void> => {
+    const generation = ++restoreGenerationRef.current;
+    if (restoreTimerRef.current !== null) window.clearTimeout(restoreTimerRef.current);
+    restoringWorkspaceRef.current = true;
+    const nextLayout = layoutById(state.layoutId) ?? primaryLayout(Math.max(1, Math.min(8, state.panes.length)));
+    preservedWorkspacePanesRef.current = new Map(state.panes.map((pane) => [pane.index, pane]));
+    pendingWorkspacePanesRef.current = new Map(state.panes.map((pane) => [pane.index, pane.chartState]));
+    setLayout(nextLayout);
+    writeStoredLayout(storageKey, nextLayout.id);
+    setActiveIndex(Math.min(state.activePane, nextLayout.count - 1));
+    setChartStyle(state.chartStyle);
+    setSyncRanges(state.syncRanges);
+    setOverrides(Object.fromEntries(state.panes.map((pane) => [pane.index, pane.symbol])));
+    try {
+      await Promise.all(state.panes.map(async (pane) => {
+        const widget = paneHandlesRef.current.get(pane.index)?.getWidget();
+        if (!widget) return;
+        pendingWorkspacePanesRef.current.delete(pane.index);
+        await widget.load(pane.chartState);
+      }));
+    } finally {
+      restoreTimerRef.current = window.setTimeout(() => {
+        if (generation === restoreGenerationRef.current) restoringWorkspaceRef.current = false;
+        restoreTimerRef.current = null;
+      }, 600);
+    }
+  }, [storageKey]);
+
+  useEffect(() => () => {
+    restoreGenerationRef.current += 1;
+    if (restoreTimerRef.current !== null) window.clearTimeout(restoreTimerRef.current);
+  }, []);
+
+  const chooseLayout = async (next: ChartLayout) => {
+    if (layout && next.count < layout.count) {
+      try { await captureWorkspace(); }
+      catch (error) { toast.error(error instanceof Error ? error.message : 'Could not preserve hidden panes.'); return; }
+    }
     setMaximized(false);
     setActiveIndex((i) => Math.min(i, next.count - 1));
     setLayout(next);
     writeStoredLayout(storageKey, next.id);
+    markWorkspaceChanged();
   };
 
   const activeSymbol = controlledActiveSymbol || (shownSymbols[activeIndex] ?? shownSymbols[0] ?? paneSymbols[0]);
@@ -605,6 +688,7 @@ const AdvancedChart = ({
                     key={s}
                     onClick={() => {
                       setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
+                      markWorkspaceChanged();
                       onActiveSymbolChange?.(s);
                     }}
                     aria-pressed={isActive}
@@ -624,7 +708,7 @@ const AdvancedChart = ({
                 <button
                   type="button"
                   key={cs.value}
-                  onClick={() => setChartStyle(cs.value)}
+                  onClick={() => { setChartStyle(cs.value); markWorkspaceChanged(); }}
                   aria-pressed={chartStyle === cs.value}
                   title={cs.label}
                   className={`h-6 sm:h-[26px] px-2 rounded-md transition-all flex items-center justify-center gap-1.5 text-[11px] font-semibold leading-none ${
@@ -676,11 +760,19 @@ const AdvancedChart = ({
             </div>
 
             {/* Layout Picker (desktop only) */}
+            <WorkspaceMenu
+              capture={captureWorkspace}
+              apply={applyWorkspace}
+              isSaveSuspended={() => [...paneHandlesRef.current.values()].some((handle) => handle.isReplayActive())}
+              changeVersion={workspaceChangeVersion}
+              mobile={desktop === false}
+            />
+
             {canSplit && layout && (
               <LayoutPicker
                 value={layout.id}
                 maxPanes={maxPanes}
-                onChange={chooseLayout}
+                onChange={(next) => { void chooseLayout(next); }}
                 isMobileLandscape={isMobileLandscape}
               />
             )}
@@ -692,7 +784,7 @@ const AdvancedChart = ({
               }`}>
                 <button
                   type="button"
-                  onClick={() => setSyncRanges((v) => !v)}
+                  onClick={() => { setSyncRanges((v) => !v); markWorkspaceChanged(); }}
                   aria-pressed={syncRanges}
                   title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
                   className={btn(syncRanges, 'bg-surface-1 text-amber-500 shadow-xs border border-hairline')}
@@ -811,6 +903,8 @@ const AdvancedChart = ({
                       onRemoved={handleRemoved}
                       shouldReportRange={shouldReportRange}
                       onSymbolChange={handlePaneSymbolChange}
+                      onWorkspaceChange={markWorkspaceChanged}
+                      onTerminalShortcut={onTerminalShortcut}
                     />
                     <ChartTradeOverlay
                       symbol={sym}

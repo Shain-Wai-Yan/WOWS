@@ -3,6 +3,7 @@ import { backupWriteGuardPlugin } from '../backup-gate.ts';
 const { Schema, model, models } = mongoose;
 import { TRADE_NOTE_MAX_LENGTH } from '../../lib/paper-trading/engine.ts';
 import type { AssetType, OrderSide, OrderType, TimeInForce } from '../../lib/paper-trading/engine.ts';
+import type { RiskSizingMetadata } from '../../lib/paper-trading/risk-sizing.ts';
 
 /**
  * The note cap expressed in UTF-16 units, which is the unit Mongoose's
@@ -129,6 +130,7 @@ export interface PaperOrder extends Document {
    * cron is what filled it. Copied onto each `PaperTrade` the order produces.
    */
   thesis?: string;
+  riskSizing?: RiskSizingMetadata;
   createdAt: Date;
   filledAt?: Date;
 }
@@ -157,6 +159,7 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     filledQty: { type: Number },
     reason: { type: String },
     thesis: { type: String, maxlength: NOTE_MAXLENGTH_UTF16, trim: true },
+    riskSizing: { type: Schema.Types.Mixed },
     createdAt: { type: Date, default: Date.now },
     filledAt: { type: Date },
   },
@@ -195,6 +198,7 @@ export interface PaperTrade extends Document {
   realizedPnl: number;
   executedAt: Date;
   note?: string;
+  riskSizing?: RiskSizingMetadata;
 }
 
 const PaperTradeSchema = new Schema<PaperTrade>(
@@ -214,6 +218,7 @@ const PaperTradeSchema = new Schema<PaperTrade>(
     realizedPnl: { type: Number, default: 0 },
     executedAt: { type: Date, default: Date.now },
     note: { type: String, maxlength: NOTE_MAXLENGTH_UTF16, trim: true },
+    riskSizing: { type: Schema.Types.Mixed },
   },
   { timestamps: false }
 );

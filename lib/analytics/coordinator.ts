@@ -5,6 +5,7 @@ import { calculateVolatility, calculatePositionVaR95, calculateBeta } from './ri
 import { calculateDailyReturns, joinReturns } from './returns';
 import { generatePortfolioAnalytics } from './portfolio';
 import { ValuedPosition } from '../paper-trading/engine';
+import { calculateCorrelationMatrix } from './correlation';
 
 export async function generatePositionAnalytics(
   position: ValuedPosition,
@@ -130,6 +131,10 @@ export function generateFullPortfolioAnalytics(
   return {
     positions,
     portfolioRisk,
+    correlations: {
+      90: calculateCorrelationMatrix(historicalBarsMap, 90),
+      252: calculateCorrelationMatrix(historicalBarsMap, 252),
+    },
     meta: {
       calculatedAt,
       historyStart: sortedTimestamps.length > 0 ? new Date(sortedTimestamps[0] * 1000).toISOString() : null,

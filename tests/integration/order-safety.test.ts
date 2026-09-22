@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 
 // Always use a private local replica set. No .env file or existing database
 // credentials are read, and every market-data provider is mocked.
+vi.mock('server-only', () => ({}));
 vi.mock('../../database/mongoose.ts', () => ({ connectToDatabase: async () => mongoose }));
 vi.mock('../../lib/actions/finnhub.actions.ts', () => ({
   getStockQuote: async () => ({ price: 100, currency: 'USD' }),

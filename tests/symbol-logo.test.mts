@@ -51,9 +51,9 @@ describe('parseCryptoSymbol', () => {
 });
 
 describe('logoSources', () => {
-  test('rewrites a crypto pair to the CDN spelling', () => {
+  test('resolves a crypto pair through the shared bare-asset icon set', () => {
     const [first] = logoSources('BTC-USD');
-    assert.match(first, /image-stock\/BTCUSD\.png$/);
+    assert.match(first, /color\/btc\.png$/);
     assert.doesNotMatch(first, /BTC-USD/, 'the dash is what used to 404');
   });
 
@@ -65,24 +65,37 @@ describe('logoSources', () => {
 
   test('carries the collision-id strip into both sources', () => {
     const sources = logoSources('HYPE32196-USD');
-    assert.match(sources[0], /image-stock\/HYPEUSD\.png$/);
+    assert.match(sources[0], /color\/hype\.png$/);
     assert.match(sources[1], /icons\/hype@2x\.png$/);
   });
 
-  test('gives an equity exactly one source', () => {
+  test('gives an equity the same primary and fallback sources used by the screener', () => {
     const sources = logoSources('AAPL');
-    assert.equal(sources.length, 1);
-    assert.match(sources[0], /image-stock\/AAPL\.png$/);
+    assert.equal(sources.length, 2);
+    assert.match(sources[0], /logos\/symbol\/AAPL\?format=png$/);
+    assert.match(sources[1], /image-stock\/AAPL\.png$/);
   });
 
   test('uppercases an equity ticker', () => {
-    assert.match(logoSources('aapl')[0], /image-stock\/AAPL\.png$/);
+    assert.match(logoSources('aapl')[0], /logos\/symbol\/AAPL\?format=png$/);
+  });
+
+  test('maps market indices and futures to liquid instrument logos', () => {
+    assert.match(logoSources('^GSPC')[0], /logos\/symbol\/SPY\?format=png$/);
+    assert.match(logoSources('^NDX')[0], /logos\/symbol\/QQQ\?format=png$/);
+    assert.match(logoSources('GC=F')[0], /logos\/symbol\/GLD\?format=png$/);
+  });
+
+  test('removes an exchange prefix before resolving a chart logo', () => {
+    assert.match(logoSources('NASDAQ:AAPL')[0], /logos\/symbol\/AAPL\?format=png$/);
   });
 
   test('escapes a ticker that would otherwise break the URL', () => {
     // `BRK.B` is fine, but a stray `?` or `#` from bad upstream data must not
     // turn into query string or fragment.
-    assert.doesNotMatch(logoSources('AA?PL')[0], /\?/);
+    const source = new URL(logoSources('AA?PL')[0]);
+    assert.equal(source.search, '?format=png');
+    assert.match(source.pathname, /AA%3FPL$/);
   });
 
   test('never returns an empty chain', () => {

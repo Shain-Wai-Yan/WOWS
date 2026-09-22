@@ -1,43 +1,52 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { logoSources, monogram } from "@/lib/symbol-logo";
 
-// Minimalist Colored Circle for Symbols / Actual Logos
-export default function SymbolIcon({ symbol, type = 'stock' }: { symbol: string, type?: string }) {
-  const [error, setError] = React.useState(false);
+interface SymbolIconProps {
+  symbol: string;
+  type?: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | number;
+  className?: string;
+}
 
-  const getLogoUrl = () => {
-    const cleanSymbol = symbol.toUpperCase();
-    
-    // For crypto, try to strip USDT, USD, BUSD etc to get the base asset
-    if (type === 'crypto' || ['BTC', 'ETH', 'SOL', 'USDT'].some(s => cleanSymbol.includes(s))) {
-      let baseAsset = cleanSymbol;
-      if (cleanSymbol.endsWith('USDT')) baseAsset = cleanSymbol.replace('USDT', '');
-      else if (cleanSymbol.endsWith('USD')) baseAsset = cleanSymbol.replace('USD', '');
-      
-      return `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${baseAsset.toLowerCase()}.png`;
-    }
+const SIZE_MAP = {
+  xs: { box: "w-4 h-4", text: "text-[8px]" },
+  sm: { box: "w-[18px] h-[18px]", text: "text-[9px]" },
+  md: { box: "w-6 h-6", text: "text-[11px]" },
+  lg: { box: "w-8 h-8", text: "text-xs" },
+};
 
-    // For stocks, use high-quality modern logo CDN
-    return `https://assets.parqet.com/logos/symbol/${cleanSymbol}?format=png`;
-  };
+// Minimalist Colored Circle for Symbols / Actual Logos matching TradingView
+export default function SymbolIcon({ symbol, type = 'stock', size = 'sm', className = '' }: SymbolIconProps) {
+  const [attempt, setAttempt] = useState(0);
 
-  if (!error) {
+  const clean = symbol.includes(':') ? symbol.split(':')[1].toUpperCase() : symbol.toUpperCase();
+
+  useEffect(() => setAttempt(0), [symbol, type]);
+
+  const urls = logoSources(clean, type);
+  const currentUrl = urls[attempt];
+
+  const sizeClass = typeof size === 'string' ? SIZE_MAP[size]?.box || SIZE_MAP.sm.box : '';
+  const textClass = typeof size === 'string' ? SIZE_MAP[size]?.text || SIZE_MAP.sm.text : 'text-[9px]';
+  const inlineSize = typeof size === 'number' ? { width: size, height: size } : undefined;
+
+  if (currentUrl) {
     return (
-      // These logo CDNs are intentionally runtime-selected; adding every
-      // possible exchange/CDN hostname to next/image would make this small
-      // fallback less reliable. The browser image is also only 18px.
       /* eslint-disable-next-line @next/next/no-img-element */
       <img 
-        src={getLogoUrl()} 
+        key={currentUrl}
+        src={currentUrl}
         alt={symbol} 
-        className="w-[18px] h-[18px] rounded-full object-cover shrink-0 shadow-sm bg-white"
-        onError={() => setError(true)}
+        style={inlineSize}
+        className={`${sizeClass} rounded-full object-cover shrink-0 shadow-xs bg-white ${className}`}
+        onError={() => setAttempt((prev) => prev + 1)}
       />
     );
   }
 
-  // Generate a consistent hue based on string if image fails
+  // Generate a consistent, vibrant hue based on string if image fails
   let hash = 0;
   for (let i = 0; i < symbol.length; i++) {
     hash = symbol.charCodeAt(i) + ((hash << 5) - hash);
@@ -45,10 +54,10 @@ export default function SymbolIcon({ symbol, type = 'stock' }: { symbol: string,
   const h = Math.abs(hash) % 360;
   return (
     <div 
-      className="flex items-center justify-center shrink-0 w-[18px] h-[18px] rounded-full text-white text-[9px] font-bold shadow-sm"
-      style={{ backgroundColor: `hsl(${h}, 70%, 55%)` }}
+      style={{ ...inlineSize, backgroundColor: `hsl(${h}, 70%, 55%)` }}
+      className={`flex items-center justify-center shrink-0 ${sizeClass} rounded-full text-white ${textClass} font-bold shadow-xs select-none ${className}`}
     >
-      {symbol.charAt(0)}
+      {monogram(clean)}
     </div>
   );
 }

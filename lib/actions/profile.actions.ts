@@ -24,6 +24,9 @@ import { BACKUP_MAINTENANCE_MESSAGE, guardedDb, isBackupWriteBlockedError, withW
 import { recordAccountDeletion } from '../../lib/observability/store.ts';
 import { recordActivity } from '../../lib/observability/store.ts';
 import { TraderProfileModel } from '../../database/models/traderProfile.model.ts';
+import { ChartWorkspaceModel } from '../../database/models/chartWorkspace.model.ts';
+import { TradeReviewModel } from '../../database/models/tradeReview.model.ts';
+import { ScreenerPresetModel } from '../../database/models/screenerPreset.model.ts';
 import { createPublicTraderId } from '../../lib/trader-profile/identity.ts';
 import { isTraderInsigniaId, TRADER_BIO_MAX_CODE_POINTS, TRADER_PROFILE_RULES_VERSION, TRADER_THEMES } from '../../lib/trader-profile/constants.ts';
 import type { ActionResult as TypedActionResult, OwnerTraderProfileSettings } from '../../lib/paper-trading/types.ts';
@@ -287,6 +290,9 @@ export async function deleteAccount(): Promise<ActionResult> {
           await ConversationModel.deleteMany({ userId }, { session: transaction });
           await OutboundEmailModel.deleteMany({ userId }, { session: transaction });
           await TraderProfileModel.deleteMany({ userId }, { session: transaction });
+          await ChartWorkspaceModel.deleteMany({ userId }, { session: transaction });
+          await TradeReviewModel.deleteMany({ userId }, { session: transaction });
+          await ScreenerPresetModel.deleteMany({ userId }, { session: transaction });
           await db.collection('session').deleteMany(await userReferenceFilter(userId), { session: transaction });
           await db.collection('account').deleteMany(await userReferenceFilter(userId), { session: transaction });
           await db.collection('user').deleteOne(await userIdFilter(userId), { session: transaction });

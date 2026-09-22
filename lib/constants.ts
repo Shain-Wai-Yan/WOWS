@@ -40,6 +40,7 @@ export const NAV_ITEMS: NavEntry[] = [
     label: "Markets",
     items: [
       { href: "/markets/gainers", label: "Movers", description: "Gainers, losers and most active" },
+      { href: "/markets/screener", label: "Stock Screener", description: "Filter tracked and curated symbols by market and technical data" },
       { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },
       { href: "/calendar", label: "Calendar", description: "Earnings and economic events" },
       { href: "/compare", label: "Compare", description: "Put two or more symbols side by side" },

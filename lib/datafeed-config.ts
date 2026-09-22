@@ -17,6 +17,7 @@ export const DATAFEED_CONFIG = {
   supports_search: true,
   supports_group_request: false,
   supports_marks: false,
+  supports_timescale_marks: true,
   exchanges: TRADINGVIEW_EXCHANGES,
   // The datafeed implements getServerTime, which the library uses once per
   // session to establish a clock offset.

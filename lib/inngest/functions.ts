@@ -11,6 +11,7 @@ import { getWatchlistSymbolsByEmail } from "../../lib/internal/watchlist-data.ts
 import { getNews } from "../../lib/actions/finnhub.actions.ts";
 import { getFormattedTodayDate } from "../../lib/utils.ts";
 import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";
+import { COMMODITY_SYMBOLS } from "../../lib/markets/commodity-futures.ts";
 import { refreshBatch } from "../../lib/warm-cache/refresh.ts";
 import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
@@ -239,7 +240,7 @@ export const warmDailyBars = inngest.createFunction(
             return { skipped: true, reason: 'warm store not configured' };
         }
 
-        const symbols = [...SYMBOL_UNIVERSE];
+        const symbols = Array.from(new Set([...SYMBOL_UNIVERSE, ...COMMODITY_SYMBOLS]));
         let refreshed = 0;
         const failures: string[] = [];
 

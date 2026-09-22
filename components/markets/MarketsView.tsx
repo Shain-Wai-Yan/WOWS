@@ -122,6 +122,12 @@ export default async function MarketsView({ active }: { active: MoverCategory })
         })}
       </nav>
 
+      <div className="mb-4">
+        <Link href="/markets/screener" className="inline-flex rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-3.5 py-2 text-sm font-semibold text-yellow-300 transition hover:bg-yellow-500/15">
+          Open tracked-symbol screener
+        </Link>
+      </div>
+
       {/* Keyed on the category so switching tabs remounts rather than briefly
           showing the previous tab's rows under the new heading. */}
       <MoversTable key={active} category={active} initialMovers={initialMovers} />

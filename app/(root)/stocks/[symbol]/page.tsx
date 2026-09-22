@@ -39,6 +39,7 @@ import WatchlistButton from "@/components/WatchlistButton";
 import TradeButton from "@/components/trade/TradeButton";
 import AlertButton from "@/components/alerts/AlertButton";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
+import EarningsBadge from "@/components/market/EarningsBadge";
 import {
   TECHNICAL_ANALYSIS_WIDGET_CONFIG,
   COMPANY_PROFILE_WIDGET_CONFIG,
@@ -349,6 +350,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               <h1 className="truncate text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
                 {displayTitle}
               </h1>
+              <EarningsBadge symbol={apiSymbol} />
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="truncate text-xs text-gray-500">
                   {exchangeDisplayName(exchangeCode)} · {widgetSymbol}

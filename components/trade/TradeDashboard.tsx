@@ -85,17 +85,17 @@ export default function TradeDashboard({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 max-w-[1400px] mx-auto w-full pb-8">
+      <div className="mx-auto grid w-full max-w-[1400px] grid-cols-1 gap-3 pb-8 sm:gap-4 lg:grid-cols-[1fr_380px]">
         {/* ── LEFT MAIN (Charts & Stats) ── */}
-        <div className="min-w-0 lg:col-start-1 lg:row-start-1 order-1 flex flex-col gap-4">
+        <div className="order-1 flex min-w-0 flex-col gap-3 sm:gap-4 lg:col-start-1 lg:row-start-1">
           
           {/* Header & Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-2">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h1 className="text-lg font-bold tracking-tight text-foreground">Paper Trading Strategy <span className="text-pink-500">🧪</span></h1>
+          <div className="mb-1 flex flex-col gap-3 sm:mb-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <div className="min-w-0">
+              <div className="mb-1 flex items-center gap-2">
+                <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">Paper Trading Strategy <span className="text-pink-500">🧪</span></h1>
               </div>
-              <div className="flex items-center gap-5 text-[13px] font-medium pt-1">
+              <div className="flex items-center gap-5 pt-1 text-xs font-medium sm:text-[13px]">
                 <button 
                   onClick={() => setActiveReportTab("metrics")}
                   className={`focus:outline-none focus-visible:ring-0 pb-1 -mb-[5px] transition-colors border-b-2 ${activeReportTab === "metrics" ? "text-foreground border-foreground" : "text-zinc-500 border-transparent hover:text-foreground"}`}
@@ -111,12 +111,12 @@ export default function TradeDashboard({
               </div>
             </div>
             
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto mt-2 sm:mt-0">
+            <div className="grid w-full grid-cols-2 gap-2 sm:mt-0 sm:flex sm:w-auto">
               <Button
                 onClick={() => setResetOpen(true)}
                 variant="outline"
                 size="sm"
-                className="flex-1 sm:flex-none h-8 border-hairline-strong text-zinc-400 hover:border-red-500/30 hover:bg-red-500/10 hover:text-rose-400"
+                className="h-9 min-w-0 border-hairline-strong px-2 text-[11px] text-zinc-400 hover:border-red-500/30 hover:bg-red-500/10 hover:text-rose-400 sm:h-8 sm:px-3"
               >
                 <RotateCcw className="h-3.5 w-3.5 mr-1" />
                 Reset Account
@@ -124,7 +124,7 @@ export default function TradeDashboard({
               <Button
                 onClick={() => openTicket()}
                 size="sm"
-                className="flex-1 sm:flex-none h-8 bg-yellow-500 font-bold text-ink shadow-sm hover:bg-yellow-400"
+                className="h-9 min-w-0 bg-yellow-500 px-2 text-[11px] font-bold text-ink shadow-sm hover:bg-yellow-400 sm:h-8 sm:px-3"
               >
                 <Plus className="mr-1 h-3.5 w-3.5" /> New Order
               </Button>
@@ -168,7 +168,7 @@ export default function TradeDashboard({
         </div>
 
         {/* ── RIGHT SIDEBAR (Portfolio Dock) ── */}
-        <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 order-2">
+        <div className="order-2 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">
           <PortfolioSidebar 
             snap={snap}
             v={v!}
@@ -184,9 +184,9 @@ export default function TradeDashboard({
         </div>
 
         {/* ── BOTTOM LEFT (Leaderboard) ── */}
-        <div className="min-w-0 lg:col-start-1 lg:row-start-2 order-last lg:order-3">
+        <div className="order-last min-w-0 lg:col-start-1 lg:row-start-2 lg:order-3">
           <Tabs defaultValue="leaderboard" className="w-full">
-            <div className="flex items-center justify-between border-b border-hairline pb-2">
+            <div className="flex items-center justify-between border-b border-hairline pb-1 sm:pb-2">
               <TabsList className="bg-transparent w-auto justify-start rounded-none p-0 h-auto gap-6">
                 <TabsTrigger 
                   value="leaderboard" 
@@ -200,11 +200,11 @@ export default function TradeDashboard({
               </span>
             </div>
               
-            <TabsContent value="leaderboard" className="mt-4">
+            <TabsContent value="leaderboard" className="mt-3 sm:mt-4">
               {initialLeaderboard.length === 0 ? (
                 <EmptyState title="No Ranked Traders" description="Leaderboard rankings update dynamically." />
               ) : (
-                <Table headers={["Rank", "Trader", "Account Equity", "Total Return", "Desk Profile"]}>
+                <Table headers={["Rank", "Trader", "Account Equity", "Total Return", "Desk Profile"]} className="text-xs sm:text-sm" containerClassName="-mx-1 sm:mx-0">
                   {initialLeaderboard.map((e) => {
                     const traderLink = e.publicId ? `/trader/${e.publicId}` : "/trade/leaderboard";
 

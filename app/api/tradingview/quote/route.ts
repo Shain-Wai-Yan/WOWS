@@ -7,8 +7,8 @@ import { NextResponse } from 'next/server';
  * - `?symbol=BTC`            → single quote object
  * - `?symbols=BTC,ETH,SOL`   → array of quote objects
  *
- * Both consumers (BitcoinPriceChart, TopCryptoOverview) are crypto, so bare
- * tickers are normalized to Yahoo's `X-USD` form.
+ * Crypto callers use the default normalization. `asset=market` preserves
+ * equity/index tickers for the small market-context panel.
  */
 
 /** Upstream is a third party — never wait on it indefinitely. */
@@ -29,8 +29,9 @@ const CRYPTO_NAMES: Record<string, string> = {
   ADA: 'Cardano', DOGE: 'Dogecoin', TRX: 'TRON', LINK: 'Chainlink', AVAX: 'Avalanche',
 };
 
-function toYahooTicker(raw: string): string {
+function toYahooTicker(raw: string, marketMode = false): string {
   let t = raw.toUpperCase().trim().replace(/^(BINANCE|BITSTAMP|COINBASE):/g, '');
+  if (marketMode) return t === 'BTC' || t === 'BTCUSD' ? 'BTC-USD' : t;
   if (t.endsWith('USDT')) t = t.slice(0, -4);
   if (!t.includes('-')) t = `${t}-USD`;
   return t;
@@ -86,6 +87,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const single = searchParams.get('symbol');
   const multi = searchParams.get('symbols');
+  const marketMode = searchParams.get('asset') === 'market';
   const raw = single || multi || '';
 
   if (!raw) {
@@ -95,7 +97,7 @@ export async function GET(request: Request) {
   // Dedupe before fanning out: each ticker is one upstream request, and the cap
   // keeps a long `?symbols=` list from turning into a request amplifier.
   const tickers = [...new Set(
-    raw.split(',').map((s) => s.trim()).filter(Boolean).map(toYahooTicker),
+    raw.split(',').map((s) => s.trim()).filter(Boolean).map(symbol => toYahooTicker(symbol, marketMode)),
   )].slice(0, MAX_SYMBOLS_PER_REQUEST);
 
   if (tickers.length === 0) {

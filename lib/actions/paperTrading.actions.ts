@@ -12,6 +12,7 @@ import type {
   OrderSubmissionResult,
   PortfolioSnapshot,
   LeaderboardEntry,
+  TradeDTO,
 } from '../../lib/paper-trading/types.ts';
 import type { AssetType } from '../../lib/paper-trading/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
@@ -21,6 +22,8 @@ import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 import { recordActivity } from '../../lib/observability/store.ts';
 import { getPublicLeaderboard } from '../../lib/trader-profile/data.ts';
+import { connectToDatabase } from '../../database/mongoose.ts';
+import { PaperPositionModel } from '../../database/models/paperTrading.model.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -44,6 +47,20 @@ const EMPTY: PortfolioSnapshot = {
   recentlyFilledOrders: [],
   fxRates: {},
 };
+
+/** Lightweight screener input; deliberately avoids portfolio valuation and providers. */
+export async function getMyPaperPositionSymbols(): Promise<string[]> {
+  const userId = await getUserId();
+  if (!userId) return [];
+  try {
+    await connectToDatabase();
+    const symbols = await PaperPositionModel.distinct('symbol', { userId, quantity: { $ne: 0 } });
+    return symbols.map((symbol) => String(symbol).toUpperCase());
+  } catch (error) {
+    console.error('getMyPaperPositionSymbols error:', error);
+    return [];
+  }
+}
 
 export async function getPortfolio(): Promise<PortfolioSnapshot> {
   const userId = await getUserId();
@@ -202,6 +219,17 @@ export async function exportTrades(): Promise<ActionResult<{ csv: string; filena
   } catch (err) {
     console.error('exportTrades error:', err);
     return { success: false, error: 'Failed to export trades' };
+  }
+}
+
+export async function getTradeHistory(): Promise<ActionResult<TradeDTO[]>> {
+  const userId = await getUserId();
+  if (!userId) return { success: false, error: 'Not authenticated' };
+  try {
+    return { success: true, data: await orderEngine.exportTradesForUser(userId) };
+  } catch (err) {
+    console.error('getTradeHistory error:', err);
+    return { success: false, error: 'Failed to load trade history' };
   }
 }
 

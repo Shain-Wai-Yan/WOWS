@@ -11,6 +11,8 @@ import type { PortfolioSnapshot } from "@/lib/paper-trading/types";
 import type { ValuedPosition } from "@/lib/paper-trading/engine";
 import type { PortfolioAnalytics } from "@/lib/analytics/types";
 import type { OpenTicketOptions } from "@/components/PaperTradingProvider";
+import CorrelationMatrix from "@/components/trade/CorrelationMatrix";
+import EarningsBadge from "@/components/market/EarningsBadge";
 
 export type HoldingsTab = "position" | "price" | "performance" | "financials" | "risk" | "technicals";
 
@@ -39,64 +41,66 @@ export default function PortfolioSidebar({
   analytics,
 }: PortfolioSidebarProps & { analytics?: PortfolioAnalytics | null }) {
   return (
-    <div className="w-full shrink-0 lg:border-l lg:border-border/50 lg:pl-6 flex flex-col h-auto lg:h-[880px]">
+    <div className="flex h-auto w-full shrink-0 flex-col overflow-hidden rounded-xl border border-border/50 bg-surface-1 p-3 sm:p-4 lg:h-[880px] lg:overflow-visible lg:rounded-none lg:border-y-0 lg:border-r-0 lg:bg-transparent lg:p-0 lg:pl-6">
       {/* Sidebar Header: Watchlist Portfolio */}
-      <div className="pb-4">
-        <h2 className="text-[15px] font-semibold text-foreground mb-4 flex items-center gap-1">
+      <div className="flex items-center justify-between gap-3 pb-3 lg:block lg:pb-4">
+        <h2 className="mb-0 flex items-center gap-1 text-sm font-semibold text-foreground lg:mb-4 lg:text-[15px]">
           Watchlist portfolio <span className="text-[10px] text-muted-foreground mt-0.5">▼</span>
         </h2>
         
-        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground mb-4">
+        <div className="mb-0 flex items-center gap-1.5 text-[10px] font-medium text-foreground lg:mb-4 lg:text-xs">
           <span className="text-zinc-400">›</span> Portfolio tips <span className="flex items-center justify-center bg-zinc-800 text-white rounded-full w-[14px] h-[14px] text-[9px]">4</span>
         </div>
       </div>
 
       {/* Sidebar Tabs */}
       <Tabs defaultValue="holdings" className="flex flex-col flex-1 min-h-0 pt-1">
-        <div className="border-b border-border/50 mb-0">
-          <TabsList className="bg-transparent w-full justify-start rounded-none p-0 h-auto gap-5">
-            <TabsTrigger value="overview" className="focus:outline-none focus-visible:ring-0 rounded-none border-b-2 border-transparent data-[state=active]:border-foreground data-[state=active]:bg-transparent px-0 py-2.5 text-[13px] font-medium text-zinc-500 data-[state=active]:text-foreground transition-all">
+        <div className="mb-0 border-b border-border/50">
+          <TabsList className="grid h-auto w-full grid-cols-4 gap-0 rounded-none bg-transparent p-0 lg:flex lg:justify-start lg:gap-5">
+            <TabsTrigger value="overview" className="min-w-0 rounded-none border-b-2 border-transparent px-1 py-2 text-[10px] font-medium text-zinc-500 transition-all focus:outline-none focus-visible:ring-0 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground sm:text-xs lg:px-0 lg:py-2.5 lg:text-[13px]">
               Overview
             </TabsTrigger>
-            <TabsTrigger value="holdings" className="focus:outline-none focus-visible:ring-0 rounded-none border-b-2 border-transparent data-[state=active]:border-foreground data-[state=active]:bg-transparent px-0 py-2.5 text-[13px] font-medium text-zinc-500 data-[state=active]:text-foreground transition-all">
+            <TabsTrigger value="holdings" className="min-w-0 rounded-none border-b-2 border-transparent px-1 py-2 text-[10px] font-medium text-zinc-500 transition-all focus:outline-none focus-visible:ring-0 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground sm:text-xs lg:px-0 lg:py-2.5 lg:text-[13px]">
               Holdings
             </TabsTrigger>
-            <TabsTrigger value="orders" className="focus:outline-none focus-visible:ring-0 rounded-none border-b-2 border-transparent data-[state=active]:border-foreground data-[state=active]:bg-transparent px-0 py-2.5 text-[13px] font-medium text-zinc-500 data-[state=active]:text-foreground transition-all">
-              Transactions {snap.openOrders.length > 0 && <span className="ml-1 text-zinc-500">({snap.openOrders.length})</span>}
+            <TabsTrigger value="orders" className="min-w-0 rounded-none border-b-2 border-transparent px-1 py-2 text-[10px] font-medium text-zinc-500 transition-all focus:outline-none focus-visible:ring-0 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground sm:text-xs lg:px-0 lg:py-2.5 lg:text-[13px]">
+              <span className="truncate">Transactions</span> {snap.openOrders.length > 0 && <span className="ml-0.5 text-zinc-500">({snap.openOrders.length})</span>}
             </TabsTrigger>
-            <TabsTrigger value="history" className="focus:outline-none focus-visible:ring-0 rounded-none border-b-2 border-transparent data-[state=active]:border-foreground data-[state=active]:bg-transparent px-0 py-2.5 text-[13px] font-medium text-zinc-500 data-[state=active]:text-foreground transition-all">
+            <TabsTrigger value="history" className="min-w-0 rounded-none border-b-2 border-transparent px-1 py-2 text-[10px] font-medium text-zinc-500 transition-all focus:outline-none focus-visible:ring-0 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground sm:text-xs lg:px-0 lg:py-2.5 lg:text-[13px]">
               Analysis
             </TabsTrigger>
           </TabsList>
         </div>
 
         {/* Overview Tab */}
-        <TabsContent value="overview" className="flex-1 overflow-y-auto m-0 p-0 pr-1 custom-scrollbar pt-4">
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="border border-border/50 rounded-xl p-4 bg-background shadow-sm flex flex-col justify-between">
-                <div className="text-[13px] font-medium text-foreground mb-1">Portfolio value</div>
+        <TabsContent value="overview" className="custom-scrollbar m-0 flex-1 overflow-y-auto p-0 pt-3 lg:pr-1 lg:pt-4">
+          <div className="space-y-3 sm:space-y-4">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <div className="flex flex-col justify-between rounded-xl border border-border/50 bg-background p-3 shadow-sm sm:p-4">
+                <div className="mb-1 text-[10px] font-medium text-foreground sm:text-[13px]">Portfolio value</div>
                 <div>
-                  <div className="font-sans text-[22px] tracking-tight font-medium text-foreground">{fmtUSD(v?.equity)} <span className="text-xs text-zinc-500 font-normal">USD</span></div>
-                  <div className="text-[11px] text-zinc-500 mt-0.5">Cash {fmtUSD(v?.cash)}</div>
+                  <div className="font-sans text-base font-medium tracking-tight text-foreground sm:text-[22px]">{fmtUSD(v?.equity)} <span className="text-[8px] font-normal text-zinc-500 sm:text-xs">USD</span></div>
+                  <div className="mt-0.5 text-[9px] text-zinc-500 sm:text-[11px]">Cash {fmtUSD(v?.cash)}</div>
                 </div>
               </div>
-              <div className="border border-border/50 rounded-xl p-4 bg-background shadow-sm flex flex-col justify-between">
-                <div className="text-[13px] font-medium text-foreground mb-1">Unrealized gain</div>
+              <div className="flex flex-col justify-between rounded-xl border border-border/50 bg-background p-3 shadow-sm sm:p-4">
+                <div className="mb-1 text-[10px] font-medium text-foreground sm:text-[13px]">Unrealized gain</div>
                 <div>
-                  <div className={`font-sans text-[22px] tracking-tight font-medium ${pnlColor(totalGainDollar)}`}>
-                    {totalGainDollar >= 0 ? `+${fmtUSD(totalGainDollar)}` : fmtUSD(totalGainDollar)} <span className="text-xs opacity-70 font-normal">USD</span>
+                  <div className={`font-sans text-base font-medium tracking-tight sm:text-[22px] ${pnlColor(totalGainDollar)}`}>
+                    {totalGainDollar >= 0 ? `+${fmtUSD(totalGainDollar)}` : fmtUSD(totalGainDollar)} <span className="text-[8px] font-normal opacity-70 sm:text-xs">USD</span>
                   </div>
-                  <div className={`text-[11px] mt-0.5 ${pnlColor(totalReturnPct)}`}>
+                  <div className={`mt-0.5 text-[9px] sm:text-[11px] ${pnlColor(totalReturnPct)}`}>
                     <span className="text-zinc-500">Last day</span> {totalGainDollar >= 0 ? "+" : ""}{fmtPct(totalReturnPct)}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="min-h-[280px] w-full pb-4">
-              <AllocationDonut positions={v?.positions ?? []} cash={v?.cash ?? 0} />
+            <div className="min-h-[240px] w-full pb-2 sm:min-h-[280px] sm:pb-4">
+              <AllocationDonut positions={v?.positions ?? []} cash={v?.cash ?? 0} analytics={analytics} />
             </div>
+
+            <CorrelationMatrix analytics={analytics} />
 
             <div className="rounded-xl border border-border/50 bg-background/50 p-4 shadow-sm">
               <h3 className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-3">Trading Stats</h3>
@@ -187,9 +191,9 @@ export default function PortfolioSidebar({
 
         {/* Holdings Tab */}
         <TabsContent value="holdings" className="flex-1 overflow-y-auto m-0 p-0 pr-1 custom-scrollbar">
-          <div className="py-4">
+          <div className="py-3 sm:py-4">
             <h3 className="text-[15px] font-bold text-foreground">Total holdings</h3>
-            <div className="flex items-center gap-4 mt-3 text-[12px] font-medium text-zinc-500 border-b border-border/50 pb-2 overflow-x-auto no-scrollbar">
+            <div className="no-scrollbar mt-2 flex items-center gap-3 overflow-x-auto border-b border-border/50 pb-2 text-[10px] font-medium text-zinc-500 sm:mt-3 sm:gap-4 sm:text-[12px]">
               {(["position", "price", "performance", "financials", "risk", "technicals"] as const).map((tab) => (
                 <button 
                   key={tab}
@@ -266,6 +270,7 @@ export default function PortfolioSidebar({
                       <div className="flex items-center gap-2">
                         <SymbolIcon symbol={p.symbol} type={p.assetType} />
                         <span className="font-medium text-foreground">{p.symbol}</span>
+                        {p.assetType === 'stock' && <EarningsBadge symbol={p.symbol} />}
                       </div>
                     </td>
                     {activeHoldingsTab === "position" && (

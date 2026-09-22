@@ -58,6 +58,7 @@ let schemaReady: Promise<void> | null = null;
 let unavailableUntil = 0;
 
 const READ_TIMEOUT_MS = 1_500;
+const BATCH_READ_TIMEOUT_MS = 2_500;
 const WRITE_TIMEOUT_MS = 15_000;
 const FAILURE_COOLDOWN_MS = 30_000;
 
@@ -215,6 +216,62 @@ export async function readSeries(symbol: string, resolution: string): Promise<Wa
       console.warn(`[warm-cache] read error for ${symbol}:${resolution}:`, error);
     }
     return null;
+  }
+}
+
+/**
+ * Reads many stored series in one libSQL request.
+ *
+ * The screener needs the same completed daily window for dozens of symbols.
+ * Sending those as individual route requests turns a local calculation into
+ * dozens of HTTP and Turso round trips, even when every row is already warm.
+ */
+export async function readSeriesBatch(
+  symbols: string[],
+  resolution: string,
+): Promise<Record<string, WarmSeries>> {
+  const db = warmStore();
+  if (!db) return {};
+
+  const normalized = Array.from(new Set(
+    symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean),
+  )).slice(0, 100);
+  if (normalized.length === 0) return {};
+
+  try {
+    const placeholders = normalized.map(() => '?').join(', ');
+    const result = await withTimeout(
+      'batch read',
+      BATCH_READ_TIMEOUT_MS,
+      db.execute({
+        sql: `SELECT symbol, payload, last_time, updated_at FROM ${TABLE}
+              WHERE resolution = ? AND symbol IN (${placeholders})`,
+        args: [resolution, ...normalized],
+      }),
+    );
+
+    const series: Record<string, WarmSeries> = {};
+    for (const row of result.rows) {
+      try {
+        const symbol = String(row.symbol);
+        const payload: unknown = JSON.parse(String(row.payload));
+        if (!isValidPayload(payload)) continue;
+        series[symbol] = {
+          payload,
+          lastTime: Number(row.last_time),
+          updatedAt: Number(row.updated_at),
+        };
+      } catch {
+        // One malformed cached row must not discard the other usable symbols.
+      }
+    }
+    return series;
+  } catch (error) {
+    if (error instanceof WarmStoreTimeoutError) discardClient(db);
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('[warm-cache] batch read error:', error);
+    }
+    return {};
   }
 }
 

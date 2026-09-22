@@ -21,6 +21,7 @@ import {
   PanelRightClose,
   Maximize2,
   Minimize2,
+  BriefcaseBusiness,
 } from "lucide-react";
 import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialog";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
@@ -29,6 +30,7 @@ import type { AssetType } from "@/types/watchlist.types";
 import { formatPrice, formatChange } from "@/lib/watchlist/live-price";
 import WatchlistButton from "@/components/WatchlistButton";
 import SymbolLogo from "@/components/SymbolLogo";
+import EarningsBadge from "@/components/market/EarningsBadge";
 import { displaySymbol } from "@/lib/symbol-logo";
 import type { StockWithData } from "@/types/watchlist.types";
 import { useWatchlist } from "@/components/WatchlistProvider";
@@ -56,6 +58,7 @@ interface WOWSWatchlistProps {
   mobileFullBleed?: boolean;
   className?: string;
   hideDockStrip?: boolean;
+  onOpenPortfolio?: () => void;
 }
 
 type SortKey = "default" | "symbol" | "change" | "price" | "marketCap";
@@ -99,6 +102,7 @@ export default function WOWSWatchlist({
   mobileFullBleed = false,
   className = "",
   hideDockStrip = false,
+  onOpenPortfolio,
 }: WOWSWatchlistProps) {
   const { ready: watchlistReady, isWatched } = useWatchlist();
   const { openTicket } = usePaperTrading();
@@ -560,9 +564,10 @@ export default function WOWSWatchlist({
                           >
                             {/* Symbol & Logo */}
                             <div className="flex min-w-0 items-center gap-2 pr-1">
-                              <SymbolLogo symbol={stock.symbol} size="xs" className="h-5 w-5 rounded-full" />
+                              <SymbolLogo symbol={stock.symbol} size="xs" circular className="h-5 w-5" />
                               <span className="font-sans text-xs font-bold tracking-tight truncate group-hover:text-accent-ink transition-colors">
                                 {displaySymbol(stock.symbol)}
+                                <EarningsBadge symbol={stock.symbol} className="ml-1" />
                               </span>
                               {stock.note && (
                                 <span title={stock.note}>
@@ -610,7 +615,7 @@ export default function WOWSWatchlist({
             {/* Header info */}
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <SymbolLogo symbol={activeStock.symbol} size="sm" className="h-6 w-6 rounded-md" />
+                <SymbolLogo symbol={activeStock.symbol} size="sm" circular className="h-6 w-6" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-sans text-sm font-bold text-gray-100">
@@ -800,6 +805,18 @@ export default function WOWSWatchlist({
           >
             <Bookmark className={`h-3.5 w-3.5 ${isWatchlistTabActive ? "fill-accent-ink" : ""}`} />
           </button>
+
+          {onOpenPortfolio && (
+            <button
+              type="button"
+              onClick={onOpenPortfolio}
+              title="Portfolio"
+              aria-label="Open portfolio overview and holdings"
+              className="tap-target flex h-7 w-7 items-center justify-center rounded-none text-zinc-500 transition-colors hover:bg-surface-2 hover:text-blue-400"
+            >
+              <BriefcaseBusiness className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           {/* Alerts */}
           <button

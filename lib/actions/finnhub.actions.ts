@@ -6,6 +6,7 @@ import { getDateRange, validateArticle, formatArticle } from '../../lib/utils.ts
 import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
+import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -23,6 +24,34 @@ async function fetchJSON<T>(url: string, revalidateSeconds?: number): Promise<T>
 }
 
 const MAX_NEWS_ARTICLES = 9;
+
+export async function getCorporateEvents(symbol: string, from: string, to: string): Promise<CorporateEventsResponse> {
+  const fetchedAt = new Date().toISOString();
+  if (!API_KEY) return { available: false, events: [], fetchedAt };
+  const clean = symbol.trim().toUpperCase().replace(/^[A-Z]+:/, '');
+  if (!/^[A-Z0-9.-]{1,20}$/.test(clean)) return { available: false, events: [], fetchedAt };
+  try {
+    const url = `${FINNHUB_BASE_URL}/calendar/earnings?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&symbol=${encodeURIComponent(clean)}&token=${API_KEY}`;
+    const payload = await fetchJSON<{ earningsCalendar?: any[] }>(url, 6 * 3600);
+    const events: CorporateEvent[] = (payload.earningsCalendar ?? []).flatMap((item) => {
+      if (!item?.date) return [];
+      const time = Math.floor(new Date(`${item.date}T12:00:00Z`).getTime() / 1000);
+      if (!Number.isFinite(time)) return [];
+      const hour = String(item.hour ?? '').toLowerCase();
+      const timing = hour === 'bmo' ? 'before-market' : hour === 'amc' ? 'after-market' : hour === 'dmh' ? 'during-market' : 'unknown';
+      return [{
+        id: `earnings:${clean}:${item.date}`, symbol: clean, type: 'earnings' as const,
+        date: item.date, time, timing, confirmed: item.year != null && item.quarter != null,
+        estimate: Number.isFinite(item.epsEstimate) ? item.epsEstimate : undefined,
+        actual: Number.isFinite(item.epsActual) ? item.epsActual : undefined,
+        source: 'Finnhub' as const, fetchedAt,
+      }];
+    });
+    return { available: true, events, fetchedAt };
+  } catch {
+    return { available: false, events: [], fetchedAt };
+  }
+}
 
 /** Round-robins one story at a time across symbols, so a prolific ticker can't crowd the rest out. */
 function interleaveBySymbol(bySymbol: Map<string, any[]>, limit: number): { symbol: string; article: any }[] {

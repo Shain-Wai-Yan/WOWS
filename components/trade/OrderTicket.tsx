@@ -7,8 +7,9 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import { getLiveQuoteAndFx } from "@/lib/actions/paperTrading.actions";
-import { TRADE_NOTE_MAX_LENGTH, canonicalPaperSymbol } from "@/lib/paper-trading/engine";
+import { TRADE_NOTE_MAX_LENGTH, canonicalPaperSymbol, computeFillPrice } from "@/lib/paper-trading/engine";
 import type { AssetType, OrderSide, OrderType, TimeInForce } from "@/lib/paper-trading/engine";
+import { calculateRiskSize, type RiskSizingMetadata, type RiskSizingMode } from "@/lib/paper-trading/risk-sizing";
 import { fmtUSD, fmtQty } from "@/components/trade/format";
 import {
   Loader2,
@@ -73,10 +74,11 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const [tif, setTif] = useState<TimeInForce>("day");
 
   // Units mode
-  const [unitMode, setUnitMode] = useState<"units" | "dollars" | "percent">("units");
+  const [unitMode, setUnitMode] = useState<"units" | "dollars" | "percent" | RiskSizingMode>("units");
   const [quantity, setQuantity] = useState("1");
   const [amount, setAmount] = useState("");
   const [percent, setPercent] = useState("");
+  const [riskValue, setRiskValue] = useState("");
 
   const [limitPrice, setLimitPrice] = useState("");
   const [stopPrice, setStopPrice] = useState("");
@@ -110,7 +112,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
       setType(ticket.initialType ?? "limit");
       setUnitMode("units");
       setQuantity(ticket.initialQuantity != null && ticket.initialQuantity > 0 ? String(ticket.initialQuantity) : (ticket.assetType === "crypto" ? "0.1" : "1"));
-      setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis(""); setPercent("");
+      setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis(""); setPercent(""); setRiskValue("");
       setShowExits(false); setTpEnabled(false); setSlEnabled(false); setShowExtra(false); setTif("day");
       setTpMode("Price"); setSlMode("Price"); setTpValue(""); setSlValue("");
       if (!snapshot) refresh();
@@ -148,6 +150,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   }, [authenticated, ticket.open, symbol, assetType]);
 
   const buyingPower = snapshot?.valuation?.buyingPower ?? 0;
+  const accountEquity = snapshot?.valuation?.equity ?? 0;
   const canonicalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
   const activePosition = snapshot?.valuation?.positions?.find(
     (p) => canonicalPaperSymbol(p.symbol, p.assetType) === canonicalSymbol
@@ -157,10 +160,29 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const posQty = Math.abs(activePosition?.quantity ?? 0);
 
   const refPrice = type === "limit" ? parseFloat(limitPrice) || live : type === "stop" ? parseFloat(stopPrice) || live : live;
+  const riskEntryPrice = type === 'market' && refPrice ? computeFillPrice(side, 'market', refPrice) : refPrice;
+  const resolvedStopLoss = slEnabled ? parseExitValue(slMode, slValue, refPrice, "stop-loss", side) : undefined;
+  const isRiskMode = unitMode === "risk_dollars" || unitMode === "risk_percent";
+  const riskResult = isRiskMode && riskEntryPrice && resolvedStopLoss
+    ? calculateRiskSize({
+        mode: unitMode,
+        value: Number(riskValue),
+        equityUsd: accountEquity,
+        entryPriceNative: riskEntryPrice,
+        stopPriceNative: resolvedStopLoss,
+        fxRate,
+        assetType,
+        side,
+        buyingPowerUsd: buyingPower,
+        commissionPerFillUsd: COMMISSION,
+      })
+    : null;
 
   // Canonical quantity to submit
   let effectiveQty = 0;
-  if (unitMode === "dollars") {
+  if (isRiskMode) {
+    effectiveQty = riskResult?.quantity ?? 0;
+  } else if (unitMode === "dollars") {
     effectiveQty = refPrice && parseFloat(amount) > 0 ? parseFloat(amount) / (refPrice * fxRate) : 0;
   } else if (unitMode === "percent") {
     const pct = parseFloat(percent);
@@ -181,11 +203,25 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
     const finalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
     if (!finalSymbol || effectiveQty <= 0) return;
     const takeProfitPrice = tpEnabled ? parseExitValue(tpMode, tpValue, refPrice, "take-profit", side) : undefined;
-    const stopLossPrice = slEnabled ? parseExitValue(slMode, slValue, refPrice, "stop-loss", side) : undefined;
+    const stopLossPrice = resolvedStopLoss;
     if ((tpEnabled && !takeProfitPrice) || (slEnabled && !stopLossPrice)) {
       toast.error("Enter valid take-profit and stop-loss values.");
       return;
     }
+    if (isRiskMode && (!riskResult || !riskResult.affordable)) {
+      toast.error(riskResult ? "Risk-sized order exceeds available buying power." : "Enter a valid risk budget, entry, and stop-loss.");
+      return;
+    }
+    const riskSizing: RiskSizingMetadata | undefined = isRiskMode && riskResult && riskEntryPrice && stopLossPrice
+      ? {
+          ...riskResult,
+          mode: unitMode,
+          riskPercent: unitMode === "risk_percent" ? Number(riskValue) : undefined,
+          entryPriceNative: riskEntryPrice,
+          stopPriceNative: stopLossPrice,
+          fxRate,
+        }
+      : undefined;
     setSubmitting(true);
     try {
       const ok = await submitOrder({
@@ -196,6 +232,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
         timeInForce: tif,
         takeProfitPrice,
         stopLossPrice,
+        riskSizing,
         thesis: thesis.trim() || undefined,
       });
       if (ok) {
@@ -205,6 +242,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
           setQuantity("1");
           setAmount("");
           setPercent("");
+          setRiskValue("");
           setLimitPrice("");
           setStopPrice("");
           setThesis("");
@@ -506,22 +544,32 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     <select
                       aria-label="Quantity mode"
                       value={unitMode}
-                      onChange={(e) => setUnitMode(e.target.value as typeof unitMode)}
+                      onChange={(e) => {
+                        const next = e.target.value as typeof unitMode;
+                        setUnitMode(next);
+                        if (next === 'risk_dollars' || next === 'risk_percent') {
+                          setShowExits(true);
+                          setSlEnabled(true);
+                        }
+                      }}
                       className={`rounded border-0 bg-transparent pr-1 font-medium text-zinc-400 outline-none ${isMobileLandscape ? "h-4 text-[10px]" : "h-7 text-[12px]"}`}
                     >
                       <option value="units">Units</option>
                       <option value="dollars">Currency (USD)</option>
                       <option value="percent">% balance</option>
+                      <option value="risk_dollars">Risk $</option>
+                      <option value="risk_percent">Risk % equity</option>
                     </select>
                   </div>
                   <div className={`flex items-center bg-surface-2 border border-hairline rounded-md focus-within:border-zinc-500 transition-colors ${isMobileLandscape ? "h-8 px-2" : "h-10 px-3"}`}>
                     <input
                       type="number" min="0" step="any"
-                      value={unitMode === 'units' ? quantity : unitMode === 'dollars' ? amount : percent}
+                      value={unitMode === 'units' ? quantity : unitMode === 'dollars' ? amount : unitMode === 'percent' ? percent : riskValue}
                       onChange={(e) => {
                         if (unitMode === 'units') setQuantity(e.target.value);
                         else if (unitMode === 'dollars') setAmount(e.target.value);
-                        else setPercent(e.target.value);
+                        else if (unitMode === 'percent') setPercent(e.target.value);
+                        else setRiskValue(e.target.value);
                       }}
                       className={`flex-1 bg-transparent font-mono outline-none text-gray-100 ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
                       placeholder="1"
@@ -534,7 +582,11 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                       <ArrowLeftRight className={isMobileLandscape ? "w-3 h-3" : "w-3.5 h-3.5"} />
                     </button>
                     <span className={`text-right font-medium text-zinc-500 ${isMobileLandscape ? "text-[10px] w-14" : "text-[12px] w-20"}`}>
-                      {unitMode === 'units' ? (assetType === 'stock' ? 'Shares' : 'Coin') : unitMode === 'dollars' ? 'USD' : '%'}
+                      {unitMode === 'units'
+                        ? (assetType === 'stock' ? 'Shares' : 'Coin')
+                        : unitMode === 'dollars' || unitMode === 'risk_dollars'
+                          ? 'USD'
+                          : '%'}
                     </span>
                   </div>
                 </div>
@@ -706,6 +758,23 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     <span className="text-zinc-400">Trade value</span>
                     <span className="font-mono text-gray-100 font-bold">{estCost ? fmtUSD(estCost) : "0.00"}</span>
                   </div>
+                  {isRiskMode && (
+                    <div className={`rounded-md border p-2 text-[11px] ${
+                      riskResult?.affordable ? 'border-blue-500/30 bg-blue-500/5' : 'border-amber-500/30 bg-amber-500/5'
+                    }`}>
+                      {riskResult ? (
+                        <div className="space-y-1">
+                          <div className="flex justify-between"><span className="text-zinc-400">Risk budget</span><span className="font-mono">{fmtUSD(riskResult.riskBudgetUsd)}</span></div>
+                          <div className="flex justify-between"><span className="text-zinc-400">Price risk + fees</span><span className="font-mono">{fmtUSD(riskResult.plannedRiskUsd)}</span></div>
+                          <div className="flex justify-between"><span className="text-zinc-400">Calculated size</span><span className="font-mono">{fmtQty(riskResult.quantity)}</span></div>
+                          {!riskResult.affordable && <p className="text-amber-400">This size exceeds available buying power.</p>}
+                        </div>
+                      ) : (
+                        <p className="text-amber-400">Enter a risk budget and a valid stop on the protective side of the entry.</p>
+                      )}
+                      <p className="mt-1.5 text-zinc-500">Planned risk can change with gaps, slippage, fees, and FX movement.</p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -714,7 +783,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
             <div className={`bg-surface-1 border-t border-hairline shrink-0 z-10 ${isMobileLandscape ? "p-2.5 pt-1.5 space-y-1.5" : "p-4 pt-3 space-y-3"}`}>
               <Button
                 onClick={onSubmit}
-                disabled={submitting || !symbol.trim() || effectiveQty <= 0}
+                disabled={submitting || !symbol.trim() || effectiveQty <= 0 || (isRiskMode && (!riskResult || !riskResult.affordable))}
                 className={`w-full rounded-lg transition-all border-0 shadow-sm ${
                   isMobileLandscape
                     ? "min-h-[38px] h-9 py-1 px-3 flex items-center justify-between"

@@ -87,7 +87,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   // order tickets can open from charts/watchlists, but live polling is only
   // useful on the portfolio screen. Opening a ticket elsewhere still fetches
   // one snapshot on demand through OrderTicket.
-  const portfolioScreenActive = pathname === "/trade" || pathname.startsWith("/trade/");
+  const portfolioScreenActive = pathname === "/trade" || pathname.startsWith("/trade/") || pathname === "/workstation" || pathname === "/dashboard";
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [isPending, startTransition] = useTransition();
   const refreshInFlight = useRef(false);

@@ -37,13 +37,17 @@ const SymbolLogo = ({
     symbol,
     size = "md",
     className,
+    circular = false,
 }: {
     symbol: string;
     size?: keyof typeof SIZES;
     className?: string;
+    /** Fit the complete mark inside a circular watchlist-style plate. */
+    circular?: boolean;
 }) => {
     const sources = logoSources(symbol);
-    const [attempt, setAttempt] = useState(0);
+    const [failure, setFailure] = useState({ symbol, attempt: 0 });
+    const attempt = failure.symbol === symbol ? failure.attempt : 0;
     const { box, text, px } = SIZES[size];
 
     // Past the end of the chain every source has 404'd.
@@ -57,6 +61,7 @@ const SymbolLogo = ({
                     "flex shrink-0 items-center justify-center bg-surface-3 font-bold tracking-tight text-gray-400 ring-1 ring-hairline",
                     box,
                     text,
+                    circular && "rounded-full",
                     className,
                 )}
             >
@@ -70,6 +75,7 @@ const SymbolLogo = ({
             className={cn(
                 "flex shrink-0 items-center justify-center overflow-hidden bg-white ring-1 ring-hairline",
                 box,
+                circular && "rounded-full",
                 className,
             )}
         >
@@ -87,7 +93,10 @@ const SymbolLogo = ({
                 decoding="async"
                 width={px}
                 height={px}
-                onError={() => setAttempt((current) => current + 1)}
+                onError={() => setFailure((current) => ({
+                    symbol,
+                    attempt: current.symbol === symbol ? current.attempt + 1 : 1,
+                }))}
                 /**
                  * The drop-shadows are a contrast guard, not decoration.
                  *
@@ -109,7 +118,10 @@ const SymbolLogo = ({
                     filter:
                         "drop-shadow(0 0 0.5px rgba(0,0,0,0.55)) drop-shadow(0 0 1.5px rgba(0,0,0,0.25))",
                 }}
-                className="h-full w-full object-contain p-1"
+                className={cn(
+                    "h-full w-full object-contain",
+                    circular ? "rounded-full p-[2px]" : "p-1",
+                )}
             />
         </div>
     );

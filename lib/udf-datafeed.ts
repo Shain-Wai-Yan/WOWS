@@ -477,6 +477,21 @@ export class UDFDatafeed {
     setTimeout(() => { if (!this.destroyed) callback(DATAFEED_CONFIG); }, 0);
   };
 
+  getTimescaleMarks = (symbolInfo: any, from: number, to: number, onDataCallback: (marks: any[]) => void) => {
+    const symbol = String(symbolInfo?.ticker || symbolInfo?.name || '');
+    const fromDate = new Date(from * 1000).toISOString().slice(0, 10);
+    const toDate = new Date(to * 1000).toISOString().slice(0, 10);
+    const signal = this.newSignal();
+    fetch(`/api/corporate-events?symbol=${encodeURIComponent(symbol)}&from=${fromDate}&to=${toDate}`, { signal })
+      .then((response) => response.json())
+      .then((payload) => onDataCallback((payload.events ?? []).map((event: any) => ({
+        id: event.id, time: event.time, color: '#f59e0b', label: 'E',
+        tooltip: [`Earnings · ${event.date}`, event.timing !== 'unknown' ? event.timing.replaceAll('-', ' ') : 'Timing unavailable'],
+      }))))
+      .catch(() => onDataCallback([]))
+      .finally(() => this.settle(signal));
+  };
+
   searchSymbols = (userInput: string, exchange: string, symbolType: string, onResultReadyCallback: (results: any[]) => void) => {
     if (!userInput) return onResultReadyCallback([]);
 
@@ -537,9 +552,16 @@ export class UDFDatafeed {
           // Routed through our own origin because the library requests logos
           // cross-origin and the upstream CDN sends no CORS header, so every
           // direct load is blocked by the browser.
-          ...(symbolInfo.logo
-            ? { logo_urls: [`/api/logo?u=${encodeURIComponent(symbolInfo.logo)}`] as [string] }
-            : {}),
+          // Always provide a dynamic symbol fallback. Finnhub covers many US
+          // equities, while the symbol resolver covers indices, futures,
+          // crypto and international listings without bundled logo files.
+          logo_urls: [`/api/logo?${new URLSearchParams({
+            symbol: decodedSymbol,
+            // Bump when the logo normalization/provider policy changes so a
+            // browser does not retain an older long-lived proxy response.
+            v: '2',
+            ...(symbolInfo.logo ? { u: symbolInfo.logo } : {}),
+          }).toString()}`] as [string],
         };
         this.symbolCache.set(decodedSymbol, info);
         return info;

@@ -17,7 +17,10 @@ export const metadata: Metadata = buildMetadata({
 export const dynamic = "force-dynamic";
 
 const Home = async () => {
-  const session = await getCurrentSession();
+  // The marketing page must remain available during an auth/database outage.
+  // Authenticated users can retry once the backend recovers; public visitors
+  // should not receive a 500 merely because session lookup is unavailable.
+  const session = await getCurrentSession().catch(() => null);
 
   // A signed-out visitor gets the marketing page here. The dashboard is not
   // withheld from them — it is open at `/dashboard`, which is where the nav

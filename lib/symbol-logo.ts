@@ -18,6 +18,12 @@
  */
 import { parseCryptoSymbol } from './instruments/crypto-symbol.ts';
 export const FUTURES_ETF_MAP: Record<string, string> = {
+    '^GSPC': 'SPY', // S&P 500 index
+    'SPX': 'SPY',   // S&P 500 index alias
+    '^NDX': 'QQQ',  // Nasdaq-100 index
+    'NDX': 'QQQ',   // Nasdaq-100 index alias
+    '^DJI': 'DIA',  // Dow Jones index
+    'DJI': 'DIA',   // Dow Jones index alias
     'GC=F': 'GLD',  // Gold
     'SI=F': 'SLV',  // Silver
     'CL=F': 'USO',  // Crude Oil
@@ -37,28 +43,40 @@ export const FUTURES_ETF_MAP: Record<string, string> = {
  * Ordered logo URLs to try for a symbol. The consumer walks the list on each
  * image error and gives up to a monogram at the end.
  *
- * Equities get one source; there is no second free equity logo CDN worth the
- * extra failed request. Crypto gets two, because the sets they cover barely
- * overlap — CoinCap carries newer tokens FMP has never filed, and FMP carries
- * stablecoins CoinCap skips.
+ * This order is shared by app icons and Advanced Charts. Keeping a single
+ * chain prevents the same ticker from showing different artwork in the
+ * screener, watchlist, and chart legend.
  */
-export function logoSources(symbol: string): string[] {
-    const s = symbol.toUpperCase();
+export function logoSources(symbol: string, type?: string): string[] {
+    // Charting Library can qualify symbols as `NASDAQ:AAPL`. Logo providers
+    // index the ticker itself, so discard only the exchange prefix while
+    // retaining meaningful suffixes such as `.PA`, `.T`, and `=F`.
+    const unqualified = symbol.trim().split(":").at(-1) || symbol.trim();
+    const s = unqualified.toUpperCase();
     
     if (FUTURES_ETF_MAP[s]) {
-        return [`https://financialmodelingprep.com/image-stock/${FUTURES_ETF_MAP[s]}.png`];
-    }
-
-    const crypto = parseCryptoSymbol(symbol);
-
-    if (crypto) {
+        const proxy = FUTURES_ETF_MAP[s];
         return [
-            `https://financialmodelingprep.com/image-stock/${crypto.base}${crypto.quote}.png`,
-            `https://assets.coincap.io/assets/icons/${crypto.base.toLowerCase()}@2x.png`,
+            `https://assets.parqet.com/logos/symbol/${proxy}?format=png`,
+            `https://financialmodelingprep.com/image-stock/${proxy}.png`,
         ];
     }
 
-    return [`https://financialmodelingprep.com/image-stock/${encodeURIComponent(symbol.toUpperCase())}.png`];
+    const crypto = parseCryptoSymbol(unqualified);
+
+    if (crypto || type === 'crypto') {
+        const base = crypto?.base ?? s.replace(/(?:USDT|USD)$/, '');
+        return [
+            `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${base.toLowerCase()}.png`,
+            `https://assets.coincap.io/assets/icons/${base.toLowerCase()}@2x.png`,
+        ];
+    }
+
+    const encoded = encodeURIComponent(s);
+    return [
+        `https://assets.parqet.com/logos/symbol/${encoded}?format=png`,
+        `https://financialmodelingprep.com/image-stock/${encoded}.png`,
+    ];
 }
 
 /**

@@ -15,6 +15,9 @@ interface AlpacaSnapshot {
   prevDailyBar?: {
     c: number; // close
   };
+  dailyBar?: {
+    v: number; // current session cumulative volume
+  };
 }
 
 interface AlpacaSnapshotsResponse {
@@ -98,7 +101,14 @@ export async function getAlpacaSnapshotsPure(
 
           results[symbol] = {
             price: latestPrice,
+            change: typeof prevClose === 'number' && prevClose > 0
+              ? latestPrice - prevClose
+              : undefined,
             changePercent,
+            volume: typeof snapshot.dailyBar?.v === 'number'
+              ? snapshot.dailyBar.v
+              : undefined,
+            currency: 'USD',
           };
         }
       }

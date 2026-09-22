@@ -17,8 +17,8 @@ interface FlatMetricProps {
 
 function FlatMetric({ label, value, secondary, hint }: FlatMetricProps) {
   return (
-    <div className="flex flex-col">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 mb-1">
+    <div className="flex min-w-0 flex-col">
+      <div className="mb-1 flex items-center gap-1 text-[9px] font-medium leading-tight text-zinc-500 sm:gap-1.5 sm:text-[11px]">
         {label}
         {hint && (
           <Tooltip>
@@ -29,9 +29,9 @@ function FlatMetric({ label, value, secondary, hint }: FlatMetricProps) {
           </Tooltip>
         )}
       </div>
-      <div className="flex items-baseline gap-2.5">
-        <span className="font-sans text-[15px] sm:text-[17px] tracking-tight font-medium text-foreground">{value}</span>
-        {secondary && <span className="font-sans text-[11px] sm:text-[13px] text-zinc-500">{secondary}</span>}
+      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-2.5">
+        <span className="font-sans text-[13px] font-medium tracking-tight text-foreground sm:text-[17px]">{value}</span>
+        {secondary && <span className="font-sans text-[9px] text-zinc-500 sm:text-[13px]">{secondary}</span>}
       </div>
     </div>
   );
@@ -60,7 +60,7 @@ export default function PerformanceStats({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-y-6 gap-x-4 bg-surface-1 border border-border/50 rounded-xl p-4 sm:p-5 shadow-sm mb-6">
+      <div className="mb-3 grid grid-cols-2 gap-x-3 gap-y-4 rounded-xl border border-border/50 bg-surface-1 p-3 shadow-sm sm:mb-6 sm:gap-x-4 sm:gap-y-6 sm:p-5 md:grid-cols-3 lg:grid-cols-5">
         
         {/* Total P&L */}
         <FlatMetric

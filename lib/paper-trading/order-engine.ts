@@ -26,6 +26,7 @@ import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getExchangeRate, getExchangeRates } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
+import { calculateRiskSize, type RiskSizingMetadata } from '../../lib/paper-trading/risk-sizing.ts';
 import type {
   OrderDTO,
   TradeDTO,
@@ -212,6 +213,7 @@ const toOrderDTO = (o: any): OrderDTO => ({
   filledQty: o.filledQty ?? undefined,
   reason: o.reason ?? undefined,
   thesis: o.thesis ?? undefined,
+  riskSizing: o.riskSizing ?? undefined,
   parentOrderId: o.parentOrderId ? String(o.parentOrderId) : undefined,
   ocoGroupId: o.ocoGroupId ?? undefined,
   createdAt: new Date(o.createdAt).toISOString(),
@@ -233,6 +235,7 @@ const toTradeDTO = (t: any): TradeDTO => ({
   realizedPnl: t.realizedPnl,
   executedAt: new Date(t.executedAt).toISOString(),
   note: t.note ?? undefined,
+  riskSizing: t.riskSizing ?? undefined,
   price: t.price ?? undefined,
 });
 
@@ -372,9 +375,11 @@ async function executeFill(
       // idempotency barrier that prevents double-fills.
       let filledOrderId: string | undefined;
       let filledOcoGroupId: string | undefined;
+      let fillRiskSizing: RiskSizingMetadata | undefined;
       if (orderAction?.type === 'update') {
-        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId');
+        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId riskSizing');
         filledOcoGroupId = existingOrder?.ocoGroupId;
+        fillRiskSizing = existingOrder?.riskSizing;
         const res = await PaperOrderModel.updateOne(
           { _id: orderAction.orderId, userId, status: 'open' },
           {
@@ -398,6 +403,7 @@ async function executeFill(
         // does not exist.
         const [createdOrder] = await PaperOrderModel.create([orderAction.order], { session });
         filledOrderId = createdOrder ? String(createdOrder._id) : undefined;
+        fillRiskSizing = createdOrder?.riskSizing;
       }
 
       // ── Financial writes ────────────────────────────────────────────
@@ -453,6 +459,7 @@ async function executeFill(
         realizedPnl: fillResult.realizedPnl,
         executedAt: new Date(),
         note,
+        riskSizing: fillRiskSizing,
       }], { session });
 
       // Brackets are native-price child orders. They are created in the same
@@ -859,6 +866,34 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
     return { ok: false, error: `FX rate unavailable for ${val.missingFxRates.join(', ')}` };
   }
   const existing = val.positions.find((p) => p.symbol === symbol)?.quantity ?? 0;
+  let riskSizing: RiskSizingMetadata | undefined;
+  if (raw.riskSizing != null) {
+    const supplied = raw.riskSizing;
+    if (existing !== 0 && Math.sign(existing) !== (side === 'buy' ? 1 : -1)) {
+      return { ok: false, error: 'Risk sizing is available only for new positions and same-direction additions.' };
+    }
+    if (stopLossPrice == null) return { ok: false, error: 'Risk sizing requires a stop-loss.' };
+    const mode = supplied.mode;
+    const riskValue = mode === 'risk_percent' ? Number(supplied.riskPercent) : Number(supplied.riskBudgetUsd);
+    if (mode !== 'risk_dollars' && mode !== 'risk_percent') return { ok: false, error: 'Invalid risk sizing mode.' };
+    const riskEntryPrice = orderType === 'market'
+      ? engine.computeFillPrice(side, 'market', live)
+      : bracketReference;
+    const calculated = calculateRiskSize({
+      mode, value: riskValue, equityUsd: val.equity,
+      entryPriceNative: riskEntryPrice, stopPriceNative: stopLossPrice,
+      fxRate, assetType, side, buyingPowerUsd: val.buyingPower,
+      commissionPerFillUsd: engine.COMMISSION,
+    });
+    if (!calculated || Math.abs(calculated.quantity - quantity) > 1e-8) {
+      return { ok: false, error: 'Risk-sized quantity is stale. Review the current price and try again.' };
+    }
+    if (!calculated.affordable) return { ok: false, error: 'Risk-sized order exceeds available buying power.' };
+    riskSizing = {
+      ...calculated, mode, riskPercent: mode === 'risk_percent' ? riskValue : undefined,
+      entryPriceNative: riskEntryPrice, stopPriceNative: stopLossPrice, fxRate,
+    };
+  }
 
   if (orderType === 'market') {
     const fillPriceNative = engine.computeFillPrice(side, 'market', live);
@@ -871,7 +906,7 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
           _id: submission.orderId,
           userId, symbol, assetType, side, type: 'market',
           quantity, currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * fillPriceNative * fxRate, timeInForce: tif, status: 'filled', filledPrice: fillPriceNative,
-          filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, createdAt: new Date(), filledAt: new Date(),
+          filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, riskSizing, createdAt: new Date(), filledAt: new Date(),
         },
       },
       { takeProfitPrice, stopLossPrice },
@@ -949,7 +984,7 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
         limitPrice, stopPrice, timeInForce: tif, status: 'open',
         takeProfitPrice,
         stopLossPrice,
-        thesis, createdAt: new Date(),
+        thesis, riskSizing, createdAt: new Date(),
       }], { session });
     });
     account.ledgerVersion = expectedLedgerVersion + 1;
@@ -1205,7 +1240,7 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
 
   const trades = await PaperTradeModel.find({ userId })
     .sort({ executedAt: 1 })
-    .select('symbol side quantity price priceNative currency fxPair fxRate notionalNative notionalUsd commission realizedPnl executedAt note')
+    .select('symbol side quantity price priceNative currency fxPair fxRate notionalNative notionalUsd commission realizedPnl executedAt note riskSizing')
     .lean();
 
   return (trades as any[]).map(toTradeDTO);

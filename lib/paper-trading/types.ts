@@ -8,6 +8,8 @@ import type {
   EquityPoint,
   DrawdownResult,
 } from '../../lib/paper-trading/engine.ts';
+import type { RiskSizingMetadata } from './risk-sizing.ts';
+export type { RiskSizingMetadata } from './risk-sizing.ts';
 
 // Defined in `engine.ts` because the pure drawdown/sampling functions operate on
 // it and that module cannot import from here. Re-exported so every existing
@@ -32,6 +34,8 @@ export interface PlaceOrderInput {
   /** Optional attached exits, expressed as absolute native-currency prices. */
   takeProfitPrice?: number;
   stopLossPrice?: number;
+  /** Entry plan captured when quantity was calculated from a risk budget. */
+  riskSizing?: RiskSizingMetadata;
 }
 
 export interface OrderSubmissionInput extends PlaceOrderInput {
@@ -66,6 +70,7 @@ export interface OrderDTO {
   filledQty?: number;
   reason?: string;
   thesis?: string;
+  riskSizing?: RiskSizingMetadata;
   createdAt: string;
   filledAt?: string;
   parentOrderId?: string;
@@ -87,6 +92,7 @@ export interface TradeDTO {
   realizedPnl: number;
   executedAt: string;
   note?: string;
+  riskSizing?: RiskSizingMetadata;
   /** Legacy alias for imports created before the multi-currency migration. */
   price?: number;
 }

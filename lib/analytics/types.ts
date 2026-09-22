@@ -63,6 +63,7 @@ export interface Fundamentals {
   fetchedAt: string;
   source: string;
   assetClass: 'stock' | 'crypto';
+  industry: string | null;
 }
 
 export interface PositionAnalytics {
@@ -83,4 +84,8 @@ export interface PortfolioAnalytics {
   positions: Record<string, PositionAnalytics>;
   portfolioRisk: PortfolioRiskAnalytics;
   meta: AnalyticsMeta;
+  correlations: {
+    90: import('./correlation.ts').CorrelationResult;
+    252: import('./correlation.ts').CorrelationResult;
+  };
 }

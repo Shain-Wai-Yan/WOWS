@@ -24,6 +24,8 @@ import { fmtUSD, fmtPct, pnlColor } from "@/components/trade/format";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
 import { TrendingUp, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchBarsCached } from "@/lib/analytics/cache";
+import { buildBenchmarkSeries, type BenchmarkSeries } from "@/lib/analytics/benchmark";
 
 const RANGES = [
   { key: "1D", label: "1D", ms: 24 * 3600 * 1000 },
@@ -52,11 +54,15 @@ export default function EquityCurve({
   const [range, setRange] = useState<RangeKey>("ALL");
   const [showTradeMarkers, setShowTradeMarkers] = useState(false);
   const [chartGeneration, setChartGeneration] = useState(0);
+  const [benchmark, setBenchmark] = useState<'' | 'SPY' | 'QQQ' | 'BTCUSDT'>('');
+  const [benchmarkData, setBenchmarkData] = useState<BenchmarkSeries | null>(null);
+  const [benchmarkLoading, setBenchmarkLoading] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Area"> | null>(null);
   const smaSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const peakSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const benchmarkSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const histogramSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const baselineRef = useRef<IPriceLine | null>(null);
@@ -110,6 +116,8 @@ export default function EquityCurve({
   const currentReturnPct = startingCash > 0 ? (currentPnl / startingCash) * 100 : 0;
   const isProfitable = currentEquity >= startingCash;
   const profitabilityRef = useRef(isProfitable);
+  const benchmarkDataRef = useRef<BenchmarkSeries | null>(null);
+  benchmarkDataRef.current = benchmarkData;
   useEffect(() => {
     profitabilityRef.current = isProfitable;
   }, [isProfitable]);
@@ -127,6 +135,23 @@ export default function EquityCurve({
   useEffect(() => {
     tradesRef.current = trades;
   }, [trades]);
+
+  useEffect(() => {
+    if (!benchmark || normalizedPoints.length < 2) {
+      setBenchmarkData(null);
+      setBenchmarkLoading(false);
+      return;
+    }
+    let active = true;
+    setBenchmarkLoading(true);
+    const from = Math.floor(normalizedPoints[0].t / 1000) - 86_400;
+    const to = Math.floor(Date.now() / 1000);
+    fetchBarsCached(benchmark, '1D', from, to)
+      .then((bars) => { if (active) setBenchmarkData(buildBenchmarkSeries(normalizedPoints, bars, benchmark)); })
+      .catch(() => { if (active) setBenchmarkData(null); })
+      .finally(() => { if (active) setBenchmarkLoading(false); });
+    return () => { active = false; };
+  }, [benchmark, normalizedPoints]);
 
   // Initialize and mount chart
   useEffect(() => {
@@ -235,6 +260,15 @@ export default function EquityCurve({
       crosshairMarkerVisible: false,
     });
 
+    const benchmarkSeries = chart.addSeries(LineSeries, {
+      color: "#3b82f6",
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      visible: false,
+      priceFormat: { type: 'custom', formatter: (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%` },
+    });
+
     if (startingCash > 0) {
       baselineRef.current = series.createPriceLine({
         price: startingCash,
@@ -265,7 +299,9 @@ export default function EquityCurve({
       const histPoint = param.seriesData.get(histogramSeries) as HistogramData<Time> | undefined;
 
       if (dataPoint && typeof dataPoint.value === "number") {
-        const val = dataPoint.value;
+        const comparison = benchmarkDataRef.current;
+        const alignedEquity = comparison?.portfolioEquity.find((point) => point.time === (param.time as number))?.value;
+        const val = alignedEquity ?? dataPoint.value;
         const pnl = val - startingCash;
         const returnPct = startingCash > 0 ? (pnl / startingCash) * 100 : 0;
         const dateObj = new Date((param.time as number) * 1000);
@@ -299,6 +335,7 @@ export default function EquityCurve({
     seriesRef.current = series;
     smaSeriesRef.current = smaSeries;
     peakSeriesRef.current = peakSeries;
+    benchmarkSeriesRef.current = benchmarkSeries;
     histogramSeriesRef.current = histogramSeries;
     setChartGeneration((generation) => generation + 1);
 
@@ -319,6 +356,7 @@ export default function EquityCurve({
       seriesRef.current = null;
       smaSeriesRef.current = null;
       peakSeriesRef.current = null;
+      benchmarkSeriesRef.current = null;
       histogramSeriesRef.current = null;
       markersPluginRef.current = null;
       baselineRef.current = null;
@@ -376,7 +414,24 @@ export default function EquityCurve({
     if (!seriesRef.current || !chartRef.current) return;
 
     const histogramSeries = histogramSeriesRef.current;
-    seriesRef.current.setData(allFormattedPoints);
+    const comparison = benchmarkData;
+    if (comparison && baselineRef.current) {
+      seriesRef.current.removePriceLine(baselineRef.current);
+      baselineRef.current = null;
+    } else if (!comparison && !baselineRef.current && startingCash > 0) {
+      baselineRef.current = seriesRef.current.createPriceLine({
+        price: startingCash, color: "rgba(113, 113, 122, 0.4)", lineWidth: 1,
+        lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Baseline",
+      });
+    }
+    seriesRef.current.setData(comparison ? comparison.portfolio.map((point) => ({ time: point.time as UTCTimestamp, value: point.value })) : allFormattedPoints);
+    seriesRef.current.applyOptions({
+      priceFormat: comparison
+        ? { type: 'custom', formatter: (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%` }
+        : { type: 'custom', formatter: (price: number) => fmtUSD(price) },
+    });
+    benchmarkSeriesRef.current?.setData(comparison ? comparison.benchmarkPoints.map((point) => ({ time: point.time as UTCTimestamp, value: point.value })) : []);
+    benchmarkSeriesRef.current?.applyOptions({ visible: Boolean(comparison) });
     smaSeriesRef.current?.setData([]);
     peakSeriesRef.current?.setData([]);
     histogramSeries?.setData([]);
@@ -452,10 +507,16 @@ export default function EquityCurve({
       } else if (markersPluginRef.current) {
         markersPluginRef.current.setMarkers([]);
       }
+      if (comparison) {
+        smaSeriesRef.current?.setData([]);
+        peakSeriesRef.current?.setData([]);
+        histogramSeries?.setData([]);
+        markersPluginRef.current?.setMarkers([]);
+      }
     } else if (markersPluginRef.current) {
       markersPluginRef.current.setMarkers([]);
     }
-  }, [allFormattedPoints, chartGeneration, startingCash, trades, showTradeMarkers]);
+  }, [allFormattedPoints, benchmarkData, chartGeneration, startingCash, trades, showTradeMarkers]);
 
   // Set the selected opening viewport, while keeping the complete series
   // available for scrolling beyond that range.
@@ -497,7 +558,7 @@ export default function EquityCurve({
   const displayReturnPct = hoverState ? hoverState.returnPct : currentReturnPct;
 
   return (
-    <div className="rounded-xl border border-hairline bg-surface-1 p-4 shadow-sm">
+    <div className="rounded-xl border border-hairline bg-surface-1 p-2.5 shadow-sm sm:p-4">
       {/* 
         This style block completely hides the TradingView watermark <a> tag 
         that lightweight-charts automatically injects into the container.
@@ -513,7 +574,7 @@ export default function EquityCurve({
         }
       `}</style>
       
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-3">
+      <div className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3 sm:pb-3">
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
@@ -530,7 +591,7 @@ export default function EquityCurve({
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-            <span className="font-mono text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+            <span className="font-mono text-xl font-bold tracking-tight text-gray-100 sm:text-3xl">
               {fmtUSD(displayEquity)}
             </span>
             <div
@@ -554,24 +615,36 @@ export default function EquityCurve({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex w-full min-w-0 items-center gap-1 sm:w-auto sm:gap-3">
+          <select
+            aria-label="Compare portfolio performance"
+            value={benchmark}
+            onChange={(event) => setBenchmark(event.target.value as typeof benchmark)}
+            className="h-8 w-[30%] min-w-0 rounded border border-hairline-strong bg-surface-2 px-1.5 py-1 text-[9px] font-semibold text-zinc-300 sm:h-auto sm:w-auto sm:px-2 sm:text-xs"
+          >
+            <option value="">No benchmark</option>
+            <option value="SPY">vs SPY</option>
+            <option value="QQQ">vs QQQ</option>
+            <option value="BTCUSDT">vs BTC</option>
+          </select>
           <button
             onClick={() => setShowTradeMarkers(!showTradeMarkers)}
-            className={`rounded px-2.5 py-1 text-xs font-semibold transition-all border ${
+            className={`h-8 shrink-0 rounded border px-1.5 py-1 text-[9px] font-semibold transition-all sm:h-auto sm:px-2.5 sm:text-xs ${
               showTradeMarkers
                 ? "bg-surface-3 text-gray-100 border-hairline-strong shadow-sm"
                 : "text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-surface-2/50"
             }`}
           >
-            {showTradeMarkers ? "Hide Markers" : "Show Markers"}
+            <span className="sm:hidden">{showTradeMarkers ? "Markers on" : "Markers off"}</span>
+            <span className="hidden sm:inline">{showTradeMarkers ? "Hide Markers" : "Show Markers"}</span>
           </button>
 
-          <div className="flex items-center rounded-lg border border-hairline-strong bg-surface-2 p-0.5">
+          <div className="flex min-w-0 flex-1 items-center rounded-lg border border-hairline-strong bg-surface-2 p-0.5">
             {RANGES.map((r) => (
               <button
                 key={r.key}
                 onClick={() => setRange(r.key)}
-                className={`rounded px-2.5 py-1 text-xs font-semibold transition-all ${
+                className={`min-w-0 flex-1 rounded px-1 py-1 text-[9px] font-semibold transition-all sm:flex-none sm:px-2.5 sm:text-xs ${
                   range === r.key
                     ? "bg-surface-3 text-gray-100 shadow-sm"
                     : "text-zinc-400 hover:text-zinc-200"
@@ -584,8 +657,21 @@ export default function EquityCurve({
         </div>
       </div>
 
+      {benchmark && (
+        <div className="mb-3 flex flex-wrap gap-4 rounded-md border border-hairline bg-surface-2/50 px-3 py-2 text-[11px]">
+          {benchmarkLoading ? <span className="text-zinc-400">Loading benchmark…</span> : benchmarkData ? (
+            <>
+              <span>Portfolio <strong className={pnlColor(benchmarkData.portfolioReturn)}>{fmtPct(benchmarkData.portfolioReturn)}</strong></span>
+              <span>{benchmark === 'BTCUSDT' ? 'BTC' : benchmark} <strong className={pnlColor(benchmarkData.benchmarkReturn)}>{fmtPct(benchmarkData.benchmarkReturn)}</strong></span>
+              <span>Excess <strong className={pnlColor(benchmarkData.excessReturn)}>{fmtPct(benchmarkData.excessReturn)}</strong></span>
+              <span className="text-zinc-500">{benchmarkData.portfolio.length} shared daily observations</span>
+            </>
+          ) : <span className="text-amber-400">Not enough shared daily history for this comparison.</span>}
+        </div>
+      )}
+
       {allFormattedPoints.length < 2 ? (
-        <div className="flex h-[400px] flex-col items-center justify-center rounded-lg border border-dashed border-hairline bg-surface-2/40 px-4 text-center">
+        <div className="flex h-[260px] flex-col items-center justify-center rounded-lg border border-dashed border-hairline bg-surface-2/40 px-4 text-center sm:h-[400px]">
           <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-surface-3 text-zinc-400">
             <TrendingUp className="h-5 w-5 text-accent-ink" />
           </div>
@@ -604,7 +690,7 @@ export default function EquityCurve({
           )}
         </div>
       ) : (
-        <div ref={containerRef} className="tv-lightweight-charts relative w-full h-[400px]" />
+        <div ref={containerRef} className="tv-lightweight-charts relative h-[260px] w-full sm:h-[400px]" />
       )}
     </div>
   );

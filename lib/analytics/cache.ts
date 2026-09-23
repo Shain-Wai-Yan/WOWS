@@ -7,7 +7,13 @@ const HISTORY_CACHE_MAX_ENTRIES = 100;
 // Session-level LRU cache plus in-flight de-duplication. The previous exact
 // `toSec` key changed on every 30-second portfolio refresh, so it never hit.
 const historyCache = new Map<string, { expiresAt: number; bars: OHLCV[] }>();
-const inFlight = new Map<string, Promise<OHLCV[]>>();
+interface InFlightEntry {
+  promise: Promise<OHLCV[]>;
+  controller: AbortController;
+  activeConsumers: number;
+}
+
+const inFlight = new Map<string, InFlightEntry>();
 
 function bucketSeconds(resolution: string): number {
   return /D|W|M/i.test(resolution) ? 300 : 60;
@@ -40,7 +46,15 @@ function touch(key: string, value: { expiresAt: number; bars: OHLCV[] }): void {
  * Fetch and normalize historical bars, leveraging a session-based cache.
  * Key format: {symbol}:{resolution}:{fromSec}:{toSec}
  */
-export async function fetchBarsCached(symbol: string, resolution: string, fromSec: number, toSec: number): Promise<OHLCV[]> {
+export async function fetchBarsCached(
+  symbol: string,
+  resolution: string,
+  fromSec: number,
+  toSec: number,
+  signal?: AbortSignal,
+): Promise<OHLCV[]> {
+  if (signal?.aborted) return [];
+
   const window = normalizeHistoryWindow(resolution, fromSec, toSec);
   const cacheKey = `${symbol.toUpperCase()}:${resolution}:${window.fromSec}:${window.toSec}`;
   const cached = historyCache.get(cacheKey);
@@ -51,33 +65,84 @@ export async function fetchBarsCached(symbol: string, resolution: string, fromSe
   }
   if (cached) historyCache.delete(cacheKey);
 
-  const pending = inFlight.get(cacheKey);
-  if (pending) return pending;
+  let entry = inFlight.get(cacheKey);
+  if (entry?.controller.signal.aborted) {
+    inFlight.delete(cacheKey);
+    entry = undefined;
+  }
+  if (!entry) {
+    const controller = new AbortController();
+    const promise = (async () => {
+      try {
+        const query = new URLSearchParams({
+          symbol,
+          resolution,
+          from: String(window.fromSec),
+          to: String(window.toSec),
+        });
+        const res = await fetch(`/api/tradingview/history?${query}`, { signal: controller.signal });
+        if (!res.ok) return [];
 
-  const request = (async () => {
-    try {
-      const query = new URLSearchParams({
-        symbol,
-        resolution,
-        from: String(window.fromSec),
-        to: String(window.toSec),
-      });
-      const res = await fetch(`/api/tradingview/history?${query}`);
-      if (!res.ok) return [];
-
-      const normalized = normalizeBars(await res.json());
-      if (normalized.length > 0) {
-        touch(cacheKey, { expiresAt: Date.now() + HISTORY_TTL_MS, bars: normalized });
+        const normalized = normalizeBars(await res.json());
+        if (normalized.length > 0) {
+          touch(cacheKey, { expiresAt: Date.now() + HISTORY_TTL_MS, bars: normalized });
+        }
+        return normalized;
+      } catch (err: unknown) {
+        const isAbort = (err as { name?: string })?.name === 'AbortError' || controller.signal.aborted;
+        if (!isAbort) {
+          console.warn(`Error fetching bars for ${symbol}`, err);
+        }
+        return [];
+      } finally {
+        if (inFlight.get(cacheKey)?.controller === controller) {
+          inFlight.delete(cacheKey);
+        }
       }
-      return normalized;
-    } catch (err) {
-      console.warn(`Error fetching bars for ${symbol}`, err);
-      return [];
-    } finally {
-      inFlight.delete(cacheKey);
-    }
-  })();
+    })();
 
-  inFlight.set(cacheKey, request);
-  return request;
+    entry = { promise, controller, activeConsumers: 0 };
+    inFlight.set(cacheKey, entry);
+  }
+
+  entry.activeConsumers += 1;
+
+  if (!signal) {
+    return entry.promise;
+  }
+
+  const currentEntry = entry;
+  return new Promise<OHLCV[]>((resolve) => {
+    let settled = false;
+    const cleanup = () => {
+      if (!settled) {
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      cleanup();
+      currentEntry.activeConsumers -= 1;
+      if (currentEntry.activeConsumers <= 0) {
+        currentEntry.controller.abort();
+        if (inFlight.get(cacheKey) === currentEntry) {
+          inFlight.delete(cacheKey);
+        }
+      }
+      resolve([]);
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+    currentEntry.promise.then(
+      (res) => {
+        cleanup();
+        resolve(res);
+      },
+      () => {
+        cleanup();
+        resolve([]);
+      },
+    );
+  });
 }

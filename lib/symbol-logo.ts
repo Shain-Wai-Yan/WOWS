@@ -18,25 +18,25 @@
  */
 import { parseCryptoSymbol } from './instruments/crypto-symbol.ts';
 export const FUTURES_ETF_MAP: Record<string, string> = {
-    '^GSPC': 'SPY', // S&P 500 index
-    'SPX': 'SPY',   // S&P 500 index alias
-    '^NDX': 'QQQ',  // Nasdaq-100 index
-    'NDX': 'QQQ',   // Nasdaq-100 index alias
-    '^DJI': 'DIA',  // Dow Jones index
-    'DJI': 'DIA',   // Dow Jones index alias
-    'GC=F': 'GLD',  // Gold
-    'SI=F': 'SLV',  // Silver
-    'CL=F': 'USO',  // Crude Oil
-    'BZ=F': 'BNO',  // Brent Oil
-    'NG=F': 'UNG',  // Natural Gas
-    'HG=F': 'CPER', // Copper
-    'ZC=F': 'CORN', // Corn
-    'ZW=F': 'WEAT', // Wheat
-    'ZS=F': 'SOYB', // Soybeans
-    'ES=F': 'SPY',  // S&P 500
-    'NQ=F': 'QQQ',  // Nasdaq 100
-    'YM=F': 'DIA',  // Dow Jones
-    'RTY=F': 'IWM', // Russell 2000
+    '^GSPC': '^GSPC', // S&P 500 index (official S&P 500 mark)
+    'SPX': '^GSPC',   // S&P 500 index alias
+    '^NDX': '^NDX',   // Nasdaq-100 index (official Nasdaq mark)
+    'NDX': '^NDX',    // Nasdaq-100 index alias
+    '^DJI': 'DIA',    // Dow Jones index (SPDR)
+    'DJI': 'DIA',     // Dow Jones index alias
+    'GC=F': 'GC=F',   // Gold futures (dedicated gold mark)
+    'SI=F': 'SLV',    // Silver
+    'CL=F': 'USO',    // Crude Oil
+    'BZ=F': 'BNO',    // Brent Oil
+    'NG=F': 'UNG',    // Natural Gas
+    'HG=F': 'CPER',   // Copper
+    'ZC=F': 'CORN',   // Corn
+    'ZW=F': 'WEAT',   // Wheat
+    'ZS=F': 'SOYB',   // Soybeans
+    'ES=F': '^GSPC',  // S&P 500
+    'NQ=F': '^NDX',   // Nasdaq 100
+    'YM=F': 'DIA',    // Dow Jones
+    'RTY=F': 'IWM',   // Russell 2000
 };
 
 /**
@@ -47,6 +47,9 @@ export const FUTURES_ETF_MAP: Record<string, string> = {
  * chain prevents the same ticker from showing different artwork in the
  * screener, watchlist, and chart legend.
  */
+const TRADINGVIEW_GOLD_BARS_DATA_URI =
+    'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxOCAxOCIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4Ij48cGF0aCBkPSJNMCAwaDE4djE4SDBWMHoiIGZpbGw9IiNENjlBMDAiLz48cGF0aCBkPSJNNC4xNTYgOWEuMjYuMjYgMCAwMC0uMjE3LjEwN0wyLjIxNSAxMS42OGMtLjA5Ni4xNDMuMDI0LjMyLjIxNy4zMmg2LjEzNWMuMTkzIDAgLjMxMy0uMTc3LjIxNy0uMzJMNy4wNiA5LjEwN0EuMjYuMjYgMCAwMDYuODQzIDlINC4xNTZ6bTcgMGEuMjYuMjYgMCAwMC0uMjE3LjEwN0w5LjIxNSAxMS42OGMtLjA5Ni4xNDMuMDI0LjMyLjIxNy4zMmg2LjEzNmMuMTkyIDAgLjMxMi0uMTc3LjIxNi0uMzJMMTQuMDYgOS4xMDdBLjI2LjI2IDAgMDAxMy44NDMgOWgtMi42ODd6bS0zLjUtNGEuMjYuMjYgMCAwMC0uMjE3LjEwN0w1LjcxNSA3LjY4Yy0uMDk2LjE0My4wMjQuMzIuMjE3LjMyaDYuMTM2Yy4xOTIgMCAuMzEyLS4xNzcuMjE2LS4zMkwxMC41NiA1LjEwN0EuMjYuMjYgMCAwMDEwLjM0MyA1SDcuNjU2eiIgZmlsbD0iI2ZmZiIvPjwvc3ZnPg==';
+
 export function logoSources(symbol: string, type?: string): string[] {
     // Charting Library can qualify symbols as `NASDAQ:AAPL`. Logo providers
     // index the ticker itself, so discard only the exchange prefix while
@@ -56,15 +59,40 @@ export function logoSources(symbol: string, type?: string): string[] {
     
     if (FUTURES_ETF_MAP[s]) {
         const proxy = FUTURES_ETF_MAP[s];
+        const encodedProxy = encodeURIComponent(proxy);
+        if (proxy === '^GSPC') {
+            return [
+                `https://assets.parqet.com/logos/symbol/${encodedProxy}?format=png`,
+                `https://assets.parqet.com/logos/symbol/SPGI?format=png`,
+                `https://financialmodelingprep.com/image-stock/SPGI.png`,
+            ];
+        }
+        if (proxy === '^NDX') {
+            return [
+                `https://financialmodelingprep.com/image-stock/NDAQ.png`,
+                `https://assets.parqet.com/logos/symbol/${encodedProxy}?format=png`,
+                `https://assets.parqet.com/logos/symbol/NDAQ?format=png`,
+            ];
+        }
+        if (proxy === 'GC=F') {
+            return [
+                TRADINGVIEW_GOLD_BARS_DATA_URI,
+                'https://assets.parqet.com/logos/symbol/GLD?format=png',
+                'https://financialmodelingprep.com/image-stock/GLD.png',
+            ];
+        }
         return [
-            `https://assets.parqet.com/logos/symbol/${proxy}?format=png`,
-            `https://financialmodelingprep.com/image-stock/${proxy}.png`,
+            `https://assets.parqet.com/logos/symbol/${encodedProxy}?format=png`,
+            `https://financialmodelingprep.com/image-stock/${encodedProxy}.png`,
         ];
     }
 
     const crypto = parseCryptoSymbol(unqualified);
 
-    if (crypto || type === 'crypto') {
+    // A stale upstream asset type must not turn an unrecognised futures symbol
+    // into a crypto ticker. Unknown futures can still use the equity providers
+    // and then fall back to the shared monogram.
+    if (crypto || (type === 'crypto' && !s.endsWith('=F'))) {
         const base = crypto?.base ?? s.replace(/(?:USDT|USD)$/, '');
         return [
             `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${base.toLowerCase()}.png`,

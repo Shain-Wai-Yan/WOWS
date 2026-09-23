@@ -367,6 +367,7 @@ export default function ScreenerHeatmap({ rows, onOpen, metric }: {
                       {showLogo && (
                         <SymbolIcon
                           symbol={row.symbol}
+                          type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'}
                           size={prominent ? 'lg' : 'sm'}
                           className={`${prominent ? '!h-12 !w-12' : '!h-7 !w-7'} mb-1 rounded-full bg-white/95 ring-1 ring-white/30`}
                         />
@@ -398,7 +399,7 @@ export default function ScreenerHeatmap({ rows, onOpen, metric }: {
             }}
           >
             <div className="flex items-center gap-2">
-              <SymbolIcon symbol={hovered.row.symbol} size="xs" className="rounded-full bg-white" />
+              <SymbolIcon symbol={hovered.row.symbol} type={hovered.row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="xs" className="rounded-full bg-white" />
               <div className="min-w-0">
                 <div className="font-semibold">{hovered.row.symbol}</div>
                 <div className="max-w-[150px] truncate text-[10px] text-white/65">{hovered.row.name}</div>

@@ -46,16 +46,16 @@ const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
  * `maxHistorySeconds` in lib/udf-datafeed.ts.
  */
 const TIMEFRAMES = [
-  { label: '1D', resolution: '1', days: 1 },
-  { label: '5D', resolution: '5', days: 5 },
-  { label: '1M', resolution: '30', days: 30 },
-  { label: '3M', resolution: '60', days: 90 },
-  { label: '1Y', resolution: 'D', days: 365 },
-  { label: '5Y', resolution: 'W', days: 1825 },
+  { label: '5y', resolution: 'W', days: 1825 },
+  { label: '1y', resolution: 'D', days: 365 },
+  { label: '3m', resolution: '60', days: 90 },
+  { label: '1m', resolution: '30', days: 30 },
+  { label: '5d', resolution: '5', days: 5 },
+  { label: '1d', resolution: '1', days: 1 },
 ];
 
 /** Opens on a year of daily candles — the view that pans without touching the network. */
-const DEFAULT_TIMEFRAME = TIMEFRAMES[4];
+const DEFAULT_TIMEFRAME = TIMEFRAMES[1];
 
 const CHART_STYLES = [
   { label: 'Candles', value: 1, icon: ChartCandlestick },
@@ -164,7 +164,8 @@ const AdvancedChart = ({
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
 
-  const [timeframe] = useState(DEFAULT_TIMEFRAME);
+  const [timeframe, setTimeframe] = useState(DEFAULT_TIMEFRAME);
+  const [timeframeVersion, setTimeframeVersion] = useState(0);
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
@@ -263,6 +264,7 @@ const AdvancedChart = ({
 
   const visible = layout?.count ?? 1;
   const isSplit = visible > 1;
+  const isMultiChart = isSplit && !maximized;
 
   /**
    * Per-pane symbol changes made from the shared picker, by pane index.
@@ -395,7 +397,7 @@ const AdvancedChart = ({
   // Every belief the engine holds is about a series that no longer exists once
   // the timeframe or the symbol set changes — including which panes had run out
   // of history, since that answer is per resolution.
-  useEffect(() => { sync?.reset(); }, [sync, timeframe, shownSymbols]);
+  useEffect(() => { sync?.reset(); }, [sync, timeframe, shownSymbols, timeframeVersion]);
 
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
@@ -446,6 +448,12 @@ const AdvancedChart = ({
   const markWorkspaceChanged = useCallback(() => {
     if (!restoringWorkspaceRef.current) setWorkspaceChangeVersion((version) => version + 1);
   }, []);
+
+  const handleTimeframeChange = useCallback((nextTf: typeof TIMEFRAMES[number]) => {
+    setTimeframe(nextTf);
+    setTimeframeVersion((v) => v + 1);
+    markWorkspaceChanged();
+  }, [markWorkspaceChanged]);
 
   // ── Fullscreen for the whole grid ──────────────────────────────────────────
   // The browser's own fullscreen on the grid container, not the library's
@@ -521,6 +529,10 @@ const AdvancedChart = ({
     setChartStyle(state.chartStyle);
     setSyncRanges(state.syncRanges);
     setOverrides(Object.fromEntries(state.panes.map((pane) => [pane.index, pane.symbol])));
+    if (state.panes[0]?.interval) {
+      const matchingTf = TIMEFRAMES.find((t) => t.resolution === state.panes[0].interval);
+      if (matchingTf) setTimeframe(matchingTf);
+    }
     try {
       await Promise.all(state.panes.map(async (pane) => {
         const widget = paneHandlesRef.current.get(pane.index)?.getWidget();
@@ -676,29 +688,51 @@ const AdvancedChart = ({
           {/* Controls — single row with no wrap */}
           <div className="flex items-center gap-1.5 sm:gap-2 ml-auto overflow-x-auto no-scrollbar py-0.5">
 
-            {/* Quick Symbols — desktop xl+ only to prevent mobile crowding */}
-            <div role="group" aria-label="Symbol" className={`h-7 sm:h-7.5 hidden xl:flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
-              isMobileLandscape ? '!h-5' : ''
-            }`}>
-              {quickSymbols.map((s) => {
-                const isActive = activeSymbol?.toUpperCase() === s.toUpperCase();
-                return (
-                  <button
-                    type="button"
-                    key={s}
-                    onClick={() => {
-                      setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
-                      markWorkspaceChanged();
-                      onActiveSymbolChange?.(s);
-                    }}
-                    aria-pressed={isActive}
-                    className={btn(isActive, 'bg-brand-500 text-ink shadow-xs font-bold')}
-                  >
-                    {s}
-                  </button>
-                );
-              })}
-            </div>
+            {isMultiChart ? (
+              /* Timeframe Selector — active when multiple charts are open, synchronizing all panes */
+              <div role="group" aria-label="Timeframe" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+                isMobileLandscape ? '!h-5' : ''
+              }`}>
+                {TIMEFRAMES.map((tf) => {
+                  const isActive = timeframe.label.toLowerCase() === tf.label.toLowerCase();
+                  return (
+                    <button
+                      type="button"
+                      key={tf.label}
+                      onClick={() => handleTimeframeChange(tf)}
+                      aria-pressed={isActive}
+                      className={btn(isActive, 'bg-brand-500 text-ink shadow-xs font-bold')}
+                    >
+                      {tf.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Quick Symbols — desktop xl+ only to prevent mobile crowding in single-chart mode */
+              <div role="group" aria-label="Symbol" className={`h-7 sm:h-7.5 hidden xl:flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+                isMobileLandscape ? '!h-5' : ''
+              }`}>
+                {quickSymbols.map((s) => {
+                  const isActive = activeSymbol?.toUpperCase() === s.toUpperCase();
+                  return (
+                    <button
+                      type="button"
+                      key={s}
+                      onClick={() => {
+                        setOverrides((prev) => ({ ...prev, [activeIndex]: s }));
+                        markWorkspaceChanged();
+                        onActiveSymbolChange?.(s);
+                      }}
+                      aria-pressed={isActive}
+                      className={btn(isActive, 'bg-brand-500 text-ink shadow-xs font-bold')}
+                    >
+                      {s}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Chart style */}
             <div role="group" aria-label="Chart style" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
@@ -891,6 +925,7 @@ const AdvancedChart = ({
                       symbol={sym}
                       interval={timeframe.resolution}
                       rangeDays={timeframe.days}
+                      timeframeVersion={timeframeVersion}
                       chartStyle={chartStyle}
                       theme={theme}
                       datafeed={datafeed}

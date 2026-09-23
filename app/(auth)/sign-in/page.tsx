@@ -40,7 +40,10 @@ const SignInPage = () => {
                 toast.error(result.error);
                 return;
             }
-            router.push('/');
+            // Start a fresh document request so the root Server Component sees
+            // the Set-Cookie response from sign-in instead of reusing a
+            // prefetched signed-out router entry.
+            window.location.replace('/');
         } catch (err) {
             toast.error('Sign in failed', {
                 description: err instanceof Error ? err.message : 'Something went wrong — try again.',

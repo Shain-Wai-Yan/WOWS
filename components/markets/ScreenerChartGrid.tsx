@@ -17,6 +17,24 @@ const RANGES = [
 
 type RangeId = (typeof RANGES)[number]['id'];
 
+const CRYPTO_CALENDAR_DAYS: Record<RangeId, number> = {
+  '5D': 5,
+  '1M': 30,
+  '3M': 90,
+  '6M': 180,
+  '1Y': 365,
+  'All': Infinity,
+};
+
+const STOCK_SESSION_BARS: Record<RangeId, number> = {
+  '5D': 5,
+  '1M': 22,
+  '3M': 66,
+  '6M': 132,
+  '1Y': 252,
+  'All': Infinity,
+};
+
 function compactPrice(value: number): string {
   if (Math.abs(value) >= 1_000) return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
   return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -29,10 +47,23 @@ function ActualMiniChart({ row, bars, range, showVolume }: {
   showVolume: boolean;
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const isCrypto = row.instrumentType === 'crypto';
   const selected = useMemo(() => {
-    const count = RANGES.find((item) => item.id === range)?.bars ?? 66;
+    if (range === 'All' || bars.length === 0) return bars;
+    if (isCrypto) {
+      const days = CRYPTO_CALENDAR_DAYS[range];
+      if (!Number.isFinite(days)) return bars;
+      const lastTime = bars[bars.length - 1]?.time;
+      if (lastTime != null) {
+        const startTime = lastTime - days * 86400;
+        const filtered = bars.filter((b) => b.time >= startTime);
+        if (filtered.length > 0) return filtered;
+      }
+      return bars.slice(-days);
+    }
+    const count = STOCK_SESSION_BARS[range] ?? 66;
     return Number.isFinite(count) ? bars.slice(-count) : bars;
-  }, [bars, range]);
+  }, [bars, range, isCrypto]);
 
   const width = 680;
   const height = 300;
@@ -175,7 +206,7 @@ export default function ScreenerChartGrid({ rows, histories, onOpen }: {
         {visible.map((row) => (
           <button key={row.symbol} type="button" onClick={() => onOpen(row.symbol)} className="group relative min-h-[285px] bg-surface-1 text-left transition-colors hover:bg-surface-2/25 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500">
             <div className="absolute left-3 right-3 top-3 z-10 flex min-w-0 items-start gap-2 sm:left-5 sm:right-5 sm:top-4">
-              <SymbolIcon symbol={row.symbol} type={isCryptoTicker(row.symbol) ? 'crypto' : 'stock'} size="md" />
+              <SymbolIcon symbol={row.symbol} type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="md" />
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 rounded bg-surface-3 px-2 py-1 font-mono text-xs font-bold text-text-primary">{row.symbol}</span>
@@ -193,8 +224,4 @@ export default function ScreenerChartGrid({ rows, histories, onOpen }: {
       </div>
     </div>
   );
-}
-
-function isCryptoTicker(symbol: string): boolean {
-  return /(?:USDT|USD)$/.test(symbol.replace(/^(BINANCE|BITSTAMP|COINBASE):/, '')) && !symbol.endsWith('=F');
 }

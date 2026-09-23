@@ -81,9 +81,15 @@ describe('logoSources', () => {
   });
 
   test('maps market indices and futures to liquid instrument logos', () => {
-    assert.match(logoSources('^GSPC')[0], /logos\/symbol\/SPY\?format=png$/);
-    assert.match(logoSources('^NDX')[0], /logos\/symbol\/QQQ\?format=png$/);
-    assert.match(logoSources('GC=F')[0], /logos\/symbol\/GLD\?format=png$/);
+    assert.match(logoSources('^GSPC')[0], /logos\/symbol\/%5EGSPC\?format=png$/);
+    assert.match(logoSources('^NDX')[0], /image-stock\/NDAQ\.png$/);
+    assert.match(logoSources('GC=F')[0], /^data:image\/svg\+xml;base64,/);
+  });
+
+  test('does not treat an unknown future as crypto when its upstream type is stale', () => {
+    const sources = logoSources('XX=F', 'crypto');
+    assert.match(sources[0], /logos\/symbol\/XX%3DF\?format=png$/);
+    assert.doesNotMatch(sources[0], /cryptocurrency-icons/);
   });
 
   test('removes an exchange prefix before resolving a chart logo', () => {

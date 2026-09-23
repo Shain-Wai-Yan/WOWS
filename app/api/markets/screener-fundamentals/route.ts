@@ -7,13 +7,10 @@ import { getYahooCompanyProfile } from '@/lib/providers/yahoo-profile';
 import { getYahooFundamentals } from '@/lib/providers/yahoo-fundamentals';
 import { getExchangeRate } from '@/lib/paper-trading/fx';
 
+import { isCryptoTicker } from '@/lib/markets/tracked-screener';
+
 const MAX_SYMBOLS = 100;
 const PROVIDER_CONCURRENCY = 8;
-
-function isCryptoTicker(symbol: string): boolean {
-  const value = symbol.replace(/^(BINANCE|BITSTAMP|COINBASE):/i, '');
-  return /(?:-USD|USDT|USD)$/i.test(value) && !value.endsWith('=F');
-}
 
 /** One browser request for the screener's slow-moving fundamental columns. */
 export async function GET(request: Request) {

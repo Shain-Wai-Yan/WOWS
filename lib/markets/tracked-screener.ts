@@ -1,4 +1,5 @@
 import type { OHLCV } from '../analytics/types.ts';
+import type { InstrumentType } from './instrument-classification.ts';
 
 export type SmaRelationship = 'above-50-200' | 'above-50' | 'below-50-200' | 'mixed' | 'unavailable';
 export type Crossover = 'golden-cross' | 'death-cross' | null;
@@ -7,6 +8,7 @@ export interface ScreenerResult {
   symbol: string;
   name: string;
   source: 'watchlist' | 'holding' | 'curated';
+  instrumentType: InstrumentType;
   price: number | null;
   change: number | null;
   changePercent: number | null;
@@ -43,23 +45,114 @@ const sma = (values: number[], length: number) => values.length >= length ? aver
 
 function rsi14(values: number[]): number | null {
   if (values.length < 15) return null;
-  let gains = 0;
-  let losses = 0;
-  for (let i = values.length - 14; i < values.length; i += 1) {
+  let averageGain = 0;
+  let averageLoss = 0;
+  for (let i = 1; i <= 14; i += 1) {
     const change = values[i] - values[i - 1];
-    if (change >= 0) gains += change;
-    else losses -= change;
+    if (change >= 0) averageGain += change;
+    else averageLoss -= change;
   }
-  if (losses === 0) return gains === 0 ? 50 : 100;
-  return 100 - 100 / (1 + gains / losses);
+  averageGain /= 14;
+  averageLoss /= 14;
+
+  for (let i = 15; i < values.length; i += 1) {
+    const change = values[i] - values[i - 1];
+    const gain = Math.max(change, 0);
+    const loss = Math.max(-change, 0);
+    averageGain = (averageGain * 13 + gain) / 14;
+    averageLoss = (averageLoss * 13 + loss) / 14;
+  }
+
+  if (averageLoss === 0) return averageGain === 0 ? 50 : 100;
+  return 100 - 100 / (1 + averageGain / averageLoss);
+}
+
+import {
+  classifyInstrument,
+  isCryptoTicker,
+} from './instrument-classification.ts';
+
+export { classifyInstrument, isCryptoTicker, type InstrumentType };
+
+export interface ScreenerTechnicalsOptions {
+  nowMs?: number;
+  assetType?: InstrumentType;
+  symbol?: string;
+}
+
+function calculateLookbackPerf(
+  completed: OHLCV[],
+  closes: number[],
+  lookbackDays: number,
+  tradingIntervals: number,
+  isCrypto: boolean,
+): number | null {
+  const price = closes.at(-1);
+  if (price == null) return null;
+
+  if (!isCrypto) {
+    const requiredLength = tradingIntervals + 1;
+    if (closes.length < requiredLength) return null;
+    const basePrice = closes[closes.length - requiredLength];
+    return basePrice > 0 ? Number((((price - basePrice) / basePrice) * 100).toFixed(2)) : null;
+  }
+
+  const lastBar = completed.at(-1);
+  if (!lastBar) return null;
+
+  let basePrice: number | null = null;
+  const targetTime = lastBar.time - lookbackDays * 86400;
+
+  // For crypto: select the most recent bar at or before the target timestamp ("as of" date),
+  // avoiding forward lookahead bias. Allow up to 2 days tolerance for missing historical bars.
+  for (let i = completed.length - 1; i >= 0; i--) {
+    if (completed[i].time <= targetTime) {
+      if (targetTime - completed[i].time <= 2 * 86400) {
+        basePrice = completed[i].close;
+      }
+      break;
+    }
+  }
+
+  if (basePrice == null) {
+    const requiredLength = lookbackDays + 1;
+    if (closes.length < requiredLength) return null;
+    basePrice = closes[closes.length - requiredLength];
+  }
+
+  return basePrice != null && basePrice > 0
+    ? Number((((price - basePrice) / basePrice) * 100).toFixed(2))
+    : null;
+}
+
+function appearsContinuous24x7(bars: OHLCV[]): boolean {
+  return bars.some((bar) => {
+    const day = new Date(bar.time * 1000).getUTCDay();
+    return day === 0 || day === 6;
+  });
 }
 
 /** Technical screener values from completed daily bars only. */
-export function calculateScreenerTechnicals(bars: OHLCV[], nowMs = Date.now()) {
+export function calculateScreenerTechnicals(
+  bars: OHLCV[],
+  optionsOrNowMs: number | ScreenerTechnicalsOptions = Date.now(),
+) {
+  const options: ScreenerTechnicalsOptions =
+    typeof optionsOrNowMs === 'number'
+      ? { nowMs: optionsOrNowMs, assetType: 'stock' }
+      : optionsOrNowMs;
+  const nowMs = options.nowMs ?? Date.now();
+
   const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
   const completed = bars
     .filter(bar => new Date(bar.time * 1000).toISOString().slice(0, 10) < todayUtc)
     .sort((a, b) => a.time - b.time);
+
+  const classification = classifyInstrument(options.symbol ?? '', options.assetType);
+  const isFuture = Boolean(options.symbol?.endsWith('=F') || classification === 'future');
+  const isCrypto =
+    classification === 'crypto' ||
+    (classification === 'unknown' && !isFuture && appearsContinuous24x7(completed));
   const closes = completed.map(bar => bar.close).filter(Number.isFinite);
   const price = closes.at(-1) ?? null;
   const prevClose = closes.length >= 2 ? closes.at(-2) ?? null : null;
@@ -112,14 +205,14 @@ export function calculateScreenerTechnicals(bars: OHLCV[], nowMs = Date.now()) {
     else if (score <= -1) technicalRating = 'Bearish';
   }
 
-  // Performance calculations across periods
-  const perf1W = price != null && closes.length >= 6 && closes[closes.length - 6] ? Number((((price - closes[closes.length - 6]) / closes[closes.length - 6]) * 100).toFixed(2)) : null;
-  const perf1M = price != null && closes.length >= 22 && closes[closes.length - 22] ? Number((((price - closes[closes.length - 22]) / closes[closes.length - 22]) * 100).toFixed(2)) : null;
-  const perf3M = price != null && closes.length >= 64 && closes[closes.length - 64] ? Number((((price - closes[closes.length - 64]) / closes[closes.length - 64]) * 100).toFixed(2)) : null;
-  const perf6M = price != null && closes.length >= 127 && closes[closes.length - 127] ? Number((((price - closes[closes.length - 127]) / closes[closes.length - 127]) * 100).toFixed(2)) : null;
-  const perf1Y = price != null && closes.length >= 253 && closes[closes.length - 253] ? Number((((price - closes[closes.length - 253]) / closes[closes.length - 253]) * 100).toFixed(2)) : null;
+  // Performance calculations across periods (stocks: 5/21/63/126/252 trading sessions; crypto: 7/30/90/180/365 calendar days)
+  const perf1W = calculateLookbackPerf(completed, closes, 7, 5, isCrypto);
+  const perf1M = calculateLookbackPerf(completed, closes, 30, 21, isCrypto);
+  const perf3M = calculateLookbackPerf(completed, closes, 90, 63, isCrypto);
+  const perf6M = calculateLookbackPerf(completed, closes, 180, 126, isCrypto);
+  const perf1Y = calculateLookbackPerf(completed, closes, 365, 252, isCrypto);
 
-  // 30-day annualized volatility %
+  // 30-day annualized volatility % (sqrt(365) for crypto 24/7 markets, sqrt(252) for equity sessions)
   const last30 = closes.slice(-30);
   let volatility: number | null = null;
   if (last30.length >= 10) {
@@ -129,14 +222,22 @@ export function calculateScreenerTechnicals(bars: OHLCV[], nowMs = Date.now()) {
     }
     const mean = average(returns);
     const variance = returns.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / returns.length;
-    volatility = Number((Math.sqrt(variance) * Math.sqrt(252) * 100).toFixed(2));
+    const annualizationFactor = isCrypto ? Math.sqrt(365) : Math.sqrt(252);
+    volatility = Number((Math.sqrt(variance) * annualizationFactor * 100).toFixed(2));
   }
 
-  const year = completed.slice(-252);
+  const lastTime = completed.at(-1)?.time ?? null;
+  const yearBars = isCrypto
+    ? (lastTime != null
+        ? completed.filter(bar => bar.time >= lastTime - 365 * 86400)
+        : completed.slice(-365))
+    : completed.slice(-252);
+  const year = yearBars.length ? yearBars : completed.slice(isCrypto ? -365 : -252);
   const high = year.length ? Math.max(...year.map(bar => bar.high)) : null;
   const low = year.length ? Math.min(...year.map(bar => bar.low)) : null;
-  const lastTime = completed.at(-1)?.time ?? null;
   const ageDays = lastTime == null ? Infinity : (nowMs - lastTime * 1000) / 86_400_000;
+  const freshThresholdDays = isCrypto ? 2 : 4;
+
   return {
     price,
     change,
@@ -159,6 +260,7 @@ export function calculateScreenerTechnicals(bars: OHLCV[], nowMs = Date.now()) {
     perf1Y,
     volatility,
     completedThrough: lastTime == null ? null : new Date(lastTime * 1000).toISOString(),
-    freshness: (lastTime == null ? 'missing' : ageDays <= 4 ? 'fresh' : 'stale') as 'fresh' | 'stale' | 'missing',
+    freshness: (lastTime == null ? 'missing' : ageDays <= freshThresholdDays ? 'fresh' : 'stale') as 'fresh' | 'stale' | 'missing',
+    instrumentType: (isCrypto ? 'crypto' : isFuture ? 'future' : 'stock') as InstrumentType,
   };
 }

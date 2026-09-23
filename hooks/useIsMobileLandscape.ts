@@ -5,9 +5,14 @@ import { useEffect, useState } from "react";
 const MOBILE_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 550px) and (max-width: 1023px)";
 
 /**
- * Detects whether the user is on a mobile device in landscape orientation (rotated horizontally).
- * Used by the workstation and charts to maximize vertical canvas space and position toolbars
- * on the right edge.
+ * Returns true when the viewport is in a small landscape orientation AND the
+ * device has at least one coarse/touch input — i.e. a small landscape viewport
+ * on a touch/coarse-pointer-capable device.
+ *
+ * Uses `any-pointer: coarse` (not `pointer: coarse`) so a tablet with a mouse
+ * connected is still detected: `any-pointer` checks all available inputs, while
+ * `pointer` only checks the primary one. The CSS utilities use the exact same
+ * predicate so component state and responsive layout cannot disagree.
  */
 export default function useIsMobileLandscape(): boolean {
   const [isMobileLandscape, setIsMobileLandscape] = useState<boolean>(false);
@@ -15,18 +20,22 @@ export default function useIsMobileLandscape(): boolean {
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
 
-    const mql = window.matchMedia(MOBILE_LANDSCAPE_QUERY);
-    const sync = () => setIsMobileLandscape(mql.matches);
+    const landscapeMql = window.matchMedia(MOBILE_LANDSCAPE_QUERY);
+    const coarseMql = window.matchMedia("(any-pointer: coarse)");
+
+    const sync = () => {
+      setIsMobileLandscape(landscapeMql.matches && coarseMql.matches);
+    };
 
     sync();
-    mql.addEventListener("change", sync);
-    window.addEventListener("resize", sync);
-    window.addEventListener("orientationchange", sync);
+    landscapeMql.addEventListener("change", sync);
+    coarseMql.addEventListener("change", sync);
+    // No explicit resize/orientationchange needed: both MQL instances fire
+    // their own "change" events when orientation or viewport dimensions shift.
 
     return () => {
-      mql.removeEventListener("change", sync);
-      window.removeEventListener("resize", sync);
-      window.removeEventListener("orientationchange", sync);
+      landscapeMql.removeEventListener("change", sync);
+      coarseMql.removeEventListener("change", sync);
     };
   }, []);
 

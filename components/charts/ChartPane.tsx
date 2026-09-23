@@ -57,6 +57,7 @@ interface ChartPaneProps {
   symbol: string;
   interval: string;
   rangeDays: number;
+  timeframeVersion?: number;
   chartStyle: number;
   theme: ResolvedTheme;
   datafeed: UDFDatafeed;
@@ -79,6 +80,7 @@ function ChartPaneInner(
     symbol,
     interval,
     rangeDays,
+    timeframeVersion,
     chartStyle,
     theme,
     datafeed,
@@ -514,7 +516,14 @@ function ChartPaneInner(
           await replayController.exitReplay(widget, chart);
         }
         if (cancelled || chartRef.current !== chart) return;
-        await chart.setResolution(interval);
+        const currentRes = chart.resolution?.();
+        if (currentRes !== interval) {
+          try {
+            await chart.setResolution(interval);
+          } catch (error) {
+            console.warn('[charts] resolution change failed', error);
+          }
+        }
         applyRange();
       } catch { /* silent */ }
     };
@@ -525,7 +534,7 @@ function ChartPaneInner(
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [interval, rangeDays, readyTick, replayController]);
+  }, [interval, rangeDays, readyTick, replayController, timeframeVersion]);
 
   useEffect(() => {
     if (!readyRef.current || !chartRef.current) return;

@@ -163,10 +163,17 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const riskEntryPrice = type === 'market' && refPrice ? computeFillPrice(side, 'market', refPrice) : refPrice;
   const resolvedStopLoss = slEnabled ? parseExitValue(slMode, slValue, refPrice, "stop-loss", side) : undefined;
   const isRiskMode = unitMode === "risk_dollars" || unitMode === "risk_percent";
+  const riskInput = Number(riskValue);
+  const riskBudgetUsd = unitMode === "risk_percent"
+    ? accountEquity * riskInput / 100
+    : riskInput;
+  const riskBudgetCannotCoverFees = Number.isFinite(riskBudgetUsd)
+    && riskBudgetUsd > 0
+    && riskBudgetUsd <= COMMISSION * 2;
   const riskResult = isRiskMode && riskEntryPrice && resolvedStopLoss
     ? calculateRiskSize({
         mode: unitMode,
-        value: Number(riskValue),
+        value: riskInput,
         equityUsd: accountEquity,
         entryPriceNative: riskEntryPrice,
         stopPriceNative: resolvedStopLoss,
@@ -770,7 +777,11 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                           {!riskResult.affordable && <p className="text-amber-400">This size exceeds available buying power.</p>}
                         </div>
                       ) : (
-                        <p className="text-amber-400">Enter a risk budget and a valid stop on the protective side of the entry.</p>
+                        <p className="text-amber-400">
+                          {riskBudgetCannotCoverFees
+                            ? 'Risk budget must exceed the estimated $2 round-trip fees.'
+                            : 'Enter a risk budget and a valid stop on the protective side of the entry.'}
+                        </p>
                       )}
                       <p className="mt-1.5 text-zinc-500">Planned risk can change with gaps, slippage, fees, and FX movement.</p>
                     </div>

@@ -30,11 +30,16 @@ import { exchangeCodeFor } from '@/lib/seo/symbol-format';
 import { normalizeExchange } from '@/lib/exchange-metadata';
 import { COMMODITY_FUTURES_BY_SYMBOL } from '@/lib/markets/commodity-futures';
 import { SCREENER_CURATED_SYMBOLS } from '@/lib/markets/screener-universe';
-import { instrumentClassification } from '@/lib/markets/instrument-classification';
+import {
+  instrumentClassification,
+  classifyInstrument,
+  type InstrumentType,
+} from '@/lib/markets/instrument-classification';
 import { chunkScreenerSymbols } from '@/lib/markets/screener-symbols';
 import { SECTORS as DIRECTORY_SECTORS, SYMBOL_DIRECTORY } from '@/lib/seo/symbol-universe';
 import {
   calculateScreenerTechnicals,
+  isCryptoTicker,
   type ScreenerResult,
 } from '@/lib/markets/tracked-screener';
 import {
@@ -96,15 +101,16 @@ function emptyRow(symbol: string, name: string, source: ScreenerResult['source']
   const future = futureMetadata(symbol);
   const classification = instrumentClassification(symbol);
   const resolvedName = name === symbol ? future?.name ?? classification?.name ?? name : name;
+  const instrumentType = classifyInstrument(symbol);
   return {
-    symbol, name: resolvedName, source, price: null, change: null, changePercent: null, volume: null,
+    symbol, name: resolvedName, source, instrumentType, price: null, change: null, changePercent: null, volume: null,
     relativeVolume: null, rsi14: null, sma50: null, sma200: null,
     smaRelationship: 'unavailable', freshCrossover: null,
     distanceFrom52WeekHigh: null, distanceFrom52WeekLow: null,
     marketCap: null, peRatio: null, eps: null, epsGrowthYoY: null, dividendYield: null,
-    sector: directory ? SECTOR_MAP[directory.sector] ?? 'Unknown' : fallbackSector(symbol, resolvedName),
-    exchange: directory?.exchange ?? inferredExchange(symbol),
-    currency: currencyForSymbol(symbol, isCryptoTicker(symbol) ? 'crypto' : 'stock'),
+    sector: directory ? SECTOR_MAP[directory.sector] ?? 'Unknown' : fallbackSector(symbol, resolvedName, instrumentType),
+    exchange: directory?.exchange ?? inferredExchange(symbol, instrumentType),
+    currency: currencyForSymbol(symbol, instrumentType === 'crypto' ? 'crypto' : 'stock'),
     perf1W: null, perf1M: null, perf3M: null, perf6M: null, perf1Y: null,
     volatility: null, technicalRating: 'Unavailable', completedThrough: null, freshness: 'missing',
   };
@@ -142,34 +148,29 @@ const KNOWN_LISTINGS: Record<string, string> = {
   QQQ: 'NASDAQ', AIQ: 'NASDAQ',
 };
 
-function isCryptoTicker(symbol: string): boolean {
-  const value = symbol.replace(/^(BINANCE|BITSTAMP|COINBASE):/, '');
-  return /(?:USDT|USD)$/.test(value) && !value.endsWith('=F');
-}
-
-function inferredExchange(symbol: string): string | null {
+function inferredExchange(symbol: string, instrumentType?: InstrumentType): string | null {
   if (KNOWN_LISTINGS[symbol]) return KNOWN_LISTINGS[symbol];
-  if (symbol.endsWith('=F')) return exchangeCodeFor(symbol);
+  if (symbol.endsWith('=F') || instrumentType === 'future') return exchangeCodeFor(symbol);
   if (symbol.includes(':')) return normalizeExchange(symbol.split(':')[0]);
   if (symbol.includes('.')) return exchangeCodeFor(symbol);
-  if (isCryptoTicker(symbol)) return 'CRYPTO';
+  if (instrumentType === 'crypto' || isCryptoTicker(symbol)) return 'CRYPTO';
   return null;
 }
 
-function fallbackSector(symbol: string, name: string): string {
+function fallbackSector(symbol: string, name: string, instrumentType?: InstrumentType): string {
   const future = futureMetadata(symbol);
   if (future) return future.sector;
   const classification = instrumentClassification(symbol);
   if (classification) return classification.sector;
-  if (isCryptoTicker(symbol)) return 'Digital assets';
+  if (instrumentType === 'crypto' || isCryptoTicker(symbol)) return 'Digital assets';
   if (/\b(ETF|Fund|Trust|Invesco|SPDR|iShares|Global X)\b/i.test(name)) return 'Exchange-traded funds';
   return 'Unknown';
 }
 
-function instrumentKind(symbol: string): string {
-  if (symbol.endsWith('=F')) return 'FUTURE';
-  if (isCryptoTicker(symbol)) return 'CRYPTO';
-  return instrumentClassification(symbol)?.kind ?? 'STOCK';
+function instrumentKind(row: ScreenerResult): string {
+  if (row.instrumentType === 'future' || row.symbol.endsWith('=F')) return 'FUTURE';
+  if (row.instrumentType === 'crypto') return 'CRYPTO';
+  return instrumentClassification(row.symbol)?.kind ?? 'STOCK';
 }
 
 function SectorBadge({ sector }: { sector: string | null }) {
@@ -209,11 +210,11 @@ function SourceBadge({ source }: { source: Exclude<ScreenerResult['source'], 'cu
   );
 }
 
-async function fetchScreenerQuotes(symbols: string[]): Promise<Record<string, ScreenerQuote>> {
+async function fetchScreenerQuotes(symbols: string[], signal?: AbortSignal): Promise<Record<string, ScreenerQuote>> {
   if (symbols.length === 0) return {};
   const batches = await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
-    const response = await fetch(`/api/markets/screener-quotes?${params}`);
+    const response = await fetch(`/api/markets/screener-quotes?${params}`, { signal });
     if (!response.ok) throw new Error(`Screener quotes failed (${response.status})`);
     const payload = await response.json();
     return payload?.quotes && typeof payload.quotes === 'object' ? payload.quotes : {};
@@ -225,11 +226,12 @@ async function fetchWarmScreenerHistory(
   symbols: string[],
   from: number,
   to: number,
+  signal?: AbortSignal,
 ): Promise<Map<string, OHLCV[]>> {
   if (symbols.length === 0) return new Map();
   const payloads = await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(','), from: String(from), to: String(to) });
-    const response = await fetch(`/api/markets/screener-history?${params}`);
+    const response = await fetch(`/api/markets/screener-history?${params}`, { signal });
     if (!response.ok) throw new Error(`Screener history failed (${response.status})`);
     return response.json();
   }));
@@ -240,12 +242,13 @@ async function fetchWarmScreenerHistory(
 
 async function fetchScreenerFundamentals(
   symbols: string[],
+  signal?: AbortSignal,
 ): Promise<Record<string, ScreenerFundamentals>> {
   const eligible = symbols.filter((symbol) => !symbol.endsWith('=F'));
   if (eligible.length === 0) return {};
   const batches = await Promise.all(chunkScreenerSymbols(eligible).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
-    const response = await fetch(`/api/markets/screener-fundamentals?${params}`);
+    const response = await fetch(`/api/markets/screener-fundamentals?${params}`, { signal });
     if (!response.ok) throw new Error(`Screener fundamentals failed (${response.status})`);
     const payload = await response.json();
     return payload?.fundamentals && typeof payload.fundamentals === 'object' ? payload.fundamentals : {};
@@ -268,6 +271,7 @@ export default function TrackedScreener({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const loadGenerationRef = useRef(0);
+  const loadControllerRef = useRef<AbortController | null>(null);
   const liveQuoteSymbolsRef = useRef(new Set<string>());
   const averageVolumesRef = useRef(new Map<string, number>());
 
@@ -342,6 +346,10 @@ export default function TrackedScreener({
 
   // Quotes arrive first; history and fundamentals enrich the visible rows later.
   const loadLiveData = useCallback(async () => {
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+    const { signal } = controller;
     const generation = ++loadGenerationRef.current;
     setLoading(true);
     setEnriching(true);
@@ -354,34 +362,42 @@ export default function TrackedScreener({
         ? current
         : initialEntries.map(([symbol, meta]) => emptyRow(symbol, meta.name, meta.source)));
 
-      const curatedSymbols = [...sourceMap.keys()];
+      const symbolEntries = [...sourceMap.entries()];
+      const allSymbols = symbolEntries.map(([symbol]) => symbol);
       const now = Math.floor(Date.now() / 1000);
-      const curatedQuotesPromise = fetchScreenerQuotes(curatedSymbols)
+
+      const quotesPromise = fetchScreenerQuotes(allSymbols, signal)
         .then((quotes) => applyQuotes(quotes, generation))
         .catch((error) => {
+          if (signal?.aborted) return;
           console.warn('[TrackedScreener] quotes unavailable', error);
           if (generation === loadGenerationRef.current) toast.error('Live screener quotes are temporarily unavailable.');
         })
         .finally(() => {
-          if (generation === loadGenerationRef.current) setLoading(false);
+          if (!signal.aborted && generation === loadGenerationRef.current) setLoading(false);
         });
-      const curatedWarmHistoryPromise = fetchWarmScreenerHistory(
-        curatedSymbols,
+
+      const warmHistoryPromise = fetchWarmScreenerHistory(
+        allSymbols,
         now - 400 * 86400,
         now,
+        signal,
       ).catch((error) => {
+        if (signal?.aborted) return new Map<string, OHLCV[]>();
         console.warn('[TrackedScreener] warm history unavailable', error);
         return new Map<string, OHLCV[]>();
       });
 
-      const symbolEntries = [...sourceMap.entries()];
       const fundamentalsPromise = fetchScreenerFundamentals(
-        symbolEntries.map(([symbol]) => symbol),
+        allSymbols,
+        signal,
       ).catch((error): Record<string, ScreenerFundamentals> => {
+        if (signal?.aborted) return {};
         console.warn('[TrackedScreener] fundamentals unavailable', error);
         if (generation === loadGenerationRef.current) toast.warning('Some screener fundamentals could not be loaded.');
         return {};
       });
+
       setRows((current) => {
         const next = new Map(current.map((row) => [row.symbol, row]));
         symbolEntries.forEach(([symbol, meta]) => {
@@ -390,35 +406,17 @@ export default function TrackedScreener({
         return [...next.values()];
       });
 
-      await curatedQuotesPromise;
-      if (generation !== loadGenerationRef.current) return;
+      await quotesPromise;
+      if (signal.aborted || generation !== loadGenerationRef.current) return;
 
-      const additionalSymbols = symbolEntries
-        .map(([symbol]) => symbol)
-        .filter((symbol) => !curatedSymbols.includes(symbol));
-      const additionalWarmHistoryPromise = additionalSymbols.length > 0
-        ? fetchWarmScreenerHistory(additionalSymbols, now - 400 * 86400, now)
-            .catch(() => new Map<string, OHLCV[]>())
-        : Promise.resolve(new Map<string, OHLCV[]>());
-      if (additionalSymbols.length > 0) {
-        const quotes = await fetchScreenerQuotes(additionalSymbols).catch((error) => {
-          console.warn('[TrackedScreener] additional quotes unavailable', error);
-          return {};
-        });
-        applyQuotes(quotes, generation);
-      }
-      const [curatedWarmHistory, additionalWarmHistory] = await Promise.all([
-        curatedWarmHistoryPromise,
-        additionalWarmHistoryPromise,
-      ]);
-      const warmHistory = new Map([...curatedWarmHistory, ...additionalWarmHistory]);
-      if (generation !== loadGenerationRef.current) return;
+      const warmHistory = await warmHistoryPromise;
+      if (signal.aborted || generation !== loadGenerationRef.current) return;
       setChartHistory(new Map(warmHistory));
 
       // Keep provider pressure bounded while reducing the number of sequential waves.
       const batchSize = 10;
       for (let i = 0; i < symbolEntries.length; i += batchSize) {
-        if (generation !== loadGenerationRef.current) return;
+        if (signal.aborted || generation !== loadGenerationRef.current) return;
         const batch = symbolEntries.slice(i, i + batchSize);
         const batchResults = await Promise.all(
           batch.map(async ([sym, meta]): Promise<{
@@ -430,18 +428,27 @@ export default function TrackedScreener({
               const warmBars = warmHistory.get(sym);
               const bars = warmBars
                 ? warmBars
-                : await fetchBarsCached(sym, '1D', now - 400 * 86400, now).catch(() => []);
+                : await fetchBarsCached(sym, '1D', now - 400 * 86400, now, signal).catch(() => []);
 
-              const tech = calculateScreenerTechnicals(bars);
+              if (signal.aborted) return null;
+              const resolvedType = classifyInstrument(sym);
+              const tech = calculateScreenerTechnicals(bars, {
+                symbol: sym,
+                nowMs: now * 1000,
+                assetType: resolvedType !== 'unknown' ? resolvedType : undefined,
+              });
+              const instrumentType = tech.instrumentType;
+              const isCrypto = instrumentType === 'crypto';
               const dir = SYMBOL_DIRECTORY.find((e) => e.symbol === sym);
               const sector =
                 (dir ? SECTOR_MAP[dir.sector] : null) ||
-                fallbackSector(sym, meta.name || dir?.name || sym);
+                fallbackSector(sym, meta.name || dir?.name || sym, instrumentType);
 
               return { row: {
                 symbol: sym,
                 name: meta.name || dir?.name || sym,
                 source: meta.source,
+                instrumentType,
                 price: tech.price,
                 change: tech.change,
                 changePercent: tech.changePercent,
@@ -460,8 +467,8 @@ export default function TrackedScreener({
                 epsGrowthYoY: null,
                 dividendYield: null,
                 sector,
-                exchange: dir?.exchange ?? inferredExchange(sym),
-                currency: currencyForSymbol(sym, isCryptoTicker(sym) ? 'crypto' : 'stock'),
+                exchange: dir?.exchange ?? inferredExchange(sym, instrumentType),
+                currency: currencyForSymbol(sym, isCrypto ? 'crypto' : 'stock'),
                 perf1W: tech.perf1W,
                 perf1M: tech.perf1M,
                 perf3M: tech.perf3M,
@@ -477,7 +484,7 @@ export default function TrackedScreener({
             }
           })
         );
-        if (generation !== loadGenerationRef.current) return;
+        if (signal.aborted || generation !== loadGenerationRef.current) return;
         const completedBatch = batchResults.filter((result): result is NonNullable<typeof result> => result !== null);
         setRows((current) => {
           const next = new Map(current.map((row) => [row.symbol, row]));
@@ -517,7 +524,7 @@ export default function TrackedScreener({
       }
 
       const fundamentals = await fundamentalsPromise;
-      if (generation !== loadGenerationRef.current) return;
+      if (signal.aborted || generation !== loadGenerationRef.current) return;
       setRows((current) => current.map((row) => {
         const fund = fundamentals[row.symbol];
         if (!fund) return row;
@@ -531,18 +538,27 @@ export default function TrackedScreener({
         };
       }));
     } catch (err) {
-      console.warn('[TrackedScreener] background refresh error', err);
+      if (!signal.aborted) console.warn('[TrackedScreener] background refresh error', err);
     } finally {
-      if (generation === loadGenerationRef.current) {
+      if (!signal.aborted && generation === loadGenerationRef.current) {
         setLoading(false);
         setEnriching(false);
       }
+      if (loadControllerRef.current === controller) loadControllerRef.current = null;
     }
   }, [applyQuotes, initialEntries]);
 
   useEffect(() => {
-    void listScreenerPresets().then(setPresets);
+    let active = true;
+    void listScreenerPresets().then((nextPresets) => {
+      if (active) setPresets(nextPresets);
+    });
     void loadLiveData();
+    return () => {
+      active = false;
+      loadGenerationRef.current += 1;
+      loadControllerRef.current?.abort();
+    };
   }, [loadLiveData]);
 
   const handleSort = (field: keyof ScreenerResult) => {
@@ -857,7 +873,7 @@ export default function TrackedScreener({
               <tr>
                 {/* 1. Sticky Symbol Column */}
                 <th
-                  className="sticky left-0 z-30 w-[152px] min-w-[152px] cursor-pointer border-r border-hairline bg-surface-1 text-left font-semibold text-text-primary transition-colors hover:bg-surface-2 sm:w-[220px] sm:min-w-[220px]"
+                  className="sticky left-0 z-30 min-w-[152px] cursor-pointer border-r border-hairline bg-surface-1 text-left font-semibold text-text-primary transition-colors hover:bg-surface-2 sm:min-w-[260px] lg:min-w-[280px]"
                   onClick={() => handleSort('symbol')}
                 >
                   <div className="flex items-center gap-1.5">
@@ -994,37 +1010,38 @@ export default function TrackedScreener({
             <tbody className="divide-y divide-hairline">
               {filtered.map((row) => {
                 const chg = formatPercent(row.changePercent);
-                const fundamentalsNotApplicable = row.symbol.endsWith('=F');
+                const fundamentalsNotApplicable = row.instrumentType === 'future' || row.symbol.endsWith('=F');
                 return (
                   <tr
                     key={row.symbol}
                     onClick={() => handleRowClick(row.symbol)}
                     className="group cursor-pointer bg-surface-1 even:bg-surface-2/25 hover:bg-surface-3/70 transition-colors"
                   >
-                    {/* Sticky Symbol Column with Logo & Name */}
-                    <td className="sticky left-0 z-10 w-[152px] min-w-[152px] max-w-[152px] overflow-hidden border-r border-hairline bg-surface-1 transition-colors group-hover:bg-surface-2 sm:w-[220px] sm:min-w-[220px] sm:max-w-[220px]">
+                    <td className="sticky left-0 z-10 min-w-[152px] border-r border-hairline bg-surface-1 transition-colors group-hover:bg-surface-2 sm:min-w-[260px] lg:min-w-[280px]">
                       <div className="flex items-center gap-1.5 sm:gap-3">
-                        <SymbolIcon symbol={row.symbol} size="sm" className="!h-6 !w-6 rounded-full shadow-xs ring-1 ring-hairline/60 sm:!h-8 sm:!w-8" />
-                        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-bold text-text-primary transition-colors group-hover:text-blue-500 sm:text-[13px]">
+                        <SymbolIcon symbol={row.symbol} type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="sm" className="!h-6 !w-6 rounded-full shadow-xs ring-1 ring-hairline/60 sm:!h-8 sm:!w-8 shrink-0" />
+                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden py-1">
+                          <div className="flex flex-wrap items-center gap-1.5 pr-2">
+                            <span className="text-[11px] font-bold text-text-primary transition-colors group-hover:text-blue-500 sm:text-[13px] shrink-0">
                               {row.symbol}
                             </span>
                             {row.exchange && (
-                              <span className="text-[10px] text-text-muted hidden sm:inline">
+                              <span className="text-[10px] text-text-muted hidden sm:inline shrink-0">
                                 {row.exchange}
                               </span>
                             )}
-                            <span className="hidden rounded bg-surface-3 px-1 py-0.5 text-[7px] font-bold tracking-wider text-text-muted min-[430px]:inline-flex sm:px-1.5 sm:text-[8px]">
-                              {instrumentKind(row.symbol)}
+                            <span className="hidden rounded bg-surface-3 px-1 py-0.5 text-[7px] font-bold tracking-wider text-text-muted min-[430px]:inline-flex sm:px-1.5 sm:text-[8px] shrink-0">
+                              {instrumentKind(row)}
                             </span>
                             {row.source !== 'curated' && (
-                              <span className="hidden sm:inline-flex"><SourceBadge source={row.source} /></span>
+                              <span className="hidden sm:inline-flex shrink-0"><SourceBadge source={row.source} /></span>
                             )}
                           </div>
-                          <span className="max-w-[112px] truncate text-[9px] text-text-muted sm:max-w-[170px] sm:text-[11px] lg:max-w-[210px]">
-                            {row.name}
-                          </span>
+                          {row.name !== row.symbol && (
+                            <span className="max-w-[112px] truncate text-[9px] text-text-muted sm:max-w-[170px] sm:text-[11px] lg:max-w-[210px]">
+                              {row.name}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>

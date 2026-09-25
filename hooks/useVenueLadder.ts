@@ -4,18 +4,15 @@ import { useState, useEffect } from 'react';
 import type { CryptoVenue } from '../lib/market-engine/types';
 import { marketDataHub } from '../lib/market-engine/market-data-hub';
 import {
-  VenueQuoteStore,
+  buildEmptyVenueLadderSnapshot,
   type VenueLadderSnapshot,
 } from '../lib/market-engine/venue-quote-store';
 import { detectCryptoVenueAndSymbol } from '../lib/stream/symbols';
 
 export function useVenueLadder(symbol: string, primaryVenue: CryptoVenue = 'okx') {
-  const [snapshot, setSnapshot] = useState<VenueLadderSnapshot>(() => {
-    const store = new VenueQuoteStore(symbol);
-    const snap = store.getSnapshot();
-    store.destroy();
-    return snap;
-  });
+  const [snapshot, setSnapshot] = useState<VenueLadderSnapshot>(() =>
+    buildEmptyVenueLadderSnapshot(symbol),
+  );
 
   useEffect(() => {
     const cryptoInfo = detectCryptoVenueAndSymbol(symbol);

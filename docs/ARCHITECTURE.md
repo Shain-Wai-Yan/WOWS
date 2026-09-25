@@ -12,7 +12,7 @@ The app is organized around a handful of largely independent subsystems that sha
 
 - **Market analysis surface** — dashboards, watchlists, news, stock detail pages, cross-symbol comparison, a curated directory.
 - **Charting** — a self-hosted **TradingView Advanced Charts** library backed by a custom **UDF datafeed** implemented as Route Handlers.
-- **Live data streaming** — a standalone **stream-worker** service that holds long-lived Finnhub/Binance WebSocket connections and re-broadcasts ticks to the browser over SSE, since Vercel's serverless functions cannot hold a socket open.
+- **Live data streaming** — a standalone **stream-worker** service re-broadcasts Finnhub/Binance price ticks over SSE, while the native browser crypto engine manages venue-specific public WebSocket subscriptions across nine exchanges.
 - **Warm bar cache** — a **Turso/libSQL** store of daily bars for the curated symbol set, refreshed nightly, so a chart's opening view is served without racing a live provider.
 - **AI Analyst** — a streaming chat endpoint with multi-provider model failover and portfolio/news context injection.
 - **Paper trading** — a layered, deterministic trading engine with its own persistence and a background fill/margin worker.
@@ -37,7 +37,7 @@ The app is organized around a handful of largely independent subsystems that sha
 | Email | Resend |
 | Charting | Self-hosted TradingView Advanced Charts library + custom UDF datafeed |
 | Live ticks | Standalone Node "stream-worker" service (Finnhub + Binance WebSockets), fanned out over SSE |
-| Market data | Finnhub + Yahoo Finance endpoints (multi-provider abstraction); Polygon/Binance resolution maps in the datafeed |
+| Market data | Finnhub + Yahoo Finance for equities; nine public crypto venues normalized through the native market engine; CoinGecko for crypto metadata |
 | AI | Google Gemini (primary) + Groq (fallback), streaming, multi-key rotation per provider |
 | Content | Strapi (headless CMS) for the blog, consumed via `lib/blog.ts` |
 | Validation / forms | Zod, React Hook Form |
@@ -126,7 +126,7 @@ public/charting_library/  # self-hosted TradingView Advanced Charts assets
 - The **`(root)` layout is `export const dynamic = 'force-dynamic'`** — it resolves the Better Auth session and the user's watchlist symbols on every request (SSR), then mounts the client providers with that initial state.
 - **Server Actions (`'use server'`) are the primary write/read path** for app data (auth, watchlist, paper trading). They run on the server, resolve the session, and talk to Mongo directly — no separate REST layer for these.
 - **Public trader profiles** are read through `lib/trader-profile/data.ts`, a server-only DTO boundary. Random public IDs live in a dedicated profile collection; raw user IDs and open orders never cross the React server/client boundary. Public-by-default position and recent-trade disclosure can be disabled in Settings.
-- **Route Handlers (`app/api/*`)** exist where a non-Action HTTP surface is required: the TradingView library's UDF calls, the streaming AI endpoint, Better Auth, Inngest's `serve()`, and a few JSON fetches (news, blogs).
+- **Route Handlers (`app/api/*`)** exist where a non-Action HTTP surface is required: the TradingView library's UDF calls, the streaming AI endpoint, Better Auth, Inngest's `serve()`, and normalized JSON surfaces for crypto Pulse, candles, screener metadata, news and blogs.
 
 ---
 
@@ -156,6 +156,16 @@ Market data is **multi-provider**, normalized behind server code rather than hit
 - The **history** route additionally carries resolution mappings for **Polygon** and **Binance** styles, i.e. the datafeed is written to normalize multiple candle providers to one shape.
 
 `lib/actions/finnhub.actions.ts` wraps fetches with a small `fetchJSON` helper (optional `revalidate`) and uses React `cache()` for `searchStocks`.
+
+### 6.3 Native crypto data engine
+`lib/market-engine/` keeps exchange-specific payloads below a normalized domain boundary. The browser-capable venue set is Binance, OKX, Bybit, Bitget, Kraken, HTX, Crypto.com, Bitvavo and Upbit. `CcxtVenueRuntime` exposes ticker, trade, order-book and candle capabilities through one adapter; shared subscriptions are reference-counted and teardown removes timers/listeners so remounts do not leak sockets.
+
+- **Cross-venue live views:** venue identity and native quote currency are preserved. EUR, KRW and BTC-quoted prices enter a USD best-price ranking only when the FX graph has a current observed conversion; otherwise the row remains visible but unranked.
+- **Market Pulse:** `lib/market-engine/crypto-pulse/` concurrently collects server-side ticker universes from Binance, OKX, Bybit, Bitget and Kraken, canonicalizes verified assets, computes breadth/movers/volume, and serves a stale-while-revalidate snapshot through `/api/crypto/market-pulse`.
+- **History and technicals:** `/api/crypto/sparkline` requests real OHLCV candles from the primary venue, then tries alternate stablecoin pairs and the other four candle adapters. The response records the venue and quote actually used; it never synthesizes a trend from the current price.
+- **Screener:** `/api/crypto/screener` uses CoinGecko for market cap, rank, supply and broad asset coverage, then overlays exchange-derived price/volume fields where available.
+- **News:** `/api/crypto/news` normalizes Finnhub plus Cointelegraph, Decrypt, CoinDesk, Blockworks and crypto-filtered Ad Hoc News RSS, validates query bounds and feed sizes, de-duplicates URLs, clusters related coverage and tags asset mentions.
+- **Execution simulation:** crypto market orders require a fresh, valid, non-crossed exchange REST BBO. Yahoo is allowed only as a valuation fallback and is never accepted for a fresh market-order fill.
 
 ---
 
@@ -233,7 +243,7 @@ A self-contained simulated brokerage. The defining design choice is a **pure, I/
 | Layer | File | Responsibility |
 |---|---|---|
 | Pure engine | `lib/paper-trading/engine.ts` | Deterministic calculations: fill price, average-cost application, realized/unrealized P&L, valuation, buying power, margin, stats, trigger conditions. No I/O — unit-testable. |
-| Pricing | `lib/paper-trading/pricing.ts` | Live execution prices/quotes via `getStockQuote` (stocks & crypto; crypto mapped to Yahoo `-USD`). |
+| Pricing | `lib/paper-trading/pricing.ts`, `crypto-pricing.ts` | Stocks use the shared quote stack. Crypto execution requires a fresh exchange BBO; Yahoo is valuation-only fallback. |
 | Persistence | `database/models/paperTrading.model.ts` | Mongoose models (account, positions, orders, trades, equity points). |
 | Order engine | `lib/paper-trading/order-engine.ts` | All DB mutations keyed by `userId`: place/fill/cancel, evaluate resting orders, margin liquidation, snapshot building, leaderboard. **No auth** — callers pass `userId`. |
 | Server actions | `lib/actions/paperTrading.actions.ts` | Thin `'use server'` wrappers that resolve the session, then call the order engine with the resolved `userId`. |
@@ -379,7 +389,7 @@ Core (see `README.md` for the full list): `MONGODB_URI`; `BETTER_AUTH_SECRET`, `
 - Resting-order fills are evaluated on the **~3-second worker loop or on page load**, not tick-by-tick; gaps fill at trigger ± slippage.
 - The **leaderboard** re-values every account's positions per call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
 - **Test coverage is partial.** `npm test` runs `tests/*.test.mts` under Node's stripped-TypeScript runner and covers the pure, I/O-free modules — chart metrics, history chunking, the UDF datafeed, exchange metadata, poll scheduling, the route cache, the alert engine and the paper-trading engine. That runner **cannot resolve the `@/` alias**, which is the constraint that decides where new code goes: a pure function belongs in an import-free module (`lib/paper-trading/engine.ts`, `lib/alerts/engine.ts`) or it cannot be tested at all. The DB-operating layers (`order-engine.ts`, `alert-engine.ts`) remain uncovered — there is no integration harness.
-- Market data comes from **free/public provider endpoints** (no order book, no partial fills, no bid/ask beyond fixed slippage). Provider surfaces also shift: Yahoo's batch quote endpoint now requires a crumb, which is why movers are read from the predefined screeners instead.
+- Market data comes from **free/public provider endpoints**. Crypto views include native order books and BBO, but the simulator still does not model queue position, partial fills or real market impact. Provider surfaces can shift or be regionally unavailable; Yahoo's batch quote endpoint now requires a crumb, which is why equity movers are read from predefined screeners instead.
 - **The live tick feed is a single free-tier venue**, not the consolidated tape — good enough for price (within 0.03%) but never used for volume (off by 15-40x), and coverage is uneven across symbols. It also requires running exactly one `stream-worker` instance per key set; a second replica sharing keys will fight the first.
 - **The warm bar cache only covers the curated symbol set and only daily resolution.** A symbol outside the curated ~500, or an intraday resolution, always goes straight to a live provider — there is no cache miss path that populates itself on demand, only the nightly job.
 - **Vercel's build cache can serve a stale CSS/asset bundle after a large class-rename-style change**, even though the corresponding HTML/JS is current — observed after a bulk CSS refactor where Turbopack's incremental build reused a prior deployment's compiled CSS chunk. The fix is a cache-cleared redeploy; there is currently no automated guard against it recurring.

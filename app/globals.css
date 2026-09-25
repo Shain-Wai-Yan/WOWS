@@ -57,6 +57,9 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-400: var(--brand-400);
+  --color-primary-500: var(--brand-500);
+  --color-primary-600: var(--brand-600);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -347,6 +350,9 @@
   --color-brand-400: var(--brand-400);
   --color-brand-500: var(--brand-500);
   --color-brand-600: var(--brand-600);
+  --color-primary-400: var(--brand-400);
+  --color-primary-500: var(--brand-500);
+  --color-primary-600: var(--brand-600);
   --color-accent-ink: var(--accent-ink);
   --color-ink: var(--ink);
 
@@ -675,6 +681,22 @@
   .widget-frame {
     border-top-left-radius: var(--radius-2xl);
     border-top-right-radius: var(--radius-2xl);
+  }
+}
+
+/* Mobile edge-to-edge layout: ensure components fill 100% width without containers on mobile (< 640px) */
+@media (max-width: 639px) {
+  .rounded-none,
+  .rounded-none.widget-frame {
+    border-radius: 0 !important;
+  }
+  .border-x-0 {
+    border-left-width: 0 !important;
+    border-right-width: 0 !important;
+  }
+  .rounded-none .tradingview-widget-container,
+  .rounded-none .tv-embed-widget-wrapper__body {
+    border-radius: 0 !important;
   }
 }
 

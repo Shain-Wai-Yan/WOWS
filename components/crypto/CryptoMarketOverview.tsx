@@ -137,6 +137,7 @@ function Sparkline({
 export default function CryptoMarketOverview() {
   const [tab, setTab] = useState<ActiveTab>('gainers');
   const [timeframe, setTimeframe] = useState<Timeframe>('24h');
+  const [minVolume, setMinVolume] = useState<number>(0);
   const baseId = useId();
 
   // Poll native exchange pulse route every 30s
@@ -192,8 +193,12 @@ export default function CryptoMarketOverview() {
         list = movers.gainers;
     }
 
+    if (minVolume > 0) {
+      list = list.filter((m) => m.volume24h >= minVolume);
+    }
+
     return list;
-  }, [movers, tab, timeframe]);
+  }, [movers, tab, timeframe, minVolume]);
 
   // Max change in current list for proportional magnitude bars (safely ignoring nulls)
   const maxAbsChange = useMemo(() => {
@@ -206,7 +211,7 @@ export default function CryptoMarketOverview() {
   }, [currentList, timeframe]);
 
   return (
-    <div className="rounded-2xl border border-hairline bg-surface-1 shadow-sm overflow-hidden flex flex-col w-full">
+    <div className="rounded-none sm:rounded-2xl border-x-0 sm:border-x border-y sm:border border-hairline bg-surface-1 shadow-none sm:shadow-sm overflow-hidden flex flex-col w-full">
       {/* ────────────────────────────────────────────────────────────────────────
           PART 1: MARKET PULSE (TOP OF CONTAINER)
       ──────────────────────────────────────────────────────────────────────── */}
@@ -214,7 +219,7 @@ export default function CryptoMarketOverview() {
         {/* Header */}
         <div className="flex items-center justify-between pb-2.5">
           <div className="flex items-center gap-2">
-            <h2 className="text-xs sm:text-sm font-bold text-gray-100 tracking-tight">
+            <h2 className="text-xs sm:text-sm font-bold text-text-primary tracking-tight">
               Market Pulse
             </h2>
             <div className="live-indicator shrink-0" />
@@ -226,26 +231,26 @@ export default function CryptoMarketOverview() {
           {/* 1. Total Market Cap */}
           <div className="space-y-0.5" title="Global crypto market capitalization across all digital assets">
             <div className="flex items-center gap-1.5">
-              <p className="text-[11px] font-medium text-gray-400">Total cap</p>
+              <p className="text-[11px] font-medium text-text-muted">Total cap</p>
               {global?.macroStatus === 'stale' && (
-                <span className="text-[9px] px-1 py-0.2 font-mono rounded bg-amber-500/15 text-amber-400 border border-amber-500/25">
+                <span className="text-[9px] px-1 py-0.2 font-mono rounded bg-amber-500/15 text-amber-500 border border-amber-500/25">
                   STALE
                 </span>
               )}
               {global?.macroStatus === 'unavailable' && (
-                <span className="text-[9px] px-1 py-0.2 font-mono rounded bg-rose-500/15 text-rose-400 border border-rose-500/25">
+                <span className="text-[9px] px-1 py-0.2 font-mono rounded bg-rose-500/15 text-rose-500 border border-rose-500/25">
                   UNAVAILABLE
                 </span>
               )}
             </div>
-            <p className="text-base sm:text-lg font-bold tracking-tight text-gray-100">
+            <p className="text-base sm:text-lg font-bold tracking-tight text-text-primary">
               {global?.totalCapFormatted ?? '—'}
             </p>
             <p
               className={`text-[11px] font-semibold ${
                 capChange24h === null
-                  ? 'text-gray-500'
-                  : capChange24h >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  ? 'text-text-muted'
+                  : capChange24h >= 0 ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
               }`}
             >
               {capChange24h === null
@@ -263,19 +268,19 @@ export default function CryptoMarketOverview() {
                 : 'Global crypto 24h trading volume'
             }
           >
-            <p className="text-[11px] font-medium text-gray-400">24h volume</p>
-            <p className="text-base sm:text-lg font-bold tracking-tight text-gray-100">
+            <p className="text-[11px] font-medium text-text-muted">24h volume</p>
+            <p className="text-base sm:text-lg font-bold tracking-tight text-text-primary">
               {global?.volume24hFormatted ?? '—'}
             </p>
-            <p className="text-[11px] text-gray-400">
+            <p className="text-[11px] text-text-muted">
               {global?.volumeCapRatio ? `${global.volumeCapRatio}% of cap traded` : '—'}
             </p>
           </div>
 
           {/* 3. BTC Dominance */}
           <div className="space-y-0.5" title="Bitcoin market capitalization dominance percentage">
-            <p className="text-[11px] font-medium text-gray-400">BTC dominance</p>
-            <p className="text-base sm:text-lg font-bold tracking-tight text-gray-100">
+            <p className="text-[11px] font-medium text-text-muted">BTC dominance</p>
+            <p className="text-base sm:text-lg font-bold tracking-tight text-text-primary">
               {global?.btcDominance ? `${global.btcDominance}%` : '—'}
             </p>
             <div className="space-y-1">
@@ -285,7 +290,7 @@ export default function CryptoMarketOverview() {
                   style={{ width: `${Math.min(100, Math.max(0, global?.btcDominance ?? 0))}%` }}
                 />
               </div>
-              <p className="text-[10px] text-gray-400">Market share</p>
+              <p className="text-[10px] text-text-muted">Market share</p>
             </div>
           </div>
 
@@ -294,14 +299,14 @@ export default function CryptoMarketOverview() {
             className="space-y-0.5"
             title={`Unique Asset Breadth · 1 vote per asset across ${global?.trackedVenues?.join(' + ') || 'exchanges'}`}
           >
-            <p className="text-[11px] font-medium text-gray-400">
+            <p className="text-[11px] font-medium text-text-muted">
               Market breadth
             </p>
             <p className="text-sm sm:text-base font-bold tracking-tight">
-              <span className="text-emerald-400">{global?.breadth.up ?? '—'}</span>{' '}
-              <span className="text-[10px] font-normal text-gray-400">up</span>{' '}
-              <span className="text-rose-400">{global?.breadth.down ?? '—'}</span>{' '}
-              <span className="text-[10px] font-normal text-gray-400">down</span>
+              <span className="text-emerald-500 dark:text-emerald-400">{global?.breadth.up ?? '—'}</span>{' '}
+              <span className="text-[10px] font-normal text-text-muted">up</span>{' '}
+              <span className="text-rose-500 dark:text-rose-400">{global?.breadth.down ?? '—'}</span>{' '}
+              <span className="text-[10px] font-normal text-text-muted">down</span>
             </p>
             <div className="h-1 w-full rounded-full bg-surface-3 overflow-hidden flex gap-0.5 mt-1">
               <div
@@ -321,7 +326,7 @@ export default function CryptoMarketOverview() {
                 }}
               />
             </div>
-            <p className="text-[10px] text-gray-400 mt-0.5">
+            <p className="text-[10px] text-text-muted mt-0.5">
               {breadthTotal > 0 ? `${breadthTotal.toLocaleString()} assets · 1 vote/coin` : '—'}
             </p>
           </div>
@@ -333,10 +338,10 @@ export default function CryptoMarketOverview() {
               ? `Alternative.me · updated ${formatUtcTime(global.fearAndGreed.updatedAt)}`
               : 'Alternative.me'}
           >
-            <p className="text-[11px] font-medium text-gray-400">Fear & Greed</p>
+            <p className="text-[11px] font-medium text-text-muted">Fear & Greed</p>
             <p className="text-base sm:text-lg font-bold tracking-tight">
-              <span className="text-emerald-400">{fearAndGreedValue ?? '—'}</span>{' '}
-              <span className="text-gray-100 font-semibold text-xs sm:text-sm">
+              <span className="text-emerald-500 dark:text-emerald-400">{fearAndGreedValue ?? '—'}</span>{' '}
+              <span className="text-text-primary font-semibold text-xs sm:text-sm">
                 {global?.fearAndGreed.classification ?? 'Unavailable'}
               </span>
             </p>
@@ -353,37 +358,37 @@ export default function CryptoMarketOverview() {
                 />
               )}
             </div>
-            <p className="text-[9px] text-gray-500 mt-0.5">Source: Alternative.me</p>
+            <p className="text-[9px] text-text-muted mt-0.5">Source: Alternative.me</p>
           </div>
         </div>
 
         {/* Multi-Venue Coverage Sub-Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-3 border-t border-hairline/60 text-[11px]">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="inline-flex items-center gap-1 font-semibold text-gray-300">
+            <span className="inline-flex items-center gap-1 font-semibold text-text-secondary">
               <span className={`w-1.5 h-1.5 rounded-full ${global?.macroStatus === 'stale' ? 'bg-amber-400' : 'bg-emerald-400'} animate-pulse`} />
               {global?.trackedVenues?.length ?? 5} Venues:
             </span>
-            <span className="text-gray-400 font-medium">
+            <span className="text-text-muted font-medium">
               {global?.trackedVenues?.join(' · ') || 'Binance · OKX · Bitget · Kraken · Bybit'}
             </span>
             {global?.macroStatus === 'stale' && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-500 border border-amber-500/20 font-mono">
                 Macro Stale
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 sm:gap-2.5 text-[10px] sm:text-[11px] font-mono text-gray-400">
+          <div className="flex items-center gap-2 sm:gap-2.5 text-[10px] sm:text-[11px] font-mono text-text-muted">
             <span>
-              <strong className="text-gray-200 font-semibold">{global?.uniqueAssetsCount?.toLocaleString() ?? '—'}</strong> unique assets
+              <strong className="text-text-primary font-semibold">{global?.uniqueAssetsCount?.toLocaleString() ?? '—'}</strong> unique assets
             </span>
             <span>·</span>
             <span>
-              <strong className="text-gray-200 font-semibold">{global?.trackedMarketsCount?.toLocaleString() ?? '—'}</strong> markets
+              <strong className="text-text-primary font-semibold">{global?.trackedMarketsCount?.toLocaleString() ?? '—'}</strong> markets
             </span>
             <span>·</span>
             <span>
-              <strong className="text-gray-200 font-semibold">{global?.trackedSpotVolume24hFormatted ?? '—'}</strong> CEX volume
+              <strong className="text-text-primary font-semibold">{global?.trackedSpotVolume24hFormatted ?? '—'}</strong> CEX volume
             </span>
           </div>
         </div>
@@ -399,11 +404,11 @@ export default function CryptoMarketOverview() {
         {/* Movers Header with Tabs and Timeframe Controls */}
         <div className="px-3.5 py-2.5 sm:px-4 sm:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-hairline bg-surface-2/20">
           <div className="flex items-center gap-2">
-            <h3 className="text-xs sm:text-sm font-bold text-gray-100 tracking-tight">
+            <h3 className="text-xs sm:text-sm font-bold text-text-primary tracking-tight">
               Movers
             </h3>
             {currentList.length > 0 && (
-              <span className="text-[10px] text-gray-400 font-mono bg-surface-3 px-1.5 py-0.5 rounded">
+              <span className="text-[10px] text-text-muted font-mono bg-surface-3 px-1.5 py-0.5 rounded">
                 {currentList.length}
               </span>
             )}
@@ -430,8 +435,8 @@ export default function CryptoMarketOverview() {
                     onClick={() => setTab(t.id)}
                     className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-surface-3 text-gray-100 shadow-xs'
-                        : 'text-gray-400 hover:text-gray-200 hover:bg-surface-2'
+                        ? 'bg-surface-3 text-text-primary shadow-xs'
+                        : 'text-text-muted hover:text-text-primary hover:bg-surface-2'
                     }`}
                   >
                     {t.label}
@@ -439,6 +444,22 @@ export default function CryptoMarketOverview() {
                 );
               })}
             </nav>
+
+            {/* Minimum 24h Volume Liquidity Filter */}
+            <div className="flex items-center gap-1 bg-surface-2 px-2 py-0.5 rounded-md border border-hairline shrink-0">
+              <span className="text-[10px] text-text-muted font-medium">Vol:</span>
+              <select
+                value={minVolume}
+                onChange={(e) => setMinVolume(Number(e.target.value))}
+                className="bg-transparent text-[10px] font-semibold text-text-secondary focus:outline-none cursor-pointer"
+                aria-label="Filter by minimum 24h volume"
+              >
+                <option value={0} className="bg-surface-1 text-text-primary">All (≥$500K)</option>
+                <option value={1_000_000} className="bg-surface-1 text-text-primary">≥ $1M</option>
+                <option value={5_000_000} className="bg-surface-1 text-text-primary">≥ $5M</option>
+                <option value={10_000_000} className="bg-surface-1 text-text-primary">≥ $10M</option>
+              </select>
+            </div>
 
             {/* Timeframe Toggle */}
             <div className="flex items-center bg-surface-2 p-0.5 rounded-md border border-hairline shrink-0">
@@ -450,8 +471,8 @@ export default function CryptoMarketOverview() {
                     onClick={() => setTimeframe(tf)}
                     className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors ${
                       active
-                        ? 'bg-surface-1 text-gray-100 font-bold shadow-xs'
-                        : 'text-gray-400 hover:text-gray-200'
+                        ? 'bg-surface-1 text-text-primary font-bold shadow-xs'
+                        : 'text-text-muted hover:text-text-primary'
                     }`}
                   >
                     {tf}
@@ -462,11 +483,11 @@ export default function CryptoMarketOverview() {
           </div>
         </div>
 
-        {/* Compact Scrollable Screener Table */}
-        <div className="overflow-x-auto overflow-y-auto max-h-[460px] sm:max-h-[500px] overscroll-contain">
+        {/* Compact Scrollable Screener Table (Calculated to show exactly 10 symbols on default) */}
+        <div className="overflow-x-auto overflow-y-auto h-[452px] max-h-[452px] overscroll-contain">
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-surface-1 shadow-xs border-b border-hairline">
-              <tr className="bg-surface-2/40 text-[10px] font-semibold text-gray-400 uppercase tracking-wider">
+              <tr className="bg-surface-2/40 text-[10px] font-semibold text-text-muted uppercase tracking-wider h-8">
                 <th className="py-2 pl-3 sm:pl-4 pr-1.5 w-7 text-center">#</th>
                 <th className="py-2 px-2.5 min-w-[130px]">Pair</th>
                 <th className="py-2 px-2.5 min-w-[125px]">{timeframe.toUpperCase()} Change</th>
@@ -493,42 +514,42 @@ export default function CryptoMarketOverview() {
                   return (
                     <tr
                       key={`${item.pair}-${idx}`}
-                      className="group hover:bg-surface-2/60 transition-colors"
+                      className="group hover:bg-surface-2/60 transition-colors h-[42px]"
                     >
                       {/* Rank Index */}
-                      <td className="py-2 pl-3 sm:pl-4 pr-1.5 text-center text-[11px] font-mono text-gray-400">
+                      <td className="py-2 pl-3 sm:pl-4 pr-1.5 text-center text-[11px] font-mono text-text-muted">
                         {idx + 1}
                       </td>
 
                       {/* Pair Symbol & Logo */}
                       <td className="py-2 px-2.5">
                         <Link
-                          href={`/crypto/${item.base.toLowerCase()}`}
+                          href={`/crypto/${encodeURIComponent(item.base.toLowerCase())}`}
                           className="flex items-center gap-2 min-w-0"
                         >
                           <SymbolLogo symbol={item.pair} size="xs" circular logoUrl={item.logoUrl} />
                           <div className="flex items-center gap-1 min-w-0">
-                            <span className="font-bold text-gray-100 group-hover:text-primary-400 transition-colors text-xs truncate">
+                            <span className="font-bold text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors text-xs truncate">
                               {item.base}
                             </span>
-                            <span className="text-gray-400 text-[10px] font-normal shrink-0">
+                            <span className="text-text-muted text-[10px] font-normal shrink-0">
                               -{item.quote}
                             </span>
                             {item.tag && (
-                              <span className="ml-1 px-1 py-0.2 rounded text-[9px] font-medium bg-surface-3 text-gray-400 shrink-0">
+                              <span className="ml-1 px-1 py-0.2 rounded text-[9px] font-medium bg-surface-3 text-text-muted shrink-0">
                                 {item.tag}
                               </span>
                             )}
                             {item.venues && item.venues.length > 1 ? (
                               <span
-                                className="hidden sm:inline-block ml-1 px-1 py-0.2 rounded text-[9px] font-mono font-medium bg-primary-500/10 text-primary-400 border border-primary-500/20 shrink-0"
+                                className="hidden sm:inline-block ml-1 px-1 py-0.2 rounded text-[9px] font-mono font-medium bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/20 shrink-0"
                                 title={`Traded across ${item.venues.join(', ')}`}
                               >
                                 {item.venues.length} venues
                               </span>
                             ) : item.primaryVenue ? (
                               <span
-                                className="hidden sm:inline-block ml-1 px-1 py-0.2 rounded text-[9px] font-mono font-medium bg-surface-3 text-gray-400 border border-hairline shrink-0"
+                                className="hidden sm:inline-block ml-1 px-1 py-0.2 rounded text-[9px] font-mono font-medium bg-surface-3 text-text-muted border border-hairline shrink-0"
                                 title={`Traded on ${item.primaryVenue}`}
                               >
                                 {item.primaryVenue}
@@ -553,7 +574,7 @@ export default function CryptoMarketOverview() {
                               </div>
                               <span
                                 className={`font-semibold font-mono text-[11px] sm:text-xs tnum whitespace-nowrap ${
-                                  isUp ? 'text-emerald-400' : 'text-rose-400'
+                                  isUp ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
                                 }`}
                               >
                                 {isUp ? '+' : ''}
@@ -561,7 +582,7 @@ export default function CryptoMarketOverview() {
                               </span>
                             </>
                           ) : (
-                            <span className="text-gray-500 font-mono text-[11px] sm:text-xs">
+                            <span className="text-text-muted font-mono text-[11px] sm:text-xs">
                               —
                             </span>
                           )}
@@ -569,21 +590,21 @@ export default function CryptoMarketOverview() {
                       </td>
 
                       {/* Price */}
-                      <td className="py-2 px-2.5 text-right font-mono font-medium text-gray-100 text-[11px] sm:text-xs">
+                      <td className="py-2 px-2.5 text-right font-mono font-medium text-text-primary text-[11px] sm:text-xs">
                         {item.priceFormatted}
                       </td>
 
                       {/* Volume & Turnover Multiple */}
-                      <td className="py-2 px-2.5 text-right font-mono text-[11px] text-gray-300 whitespace-nowrap">
+                      <td className="py-2 px-2.5 text-right font-mono text-[11px] text-text-secondary whitespace-nowrap">
                         <span>{item.volumeFormatted}</span>
                         {item.volumeMultiple !== null && item.volumeMultiple > 0 && (
                           <>
-                            <span className="text-gray-500 mx-0.5">·</span>
+                            <span className="text-text-muted mx-0.5">·</span>
                             <span
                               className={
                                 item.volumeMultiple >= 3.0
-                                  ? 'text-amber-400 font-bold'
-                                  : 'text-gray-400'
+                                  ? 'text-amber-500 dark:text-amber-400 font-bold'
+                                  : 'text-text-muted'
                               }
                               title={`Turnover: ${item.volumeMultiple.toFixed(1)}x market median float`}
                             >
@@ -609,10 +630,10 @@ export default function CryptoMarketOverview() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-gray-400 text-xs">
+                  <td colSpan={6} className="py-8 text-center text-text-muted text-xs">
                     {loading ? (
                       <div className="flex items-center justify-center gap-1.5">
-                        <div className="w-3.5 h-3.5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
+                        <div className="w-3.5 h-3.5 border-2 border-blue-600 dark:border-blue-400 border-t-transparent rounded-full animate-spin" />
                         <span>Loading live exchange market data...</span>
                       </div>
                     ) : tab === 'losers' ? (

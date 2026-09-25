@@ -131,6 +131,11 @@ export async function GET(request: Request) {
 
     const pricescale = guessCryptoPriceScale(symbol);
 
+    const logoUrl = `/api/logo?${new URLSearchParams({
+      symbol: base,
+      v: '3',
+    }).toString()}`;
+
     const symbolInfo = {
       name: symbol,
       ticker: symbol,
@@ -146,6 +151,7 @@ export async function GET(request: Request) {
       has_weekly_and_monthly: true,
       supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
       currency_code: quote,
+      logo_urls: [logoUrl],
     };
 
     symbolCache.set(symbol, symbolInfo);

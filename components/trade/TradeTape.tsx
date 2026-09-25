@@ -16,6 +16,20 @@ import { CRYPTO_VENUES, SUPPORTED_CRYPTO_VENUES } from '../../lib/market-engine/
 import { useMarketTape } from '../../hooks/useMarketTape';
 import { formatNormalizedSymbol } from '../../lib/market-engine/market-resolver';
 import OrderBookPane from '../market-engine/OrderBookPane';
+import { cn } from '@/lib/utils';
+
+/** Local high-resolution logos for each supported venue */
+const VENUE_LOGO_MAP: Record<string, string> = {
+  binance: '/venues/binance.png',
+  okx: '/venues/okx.png',
+  bybit: '/venues/bybit.png',
+  bitget: '/venues/bitget.png',
+  kraken: '/venues/kraken.png',
+  htx: '/venues/htx.png',
+  cryptocom: '/venues/cryptocom.png',
+  bitvavo: '/venues/bitvavo.png',
+  upbit: '/venues/upbit.png',
+};
 
 export interface TradeTapeProps {
   initialVenue?: CryptoVenue;
@@ -155,9 +169,11 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
 
   return (
     <div
-      className={`flex flex-col bg-surface-1 ${
-        hideHeader ? '' : 'border border-hairline overflow-hidden shadow-2xl'
-      } text-text-primary select-none ${className}`}
+      className={cn(
+        "flex flex-col bg-surface-1 text-text-primary select-none",
+        !hideHeader && "border border-hairline overflow-hidden shadow-2xl",
+        className
+      )}
     >
       {/* ── Standalone Compact Header Toolbar (Only shown when not docked inside BottomTerminalDock) ── */}
       {!hideHeader && (
@@ -203,44 +219,44 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
             </span>
           </div>
 
-          {/* Right: Venue Switcher & Compact Filter */}
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Segmented venue control */}
-            <div className="flex max-w-[48vw] items-center overflow-x-auto bg-surface-3/80 border border-hairline rounded p-0.5">
-              {SUPPORTED_CRYPTO_VENUES.map((v) => {
-                const isActive = selectedVenue === v;
-                return (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => handleSelectVenue(v)}
-                    className={`px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded transition-all uppercase ${
-                      isActive
-                        ? 'bg-surface-1 text-text-primary shadow-xs font-bold border border-hairline'
-                        : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
-                    }`}
-                    title={CRYPTO_VENUES[v].name}
-                  >
-                    {CRYPTO_VENUES[v].shortName}
-                  </button>
-                );
-              })}
+          {/* Right: Venue Dropdown + Compact Filter */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Premium venue dropdown with logo */}
+            <div className="relative">
+              <select
+                value={selectedVenue}
+                onChange={(e) => handleSelectVenue(e.target.value as CryptoVenue)}
+                aria-label="Select exchange venue"
+                className="h-7 appearance-none bg-surface-2 border border-hairline rounded-md pl-7 pr-5 text-[11px] font-semibold text-text-primary focus:outline-none focus:border-hairline-strong cursor-pointer transition-colors hover:bg-surface-3"
+              >
+                {SUPPORTED_CRYPTO_VENUES.map((v) => (
+                  <option key={v} value={v}>
+                    {CRYPTO_VENUES[v].name}
+                  </option>
+                ))}
+              </select>
+              {/* Exchange logo overlay */}
+              <img
+                src={VENUE_LOGO_MAP[selectedVenue] ?? ''}
+                alt={CRYPTO_VENUES[selectedVenue]?.name ?? ''}
+                className="absolute left-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full object-cover pointer-events-none"
+                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              />
+              <svg className="absolute right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 text-text-secondary pointer-events-none" fill="none" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </div>
 
             {/* Compact Notional Filter */}
-            <div className="relative flex items-center">
-              <select
-                value={minNotionalFilter}
-                onChange={(e) => setInternalFilter(Number(e.target.value))}
-                aria-label="Filter trade size"
-                className="bg-surface-2 border border-hairline rounded px-1.5 py-0.5 text-[10px] sm:text-[11px] font-mono text-text-primary focus:outline-none cursor-pointer max-w-[75px] sm:max-w-none font-medium"
-              >
-                <option value={0}>All</option>
-                <option value={1000}>&gt;$1K</option>
-                <option value={10000}>&gt;$10K</option>
-                <option value={50000}>&gt;$50K</option>
-              </select>
-            </div>
+            <select
+              value={minNotionalFilter}
+              onChange={(e) => setInternalFilter(Number(e.target.value))}
+              aria-label="Filter trade size"
+              className="h-7 bg-surface-2 border border-hairline rounded-md px-2 text-[11px] font-mono text-text-primary focus:outline-none cursor-pointer font-medium transition-colors hover:bg-surface-3"
+            >
+              <option value={0}>All sizes</option>
+              <option value={1000}>&gt;$1K</option>
+              <option value={10000}>&gt;$10K</option>
+              <option value={50000}>&gt;$50K</option>
+            </select>
 
             {/* Optional height toggle or close buttons */}
             {onToggleHeight && (
@@ -373,7 +389,7 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                 return (
                   <div
                     key={trade.id}
-                    className={`grid grid-cols-[2.6rem_5.2rem_1fr_1fr] min-[520px]:grid-cols-[2.8rem_5.6rem_1fr_1fr_1fr] items-center px-3 py-0.5 sm:py-1 transition-colors duration-100 ${rowBg}`}
+                    className={`grid grid-cols-[2.6rem_5.2rem_1fr_1fr] min-[520px]:grid-cols-[2.8rem_5.6rem_1fr_1fr_1fr] items-center px-3 py-1.5 sm:py-2.5 transition-colors duration-100 ${rowBg}`}
                   >
                     {/* Side with clean arrow */}
                     <div className="flex items-center gap-0.5 font-bold text-[10px]">
@@ -418,23 +434,7 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
             )}
           </div>
 
-          {/* ── Honest Operational Telemetry Footer ── */}
-          <div className="flex items-center justify-between px-2.5 py-1 border-t border-hairline bg-surface-2/60 text-[9px] sm:text-[10px] text-text-secondary font-mono shrink-0">
-            <div className="flex items-center gap-1.5 truncate">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>LIVE <strong className="text-text-primary uppercase font-bold">{selectedVenue}</strong></span>
-              <span className="text-text-muted">•</span>
-              <span>Buffer: <strong className="text-text-primary font-bold">{filteredTrades.length}</strong>/<span className="text-text-secondary">{maxVisible}</span></span>
-              <span className="hidden sm:inline text-text-muted">•</span>
-              <span className="hidden sm:inline text-text-secondary">50ms batch</span>
-            </div>
-            {latestPrice !== null && (
-              <div className="flex items-center gap-1 font-mono text-[10px] sm:text-xs text-text-secondary shrink-0">
-                <span className="text-text-secondary text-[9px] sm:text-[10px]">Last:</span>
-                <span className="font-bold text-text-primary">${formatPrice(latestPrice)}</span>
-              </div>
-            )}
-          </div>
+          {/* Footer removed */}
         </>
       )}
     </div>

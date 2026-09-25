@@ -12,7 +12,14 @@ export const dynamic = 'force-dynamic';
 
 const CACHE_TTL_MS = 5 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
-const cache = new Map<string, { expiresAt: number; points: number[] }>();
+interface CandleSeries {
+  points: number[];
+  venue: CryptoVenue;
+  quote: string;
+}
+
+const cache = new Map<string, { expiresAt: number; series: CandleSeries }>();
+const pending = new Map<string, Promise<CandleSeries | null>>();
 
 function validPoint(timestamp: unknown, close: unknown): CandlePoint | null {
   const ts = Number(timestamp);
@@ -118,11 +125,11 @@ async function fetchWithFallback(
   base: string,
   primaryQuote: string,
   windowName: SparklineWindowName,
-): Promise<number[]> {
+): Promise<CandleSeries | null> {
   // 1. Try primary venue with requested quote
   try {
     const pts = await fetchVenuePoints(primaryVenue, base, primaryQuote, windowName);
-    if (pts.length >= 2) return pts;
+    if (pts.length >= 2) return { points: pts, venue: primaryVenue, quote: primaryQuote };
   } catch {}
 
   // 2. Try primary venue with alternative stablecoin quote (USDT / USDC)
@@ -131,7 +138,7 @@ async function fetchWithFallback(
     if (q === primaryQuote) continue;
     try {
       const pts = await fetchVenuePoints(primaryVenue, base, q, windowName);
-      if (pts.length >= 2) return pts;
+      if (pts.length >= 2) return { points: pts, venue: primaryVenue, quote: q };
     } catch {}
   }
 
@@ -142,12 +149,12 @@ async function fetchWithFallback(
     for (const q of quotesToTry) {
       try {
         const pts = await fetchVenuePoints(v, base, q, windowName);
-        if (pts.length >= 2) return pts;
+        if (pts.length >= 2) return { points: pts, venue: v, quote: q };
       } catch {}
     }
   }
 
-  return [];
+  return null;
 }
 
 export async function GET(request: Request) {
@@ -156,25 +163,38 @@ export async function GET(request: Request) {
   const { venue, base, quote, windowName } = parsed;
   const cacheKey = `${venue}:${base}:${quote}:${windowName}`;
   const cached = cache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return NextResponse.json({ points: cached.points }, {
-      headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' },
-    });
+  if (cached) {
+    if (cached.expiresAt > Date.now()) {
+      // Re-insert to promote to most-recently used (true LRU)
+      cache.delete(cacheKey);
+      cache.set(cacheKey, cached);
+      return NextResponse.json(cached.series, {
+        headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' },
+      });
+    }
+    cache.delete(cacheKey);
   }
 
   try {
-    const points = await fetchWithFallback(venue, base, quote, windowName);
-    if (points.length < 2) {
+    let request = pending.get(cacheKey);
+    if (!request) {
+      request = fetchWithFallback(venue, base, quote, windowName).finally(() => {
+        pending.delete(cacheKey);
+      });
+      pending.set(cacheKey, request);
+    }
+    const series = await request;
+    if (!series || series.points.length < 2) {
       return NextResponse.json({ error: 'Candle history unavailable' }, { status: 404 });
     }
     cache.delete(cacheKey);
-    cache.set(cacheKey, { points, expiresAt: Date.now() + CACHE_TTL_MS });
+    cache.set(cacheKey, { series, expiresAt: Date.now() + CACHE_TTL_MS });
     while (cache.size > MAX_CACHE_ENTRIES) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
       cache.delete(oldest);
     }
-    return NextResponse.json({ points }, {
+    return NextResponse.json(series, {
       headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' },
     });
   } catch {

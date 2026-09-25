@@ -226,6 +226,9 @@ export async function refreshCryptoMarketPulse(): Promise<CryptoMarketPulseData>
       }
     }
 
+    state.compositesByCanonical = compositeMap;
+    state.compositesByBase = compositeBySymbol;
+
     // ── Global Macro Metrics ───────────────────────────────────────────
     let totalCap: number | null = null;
     let capChange24h: number | null = null;
@@ -286,10 +289,12 @@ export async function refreshCryptoMarketPulse(): Promise<CryptoMarketPulseData>
 
     // ── Build Movers Lists (1 Row Per Unique Coin) ──────────────────────
     const allComposites = Array.from(compositeMap.values());
-    const rawLiquidComposites = allComposites.filter(c => c.volume24h >= 100_000 && c.price > 0);
+    // Minimum 24h volume floor ($500k) to eliminate micro-cap, thin-liquidity pump-and-dump pairs (e.g. 2U2, B3, SNEK) from hijacking top movers
+    const MIN_MOVER_VOLUME_USD = 500_000;
+    const rawLiquidComposites = allComposites.filter(c => c.volume24h >= MIN_MOVER_VOLUME_USD && c.price > 0);
     const candidatePool = rawLiquidComposites.length >= 50
       ? rawLiquidComposites
-      : allComposites.filter(c => c.price > 0);
+      : allComposites.filter(c => c.volume24h >= 100_000 && c.price > 0);
 
     // Group by base symbol (e.g. 'PUMP', 'BTC', 'ETH') so each coin has exactly 1 row.
     // Pick the composite from the highest-volume venue or verified canonical ID,
@@ -508,7 +513,7 @@ export async function refreshCryptoMarketPulse(): Promise<CryptoMarketPulseData>
 
     // Unusual: Pairlens institutional turnover ratio multiple — ranked by turnover multiple against median
     const unusualMovers = [...liquidComposites]
-      .filter(c => !STABLECOIN_BASES.has(c.base) && c.volume24h >= 100_000 && c.marketCap !== null && c.marketCap > 0)
+      .filter(c => !STABLECOIN_BASES.has(c.base) && c.volume24h >= MIN_MOVER_VOLUME_USD && c.marketCap !== null && c.marketCap > 0)
       .map(c => {
         const t = calculateTurnover(c.volume24h, c.marketCap);
         const mult = (t !== null && medianTurnover !== null && medianTurnover > 0)
@@ -642,4 +647,85 @@ export async function getCryptoMarketPulse(): Promise<CryptoMarketPulseData> {
   }
 
   return await state.pulseRefreshPromise;
+}
+
+/**
+ * Resolves any cryptocurrency asset across the multi-exchange pulse universe
+ * (Binance, OKX, Bitget, Kraken, Bybit) with real volume-weighted prices,
+ * 24h change, high/low, trading venues, market cap, and official logo.
+ */
+export async function findCryptoAsset(symbolOrBase: string): Promise<CompositeCryptoAsset | null> {
+  if (!symbolOrBase) return null;
+
+  let decoded = symbolOrBase;
+  try {
+    decoded = decodeURIComponent(symbolOrBase);
+  } catch {}
+
+  const clean = decoded
+    .trim()
+    .toUpperCase()
+    .replace(/^(BINANCE|OKX|COINBASE|BYBIT|BITGET|KRAKEN|CRYPTO|HTX|UPBIT):/i, '')
+    .replace(/[-/_]/g, '');
+
+  let base = clean;
+  if (clean === 'USDC' || clean === 'USDT') {
+    base = clean;
+  } else if (clean.length > 4 && clean.endsWith('USDT')) {
+    base = clean.slice(0, -4);
+  } else if (clean.length > 4 && clean.endsWith('USDC')) {
+    base = clean.slice(0, -4);
+  } else if (clean.length > 3 && clean.endsWith('USD')) {
+    base = clean.slice(0, -3);
+  }
+
+  // 1. Fast path: check in-memory composites from active pulse
+  if (state.compositesByBase?.has(base)) {
+    return state.compositesByBase.get(base)!;
+  }
+
+  // 2. If pulse not loaded yet or cache empty, trigger getCryptoMarketPulse()
+  if (!state.compositesByBase || state.compositesByBase.size === 0) {
+    await getCryptoMarketPulse().catch(() => null);
+    if (state.compositesByBase?.has(base)) {
+      return state.compositesByBase.get(base)!;
+    }
+  }
+
+  // 3. Fallback: check across raw venue snapshots (Binance, OKX, Bitget, Kraken, Bybit)
+  const venues: PulseVenue[] = ['Binance', 'OKX', 'Bitget', 'Kraken', 'Bybit'];
+  for (const venue of venues) {
+    const snap = state.venueSnapshots[venue];
+    if (!snap?.data || snap.data.length === 0) continue;
+    const ticker = snap.data.find(
+      t => t.base.toUpperCase() === base || t.symbol.toUpperCase() === clean
+    );
+    if (ticker) {
+      const price = ticker.priceUsd ?? ticker.price;
+      const logo = FAST_CRYPTO_LOGOS[base]
+        || state.binanceLogoMap.get(base)
+        || `https://static.okx.com/cdn/oksupport/asset/currency/icon/${ticker.base.toLowerCase()}.png`;
+
+      return {
+        base: ticker.base,
+        canonicalId: ticker.canonicalId,
+        primaryQuote: ticker.quote,
+        assetClass: ticker.assetClass,
+        price,
+        priceFormatted: formatCryptoPrice(price),
+        change24h: ticker.change24h,
+        high24h: ticker.high24h,
+        low24h: ticker.low24h,
+        volume24h: ticker.quoteVolume24hUsd ?? ticker.quoteVolume24hNative,
+        volumeFormatted: formatCurrencyCompact(ticker.quoteVolume24hUsd ?? ticker.quoteVolume24hNative),
+        primaryVenue: ticker.venue,
+        venues: [ticker.venue],
+        tag: CRYPTO_TAGS[base],
+        logoUrl: logo,
+        marketCap: null,
+      };
+    }
+  }
+
+  return null;
 }

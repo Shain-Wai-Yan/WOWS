@@ -83,8 +83,15 @@ export const LOGO_IMAGE = `${SITE_URL}/assets/icons/wows-mark-light.png`;
 /** Data providers, surfaced on /data-sources and in the SoftwareApplication node. */
 export const DATA_PROVIDERS = [
   { name: 'TradingView', role: 'Charting engine (licensed Advanced Charts)', url: 'https://www.tradingview.com/' },
-  { name: 'Finnhub', role: 'Company profiles, news, real-time trade stream', url: 'https://finnhub.io/' },
+  { name: 'Finnhub', role: 'Company profiles, news, real-time equity trade stream', url: 'https://finnhub.io/' },
   { name: 'Yahoo Finance', role: 'Quotes, historical bars, international coverage', url: 'https://finance.yahoo.com/' },
+  { name: 'Nine crypto exchanges', role: 'Public live quotes, trades and order books from Binance, OKX, Bybit, Bitget, Kraken, HTX, Crypto.com, Bitvavo and Upbit, normalized through CCXT Pro', url: 'https://docs.ccxt.com/' },
+  { name: 'CoinGecko', role: 'Crypto market capitalisation, supply, rank and asset metadata', url: 'https://www.coingecko.com/' },
+  { name: 'Cointelegraph', role: 'Crypto news through its public RSS feed', url: 'https://cointelegraph.com/' },
+  { name: 'Decrypt', role: 'Crypto news through its public RSS feed', url: 'https://decrypt.co/' },
+  { name: 'CoinDesk', role: 'Crypto and digital-asset news through its public RSS feed', url: 'https://www.coindesk.com/' },
+  { name: 'Blockworks', role: 'Crypto market and institutional news through its public RSS feed', url: 'https://blockworks.co/' },
+  { name: 'Ad Hoc News', role: 'Crypto-relevant stories filtered from its public markets RSS feed', url: 'https://www.ad-hoc-news.de/rss' },
 ] as const;
 
 /* ── URL helpers ────────────────────────────────────────────────────────── */

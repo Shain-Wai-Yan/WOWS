@@ -192,4 +192,6 @@ export interface GlobalPulseState {
     cryptosCount: number | null;
     fetchedAt: number;
   } | null;
+  compositesByBase?: Map<string, CompositeCryptoAsset>;
+  compositesByCanonical?: Map<string, CompositeCryptoAsset>;
 }

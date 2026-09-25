@@ -70,6 +70,35 @@ const CIRCULATING_SUPPLIES: Record<string, number> = {
   'TIA': 210_000_000,
   'ARB': 4_100_000_000,
   'OP': 1_250_000_000,
+  'KAS': 25_000_000_000,
+  'FIL': 590_000_000,
+  'ETC': 149_000_000,
+  'XLM': 30_000_000_000,
+  'INJ': 100_000_000,
+  'STX': 1_500_000_000,
+  'POL': 8_000_000_000,
+  'MATIC': 10_000_000_000,
+  'ATOM': 390_000_000,
+  'HBAR': 37_600_000_000,
+  'ICP': 470_000_000,
+  'ALGO': 8_300_000_000,
+  'AAVE': 15_000_000,
+  'CRV': 1_250_000_000,
+  'MKR': 920_000,
+  'LDO': 895_000_000,
+  'XMR': 18_400_000,
+  'WIF': 998_900_000,
+  'BONK': 75_000_000_000_000,
+  'FLOKI': 9_680_000_000_000,
+  'SEI': 3_050_000_000,
+  'PYTH': 3_625_000_000,
+  'JUP': 1_350_000_000,
+  'W': 1_800_000_000,
+  'ENA': 1_800_000_000,
+  'PENDLE': 160_000_000,
+  'ONDO': 1_430_000_000,
+  'MNT': 3_260_000_000,
+  'VET': 80_985_000_000,
   'USDT': 118_000_000_000,
   'USDC': 35_000_000_000,
 };
@@ -110,6 +139,7 @@ export const resolveCoinId = cache(async (symbol: string): Promise<string | null
     const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(baseAsset)}USDT`, {
       headers: { 'User-Agent': 'WOWS/1.0' },
       next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
       const data = await res.json();
@@ -124,6 +154,7 @@ export const resolveCoinId = cache(async (symbol: string): Promise<string | null
     const res = await fetch(`https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(baseAsset)}-USDT`, {
       headers: { 'User-Agent': 'WOWS/1.0' },
       next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
       const json = await res.json();
@@ -157,12 +188,14 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
   }
 
   const knownSupply = CIRCULATING_SUPPLIES[baseAsset];
+  if (!knownSupply) return null;
 
   // 1. Query Binance Vision public mirror for real-time exchange price
   try {
     const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(baseAsset)}USDT`, {
       headers: { 'User-Agent': 'WOWS/1.0' },
       next: { revalidate: 300 }, // 5 minutes cache
+      signal: AbortSignal.timeout(4000),
     });
 
     if (res.ok) {
@@ -170,9 +203,8 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
       const price = Number(item?.price);
       if (Number.isFinite(price) && price > 0) {
         void recordProviderRequest({ provider: 'binance', outcome: 'success' });
-        const supply = knownSupply ?? 100_000_000;
         return {
-          marketCap: price * supply,
+          marketCap: price * knownSupply,
           currency: 'USD',
         };
       }
@@ -184,6 +216,7 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
     const okxRes = await fetch(`https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(baseAsset)}-USDT`, {
       headers: { 'User-Agent': 'WOWS/1.0' },
       next: { revalidate: 300 },
+      signal: AbortSignal.timeout(4000),
     });
 
     if (okxRes.ok) {
@@ -191,9 +224,8 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
       const last = Number(json?.data?.[0]?.last);
       if (Number.isFinite(last) && last > 0) {
         void recordProviderRequest({ provider: 'okx', outcome: 'success' });
-        const supply = knownSupply ?? 100_000_000;
         return {
-          marketCap: last * supply,
+          marketCap: last * knownSupply,
           currency: 'USD',
         };
       }

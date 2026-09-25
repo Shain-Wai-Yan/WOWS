@@ -182,7 +182,7 @@ const SiteFooter = () => (
                     . All rights reserved.
                 </p>
                 <p className="text-xs text-gray-500">
-                    Charting by TradingView · Market data from Finnhub &amp; Yahoo Finance
+                    Charting by TradingView · Stocks via Finnhub &amp; Yahoo · Crypto via 9 exchanges
                 </p>
             </div>
         </div>

@@ -8,6 +8,7 @@ import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
 import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
 import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
+import { parseCryptoSymbol, isCryptoAsset } from '../instruments/crypto-symbol.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -444,6 +445,27 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
     base = rawSymbol.slice(0, -3);
   }
 
+  // 1. Instant check against Market Pulse multi-exchange engine (Binance, OKX, Bitget, Kraken, Bybit)
+  try {
+    const { findCryptoAsset } = await import('../market-engine/crypto-pulse/aggregator.ts');
+    if (findCryptoAsset) {
+      const pulseAsset = await findCryptoAsset(base);
+      if (pulseAsset && (!venue || pulseAsset.primaryVenue.toUpperCase() === venue || pulseAsset.venues?.some(v => v.toUpperCase() === venue))) {
+        return {
+          symbol,
+          price: pulseAsset.price,
+          change: (pulseAsset.price * pulseAsset.change24h) / 100,
+          changePercent: pulseAsset.change24h,
+          volume: pulseAsset.volume24h,
+          currency: pulseAsset.primaryQuote || quote,
+          dayHigh: pulseAsset.high24h,
+          dayLow: pulseAsset.low24h,
+          fullExchangeName: pulseAsset.primaryVenue,
+        };
+      }
+    }
+  } catch {}
+
   // Helper fetchers
   const tryOkx = async () => {
     try {
@@ -451,6 +473,7 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
       const url = `https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(okxInstId)}`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
         next: { revalidate: 30 }
       });
       if (res.ok) {
@@ -486,6 +509,7 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
       const url = `https://api.exchange.coinbase.com/products/${encodeURIComponent(cbProductId)}/stats`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
         next: { revalidate: 30 }
       });
       if (res.ok) {
@@ -518,6 +542,7 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
       const url = `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${encodeURIComponent(binanceSymbol)}`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
         next: { revalidate: 30 }
       });
       if (res.ok) {
@@ -589,8 +614,8 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
     
     // Check if this is a crypto symbol and fetch from native crypto venues first
     const isCrypto = symbol.includes(':')
-      ? ['BINANCE', 'OKX', 'COINBASE', 'INDEX'].includes(symbol.split(':')[0].toUpperCase())
-      : (symbol === 'USDC' || symbol === 'USDT' || symbol.endsWith('USDT') || symbol.endsWith('USDC') || (symbol.endsWith('USD') && symbol.length > 5));
+      ? ['BINANCE', 'OKX', 'COINBASE', 'INDEX', 'BITGET', 'BYBIT', 'KRAKEN', 'HTX'].includes(symbol.split(':')[0].toUpperCase())
+      : isCryptoAsset(symbol);
 
     if (isCrypto) {
       const cryptoQuote = await fetchCryptoQuote(symbol);
@@ -599,7 +624,7 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
 
     // Map exchange-prefixed and Binance-style crypto symbols to Yahoo's
     // format. Yahoo expects BTC-USD, not BINANCE:BTC-USD or BTCUSDT.
-    yahooSymbol = yahooSymbol.replace(/^(BINANCE|BITSTAMP|COINBASE|OKX):/i, '');
+    yahooSymbol = yahooSymbol.replace(/^(BINANCE|BITSTAMP|COINBASE|OKX|BITGET|BYBIT|KRAKEN|HTX):/i, '');
     if (yahooSymbol === 'USDC' || yahooSymbol === 'USDCUSDT') {
       yahooSymbol = 'USDC-USD';
     } else if (yahooSymbol === 'USDT' || yahooSymbol === 'USDTUSD') {

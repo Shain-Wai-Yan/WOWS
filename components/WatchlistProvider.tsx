@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useEffect,
   useState,
   useTransition,
@@ -12,6 +13,7 @@ import React, {
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { addToWatchlist, removeFromWatchlist } from "@/lib/actions/watchlist.actions";
+import { areSameCryptoAsset } from "@/lib/instruments/crypto-symbol";
 
 type WatchlistContextValue = {
   /** False only while the current user's membership list is hydrating. */
@@ -20,6 +22,8 @@ type WatchlistContextValue = {
   isPending: (symbol: string) => boolean;
   /** Whether the given symbol is in the watchlist. */
   isWatched: (symbol: string) => boolean;
+  /** Set of tracked symbols */
+  symbols: Set<string>;
   /** Optimistically toggle a symbol; persists via server action with rollback on failure. */
   toggle: (symbol: string, company: string) => void;
 };
@@ -42,6 +46,7 @@ export function WatchlistProvider({
     () => new Set(initialSymbols.map(normalize))
   );
   const [pending, setPending] = useState<Set<string>>(() => new Set());
+  const pendingRef = useRef(new Set<string>());
   const [, startTransition] = useTransition();
   const initialSignature = initialSymbols.map(normalize).sort().join("|");
 
@@ -55,16 +60,32 @@ export function WatchlistProvider({
   }, [initialSignature]);
 
   const isWatched = useCallback(
-    (symbol: string) => symbols.has(normalize(symbol)),
+    (symbol: string) => {
+      const key = normalize(symbol);
+      if (symbols.has(key)) return true;
+      for (const s of symbols) {
+        if (areSameCryptoAsset(s, key)) return true;
+      }
+      return false;
+    },
     [symbols]
   );
 
   const isPending = useCallback(
-    (symbol: string) => pending.has(normalize(symbol)),
+    (symbol: string) => {
+      const key = normalize(symbol);
+      if (pending.has(key)) return true;
+      for (const p of pending) {
+        if (areSameCryptoAsset(p, key)) return true;
+      }
+      return false;
+    },
     [pending]
   );
 
   const setPendingFor = useCallback((key: string, on: boolean) => {
+    if (on) pendingRef.current.add(key);
+    else pendingRef.current.delete(key);
     setPending((prev) => {
       const next = new Set(prev);
       if (on) next.add(key);
@@ -76,22 +97,45 @@ export function WatchlistProvider({
   const toggle = useCallback(
     (symbol: string, company: string) => {
       const key = normalize(symbol);
-      const wasWatched = symbols.has(key);
+      // Check if this symbol or an equivalent crypto pair variant is already tracked
+      let existingKey: string | null = null;
+      if (symbols.has(key)) {
+        existingKey = key;
+      } else {
+        for (const s of symbols) {
+          if (areSameCryptoAsset(s, key)) {
+            existingKey = s;
+            break;
+          }
+        }
+      }
+
+      const wasWatched = existingKey !== null;
+      const targetKey = existingKey || key;
+
+      // State updates are not synchronous; the ref closes the double-click
+      // window before React can render the disabled state.
+      if (pendingRef.current.has(targetKey)) return;
 
       // Optimistic update.
       setSymbols((prev) => {
         const next = new Set(prev);
-        if (wasWatched) next.delete(key);
-        else next.add(key);
+        if (wasWatched) {
+          for (const s of prev) {
+            if (areSameCryptoAsset(s, targetKey)) next.delete(s);
+          }
+        } else {
+          next.add(targetKey);
+        }
         return next;
       });
-      setPendingFor(key, true);
+      setPendingFor(targetKey, true);
 
       const rollback = () => {
         setSymbols((prev) => {
           const next = new Set(prev);
-          if (wasWatched) next.add(key);
-          else next.delete(key);
+          if (wasWatched) next.add(targetKey);
+          else next.delete(targetKey);
           return next;
         });
       };
@@ -99,14 +143,14 @@ export function WatchlistProvider({
       startTransition(async () => {
         try {
           const result = wasWatched
-            ? await removeFromWatchlist(key)
-            : await addToWatchlist(key, company);
+            ? await removeFromWatchlist(targetKey)
+            : await addToWatchlist(targetKey, company);
 
           if (result.success) {
             toast.success(
               wasWatched
-                ? `${key} removed from watchlist`
-                : `${key} added to watchlist`
+                ? `${targetKey} removed from watchlist`
+                : `${targetKey} added to watchlist`
             );
             // Keep server-rendered rows in sync with the optimistic provider.
             // This makes additions appear immediately and removes stale rows
@@ -121,7 +165,7 @@ export function WatchlistProvider({
           rollback();
           toast.error("Something went wrong");
         } finally {
-          setPendingFor(key, false);
+          setPendingFor(targetKey, false);
         }
       });
     },
@@ -129,8 +173,8 @@ export function WatchlistProvider({
   );
 
   const value = useMemo<WatchlistContextValue>(
-    () => ({ ready, isPending, isWatched, toggle }),
-    [ready, isPending, isWatched, toggle]
+    () => ({ ready, isPending, isWatched, symbols, toggle }),
+    [ready, isPending, isWatched, symbols, toggle]
   );
 
   return (

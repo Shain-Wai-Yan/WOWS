@@ -27,7 +27,7 @@ const itemVariants: Variants = {
 export default function TopCryptoOverview() {
   const [activeTab, setActiveTab] = useState<'top10' | 'analytics'>('top10');
 
-  // Pull directly from native exchange market pulse engine (Binance Vision + OKX)
+  // Pull from the five-venue server-side Market Pulse aggregator.
   const { data: res, loading } = usePolledJson<{ s: string; data: CryptoMarketPulseData }>(
     '/api/crypto/market-pulse',
     30_000

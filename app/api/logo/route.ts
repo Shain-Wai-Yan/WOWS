@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { logoSources } from '@/lib/symbol-logo';
+import { logoSources, getCryptoLogoSources } from '@/lib/symbol-logo';
+import { isCryptoAsset } from '@/lib/instruments/crypto-symbol';
 
 /**
  * Same-origin proxy for symbol logos.
@@ -22,6 +23,9 @@ const ALLOWED_HOSTS = new Set([
   'assets.coincap.io',
   'assets.parqet.com',
   'cdn.jsdelivr.net',
+  'static.okx.com',
+  'bin.bnbstatic.com',
+  'raw.githubusercontent.com',
 ]);
 
 const UPSTREAM_TIMEOUT_MS = 5000;
@@ -34,7 +38,10 @@ export async function GET(request: Request) {
   const symbol = searchParams.get('symbol')?.trim().slice(0, 64) || '';
   const candidates: string[] = [];
 
-  if (symbol && /^[A-Za-z0-9^=._:-]+$/.test(symbol)) {
+  if (symbol && /^[A-Za-z0-9^=._:/-]+$/.test(symbol)) {
+    if (isCryptoAsset(symbol)) {
+      candidates.push(...getCryptoLogoSources(symbol));
+    }
     candidates.push(...logoSources(symbol));
   }
   // Resolver artwork remains a last fallback, after the same providers used

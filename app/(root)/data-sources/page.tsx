@@ -12,7 +12,7 @@ import { breadcrumbJsonLd, buildMetadata, DATA_PROVIDERS, jsonLdGraph } from "@/
 export const metadata: Metadata = buildMetadata({
   title: "Data Sources & Methodology",
   description:
-    "Where WOWS's prices, charts and company data come from, how often they refresh, and what they should not be used for.",
+    "How WOWS combines nine live crypto exchanges with stock, chart, fundamentals and news providers, including freshness and limitations.",
   path: "/data-sources",
 });
 
@@ -36,10 +36,10 @@ export default function DataSourcesPage() {
           <h1>Data sources &amp; methodology</h1>
 
           <p>
-            Every number on WOWS comes from a third-party provider — WOWS does not operate an
-            exchange, a data feed, or a pricing desk. This page lists exactly where each part of
-            the site gets its data, how current it is, and the specific things it should not be
-            used for.
+            WOWS does not operate an exchange or a pricing desk. It connects to third-party market
+            and content providers, validates and normalizes their responses, and labels missing or
+            stale data instead of inventing a replacement. This page explains where each part of the
+            site gets its data, how current it is, and what it should not be used for.
           </p>
 
           <h2>Providers</h2>
@@ -54,17 +54,52 @@ export default function DataSourcesPage() {
             ))}
           </ul>
 
-          <h2>How current the data is</h2>
+          <h2>Crypto market engine</h2>
           <p>
-            Quotes shown on the dashboard, markets and symbol pages are cached for up to one
-            minute; the market-movers screener refreshes on a two-minute cycle. TradingView&apos;s
-            embedded charts and widgets pull their own data directly from TradingView&apos;s feed
-            on the schedule TradingView sets, independent of the rest of the page. None of this is
-            tick-level, exchange-direct data — for the free-tier feeds WOWS runs on, a real-time
-            stream carries a small fraction of total consolidated market volume, and every quote
-            can lag the actual market by anywhere from a few seconds to a minute or more,
-            especially for thinly traded symbols. Nothing on WOWS should be used to time an
-            execution in a real, non-simulated account.
+            The crypto trading views connect to public market-data feeds from nine venues:
+            Binance, OKX, Bybit, Bitget, Kraken, HTX, Crypto.com, Bitvavo and Upbit. WOWS
+            normalizes their ticker, trade and order-book messages into one internal model while
+            preserving the venue and quote currency. A EUR, KRW or BTC-quoted market is converted
+            to USD only when a current observed FX pair is available; otherwise it is excluded from
+            cross-venue best-price ranking. Venue availability can vary by pair, region and upstream
+            maintenance, and the interface reports those degraded states rather than presenting an
+            unavailable venue as live.
+          </p>
+
+          <h2>Market Pulse, movers and trends</h2>
+          <p>
+            Market Pulse aggregates public ticker snapshots from Binance, OKX, Bybit, Bitget and
+            Kraken. Those five server-side adapters power the unique-asset count, exchange volume,
+            breadth and mover rankings; they are a deliberately narrower dataset than the nine
+            venues available in the live trading panels. The browser requests a fresh Pulse snapshot
+            every 30 seconds, and the API may serve a recently successful snapshot briefly while an
+            upstream venue recovers.
+          </p>
+          <p>
+            Trend lines and technical gauges use real OHLCV candles from those exchanges, with
+            venue and stablecoin-pair fallback when the selected market has no usable history. The
+            source actually used is returned with the series. WOWS does not generate a synthetic
+            sparkline from the current price. CoinGecko supplies market-cap, supply, rank and asset
+            metadata for the wider screener; cached exchange data replaces price and volume fields
+            where the two datasets overlap.
+          </p>
+
+          <h2>Stocks and charting</h2>
+          <p>
+            Stock quotes, historical bars and profiles come from Finnhub and Yahoo Finance and can
+            be delayed or cached. Licensed TradingView Advanced Charts run on WOWS&apos;s own UDF
+            datafeed; the smaller public TradingView overview widgets use TradingView&apos;s feed and
+            update on TradingView&apos;s schedule. These paths have different freshness guarantees and
+            should not be read as a consolidated exchange tape.
+          </p>
+
+          <h2>News</h2>
+          <p>
+            Crypto news combines Finnhub with public feeds from Cointelegraph, Decrypt, CoinDesk,
+            Blockworks and Ad Hoc News. Broad-market feeds are filtered for crypto relevance before
+            ingestion. Articles are normalized, de-duplicated, clustered and tagged by mentioned
+            assets. Publisher names, timestamps and links remain attached so a headline can be
+            checked at its source.
           </p>
 
           <h2>Company profiles &amp; fundamentals</h2>
@@ -87,6 +122,12 @@ export default function DataSourcesPage() {
           </p>
 
           <h2>What none of this is</h2>
+          <p>
+            Live does not mean guaranteed, complete or suitable for routing a real order. Network
+            delay, exchange maintenance, regional restrictions and thin markets can all make a quote
+            stale or unavailable. Nothing on WOWS should be used to time an execution in a real,
+            non-simulated account.
+          </p>
           <p>
             Nothing on WOWS is investment, financial, legal or tax advice, and nothing here is a
             recommendation to buy, sell, or hold anything. The full terms of that are on the{" "}

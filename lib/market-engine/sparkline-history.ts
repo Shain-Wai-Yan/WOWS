@@ -11,8 +11,11 @@ export const SPARKLINE_WINDOWS: Record<SparklineWindowName, {
   bitget: string;
   kraken: number;
 }> = {
-  '1h': { limit: 13, binance: '5m', okx: '5m', bybit: '5', bitget: '5min', kraken: 5 },
-  '24h': { limit: 25, binance: '1h', okx: '1H', bybit: '60', bitget: '1h', kraken: 60 },
+  // Keep enough observations for RSI(14), SMA(20) and EMA(26) while keeping
+  // payloads tiny. These same real venue candles drive movers and the native
+  // technical-analysis panel.
+  '1h': { limit: 60, binance: '1m', okx: '1m', bybit: '1', bitget: '1min', kraken: 1 },
+  '24h': { limit: 48, binance: '30m', okx: '30m', bybit: '30', bitget: '30min', kraken: 30 },
   '7d': { limit: 43, binance: '4h', okx: '4H', bybit: '240', bitget: '4h', kraken: 240 },
 };
 

@@ -53,7 +53,8 @@ For how it's actually built — subsystems, data flow, background jobs, design d
 - **[Turso](https://turso.tech/) / libSQL** as a warm cache of daily bars for the curated symbol set, so a chart's opening view doesn't have to wait on a live provider round trip.
 - **[Better Auth](https://www.better-auth.com/)** for email/password auth, sessions, and account lifecycle.
 - **[Inngest](https://www.inngest.com/)** for durable lifecycle/digest email and nightly cache warming. The always-on paper worker owns order fills, margin checks, and price-alert sweeps.
-- **TradingView Advanced Charts** — the licensed, self-hosted charting library — fed by a custom UDF datafeed built on top of Finnhub, Yahoo Finance, and secondary providers (Polygon, Binance).
+- **TradingView Advanced Charts** — the licensed, self-hosted charting library — fed by a custom UDF datafeed built on top of Finnhub, Yahoo Finance, and exchange candle providers.
+- A native **crypto market engine** normalizing public quotes, trades and order books from Binance, OKX, Bybit, Bitget, Kraken, HTX, Crypto.com, Bitvavo and Upbit. Market Pulse aggregates a five-venue server-side subset; native candle history powers trends and technical analysis.
 - **Google Gemini + Groq**, with multi-key rotation and provider failover, powering the AI Analyst and generated email copy.
 - **[TailwindCSS v4](https://tailwindcss.com/)** + shadcn/Radix primitives for UI, on a themeable design-token system (light/dark).
 - **[Resend](https://resend.com/)** for transactional, alert, and digest email.
@@ -63,6 +64,9 @@ For how it's actually built — subsystems, data flow, background jobs, design d
 
 #### Market dashboard
 A single view of the market: indices, a live-updating chart, top movers, your watchlist, and the day's headlines.
+
+#### Crypto markets
+A multi-exchange terminal with nine-venue live market data, a currency-safe venue ladder, native order books and trade tape, five-venue Market Pulse aggregation, real exchange-candle trends, technical gauges, screener metadata and a normalized crypto news feed.
 
 #### AI Analyst
 A streaming chat analyst (Gemini, failing over to Groq) that can see the asking user's own watchlist, portfolio, and recent news when asked about them — so "should I be worried about this position" is answered against the position that actually exists, not a generic template. Conversations are saved and reloadable.

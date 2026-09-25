@@ -50,6 +50,22 @@ export interface VenueLadderSnapshot {
   timestamp: number;
 }
 
+export function buildEmptyVenueLadderSnapshot(symbol: string): VenueLadderSnapshot {
+  return {
+    symbol,
+    quotes: createCryptoVenueRecord(() => null),
+    availability: createCryptoVenueRecord((venue) =>
+      typeof window !== 'undefined' && isBrowserMarketDataRestricted(venue)
+        ? 'platform_restricted'
+        : 'connecting',
+    ),
+    bestBidVenue: null,
+    bestAskVenue: null,
+    tightestSpreadVenue: null,
+    timestamp: Date.now(),
+  };
+}
+
 export class VenueQuoteStore {
   private rawQuotes = new Map<CryptoVenue, {
     base: string;
@@ -69,23 +85,11 @@ export class VenueQuoteStore {
 
   constructor(symbol: string) {
     this.symbol = symbol;
-    this.lastSnapshot = this.buildEmptySnapshot(symbol);
+    this.lastSnapshot = buildEmptyVenueLadderSnapshot(symbol);
   }
 
   private buildEmptySnapshot(symbol: string): VenueLadderSnapshot {
-    return {
-      symbol,
-      quotes: createCryptoVenueRecord(() => null),
-      availability: createCryptoVenueRecord((venue) =>
-        typeof window !== 'undefined' && isBrowserMarketDataRestricted(venue)
-          ? 'platform_restricted'
-          : 'connecting',
-      ),
-      bestBidVenue: null,
-      bestAskVenue: null,
-      tightestSpreadVenue: null,
-      timestamp: Date.now(),
-    };
+    return buildEmptyVenueLadderSnapshot(symbol);
   }
 
   public setSymbol(symbol: string): void {

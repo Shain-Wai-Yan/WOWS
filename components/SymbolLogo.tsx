@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { logoSources, monogram, getCryptoLogoSources } from "@/lib/symbol-logo";
-import { parseCryptoSymbol } from "@/lib/instruments/crypto-symbol";
+import { parseCryptoSymbol, isCryptoAsset } from "@/lib/instruments/crypto-symbol";
 
 /**
  * Company / asset logo for a ticker.
@@ -51,10 +51,15 @@ const SymbolLogo = ({
     /** Optional direct logo URL from exchange asset metadata */
     logoUrl?: string;
 }) => {
-    const unqualified = symbol.trim().split(":").at(-1) || symbol.trim();
+    const rawUnqualified = symbol.trim().split(":").at(-1) || symbol.trim();
+    let unqualified = rawUnqualified;
+    try {
+        unqualified = decodeURIComponent(rawUnqualified);
+    } catch {}
     const upper = unqualified.toUpperCase().replace(/[-/_]/g, '');
     const isCrypto = Boolean(
         type === 'crypto' ||
+        isCryptoAsset(unqualified) ||
         upper === 'USDC' ||
         upper === 'USDT' ||
         upper === 'DAI' ||

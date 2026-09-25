@@ -72,7 +72,16 @@ export function normalizeCurrencyUnit(rawCurrency: unknown): CurrencyUnit {
   if (minor) return minor;
 
   const accountingCurrency = raw.toUpperCase();
-  if (!/^[A-Z]{3}$/.test(accountingCurrency)) {
+  // Crypto quote currencies (e.g. USDT, USDC, FDUSD) are accounted for in USD
+  if (accountingCurrency === 'USDT' || accountingCurrency === 'USDC' || accountingCurrency === 'FDUSD' || accountingCurrency === 'BUSD') {
+    return {
+      quoteCurrency: accountingCurrency,
+      accountingCurrency: 'USD',
+      minorUnitFactor: 1,
+    };
+  }
+
+  if (!/^[A-Z]{3,5}$/.test(accountingCurrency)) {
     throw new Error(`Invalid quote currency: ${rawCurrency}`);
   }
 

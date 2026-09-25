@@ -17,7 +17,9 @@ export const DEFAULT_LIST_NAME = 'Default';
 export const LIST_NAME_MAX_LENGTH = 24;
 export const WATCH_NOTE_MAX_LENGTH = 280;
 
-import { parseCryptoSymbol } from '../instruments/crypto-symbol.ts';
+import { parseCryptoSymbol, isCryptoAsset } from '../instruments/crypto-symbol.ts';
+import { isCryptoTicker } from '../markets/instrument-classification.ts';
+import { CRYPTO_CATEGORY_TAGS } from '../market-engine/crypto-screener.ts';
 
 export function classifyAsset(item: { symbol: string; company?: string; assetType?: AssetType }): AssetType {
   // Provider-normalized metadata always wins,
@@ -45,6 +47,11 @@ export function classifyAsset(item: { symbol: string; company?: string; assetTyp
 
   // Crypto fallback using the robust regex parser. Real provider metadata is preferred.
   if (parseCryptoSymbol(symbol)) {
+    return "crypto";
+  }
+
+  // Bare crypto tickers, pairs, and known category assets
+  if (isCryptoAsset(symbol) || isCryptoTicker(symbol) || symbol in CRYPTO_CATEGORY_TAGS) {
     return "crypto";
   }
 

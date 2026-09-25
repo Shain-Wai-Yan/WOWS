@@ -31,8 +31,6 @@ const RECENT_TRADE_IDS_LIMIT = 500;
 
 /** Grace period before closing an idle exchange instance when 0 subscribers remain */
 const EXCHANGE_IDLE_GRACE_MS = 30_000;
-const ORPHANED_CHANNEL_REBUILD_THRESHOLD = 12;
-const ORPHAN_REBUILD_SETTLE_MS = 5_000;
 
 /** Timeframe to milliseconds mapping for candle aggregation */
 export function timeframeToMs(timeframe: string): number {
@@ -69,13 +67,9 @@ function isSelfInflictedRejection(err: unknown): boolean {
     msg.includes('closedByUser') ||
     msg.includes('closed by user') ||
     msg.includes('ExchangeClosedByUser') ||
-    msg.includes('unsubscribe') ||
-    msg.includes('Unsubscribe') ||
-    msg.includes('ticker:') ||
-    msg.includes('orderbook:') ||
-    msg.includes('trades:') ||
-    msg.includes('candles:') ||
-    msg.includes('connection closed by remote server')
+    msg.includes('UnsubscribeError') ||
+    /(?:^|\s)(?:unwatch|unsubscribe)\b/i.test(msg) ||
+    /^(?:ticker|trades|orderbook|candles):[a-z0-9_-]+:[^\s]+/i.test(msg)
   );
 }
 
@@ -150,8 +144,6 @@ interface VenueContext {
     aggregator: TradeCandleAggregator;
   }>;
   retrySleeps: Map<string, () => void>;
-  orphanedChannels: number;
-  orphanRebuildTimeout: ReturnType<typeof setTimeout> | null;
   idleTimeout: ReturnType<typeof setTimeout> | null;
   marketsPromise: Promise<Record<string, Market>> | null;
   isShuttingDown: boolean;
@@ -281,8 +273,6 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         recentTradeIdOrder: new Map(),
         syntheticAggregators: new Map(),
         retrySleeps: new Map(),
-        orphanedChannels: 0,
-        orphanRebuildTimeout: null,
         idleTimeout: null,
         marketsPromise: null,
         isShuttingDown: false,
@@ -415,8 +405,6 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
       recentTradeIdOrder: new Map(),
       syntheticAggregators: new Map(),
       retrySleeps: new Map(),
-      orphanedChannels: 0,
-      orphanRebuildTimeout: null,
       idleTimeout: null,
       marketsPromise: null,
       isShuttingDown: false,
@@ -446,8 +434,6 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         ctx.isShuttingDown = true;
         for (const cancel of ctx.retrySleeps.values()) cancel();
         ctx.retrySleeps.clear();
-        if (ctx.orphanRebuildTimeout) clearTimeout(ctx.orphanRebuildTimeout);
-        ctx.orphanRebuildTimeout = null;
         ctx.connectionMachine.dispose();
         const instance = ctx.instance;
         this.venues.delete(venue);
@@ -486,20 +472,6 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
     });
   }
 
-  private noteOrphanedChannel(ctx: VenueContext): void {
-    ctx.orphanedChannels += 1;
-    if (ctx.orphanedChannels < ORPHANED_CHANNEL_REBUILD_THRESHOLD || ctx.orphanRebuildTimeout) return;
-    ctx.orphanRebuildTimeout = setTimeout(() => {
-      ctx.orphanRebuildTimeout = null;
-      if (ctx.isShuttingDown || !ctx.subManager.hasActiveSubscriptions()) return;
-      try {
-        void Promise.resolve(ctx.instance?.close()).catch(() => {});
-      } catch {
-        // Ignore close exceptions
-      }
-    }, ORPHAN_REBUILD_SETTLE_MS);
-    ctx.orphanRebuildTimeout.unref?.();
-  }
 
   /**
    * Deduplicates trade batches arriving from CCXT's watchTrades
@@ -602,11 +574,12 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         (generation) => {
           this.runTradesLoop(ctx, ccxtSymbol, channelKey, generation);
         },
-        // On last subscriber leaving: execute wire unwatch if supported
-        // On last subscriber leaving: note orphaned channel and schedule idle teardown
+        // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
         () => {
           this.cancelRetrySleep(ctx, channelKey);
-          this.noteOrphanedChannel(ctx);
+          if (ctx.capabilities.unwatchTrades && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchTrades === 'function') {
+            void ((ctx.instance as unknown as Record<string, (s: string) => Promise<unknown>>).unWatchTrades(ccxtSymbol)).catch(() => {});
+          }
           ctx.recentTradeIds.delete(channelKey);
           ctx.recentTradeIdOrder.delete(channelKey);
           this.scheduleIdleTeardown(venue);
@@ -721,9 +694,12 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         (generation) => {
           this.runTickerLoop(ctx, ccxtSymbol, channelKey, generation);
         },
+        // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
         () => {
           this.cancelRetrySleep(ctx, channelKey);
-          this.noteOrphanedChannel(ctx);
+          if (ctx.capabilities.unwatchTicker && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchTicker === 'function') {
+            void ((ctx.instance as unknown as Record<string, (s: string) => Promise<unknown>>).unWatchTicker(ccxtSymbol)).catch(() => {});
+          }
           this.scheduleIdleTeardown(venue);
         },
       );
@@ -838,9 +814,12 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         (generation) => {
           this.runOrderBookLoop(ctx, ccxtSymbol, channelKey, generation);
         },
+        // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
         () => {
           this.cancelRetrySleep(ctx, channelKey);
-          this.noteOrphanedChannel(ctx);
+          if (ctx.capabilities.unwatchOrderBook && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchOrderBook === 'function') {
+            void ((ctx.instance as unknown as Record<string, (s: string) => Promise<unknown>>).unWatchOrderBook(ccxtSymbol)).catch(() => {});
+          }
           this.scheduleIdleTeardown(venue);
         },
       );
@@ -869,13 +848,15 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
     else if (ctx.venue === 'cryptocom') chosenDepth = 50;
     else if (ctx.venue === 'bitvavo' || ctx.venue === 'upbit') chosenDepth = undefined;
 
-    console.info(`[CcxtVenueRuntime:${ctx.venue}] OrderBook stream starting:`, {
-      resolvedCcxtSymbol: ccxtSymbol,
-      chosenDepth,
-      hasWatchOrderBook: ctx.capabilities.orderBook,
-      generation,
-      subscribers: ctx.subManager.getSubscriberCount(channelKey),
-    });
+    if (process.env.NODE_ENV !== 'production') {
+      console.info(`[CcxtVenueRuntime:${ctx.venue}] OrderBook stream starting:`, {
+        resolvedCcxtSymbol: ccxtSymbol,
+        chosenDepth,
+        hasWatchOrderBook: ctx.capabilities.orderBook,
+        generation,
+        subscribers: ctx.subManager.getSubscriberCount(channelKey),
+      });
+    }
 
     let firstSnapshotReceived = false;
 
@@ -938,15 +919,17 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
 
         if (!firstSnapshotReceived) {
           firstSnapshotReceived = true;
-          console.info(`[CcxtVenueRuntime:${ctx.venue}] First OrderBook snapshot received:`, {
-            symbol: raw.symbol || ccxtSymbol,
-            timestamp: raw.timestamp || Date.now(),
-            bidsLength: bids.length,
-            asksLength: asks.length,
-            topBid: bids[0],
-            topAsk: asks[0],
-            generation,
-          });
+          if (process.env.NODE_ENV !== 'production') {
+            console.info(`[CcxtVenueRuntime:${ctx.venue}] First OrderBook snapshot received:`, {
+              symbol: raw.symbol || ccxtSymbol,
+              timestamp: raw.timestamp || Date.now(),
+              bidsLength: bids.length,
+              asksLength: asks.length,
+              topBid: bids[0],
+              topAsk: asks[0],
+              generation,
+            });
+          }
         }
 
         const normalizedBook: OrderBook = {
@@ -1019,9 +1002,12 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
           (generation) => {
             this.runCandlesLoop(ctx, ccxtSymbol, timeframe, channelKey, generation);
           },
+          // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
           () => {
             this.cancelRetrySleep(ctx, channelKey);
-            this.noteOrphanedChannel(ctx);
+            if (ctx.capabilities.unwatchCandles && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchOHLCV === 'function') {
+              void ((ctx.instance as unknown as Record<string, (s: string, tf: string) => Promise<unknown>>).unWatchOHLCV(ccxtSymbol, timeframe)).catch(() => {});
+            }
             this.scheduleIdleTeardown(venue);
           },
         );

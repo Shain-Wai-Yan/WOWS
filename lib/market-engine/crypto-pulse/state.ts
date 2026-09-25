@@ -1,6 +1,12 @@
 import type { GlobalPulseState, VenueSnapshotState } from './types';
 
-export const ENGINE_VERSION = 11;
+/**
+ * Global crypto pulse engine state version.
+ * IMPORTANT: Whenever modifying the shape of GlobalPulseState or any nested structures,
+ * increment ENGINE_VERSION so that hot module reload (HMR) in development and cross-version
+ * state in globalThis resets properly instead of retaining incompatible object shapes.
+ */
+export const ENGINE_VERSION = 12;
 
 export function createEmptyVenueSnapshot(): VenueSnapshotState {
   return {
@@ -38,6 +44,8 @@ if (!g.__cryptoPulseState || g.__cryptoPulseState.version !== ENGINE_VERSION) {
     topCoinsSnapshotCache: new Map(),
     topCoinsSnapshotExpiry: 0,
     macroCache: null,
+    compositesByBase: new Map(),
+    compositesByCanonical: new Map(),
   };
 }
 

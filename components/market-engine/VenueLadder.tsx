@@ -2,7 +2,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
-import { ArrowLeftRight, GripVertical, Monitor } from 'lucide-react';
+import { ArrowLeftRight, Monitor } from 'lucide-react';
 import type { CryptoVenue, VenueAvailability } from '../../lib/market-engine/types';
 import { CRYPTO_VENUES, SUPPORTED_CRYPTO_VENUES } from '../../lib/market-engine/types';
 import { useVenueLadder } from '../../hooks/useVenueLadder';
@@ -110,6 +110,7 @@ function buildVenueLadderRows(
   quotes: Record<CryptoVenue, VenueQuote | null>,
   availability: Record<CryptoVenue, VenueAvailability>,
   side: LadderSide,
+  primaryVenue?: CryptoVenue,
 ): LadderRow[] {
   const rows: LadderRow[] = SUPPORTED_CRYPTO_VENUES.map((venue) => {
     const q = quotes[venue];
@@ -123,11 +124,8 @@ function buildVenueLadderRows(
       avail === 'geo_blocked' ||
       avail === 'unsupported_pair';
     const hasBook = bid !== null && ask !== null && bid > 0 && ask > 0 && ask >= bid;
-    const ranked =
-      !isRestricted &&
-      hasBook &&
-      (q?.freshness === 'live' || q?.freshness === 'aging');
-    const bps = ranked ? spreadBps(bid, ask) : null;
+    const ranked = !isRestricted && hasBook && (q?.freshness === 'live' || q?.freshness === 'aging');
+    const bps = hasBook ? spreadBps(bid, ask) : null;
 
     return {
       venue,
@@ -147,15 +145,33 @@ function buildVenueLadderRows(
   const priceOf = (r: LadderRow) => (side === 'buy' ? r.ask : r.bid);
 
   rows.sort((a, b) => {
+    // Only current, complete books compete for BEST. A cached stale quote must
+    // never outrank a live venue merely because its old price looks cheaper.
     if (a.ranked !== b.ranked) return a.ranked ? -1 : 1;
+
+    const aHasQuotes = a.bid !== null || a.ask !== null;
+    const bHasQuotes = b.bid !== null || b.ask !== null;
+
+    // 1. Quoted venues always come before unquoted venues
+    if (aHasQuotes !== bHasQuotes) return aHasQuotes ? -1 : 1;
+
+    // 2. Both quoted: sort by best price
     if (a.ranked && b.ranked) {
       const pa = priceOf(a);
       const pb = priceOf(b);
       if (pa !== null && pb !== null && pa !== pb) {
         return side === 'buy' ? pa - pb : pb - pa;
       }
-      return a.name.localeCompare(b.name);
     }
+
+    if (aHasQuotes && bHasQuotes) return a.name.localeCompare(b.name);
+
+    // 3. For unquoted: prioritize primary venue, then connection status
+    if (primaryVenue) {
+      if (a.venue === primaryVenue) return -1;
+      if (b.venue === primaryVenue) return 1;
+    }
+
     const availabilityRank = (av: VenueAvailability) => {
       switch (av) {
         case 'live':
@@ -208,7 +224,7 @@ const VenueLadderRow = memo(function VenueLadderRow({
   const unreachable = row.availability === 'platform_restricted';
   const unlisted = row.availability === 'unsupported_pair';
   const geoBlocked = row.availability === 'geo_blocked';
-  const disabled = unreachable || unlisted;
+  const disabled = unreachable || unlisted || geoBlocked;
   const quoted = row.bid !== null || row.ask !== null;
 
   const handleClick = useCallback(() => {
@@ -222,10 +238,10 @@ const VenueLadderRow = memo(function VenueLadderRow({
       role="button"
       tabIndex={disabled ? -1 : 0}
       className={`w-full py-1.5 transition-colors cursor-pointer text-left font-mono text-[11px] tabular-nums select-none ${LADDER_GRID} ${
-        row.isBest
+        isPrimary
+          ? 'bg-blue-500/10 dark:bg-blue-500/15 border-l-2 border-blue-500 hover:bg-blue-500/15 dark:hover:bg-blue-500/20'
+          : row.isBest
           ? 'bg-emerald-500/10 hover:bg-emerald-500/15'
-          : isPrimary
-          ? 'bg-primary/10 border-l-2 border-primary hover:bg-primary/15'
           : !disabled
           ? 'hover:bg-surface-2/60'
           : 'opacity-50 cursor-not-allowed'
@@ -242,7 +258,7 @@ const VenueLadderRow = memo(function VenueLadderRow({
           : `Click to make ${row.name} primary`
       }
     >
-      {/* Venue logo & name & BEST badge */}
+      {/* Venue logo & name & badges */}
       <span className="flex min-w-0 items-center gap-1.5 pr-1">
         <Image
           src={row.iconUrl}
@@ -259,8 +275,13 @@ const VenueLadderRow = memo(function VenueLadderRow({
         <span className="truncate font-sans text-[11.5px] font-medium text-text-primary">
           {row.name}
         </span>
-        {row.isBest && (
-          <span className="shrink-0 rounded-sm bg-emerald-500/20 px-1 text-[9px] font-semibold uppercase leading-[14px] tracking-wide text-emerald-600 dark:text-emerald-400">
+        {isPrimary && (
+          <span className="shrink-0 rounded-sm bg-blue-500/20 px-1 text-[8.5px] font-bold uppercase leading-[14px] tracking-wide text-blue-600 dark:text-blue-400">
+            PRIMARY
+          </span>
+        )}
+        {row.isBest && !isPrimary && (
+          <span className="shrink-0 rounded-sm bg-emerald-500/20 px-1 text-[8.5px] font-semibold uppercase leading-[14px] tracking-wide text-emerald-600 dark:text-emerald-400">
             BEST
           </span>
         )}
@@ -317,7 +338,18 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
   onSelectPrimaryVenue,
   className = '',
 }) => {
-  const snapshot = useVenueLadder(symbol, primaryVenue);
+  const [activeVenue, setActiveVenue] = useState<CryptoVenue>(primaryVenue);
+
+  useEffect(() => {
+    setActiveVenue(primaryVenue);
+  }, [primaryVenue]);
+
+  const handleSelectVenue = useCallback((venue: CryptoVenue) => {
+    setActiveVenue(venue);
+    onSelectPrimaryVenue?.(venue);
+  }, [onSelectPrimaryVenue]);
+
+  const snapshot = useVenueLadder(symbol, activeVenue);
   const [side, setSide] = useState<LadderSide>('buy');
 
   const quotesRef = useRef(snapshot.quotes);
@@ -334,19 +366,21 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
         quotesRef.current,
         availabilityRef.current,
         side,
+        activeVenue,
       );
       setOrder(ladder.map((r) => r.venue));
     };
     resort();
     const timer = setInterval(resort, RESORT_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [side, symbol]);
+  }, [side, symbol, activeVenue]);
 
   const rows = useMemo(() => {
     const built = buildVenueLadderRows(
       snapshot.quotes,
       snapshot.availability,
       side,
+      activeVenue,
     );
     if (order.length === 0) return built;
     const pos = new Map(order.map((v, i) => [v, i]));
@@ -355,34 +389,110 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
         (pos.get(a.venue) ?? Number.MAX_SAFE_INTEGER) -
         (pos.get(b.venue) ?? Number.MAX_SAFE_INTEGER),
     );
-  }, [snapshot.quotes, snapshot.availability, side, order]);
+  }, [snapshot.quotes, snapshot.availability, side, activeVenue, order]);
+
+  const liveQuotes = useMemo(
+    () => rows.filter((r) => r.bid !== null || r.ask !== null),
+    [rows],
+  );
 
   return (
     <div
       className={`flex flex-col bg-surface-1 text-text-primary select-none overflow-hidden text-xs ${className}`}
     >
-      {/* ── Card Header ── */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-hairline bg-surface-2/40 shrink-0">
-        <span className="font-semibold text-xs text-text-primary tracking-tight">
-          Venue Ladder
-        </span>
-        <GripVertical className="size-3.5 text-text-muted opacity-60" />
+      {/* ── Card Header with Venue Selector ── */}
+      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-hairline bg-surface-2/40 shrink-0 gap-1.5 flex-nowrap">
+        <div className="flex items-center gap-1 min-w-0 shrink-0">
+          <span className="font-semibold text-[11px] text-text-primary tracking-tight shrink-0 whitespace-nowrap">
+            Venue Ladder
+          </span>
+          {liveQuotes.length > 0 && (
+            <span className="inline-flex items-center gap-1 px-1 py-0.5 rounded text-[8.5px] font-mono font-medium whitespace-nowrap shrink-0 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 leading-none">
+              <span className="size-1 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="whitespace-nowrap">{liveQuotes.length} live</span>
+            </span>
+          )}
+        </div>
+
+        {/* Dropdown Venue Picker */}
+        <div className="flex items-center gap-1 shrink-0">
+          <label htmlFor="venue-ladder-picker" className="text-[10px] text-text-muted hidden xs:inline shrink-0">
+            Venue:
+          </label>
+          <select
+            id="venue-ladder-picker"
+            value={activeVenue}
+            onChange={(e) => handleSelectVenue(e.target.value as CryptoVenue)}
+            className="bg-surface-3 text-text-primary text-[10.5px] font-medium py-0.5 px-1.5 rounded border border-hairline hover:border-hairline-strong focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer transition-colors max-w-[130px] truncate"
+            aria-label="Select primary trading venue"
+          >
+            {SUPPORTED_CRYPTO_VENUES.map((v) => {
+              const q = snapshot.quotes[v];
+              const hasQuotes = q?.bid != null || q?.ask != null;
+              const def = CRYPTO_VENUES[v];
+              return (
+                <option key={v} value={v}>
+                  {def.name} {hasQuotes ? '● (Live Quotes)' : ''}
+                </option>
+              );
+            })}
+          </select>
+        </div>
       </div>
+
+      {/* ── Quick Pick Venue Chips ── */}
+      {liveQuotes.length > 0 && (
+        <div className="flex items-center gap-1 px-2.5 py-1 bg-surface-2/20 border-b border-hairline overflow-x-auto scroll-x shrink-0">
+          <span className="text-[9.5px] text-text-muted font-medium shrink-0">Quick Pick:</span>
+          {liveQuotes.map((r) => {
+            const isActive = activeVenue === r.venue;
+            const price = side === 'buy' ? (r.ask ?? r.bid) : (r.bid ?? r.ask);
+            return (
+              <button
+                key={r.venue}
+                type="button"
+                onClick={() => handleSelectVenue(r.venue)}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-mono transition-all shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-600 dark:bg-blue-600 text-white font-bold shadow-xs ring-1 ring-blue-500 border border-blue-600'
+                    : 'bg-surface-3 text-text-secondary hover:bg-surface-2 hover:text-text-primary border border-hairline'
+                }`}
+                title={`Switch primary venue to ${r.name}`}
+              >
+                <span className={`font-sans ${isActive ? 'text-white font-bold' : 'text-text-primary font-medium'}`}>
+                  {r.name}
+                </span>
+                {price !== null && (
+                  <span
+                    className={
+                      isActive
+                        ? 'text-white dark:text-emerald-200 font-bold'
+                        : 'text-emerald-700 dark:text-emerald-400 font-medium'
+                    }
+                  >
+                    ${formatBookPrice(price)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── Table Header / Side Toggle ── */}
       <div
         className={`py-1.5 border-b border-hairline text-[10px] font-bold text-text-secondary uppercase tracking-wider bg-surface-2/20 shrink-0 ${LADDER_GRID}`}
       >
         <div className="flex min-w-0 items-center gap-1">
-          <span className="truncate">VE...</span>
+          <span className="truncate">VENUE</span>
           <button
             type="button"
             onClick={() => setSide((s) => (s === 'buy' ? 'sell' : 'buy'))}
             className="inline-flex size-4 items-center justify-center rounded hover:bg-surface-3 transition-colors text-primary"
             title={
               side === 'buy'
-                ? 'Ranked by ask (cheapest buy first)'
-                : 'Ranked by bid (richest sell first)'
+                ? 'Ranked by ask (cheapest buy first). Click to switch to sell.'
+                : 'Ranked by bid (richest sell first). Click to switch to buy.'
             }
             aria-label="Switch buy/sell side"
           >
@@ -400,18 +510,18 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
           <VenueLadderRow
             key={row.venue}
             row={row}
-            isPrimary={primaryVenue === row.venue}
-            onSelect={onSelectPrimaryVenue}
+            isPrimary={activeVenue === row.venue}
+            onSelect={handleSelectVenue}
           />
         ))}
       </div>
 
       {/* ── Footer ── */}
-      <div className="flex items-center justify-between px-3 py-1 border-t border-hairline bg-surface-2/30 text-[9px] text-text-muted shrink-0">
+      <div className="flex items-center justify-between px-3 py-1.5 border-t border-hairline bg-surface-2/30 text-[10px] text-text-muted shrink-0">
         <span className="truncate">
-          Primary: <strong className="text-text-primary uppercase font-bold">{primaryVenue}</strong>
+          Primary: <strong className="text-text-primary uppercase font-bold">{activeVenue}</strong>
         </span>
-        <span className="text-text-muted">Click venue to switch primary</span>
+        <span className="text-text-muted">Click row or chip to switch</span>
       </div>
     </div>
   );

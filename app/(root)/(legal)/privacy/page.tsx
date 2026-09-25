@@ -9,7 +9,7 @@ export const metadata: Metadata = buildMetadata({
     path: "/privacy",
 });
 
-const LAST_UPDATED = "29 August 2026";
+const LAST_UPDATED = "25 September 2026";
 
 const PrivacyPage = () => (
     <>
@@ -116,6 +116,17 @@ const PrivacyPage = () => (
                 <strong>Finnhub</strong> and <strong>Yahoo Finance</strong> — receive the ticker
                 symbols needed to fetch quotes, charts, fundamentals and news. Requests are made by
                 our servers, so these providers do not receive your identity or IP address.
+            </li>
+            <li>
+                <strong>Binance, OKX, Bybit, Bitget, Kraken, HTX, Crypto.com, Bitvavo and
+                Upbit</strong> — provide public crypto quotes, trades, candles and order books. Some
+                live feeds connect from your browser, so the selected exchange can receive your IP
+                address, browser network metadata and the market symbols requested.
+            </li>
+            <li>
+                <strong>CoinGecko, Cointelegraph, Decrypt, CoinDesk, Blockworks and Ad Hoc
+                News</strong> — provide crypto market metadata and public news feeds. WOWS fetches
+                these feeds server-side; they do not receive your account identity from us.
             </li>
             <li>
                 <strong>MongoDB Atlas</strong> — hosts the database holding your account and platform

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCompanyProfile, getKeyMetrics } from '@/lib/actions/finnhub.actions';
-import { getCryptoMarketCap } from '@/lib/actions/coingecko.actions';
+import { getCryptoMarketCap } from '@/lib/actions/crypto-market.actions';
 import { getYahooCompanyProfile } from '@/lib/providers/yahoo-profile';
 import { getYahooFundamentals } from '@/lib/providers/yahoo-fundamentals';
 import { getExchangeRate } from '@/lib/paper-trading/fx';
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       const cryptoData = await getCryptoMarketCap(symbol).catch(() => null);
       if (cryptoData) {
         marketCap = cryptoData.marketCap;
-        source = 'CoinGecko';
+        source = 'NativeExchange';
       }
     } else {
       const international = symbol.includes('.');

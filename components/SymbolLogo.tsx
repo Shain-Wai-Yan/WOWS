@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { logoSources, monogram } from "@/lib/symbol-logo";
+import { logoSources, monogram, getCryptoLogoSources } from "@/lib/symbol-logo";
+import { parseCryptoSymbol, isCryptoAsset } from "@/lib/instruments/crypto-symbol";
 
 /**
  * Company / asset logo for a ticker.
@@ -35,19 +36,43 @@ const SIZES = {
 
 const SymbolLogo = ({
     symbol,
+    type,
     size = "md",
     className,
     circular = false,
+    logoUrl,
 }: {
     symbol: string;
+    type?: string;
     size?: keyof typeof SIZES;
     className?: string;
     /** Fit the complete mark inside a circular watchlist-style plate. */
     circular?: boolean;
+    /** Optional direct logo URL from exchange asset metadata */
+    logoUrl?: string;
 }) => {
-    const sources = logoSources(symbol);
-    const [failure, setFailure] = useState({ symbol, attempt: 0 });
-    const attempt = failure.symbol === symbol ? failure.attempt : 0;
+    const rawUnqualified = symbol.trim().split(":").at(-1) || symbol.trim();
+    let unqualified = rawUnqualified;
+    try {
+        unqualified = decodeURIComponent(rawUnqualified);
+    } catch {}
+    const upper = unqualified.toUpperCase().replace(/[-/_]/g, '');
+    const isCrypto = Boolean(
+        type === 'crypto' ||
+        isCryptoAsset(unqualified) ||
+        upper === 'USDC' ||
+        upper === 'USDT' ||
+        upper === 'DAI' ||
+        upper === 'FDUSD' ||
+        parseCryptoSymbol(unqualified) ||
+        upper.endsWith('USDT') ||
+        upper.endsWith('USDC')
+    );
+    const rawSources = isCrypto ? getCryptoLogoSources(unqualified) : logoSources(symbol, type);
+    const sources = logoUrl ? [logoUrl, ...rawSources.filter(s => s !== logoUrl)] : rawSources;
+    const logoKey = `${symbol}:${logoUrl ?? ''}`;
+    const [failure, setFailure] = useState({ key: logoKey, attempt: 0 });
+    const attempt = failure.key === logoKey ? failure.attempt : 0;
     const { box, text, px } = SIZES[size];
 
     // Past the end of the chain every source has 404'd.
@@ -89,13 +114,15 @@ const SymbolLogo = ({
                 key={src}
                 src={src}
                 alt=""
-                loading="lazy"
+                loading="eager"
+                fetchPriority="high"
                 decoding="async"
+                referrerPolicy="no-referrer"
                 width={px}
                 height={px}
                 onError={() => setFailure((current) => ({
-                    symbol,
-                    attempt: current.symbol === symbol ? current.attempt + 1 : 1,
+                    key: logoKey,
+                    attempt: current.key === logoKey ? current.attempt + 1 : 1,
                 }))}
                 /**
                  * The drop-shadows are a contrast guard, not decoration.

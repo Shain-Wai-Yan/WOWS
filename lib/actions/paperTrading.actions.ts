@@ -14,7 +14,7 @@ import type {
   LeaderboardEntry,
   TradeDTO,
 } from '../../lib/paper-trading/types.ts';
-import type { AssetType } from '../../lib/paper-trading/engine.ts';
+import { canonicalPaperSymbol, type AssetType } from '../../lib/paper-trading/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getExchangeRate } from '../../lib/paper-trading/fx.ts';
@@ -24,6 +24,8 @@ import { recordActivity } from '../../lib/observability/store.ts';
 import { getPublicLeaderboard } from '../../lib/trader-profile/data.ts';
 import { connectToDatabase } from '../../database/mongoose.ts';
 import { PaperPositionModel } from '../../database/models/paperTrading.model.ts';
+import { isCryptoVenue, type CryptoVenue } from '../market-engine/types.ts';
+import { getCryptoExecutionQuote } from '../paper-trading/crypto-pricing.ts';
 
 async function getUserId(): Promise<string | null> {
   try {
@@ -236,10 +238,11 @@ export async function getTradeHistory(): Promise<ActionResult<TradeDTO[]>> {
 export async function getLivePrice(symbol: string, assetType: AssetType): Promise<number | null> {
   const userId = await getUserId();
   if (!userId) return null;
-
-  const parsedSymbol = parseSymbol(symbol);
-  if ('error' in parsedSymbol) return null;
   if (assetType !== 'stock' && assetType !== 'crypto') return null;
+
+  const canonical = canonicalPaperSymbol(symbol, assetType);
+  const parsedSymbol = parseSymbol(canonical);
+  if ('error' in parsedSymbol) return null;
 
   try {
     return await getExecutionPrice(parsedSymbol.value, assetType);
@@ -248,17 +251,28 @@ export async function getLivePrice(symbol: string, assetType: AssetType): Promis
   }
 }
 
-export async function getLiveQuoteAndFx(symbol: string, assetType: AssetType): Promise<{
+export async function getLiveQuoteAndFx(
+  symbol: string,
+  assetType: AssetType,
+  venue?: CryptoVenue | 'auto',
+): Promise<{
   priceNative: number;
   quoteCurrency: string;
   currency: string;
   minorUnitFactor: number;
   fxRate: number;
+  bid?: number;
+  ask?: number;
+  spread?: number;
+  venue?: CryptoVenue;
 } | null> {
   const userId = await getUserId();
   if (!userId) return null;
+  if (assetType !== 'stock' && assetType !== 'crypto') return null;
+  if (venue !== undefined && venue !== 'auto' && !isCryptoVenue(String(venue))) return null;
 
-  const parsedSymbol = parseSymbol(symbol);
+  const canonical = canonicalPaperSymbol(symbol, assetType);
+  const parsedSymbol = parseSymbol(canonical);
   if ('error' in parsedSymbol) return null;
 
   try {
@@ -266,10 +280,27 @@ export async function getLiveQuoteAndFx(symbol: string, assetType: AssetType): P
     let quoteCurrency = 'USD';
     let minorUnitFactor = 1;
     let currency = 'USD';
+    let bid: number | undefined;
+    let ask: number | undefined;
+    let spread: number | undefined;
+    let resolvedVenue: CryptoVenue | undefined;
 
     if (assetType === 'crypto') {
-      const price = await getExecutionPrice(parsedSymbol.value, assetType);
-      priceNative = price ?? 0;
+      const cryptoQuote = await getCryptoExecutionQuote({
+        symbol: parsedSymbol.value,
+        venue: venue || 'auto',
+        fresh: true,
+      });
+
+      if (cryptoQuote) {
+        priceNative = cryptoQuote.last || cryptoQuote.executionPrice;
+        quoteCurrency = cryptoQuote.quoteCurrency;
+        currency = cryptoQuote.quoteCurrency;
+        bid = cryptoQuote.bid;
+        ask = cryptoQuote.ask;
+        spread = Math.max(0, cryptoQuote.ask - cryptoQuote.bid);
+        resolvedVenue = cryptoQuote.venue;
+      } else return null;
     } else {
       const quote = await getStockQuote(parsedSymbol.value);
       if (quote) {
@@ -285,10 +316,25 @@ export async function getLiveQuoteAndFx(symbol: string, assetType: AssetType): P
 
     let fxRate = 1.0;
     if (currency !== 'USD') {
-      fxRate = await getExchangeRate(currency, 'USD');
+      try {
+        fxRate = await getExchangeRate(currency, 'USD');
+      } catch {
+        if (currency !== 'USDT' && currency !== 'USDC') return null;
+        fxRate = 1.0;
+      }
     }
 
-    return { priceNative, quoteCurrency, currency, minorUnitFactor, fxRate };
+    return {
+      priceNative,
+      quoteCurrency,
+      currency,
+      minorUnitFactor,
+      fxRate,
+      bid,
+      ask,
+      spread,
+      venue: resolvedVenue,
+    };
   } catch {
     return null;
   }

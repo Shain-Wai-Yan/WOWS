@@ -21,7 +21,9 @@ import { submissionIdentity } from './submission.ts';
 import type { OrderSubmissionInput, OrderReceipt } from './types.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
-import { getExecutionPrice, getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
+import { getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
+import { getCryptoExecutionQuote } from '../../lib/paper-trading/crypto-pricing.ts';
+import { isCryptoVenue, type CryptoVenue } from '../../lib/market-engine/types.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getExchangeRate, getExchangeRates } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
@@ -218,6 +220,7 @@ const toOrderDTO = (o: any): OrderDTO => ({
   ocoGroupId: o.ocoGroupId ?? undefined,
   createdAt: new Date(o.createdAt).toISOString(),
   filledAt: o.filledAt ? new Date(o.filledAt).toISOString() : undefined,
+  venue: isCryptoVenue(String(o.venue)) ? o.venue : undefined,
 });
 
 const toTradeDTO = (t: any): TradeDTO => ({
@@ -236,6 +239,7 @@ const toTradeDTO = (t: any): TradeDTO => ({
   executedAt: new Date(t.executedAt).toISOString(),
   note: t.note ?? undefined,
   riskSizing: t.riskSizing ?? undefined,
+  venue: isCryptoVenue(String(t.venue)) ? t.venue : undefined,
   price: t.price ?? undefined,
 });
 
@@ -286,6 +290,8 @@ type FillGuard = {
     existingQty: number;
     buyingPower: number;
   };
+  /** Actual venue whose BBO authorized this fill. */
+  venue?: CryptoVenue;
 };
 
 /**
@@ -376,10 +382,12 @@ async function executeFill(
       let filledOrderId: string | undefined;
       let filledOcoGroupId: string | undefined;
       let fillRiskSizing: RiskSizingMetadata | undefined;
+      let fillVenue: CryptoVenue | undefined;
       if (orderAction?.type === 'update') {
-        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId riskSizing');
+        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId riskSizing venue');
         filledOcoGroupId = existingOrder?.ocoGroupId;
         fillRiskSizing = existingOrder?.riskSizing;
+        fillVenue = fillGuard?.venue ?? existingOrder?.venue;
         const res = await PaperOrderModel.updateOne(
           { _id: orderAction.orderId, userId, status: 'open' },
           {
@@ -388,6 +396,7 @@ async function executeFill(
               filledPrice: fillPriceNative,
               filledQty: quantity,
               filledAt: new Date(),
+              ...(fillVenue ? { venue: fillVenue } : {}),
             },
           },
           { session },
@@ -404,6 +413,7 @@ async function executeFill(
         const [createdOrder] = await PaperOrderModel.create([orderAction.order], { session });
         filledOrderId = createdOrder ? String(createdOrder._id) : undefined;
         fillRiskSizing = createdOrder?.riskSizing;
+        fillVenue = createdOrder?.venue;
       }
 
       // ── Financial writes ────────────────────────────────────────────
@@ -460,6 +470,7 @@ async function executeFill(
         executedAt: new Date(),
         note,
         riskSizing: fillRiskSizing,
+        venue: fillVenue,
       }], { session });
 
       // Brackets are native-price child orders. They are created in the same
@@ -474,12 +485,14 @@ async function executeFill(
           currency, estimatedFxRate: fxRate, limitPrice: bracket.takeProfitPrice,
           timeInForce: 'gtc', status: 'open', parentOrderId: filledOrderId,
           ocoGroupId, reduceOnly: true, createdAt: new Date(),
+          ...(fillVenue ? { venue: fillVenue } : {}),
         });
         if (bracket.stopLossPrice) childOrders.push({
           userId, symbol, assetType, side: childSide, type: 'stop', quantity,
           currency, estimatedFxRate: fxRate, stopPrice: bracket.stopLossPrice,
           timeInForce: 'gtc', status: 'open', parentOrderId: filledOrderId,
           ocoGroupId, reduceOnly: true, createdAt: new Date(),
+          ...(fillVenue ? { venue: fillVenue } : {}),
         });
         if (childOrders.length > 0) await PaperOrderModel.insertMany(childOrders, { session });
       }
@@ -679,7 +692,20 @@ export async function evaluateUserOpenOrders(
       continue;
     }
 
-    const price = prices[order.symbol];
+    let price = prices[order.symbol];
+    let fillVenue: CryptoVenue | undefined;
+    if (order.assetType === 'crypto') {
+      const orderVenue = isCryptoVenue(String(order.venue)) ? order.venue : 'auto';
+      const quote = await getCryptoExecutionQuote({
+        symbol: order.symbol,
+        venue: orderVenue,
+        side: order.side,
+        fresh: true,
+      });
+      if (!quote) continue;
+      price = quote.executionPrice;
+      fillVenue = quote.venue;
+    }
     if (price == null) continue;
     if (!engine.shouldFill(order.type, order.side, price, order.limitPrice, order.stopPrice)) continue;
 
@@ -729,6 +755,7 @@ export async function evaluateUserOpenOrders(
           existingQty: existing,
           buyingPower: val.buyingPower,
         },
+        venue: fillVenue,
       },
     );
     filled = true;
@@ -785,17 +812,21 @@ export async function placeOrderForUser(
 async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission: PaperSubmission): Promise<EngineResult> {
   if (!input || typeof input !== 'object') return { ok: false, error: 'Order details required' };
   const raw = input as Partial<PlaceOrderInput>;
-  const parsedSymbol = parseSymbol(raw.symbol);
-  if ('error' in parsedSymbol) return { ok: false, error: parsedSymbol.error };
   if (raw.assetType !== 'stock' && raw.assetType !== 'crypto') return { ok: false, error: 'Asset type required' };
+  const assetType = raw.assetType;
+  const canonical = engine.canonicalPaperSymbol(String(raw.symbol ?? ''), assetType);
+  const parsedSymbol = parseSymbol(canonical);
+  if ('error' in parsedSymbol) return { ok: false, error: parsedSymbol.error };
   if (raw.side !== 'buy' && raw.side !== 'sell') return { ok: false, error: 'Order side required' };
   if (raw.type !== 'market' && raw.type !== 'limit' && raw.type !== 'stop') return { ok: false, error: 'Order type required' };
   if (raw.timeInForce !== undefined && raw.timeInForce !== 'day' && raw.timeInForce !== 'gtc') {
     return { ok: false, error: 'Invalid time in force' };
   }
+  if (raw.venue !== undefined && raw.venue !== 'auto' && !isCryptoVenue(String(raw.venue))) {
+    return { ok: false, error: 'Invalid execution venue' };
+  }
 
-  const assetType = raw.assetType;
-  const symbol = engine.canonicalPaperSymbol(parsedSymbol.value, assetType);
+  const symbol = parsedSymbol.value;
   const side = raw.side;
   const orderType = raw.type;
   const quantity = Number(raw.quantity);
@@ -819,9 +850,24 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
   const account = await getOrCreateAccount(userId);
   let live: number | null = null;
   let currency = 'USD';
+  let executedVenue: CryptoVenue | undefined;
 
   if (assetType === 'crypto') {
-    live = await getExecutionPrice(symbol, assetType);
+    const cryptoQuote = await getCryptoExecutionQuote({
+      symbol,
+      venue: raw.venue ?? 'auto',
+      side,
+      fresh: true,
+    });
+    if (!cryptoQuote || cryptoQuote.executionPrice <= 0) {
+      if (raw.venue && raw.venue !== 'auto') {
+        return { ok: false, error: `Execution venue ${String(raw.venue).toUpperCase()} is currently unavailable for ${symbol}` };
+      }
+      return { ok: false, error: `Authoritative market quote unavailable for ${symbol}` };
+    }
+    live = cryptoQuote.executionPrice;
+    currency = cryptoQuote.quoteCurrency;
+    executedVenue = cryptoQuote.venue;
   } else {
     try {
       const quote = await getStockQuote(symbol);
@@ -906,7 +952,7 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
           _id: submission.orderId,
           userId, symbol, assetType, side, type: 'market',
           quantity, currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * fillPriceNative * fxRate, timeInForce: tif, status: 'filled', filledPrice: fillPriceNative,
-          filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, riskSizing, createdAt: new Date(), filledAt: new Date(),
+          filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, riskSizing, venue: executedVenue, createdAt: new Date(), filledAt: new Date(),
         },
       },
       { takeProfitPrice, stopLossPrice },
@@ -984,7 +1030,7 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
         limitPrice, stopPrice, timeInForce: tif, status: 'open',
         takeProfitPrice,
         stopLossPrice,
-        thesis, riskSizing, createdAt: new Date(),
+        thesis, riskSizing, venue: executedVenue, createdAt: new Date(),
       }], { session });
     });
     account.ledgerVersion = expectedLedgerVersion + 1;
@@ -1240,7 +1286,7 @@ export async function exportTradesForUser(userId: string): Promise<TradeDTO[]> {
 
   const trades = await PaperTradeModel.find({ userId })
     .sort({ executedAt: 1 })
-    .select('symbol side quantity price priceNative currency fxPair fxRate notionalNative notionalUsd commission realizedPnl executedAt note riskSizing')
+    .select('symbol side quantity price priceNative currency fxPair fxRate notionalNative notionalUsd commission realizedPnl executedAt note riskSizing venue')
     .lean();
 
   return (trades as any[]).map(toTradeDTO);

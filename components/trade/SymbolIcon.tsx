@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { logoSources, monogram } from "@/lib/symbol-logo";
+import { logoSources, monogram, getCryptoLogoSources } from "@/lib/symbol-logo";
+import { parseCryptoSymbol } from "@/lib/instruments/crypto-symbol";
 
 interface SymbolIconProps {
   symbol: string;
@@ -25,7 +26,17 @@ export default function SymbolIcon({ symbol, type = 'stock', size = 'sm', classN
 
   useEffect(() => setAttempt(0), [symbol, type]);
 
-  const urls = logoSources(clean, type);
+  const isCrypto = Boolean(
+    type === 'crypto' ||
+    clean === 'USDC' ||
+    clean === 'USDT' ||
+    clean === 'DAI' ||
+    clean === 'FDUSD' ||
+    parseCryptoSymbol(clean) ||
+    clean.endsWith('USDT') ||
+    clean.endsWith('USDC')
+  );
+  const urls = isCrypto ? getCryptoLogoSources(clean) : logoSources(clean, type);
   const currentUrl = urls[attempt];
 
   const sizeClass = typeof size === 'string' ? SIZE_MAP[size]?.box || SIZE_MAP.sm.box : '';

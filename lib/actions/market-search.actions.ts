@@ -3,6 +3,7 @@
 import { cache } from 'react';
 import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
 import { getCompanyProfile } from './finnhub.actions.ts';
+import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -70,37 +71,6 @@ function parseYahooSymbol(
   };
 }
 
-export interface CryptoSymbol {
-  symbol: string;
-  baseAsset: string;
-  quoteAsset: string;
-  name: string;
-  exchange: 'BINANCE';
-  type: 'Crypto';
-}
-
-const getCryptoSymbols = cache(async (): Promise<CryptoSymbol[]> => {
-  try {
-    const url = 'https://api.binance.us/api/v3/exchangeInfo';
-    const data = await fetchJSON<any>(url, 3600);
-    const symbols = data?.symbols || [];
-
-    return symbols
-      .filter((s: any) => s.status === 'TRADING' && s.quoteAsset === 'USDT')
-      .map((s: any) => ({
-        symbol: s.symbol,
-        baseAsset: s.baseAsset,
-        quoteAsset: s.quoteAsset,
-        name: `${s.baseAsset}/${s.quoteAsset}`,
-        exchange: 'BINANCE',
-        type: 'Crypto',
-      } as CryptoSymbol));
-  } catch (error) {
-    console.error('[getCryptoSymbols] Error fetching crypto catalog:', error);
-    return [];
-  }
-});
-
 const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
   const trimmedQuery = query?.trim().toUpperCase();
 
@@ -141,8 +111,8 @@ const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistSt
       return finnhubData.result || [];
     })(),
     
-    // Crypto Catalog
-    getCryptoSymbols()
+    // Crypto Catalog across 2,000+ spot pairs
+    searchCryptoCatalog(trimmedQuery, { limit: 12 }),
   ]);
 
   // Process Yahoo
@@ -196,26 +166,9 @@ const _searchStocks = cache(async (query?: string): Promise<StockWithWatchlistSt
     console.error('[Search] Finnhub failed:', finnhubResult.reason);
   }
 
-  // Process Crypto
+  // Process Crypto across 2,000+ spot pairs
   if (cryptoResult.status === 'fulfilled') {
-    const catalog = cryptoResult.value;
-    
-    // Smart match ranking
-    const exactSymbol = [];
-    const exactBase = [];
-    const startsWith = [];
-    const includes = [];
-
-    for (const c of catalog) {
-      if (c.symbol === trimmedQuery) exactSymbol.push(c);
-      else if (c.baseAsset === trimmedQuery) exactBase.push(c);
-      else if (c.symbol.startsWith(trimmedQuery) || c.baseAsset.startsWith(trimmedQuery)) startsWith.push(c);
-      else if (c.symbol.includes(trimmedQuery) || c.name.toUpperCase().includes(trimmedQuery)) includes.push(c);
-    }
-
-    const sortedCrypto = [...exactSymbol, ...exactBase, ...startsWith, ...includes].slice(0, 5);
-
-    for (const c of sortedCrypto) {
+    for (const c of cryptoResult.value) {
       const key = `${c.exchange}:${c.symbol}`;
       if (!results.has(key)) {
         results.set(key, {

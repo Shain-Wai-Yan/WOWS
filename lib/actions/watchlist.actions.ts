@@ -5,7 +5,7 @@ import { Watchlist } from '../../database/models/watchlist.model.ts';
 import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '../../types/watchlist.types.ts';
-import { getCryptoMarketCap } from '../../lib/actions/coingecko.actions.ts';
+import { getCryptoMarketCap } from '../../lib/actions/crypto-market.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
@@ -16,11 +16,23 @@ import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit 
 import { recordActivity } from '../../lib/observability/store.ts';
 import { withQuotaMutation } from '../../lib/quota.ts';
 
+import { isCryptoTicker } from '../../lib/markets/instrument-classification.ts';
+import { parseCryptoSymbol, isCryptoAsset, getCryptoBase, areSameCryptoAsset } from '../../lib/instruments/crypto-symbol.ts';
+import { CRYPTO_CATEGORY_TAGS } from '../../lib/market-engine/crypto-screener.ts';
+
 const MAX_WATCHLIST_ITEMS = 100;
 const CRYPTO_MARKET_CAP_CONCURRENCY = 4;
 
 function isCryptoSymbol(symbol: string): boolean {
-  return symbol.endsWith('USDT') || symbol.endsWith('USD');
+  const s = symbol.trim().toUpperCase();
+  return (
+    isCryptoAsset(s) ||
+    s.endsWith('USDT') ||
+    s.endsWith('USD') ||
+    isCryptoTicker(s) ||
+    parseCryptoSymbol(s) !== null ||
+    s in CRYPTO_CATEGORY_TAGS
+  );
 }
 
 /**
@@ -59,6 +71,18 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
 
     await connectToDatabase();
 
+    // Fast path for non-crypto symbols: check direct indexed existence
+    if (!isCryptoSymbol(parsedSymbol.value)) {
+      const exists = await Watchlist.exists({ userId, symbol: parsedSymbol.value });
+      if (exists) return { success: true };
+    } else {
+      // Prevent duplicate entries for the same crypto asset (e.g. BTC vs BTC-USDT)
+      const existing = await Watchlist.find({ userId }, { symbol: 1 }).lean();
+      if (existing.some((item) => areSameCryptoAsset(String(item.symbol), parsedSymbol.value))) {
+        return { success: true };
+      }
+    }
+
     const added = await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session, count) => {
       if (count >= MAX_WATCHLIST_ITEMS) return false;
       await Watchlist.create([{
@@ -71,7 +95,10 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
     }
 
     revalidatePath('/');
+    revalidatePath('/workstation');
+    revalidatePath('/crypto-dashboard');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
+    revalidatePath(`/crypto/${parsedSymbol.value.toLowerCase()}`);
     await invalidateAiContextCache(userId);
     void recordActivity({ actorId: userId, feature: 'watchlist', action: 'item_added' });
     
@@ -99,12 +126,30 @@ export async function removeFromWatchlist(symbol: string) {
 
     await connectToDatabase();
     
-    await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session) => {
-      await Watchlist.deleteOne({ userId, symbol: parsedSymbol.value }, { session });
-    });
+    if (!isCryptoSymbol(parsedSymbol.value)) {
+      await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session) => {
+        await Watchlist.deleteOne({ userId, symbol: parsedSymbol.value }, { session });
+      });
+    } else {
+      const existing = await Watchlist.find({ userId }, { symbol: 1 }).lean();
+      const matchingSymbols = existing
+        .filter((item) => areSameCryptoAsset(String(item.symbol), parsedSymbol.value))
+        .map((item) => String(item.symbol));
+
+      await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session) => {
+        if (matchingSymbols.length > 0) {
+          await Watchlist.deleteMany({ userId, symbol: { $in: matchingSymbols } }, { session });
+        } else {
+          await Watchlist.deleteOne({ userId, symbol: parsedSymbol.value }, { session });
+        }
+      });
+    }
 
     revalidatePath('/');
+    revalidatePath('/workstation');
+    revalidatePath('/crypto-dashboard');
     revalidatePath(`/stocks/${parsedSymbol.value}`);
+    revalidatePath(`/crypto/${parsedSymbol.value.toLowerCase()}`);
     await invalidateAiContextCache(userId);
     void recordActivity({ actorId: userId, feature: 'watchlist', action: 'item_removed' });
     
@@ -129,12 +174,15 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
     const parsedSymbol = parseSymbol(symbol);
     if ('error' in parsedSymbol) return false;
 
-    const item = await Watchlist.findOne({
-      userId,
-      symbol: parsedSymbol.value,
-    });
+    // Fast path: for non-crypto assets, use indexed compound lookup directly
+    if (!isCryptoSymbol(parsedSymbol.value)) {
+      const exists = await Watchlist.exists({ userId, symbol: parsedSymbol.value });
+      return Boolean(exists);
+    }
 
-    return !!item;
+    // Crypto path: evaluate canonical asset equivalency (e.g. BTC vs BTC-USDT vs BTCUSD)
+    const items = await Watchlist.find({ userId }, { symbol: 1 }).lean();
+    return items.some((item) => areSameCryptoAsset(String(item.symbol), parsedSymbol.value));
   } catch (err) {
     console.error('isInWatchlist error:', err);
     return false;
@@ -148,11 +196,41 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
 
     await connectToDatabase();
 
-    const items = await Watchlist.find({
+    const rawItems = await Watchlist.find({
       userId,
     }).sort({ addedAt: -1 }).limit(MAX_WATCHLIST_ITEMS).lean();
 
-    if (items.length === 0) return [];
+    if (rawItems.length === 0) return [];
+
+    // Deduplicate crypto assets so that equivalent representations (e.g. BTC and BTC-USDT)
+    // collapse into a single watchlist row, preferring the dash pair format if present.
+    const seenCrypto = new Map<string, number>();
+    const items: typeof rawItems = [];
+    const redundantIds: unknown[] = [];
+
+    for (const item of rawItems) {
+      const sym = String(item.symbol).toUpperCase();
+      const base = getCryptoBase(sym);
+      if (base) {
+        if (seenCrypto.has(base)) {
+          const prevIdx = seenCrypto.get(base)!;
+          const prevSym = String(items[prevIdx].symbol).toUpperCase();
+          if (!prevSym.includes('-') && sym.includes('-')) {
+            redundantIds.push(items[prevIdx]._id);
+            items[prevIdx] = item;
+          } else {
+            redundantIds.push(item._id);
+          }
+          continue;
+        }
+        seenCrypto.set(base, items.length);
+      }
+      items.push(item);
+    }
+
+    if (redundantIds.length > 0) {
+      void Watchlist.deleteMany({ _id: { $in: redundantIds } }).catch(() => {});
+    }
 
     const symbols = items.map((item) => String(item.symbol).toUpperCase());
     const equitySymbols = symbols.filter((symbol) => !isCryptoSymbol(symbol));

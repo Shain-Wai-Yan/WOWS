@@ -9,6 +9,7 @@ import ChartTradeOverlay from "@/components/charts/ChartTradeOverlay";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
 import useIsCompactViewport from "@/hooks/useIsCompactViewport";
 import { chartingLibraryOverrides } from "@/lib/widget-theme";
+import { cn } from "@/lib/utils";
 
 /**
  * Chrome the charting library draws that doesn't survive a phone.
@@ -213,7 +214,7 @@ const AdvancedStockChart = ({
 
   return (
     <div
-      className={`w-full rounded-xl overflow-hidden bg-surface-1 flex flex-col ${className}`}
+      className={cn("w-full rounded-none sm:rounded-xl overflow-hidden bg-surface-1 flex flex-col", className)}
     >
       {/* Optional label header */}
       {label && (

@@ -16,6 +16,8 @@ export type { RiskSizingMetadata } from './risk-sizing.ts';
 // consumer of `../../lib/paper-trading/types` is unaffected.
 export type { EquityPoint, DrawdownResult } from '../../lib/paper-trading/engine.ts';
 
+import type { CryptoVenue } from '../market-engine/types.ts';
+
 export type ActionResult<T = void> =
   | { success: true; data: T }
   | { success: false; error: string };
@@ -29,6 +31,7 @@ export interface PlaceOrderInput {
   limitPrice?: number;
   stopPrice?: number;
   timeInForce?: TimeInForce;
+  venue?: CryptoVenue | 'auto';
   /** Optional "why this trade?" from the ticket, copied onto the fill(s). */
   thesis?: string;
   /** Optional attached exits, expressed as absolute native-currency prices. */
@@ -75,6 +78,7 @@ export interface OrderDTO {
   filledAt?: string;
   parentOrderId?: string;
   ocoGroupId?: string;
+  venue?: string;
 }
 
 export interface TradeDTO {
@@ -91,6 +95,7 @@ export interface TradeDTO {
   commission: number;
   realizedPnl: number;
   executedAt: string;
+  venue?: string;
   note?: string;
   riskSizing?: RiskSizingMetadata;
   /** Legacy alias for imports created before the multi-currency migration. */

@@ -7,6 +7,8 @@ import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
 import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
+import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
+import { parseCryptoSymbol, isCryptoAsset } from '../instruments/crypto-symbol.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -290,39 +292,7 @@ export interface CryptoSymbol {
   type: string;
 }
 
-/**
- * Symbol discovery for crypto assets.
- * Abstracted so the provider (e.g., Binance.US) can be swapped without touching search UI.
- */
-const getCryptoSymbols = cache(async (): Promise<CryptoSymbol[]> => {
-  try {
-    const url = 'https://api.binance.us/api/v3/exchangeInfo';
-    // 1-hour cache. We do not hit Binance on every keystroke.
-    const data = await fetchJSON<any>(url, 3600);
-    const symbols = data?.symbols || [];
-
-    return symbols
-      .filter((s: any) => s.status === 'TRADING' && s.quoteAsset === 'USDT')
-      .map((s: any) => ({
-        symbol: s.symbol,
-        baseAsset: s.baseAsset,
-        quoteAsset: s.quoteAsset,
-        name: `${s.baseAsset}/${s.quoteAsset}`,
-        exchange: 'BINANCE',
-        type: 'Crypto',
-      }));
-  } catch (error) {
-    console.error('[getCryptoSymbols] Error fetching crypto catalog:', error);
-    return [];
-  }
-});
-
 export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
-  if (!API_KEY) {
-    console.error('API key is not configured.');
-    return [];
-  }
-
   const trimmedQuery = query?.trim().toUpperCase();
 
   if (!trimmedQuery) {
@@ -380,49 +350,40 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
   }
 
   // Finnhub
-  try {
-    const finnhubUrl = `${FINNHUB_BASE_URL}/search?q=${encodeURIComponent(trimmedQuery)}&token=${API_KEY}`;
-    const finnhubData = await fetchJSON<any>(finnhubUrl, 1800);
+  if (API_KEY) {
+    try {
+      const finnhubUrl = `${FINNHUB_BASE_URL}/search?q=${encodeURIComponent(trimmedQuery)}&token=${API_KEY}`;
+      const finnhubData = await fetchJSON<any>(finnhubUrl, 1800);
 
-    for (const r of (finnhubData.result || [])) {
-      if (!r.symbol || !['Common Stock', 'ETP', 'ETF'].includes(r.type)) continue;
+      for (const r of (finnhubData.result || [])) {
+        if (!r.symbol || !['Common Stock', 'ETP', 'ETF'].includes(r.type)) continue;
 
-      const sym = r.symbol.toUpperCase();
-      const rawExchange = (r.exchange || '').toUpperCase();
-      const tvExchange = YAHOO_EXCH_DISP_TO_TV[rawExchange] || rawExchange;
-      const key = `${tvExchange}:${sym}`;
+        const sym = r.symbol.toUpperCase();
+        const rawExchange = (r.exchange || '').toUpperCase();
+        const tvExchange = YAHOO_EXCH_DISP_TO_TV[rawExchange] || rawExchange;
+        const key = `${tvExchange}:${sym}`;
 
-      if (results.has(key)) continue;
+        if (results.has(key)) continue;
 
-      const isFund = r.type === 'ETP' || r.type === 'ETF';
+        const isFund = r.type === 'ETP' || r.type === 'ETF';
 
-      results.set(key, {
-        symbol: sym,
-        name: r.description || sym,
-        exchange: tvExchange,
-        type: isFund ? 'ETF' : 'Stock',
-        isInWatchlist: false,
-      });
+        results.set(key, {
+          symbol: sym,
+          name: r.description || sym,
+          exchange: tvExchange,
+          type: isFund ? 'ETF' : 'Stock',
+          isInWatchlist: false,
+        });
+      }
+    } catch (e) {
+      console.error('[Search] Finnhub failed:', e);
     }
-  } catch (e) {
-    console.error('[Search] Finnhub failed:', e);
   }
 
-  // Crypto Catalog
+  // Crypto Catalog across 2,000+ spot pairs
   try {
-    const cryptoCatalog = await getCryptoSymbols();
-    
-    // Smart match: symbol includes query OR baseAsset includes query
-    const cryptoMatches = cryptoCatalog.filter(c => 
-      c.symbol.includes(trimmedQuery) || 
-      c.baseAsset.includes(trimmedQuery) ||
-      c.name.toUpperCase().includes(trimmedQuery)
-    );
-
-    // Limit to top 5 crypto matches to prevent overwhelming equity results
-    const topCrypto = cryptoMatches.slice(0, 5);
-
-    for (const c of topCrypto) {
+    const cryptoMatches = await searchCryptoCatalog(trimmedQuery, { limit: 12 });
+    for (const c of cryptoMatches) {
       const key = `${c.exchange}:${c.symbol}`;
       if (!results.has(key)) {
         results.set(key, {
@@ -452,6 +413,182 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
 });
 
 /**
+ * Direct quote fetcher from native crypto venues (OKX, Binance Mirror, Coinbase)
+ * Eliminates reliance on Yahoo Finance for cryptocurrency pairs.
+ */
+async function fetchCryptoQuote(symbol: string): Promise<any> {
+  const parts = symbol.split(':');
+  const venue = parts.length > 1 ? parts[0].toUpperCase() : null;
+  const rawSymbol = (parts.length > 1 ? parts[1] : symbol).toUpperCase();
+
+  let base = rawSymbol;
+  let quote = 'USDT';
+
+  if (rawSymbol === 'USDC') {
+    base = 'USDC';
+    quote = 'USDT';
+  } else if (rawSymbol === 'USDT') {
+    base = 'USDT';
+    quote = 'USD';
+  } else if (rawSymbol.includes('-')) {
+    const [b, q] = rawSymbol.split('-');
+    base = b;
+    quote = q;
+  } else if (rawSymbol.length > 4 && rawSymbol.endsWith('USDT')) {
+    quote = 'USDT';
+    base = rawSymbol.slice(0, -4);
+  } else if (rawSymbol.length > 4 && rawSymbol.endsWith('USDC')) {
+    quote = 'USDC';
+    base = rawSymbol.slice(0, -4);
+  } else if (rawSymbol.length > 3 && rawSymbol.endsWith('USD')) {
+    quote = 'USD';
+    base = rawSymbol.slice(0, -3);
+  }
+
+  // 1. Instant check against Market Pulse multi-exchange engine (Binance, OKX, Bitget, Kraken, Bybit)
+  try {
+    const { findCryptoAsset } = await import('../market-engine/crypto-pulse/aggregator.ts');
+    if (findCryptoAsset) {
+      const pulseAsset = await findCryptoAsset(base);
+      if (pulseAsset && (!venue || pulseAsset.primaryVenue.toUpperCase() === venue || pulseAsset.venues?.some(v => v.toUpperCase() === venue))) {
+        return {
+          symbol,
+          price: pulseAsset.price,
+          change: (pulseAsset.price * pulseAsset.change24h) / 100,
+          changePercent: pulseAsset.change24h,
+          volume: pulseAsset.volume24h,
+          currency: pulseAsset.primaryQuote || quote,
+          dayHigh: pulseAsset.high24h,
+          dayLow: pulseAsset.low24h,
+          fullExchangeName: pulseAsset.primaryVenue,
+        };
+      }
+    }
+  } catch {}
+
+  // Helper fetchers
+  const tryOkx = async () => {
+    try {
+      const okxInstId = `${base}-${quote}`;
+      const url = `https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(okxInstId)}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
+        next: { revalidate: 30 }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const item = json?.data?.[0];
+        if (item) {
+          const last = Number(item.last);
+          const open24h = Number(item.open24h);
+          if (Number.isFinite(last) && last > 0) {
+            const change = Number.isFinite(open24h) && open24h > 0 ? last - open24h : 0;
+            const changePercent = Number.isFinite(open24h) && open24h > 0 ? (change / open24h) * 100 : 0;
+            return {
+              symbol,
+              price: last,
+              change,
+              changePercent,
+              volume: Number(item.vol24h) || 0,
+              currency: quote,
+              dayHigh: Number(item.high24h) || undefined,
+              dayLow: Number(item.low24h) || undefined,
+              fullExchangeName: 'OKX',
+            };
+          }
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  const tryCoinbase = async () => {
+    try {
+      const cbProductId = `${base}-${quote === 'USDT' ? 'USD' : quote}`;
+      const url = `https://api.exchange.coinbase.com/products/${encodeURIComponent(cbProductId)}/stats`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
+        next: { revalidate: 30 }
+      });
+      if (res.ok) {
+        const stats = await res.json();
+        const last = Number(stats.last);
+        const open = Number(stats.open);
+        if (Number.isFinite(last) && last > 0) {
+          const change = Number.isFinite(open) && open > 0 ? last - open : 0;
+          const changePercent = Number.isFinite(open) && open > 0 ? (change / open) * 100 : 0;
+          return {
+            symbol,
+            price: last,
+            change,
+            changePercent,
+            volume: Number(stats.volume) || 0,
+            currency: quote,
+            dayHigh: Number(stats.high) || undefined,
+            dayLow: Number(stats.low) || undefined,
+            fullExchangeName: 'Coinbase',
+          };
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  const tryBinance = async () => {
+    try {
+      const binanceSymbol = `${base}${quote === 'USD' ? 'USDT' : quote}`;
+      const url = `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${encodeURIComponent(binanceSymbol)}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
+        next: { revalidate: 30 }
+      });
+      if (res.ok) {
+        const item = await res.json();
+        if (item && !item.code) {
+          const last = Number(item.lastPrice);
+          const change = Number(item.priceChange) || 0;
+          const changePercent = Number(item.priceChangePercent) || 0;
+          if (Number.isFinite(last) && last > 0) {
+            return {
+              symbol,
+              price: last,
+              change,
+              changePercent,
+              volume: Number(item.volume) || 0,
+              currency: quote,
+              dayHigh: Number(item.highPrice) || undefined,
+              dayLow: Number(item.lowPrice) || undefined,
+              fullExchangeName: 'Binance',
+            };
+          }
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  // Route according to specified venue or sensible default
+  if (venue === 'COINBASE') {
+    return (await tryCoinbase()) ?? (await tryOkx()) ?? (await tryBinance());
+  }
+  if (venue === 'BINANCE') {
+    return (await tryBinance()) ?? (await tryOkx()) ?? (await tryCoinbase());
+  }
+  if (venue === 'OKX') {
+    return (await tryOkx()) ?? (await tryBinance()) ?? (await tryCoinbase());
+  }
+
+  // Auto fallback order
+  if (quote === 'USD') {
+    return (await tryCoinbase()) ?? (await tryOkx()) ?? (await tryBinance());
+  }
+  return (await tryOkx()) ?? (await tryBinance()) ?? (await tryCoinbase());
+}
+
+/**
  * Get real-time quote data for watchlist stocks
  * Uses Yahoo Finance for comprehensive international support
  */
@@ -475,13 +612,27 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
       yahooSymbol = `${symbol}${exchangeToSuffix[exchange]}`;
     }
     
+    // Check if this is a crypto symbol and fetch from native crypto venues first
+    const isCrypto = symbol.includes(':')
+      ? ['BINANCE', 'OKX', 'COINBASE', 'INDEX', 'BITGET', 'BYBIT', 'KRAKEN', 'HTX'].includes(symbol.split(':')[0].toUpperCase())
+      : isCryptoAsset(symbol);
+
+    if (isCrypto) {
+      const cryptoQuote = await fetchCryptoQuote(symbol);
+      if (cryptoQuote) return cryptoQuote;
+    }
+
     // Map exchange-prefixed and Binance-style crypto symbols to Yahoo's
     // format. Yahoo expects BTC-USD, not BINANCE:BTC-USD or BTCUSDT.
-    yahooSymbol = yahooSymbol.replace(/^(BINANCE|BITSTAMP|COINBASE):/i, '');
-    if (yahooSymbol.endsWith('USDT')) {
+    yahooSymbol = yahooSymbol.replace(/^(BINANCE|BITSTAMP|COINBASE|OKX|BITGET|BYBIT|KRAKEN|HTX):/i, '');
+    if (yahooSymbol === 'USDC' || yahooSymbol === 'USDCUSDT') {
+      yahooSymbol = 'USDC-USD';
+    } else if (yahooSymbol === 'USDT' || yahooSymbol === 'USDTUSD') {
+      yahooSymbol = 'USDT-USD';
+    } else if (yahooSymbol.length > 4 && yahooSymbol.endsWith('USDT')) {
       const base = yahooSymbol.slice(0, -4).replace(/-$/, '');
       yahooSymbol = `${base}-USD`;
-    } else if (yahooSymbol.endsWith('USD') && !yahooSymbol.includes('-')) {
+    } else if (yahooSymbol.length > 3 && yahooSymbol.endsWith('USD') && !yahooSymbol.includes('-')) {
       yahooSymbol = `${yahooSymbol.slice(0, -3)}-USD`;
     }
     
@@ -492,6 +643,10 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
     });
     
     if (!res.ok) {
+      if (isCrypto) {
+        const fallback = await fetchCryptoQuote(symbol);
+        if (fallback) return fallback;
+      }
       console.error(`[Quote] Yahoo failed for ${yahooSymbol}: ${res.status}`);
       return null;
     }

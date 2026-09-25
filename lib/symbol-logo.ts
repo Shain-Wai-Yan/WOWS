@@ -16,7 +16,7 @@
  * behind it. The remaining few are wrapped and staked derivatives (aethUSDT,
  * cbBTC) that no free icon set carries, and they fall through to the monogram.
  */
-import { parseCryptoSymbol } from './instruments/crypto-symbol.ts';
+import { parseCryptoSymbol, isCryptoAsset, getCryptoBase } from './instruments/crypto-symbol.ts';
 export const FUTURES_ETF_MAP: Record<string, string> = {
     '^GSPC': '^GSPC', // S&P 500 index (official S&P 500 mark)
     'SPX': '^GSPC',   // S&P 500 index alias
@@ -87,16 +87,21 @@ export function logoSources(symbol: string, type?: string): string[] {
         ];
     }
 
-    const crypto = parseCryptoSymbol(unqualified);
+    const isCrypto = !s.endsWith('=F') && (
+        type === 'crypto' ||
+        isCryptoAsset(unqualified) ||
+        s.endsWith('USDT') ||
+        s.endsWith('USDC') ||
+        s === 'USDC' ||
+        s === 'USDT'
+    );
 
-    // A stale upstream asset type must not turn an unrecognised futures symbol
-    // into a crypto ticker. Unknown futures can still use the equity providers
-    // and then fall back to the shared monogram.
-    if (crypto || (type === 'crypto' && !s.endsWith('=F'))) {
-        const base = crypto?.base ?? s.replace(/(?:USDT|USD)$/, '');
+    if (isCrypto) {
+        const base = getCryptoBase(unqualified) || s;
+        const lower = base.toLowerCase();
         return [
-            `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${base.toLowerCase()}.png`,
-            `https://assets.coincap.io/assets/icons/${base.toLowerCase()}@2x.png`,
+            `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${lower}.png`,
+            `https://assets.coincap.io/assets/icons/${lower}@2x.png`,
         ];
     }
 
@@ -108,6 +113,25 @@ export function logoSources(symbol: string, type?: string): string[] {
 }
 
 /**
+ * Multi-venue high-resolution CDN chain for crypto assets.
+ * Walks OKX static assets, SpotHQ 128px icons, Binance asset CDN, and CoinCap.
+ */
+export function getCryptoLogoSources(symbol: string): string[] {
+    const unqualified = symbol.trim().split(":").at(-1) || symbol.trim();
+    const base = getCryptoBase(unqualified) || unqualified.toUpperCase().replace(/[-/_]/g, '');
+    const lower = base.toLowerCase();
+    const upper = base.toUpperCase();
+
+    return [
+        `https://static.okx.com/cdn/oksupport/asset/currency/icon/${lower}.png`,
+        `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${lower}.png`,
+        `https://bin.bnbstatic.com/static/images/common/coins/${upper}.png`,
+        `https://assets.coincap.io/assets/icons/${lower}@2x.png`,
+        `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${lower}.png`,
+    ];
+}
+
+/**
  * The ticker as a human should read it.
  *
  * Only crypto changes: Yahoo's collision id is machinery, not part of the name,
@@ -115,8 +139,12 @@ export function logoSources(symbol: string, type?: string): string[] {
  * still what gets linked and requested — this is presentation only.
  */
 export function displaySymbol(symbol: string): string {
-    const crypto = parseCryptoSymbol(symbol);
-    return crypto ? `${crypto.base}-${crypto.quote}` : symbol;
+    let decoded = symbol;
+    try {
+        decoded = decodeURIComponent(symbol);
+    } catch {}
+    const crypto = parseCryptoSymbol(decoded);
+    return crypto ? `${crypto.base}-${crypto.quote}` : decoded;
 }
 
 /**
@@ -126,7 +154,19 @@ export function displaySymbol(symbol: string): string {
  * "HY" rather than a slice of machinery.
  */
 export function monogram(symbol: string): string {
-    const crypto = parseCryptoSymbol(symbol);
-    const base = crypto ? crypto.base : symbol.split(/[-.]/)[0] || symbol;
-    return base.slice(0, 2).toUpperCase();
+    let decoded = symbol;
+    try {
+        decoded = decodeURIComponent(symbol);
+    } catch {}
+    const crypto = parseCryptoSymbol(decoded);
+    let base = crypto ? crypto.base : '';
+    if (!base) {
+        const clean = decoded.trim().replace(/^.*:/, '').replace(/[-/_]/g, '');
+        if (clean === 'USDC' || clean === 'USDT') {
+            base = clean;
+        } else {
+            base = decoded.split(/[-.]/)[0]?.replace(/^[^\p{L}\p{N}]+/u, '') || decoded;
+        }
+    }
+    return (base || decoded).slice(0, 2).toUpperCase();
 }

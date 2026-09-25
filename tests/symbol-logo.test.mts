@@ -57,6 +57,13 @@ describe('logoSources', () => {
     assert.doesNotMatch(first, /BTC-USD/, 'the dash is what used to 404');
   });
 
+  test('resolves stablecoins like USDC and USDT through bare-asset icon set without empty string truncation', () => {
+    const [usdcFirst] = logoSources('USDC');
+    assert.match(usdcFirst, /color\/usdc\.png$/);
+    const [usdtFirst] = logoSources('USDT');
+    assert.match(usdtFirst, /color\/usdt\.png$/);
+  });
+
   test('offers a second crypto source keyed on the bare base symbol', () => {
     const sources = logoSources('SHIB-USD');
     assert.equal(sources.length, 2);
@@ -150,5 +157,13 @@ describe('monogram', () => {
 
   test('survives a one-character ticker', () => {
     assert.equal(monogram('F'), 'F');
+  });
+
+  test('resolves proper monogram for bare stablecoins and qualified stablecoins', () => {
+    assert.equal(monogram('USDC'), 'US');
+    assert.equal(monogram('USDT'), 'US');
+    assert.equal(monogram('-USDC'), 'US');
+    assert.equal(monogram('BINANCE:USDC'), 'US');
+    assert.equal(monogram('BINANCE:USDCUSDT'), 'US');
   });
 });

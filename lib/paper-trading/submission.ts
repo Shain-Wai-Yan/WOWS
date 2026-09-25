@@ -9,6 +9,7 @@ export function submissionIdentity(userId: string, input: OrderSubmissionInput) 
   const payload = JSON.stringify([
     input.symbol, input.assetType, input.side, input.type, input.quantity,
     input.limitPrice ?? null, input.stopPrice ?? null, input.timeInForce ?? 'gtc',
+    input.venue ?? null,
     input.thesis ?? null, input.takeProfitPrice ?? null, input.stopLossPrice ?? null,
     input.riskSizing?.mode ?? null,
     input.riskSizing?.riskPercent ?? null,

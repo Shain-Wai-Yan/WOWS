@@ -21,19 +21,19 @@ import {
   getMarketStatus,
 } from "@/lib/exchange-metadata";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
-import { getCryptoMarketCap } from "@/lib/actions/coingecko.actions";
-import TradingViewWidget from "@/components/TradingViewWidget";
+import { getCryptoMarketCap } from "@/lib/actions/crypto-market.actions";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import SymbolLogo from "@/components/SymbolLogo";
 import WatchlistButton from "@/components/WatchlistButton";
 import TradeButton from "@/components/trade/TradeButton";
 import AlertButton from "@/components/alerts/AlertButton";
+import CryptoTradingPanels from "@/components/crypto/CryptoTradingPanels";
+import CryptoNewsFeed from "@/components/crypto/CryptoNewsFeed";
+import CryptoTechnicalAnalysis from "@/components/crypto/CryptoTechnicalAnalysis";
+import { findCryptoAsset } from "@/lib/market-engine/crypto-pulse";
+import { isCryptoVenue, type CryptoVenue } from "@/lib/market-engine/types";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
-import {
-  TECHNICAL_ANALYSIS_WIDGET_CONFIG,
-  SYMBOL_TIMELINE_WIDGET_CONFIG,
-} from "@/lib/constants";
 
 interface StockDetailsPageProps {
   params: Promise<{ symbol: string }>;
@@ -75,26 +75,62 @@ export async function generateMetadata({ params }: StockDetailsPageProps): Promi
     return { title: "Stock not found", robots: { index: false, follow: true } };
   }
 
-  const symbol = raw.toUpperCase();
-  const { quote } = await loadSymbolData(symbol);
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {}
 
-  const exchangeName = exchangeDisplayName(exchangeCodeFor(symbol));
+  const symbol = decoded.toUpperCase();
+  const clean = symbol.replace(/^(BINANCE|OKX|COINBASE|BYBIT|BITGET|KRAKEN):/i, '').replace(/[-/_]/g, '');
+  let base = clean;
+  let quoteAsset = "USDT";
+  if (clean === "USDC") {
+    base = "USDC";
+    quoteAsset = "USDT";
+  } else if (clean === "USDT") {
+    base = "USDT";
+    quoteAsset = "USD";
+  } else if (clean.length > 4 && clean.endsWith("USDT")) {
+    base = clean.slice(0, -4);
+    quoteAsset = "USDT";
+  } else if (clean.length > 4 && clean.endsWith("USDC")) {
+    base = clean.slice(0, -4);
+    quoteAsset = "USDC";
+  } else if (clean.length > 3 && clean.endsWith("USD")) {
+    base = clean.slice(0, -3);
+    quoteAsset = "USD";
+  }
+  const querySymbol = `${base}-${quoteAsset}`;
+  const [{ quote }, pulseAsset] = await Promise.all([
+    loadSymbolData(querySymbol),
+    findCryptoAsset(base).catch(() => null),
+  ]);
 
-  const title = `${symbol} Crypto Price, Chart & News`;
+  const effectivePrice = quote?.price ?? pulseAsset?.price;
+  const effectiveChange = quote?.changePercent ?? pulseAsset?.change24h;
+  const effectiveExchange = pulseAsset?.primaryVenue ?? exchangeDisplayName(exchangeCodeFor(symbol));
 
-  const description = quote
-    ? `${symbol} is trading at ${quote.price.toFixed(2)} ${quote.currency} on ${exchangeName}, ${quote.changePercent >= 0 ? "up" : "down"} ${Math.abs(quote.changePercent).toFixed(2)}% today. Live chart, technical analysis and news on WOWS.`
-    : `Live ${symbol} price, interactive candlestick and baseline charts, technical analysis, and latest crypto news on WOWS.`;
+  const title = `${base}/${quoteAsset} Crypto Price, Chart & News`;
+
+  const description = effectivePrice != null
+    ? `${base} is trading at ${effectivePrice < 0.01 ? effectivePrice.toFixed(6) : effectivePrice.toFixed(2)} ${quoteAsset} on ${effectiveExchange}, ${effectiveChange != null ? (effectiveChange >= 0 ? "up" : "down") + " " + Math.abs(effectiveChange).toFixed(2) + "% today." : ""} Live chart, technical analysis and news on WOWS.`
+    : `Live ${base}/${quoteAsset} price, interactive candlestick and baseline charts, technical analysis, and latest crypto news on WOWS.`;
 
   return buildMetadata({
     title,
     description,
-    path: `/stocks/${symbol}`,
-    // Curated symbols are the pages worth Google's crawl budget and worth
-    // showing up in the sitemap; the rest stay reachable — this is a tool, not
-    // a walled directory — but out of the index. See symbol-universe.ts.
+    path: `/crypto/${encodeURIComponent(decoded.toLowerCase())}`,
     noindex: !isCuratedSymbol(symbol),
   });
+}
+
+function formatCoinPrice(price: number): string {
+  if (price >= 1000) {
+    return price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  if (price >= 1) return price.toFixed(4);
+  if (price >= 0.001) return price.toFixed(6);
+  return price.toFixed(8);
 }
 
 /** Formats a raw number as a compact currency-agnostic magnitude ("2.98T",
@@ -115,7 +151,7 @@ function buildSummary(params: {
   base: string;
   quoteAsset: string;
   exchangeCode: string;
-  quote: Awaited<ReturnType<typeof getStockQuote>>;
+  quote: { price: number; changePercent: number; currency: string } | null;
 }): string {
   const { base, quoteAsset, exchangeCode, quote } = params;
   const exchangeName = exchangeDisplayName(exchangeCode);
@@ -125,7 +161,7 @@ function buildSummary(params: {
 
   if (quote) {
     sentences.push(
-      `${displayName} trades continuously on ${exchangeName} in ${quote.currency}, last at ${quote.price.toFixed(2)} — ${quote.changePercent >= 0 ? "up" : "down"} ${Math.abs(quote.changePercent).toFixed(2)}% over the last 24 hours.`,
+      `${displayName} trades continuously on ${exchangeName} in ${quote.currency}, last at ${formatCoinPrice(quote.price)} — ${quote.changePercent >= 0 ? "up" : "down"} ${Math.abs(quote.changePercent).toFixed(2)}% over the last 24 hours.`,
     );
   } else {
     sentences.push(`${displayName} trades continuously on ${exchangeName}.`);
@@ -149,24 +185,84 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
     );
   }
 
-  const apiSymbol = rawSymbol.toUpperCase();
-  const widgetSymbol = `BINANCE:${apiSymbol}`; // Force TradingView to pull from Binance
-  const exchangeCode = "BINANCE";
+  let decoded = rawSymbol;
+  try {
+    decoded = decodeURIComponent(rawSymbol);
+  } catch {}
 
-  let base = apiSymbol;
-  let quoteAsset = "USD";
-  if (apiSymbol.endsWith("USDT")) {
-    base = apiSymbol.slice(0, -4);
+  const apiSymbol = decoded.toUpperCase();
+
+  // 1. Resolve asset from Market Pulse engine (supports Binance, OKX, Bitget, Kraken, Bybit)
+  let clean = apiSymbol;
+  let requestedExchange: string | null = null;
+  if (apiSymbol.includes(":")) {
+    const parts = apiSymbol.split(":");
+    requestedExchange = parts[0];
+    clean = parts[1];
+  }
+  clean = clean.replace(/[-/_]/g, "");
+
+  let base = clean;
+  let quoteAsset = "USDT";
+  if (clean === "USDC") {
+    base = "USDC";
+    quoteAsset = requestedExchange === "COINBASE" || requestedExchange === "KRAKEN" ? "USD" : "USDT";
+  } else if (clean === "USDT") {
+    base = "USDT";
+    quoteAsset = requestedExchange === "COINBASE" || requestedExchange === "KRAKEN" ? "USD" : "USDC";
+  } else if (clean.length > 4 && clean.endsWith("USDT")) {
+    base = clean.slice(0, -4);
     quoteAsset = "USDT";
-  } else if (apiSymbol.endsWith("USD")) {
-    base = apiSymbol.slice(0, -3);
+  } else if (clean.length > 4 && clean.endsWith("USDC")) {
+    base = clean.slice(0, -4);
+    quoteAsset = "USDC";
+  } else if (clean.length > 3 && clean.endsWith("USD")) {
+    base = clean.slice(0, -3);
     quoteAsset = "USD";
   }
 
+  const pulseAsset = await findCryptoAsset(base).catch(() => null);
+
+  const exchangeCode =
+    requestedExchange ||
+    pulseAsset?.primaryVenue?.toUpperCase() ||
+    "BINANCE";
+
+  const pulseVenue = pulseAsset?.primaryVenue?.toLowerCase() ?? '';
+  const requestedVenue = exchangeCode.toLowerCase();
+  const primaryVenue: CryptoVenue = isCryptoVenue(pulseVenue)
+    ? pulseVenue
+    : isCryptoVenue(requestedVenue)
+      ? requestedVenue
+      : 'binance';
+
+  const querySymbol = `${base}-${quoteAsset}`;
+  const widgetSymbol = `${exchangeCode}:${base}${quoteAsset}`;
   const displayTitle = `${base}/${quoteAsset}`;
   const ticker = apiSymbol;
 
-  const { quote, cryptoMarketData } = await loadSymbolData(apiSymbol);
+  const { quote: rawQuote, cryptoMarketData: rawMarketData } = await loadSymbolData(querySymbol);
+
+  // Synthesize quote from Market Pulse if Yahoo/Finnhub fails (as is typical for altcoins/meme coins)
+  const quote = rawQuote ?? (pulseAsset ? {
+    symbol: widgetSymbol,
+    price: pulseAsset.price,
+    change: (pulseAsset.price * pulseAsset.change24h) / 100,
+    changePercent: pulseAsset.change24h,
+    volume: pulseAsset.volume24h,
+    currency: quoteAsset,
+    dayHigh: pulseAsset.high24h,
+    dayLow: pulseAsset.low24h,
+    fiftyTwoWeekHigh: undefined,
+    fiftyTwoWeekLow: undefined,
+    fullExchangeName: pulseAsset.primaryVenue,
+  } : null);
+
+  const cryptoMarketData = rawMarketData ?? (pulseAsset?.marketCap ? {
+    marketCap: pulseAsset.marketCap,
+    currency: 'USD',
+  } : null);
+
   const up = (quote?.changePercent ?? 0) >= 0;
 
   const summary = buildSummary({ base, quoteAsset, exchangeCode, quote });
@@ -180,12 +276,12 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
   const stats: Array<{ label: string; value: string; icon: LucideIcon; glossarySlug?: string }> = [
     quote?.dayHigh != null && quote?.dayLow != null && {
       label: "Day range",
-      value: `${quote.dayLow.toFixed(2)}–${quote.dayHigh.toFixed(2)}`,
+      value: `${formatCoinPrice(quote.dayLow)}–${formatCoinPrice(quote.dayHigh)}`,
       icon: Activity,
     },
     quote?.fiftyTwoWeekHigh != null && quote?.fiftyTwoWeekLow != null && {
       label: "52-week range",
-      value: `${quote.fiftyTwoWeekLow.toFixed(2)}–${quote.fiftyTwoWeekHigh.toFixed(2)}`,
+      value: `${formatCoinPrice(quote.fiftyTwoWeekLow)}–${formatCoinPrice(quote.fiftyTwoWeekHigh)}`,
       icon: CalendarRange,
       glossarySlug: "52-week-range",
     },
@@ -208,17 +304,17 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
     breadcrumbJsonLd([
       { name: "Home", path: "/" },
       { name: "Markets", path: "/markets/gainers" },
-      { name: displayTitle, path: `/stocks/${apiSymbol}` },
+      { name: displayTitle, path: `/crypto/${encodeURIComponent(decoded.toLowerCase())}` },
     ]),
     corporationJsonLd({
-      name: apiSymbol,
+      name: displayTitle,
       tickerSymbol: ticker,
       description: summary,
     }),
   );
 
   return (
-    <div className="page-shell">
+    <div className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 py-2 sm:py-8 lg:py-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
@@ -230,46 +326,55 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
       <ChartingLibraryPreload />
 
       {/* ── Breadcrumb, matching the BreadcrumbList above ── */}
-      <nav aria-label="Breadcrumb" className="mb-3 text-sm text-gray-500">
+      <nav aria-label="Breadcrumb" className="mb-2 sm:mb-3 px-3 sm:px-0 text-sm text-text-muted">
         <ol className="flex flex-wrap items-center gap-1.5">
-          <li><Link href="/" className="transition-colors hover:text-gray-300">Home</Link></li>
+          <li><Link href="/" className="transition-colors hover:text-text-primary">Home</Link></li>
           <li aria-hidden>/</li>
-          <li><Link href="/markets/gainers" className="transition-colors hover:text-gray-300">Markets</Link></li>
+          <li><Link href="/crypto-dashboard" className="transition-colors hover:text-text-primary">Crypto Markets</Link></li>
           <li aria-hidden>/</li>
-          <li className="truncate text-gray-400" aria-current="page">{apiSymbol}</li>
+          <li className="truncate text-text-secondary" aria-current="page">{displayTitle}</li>
         </ol>
       </nav>
 
-      {/* ── Symbol overview panel ──
-          Replaces the embedded "symbol info" TradingView widget. That iframe
-          and this panel were showing the same numbers — price, change, market
-          cap — as two disconnected surfaces on the same page, one of them
-          opaque to a crawler. This is server-rendered, carries a company
-          logo, and is what Google receives on first fetch rather than only
-          after the widgets hydrate.
-
-          Built on `Panel` rather than a bespoke card so it carries the exact
-          border, radius and shadow-elev-1 the Candlestick and Technical
-          Analysis panels below it use — before this it was a plain div with
-          its own ad-hoc chrome, and the seam between "our panel" and "the
-          panels next to it" showed. The header strip reuses `panel-head`'s
-          classes for the same reason. */}
-      <Panel className="mb-4 sm:mb-6">
+      {/* ── Symbol overview panel ── */}
+      <Panel className="mb-3 sm:mb-6 rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
         <div className="panel-head flex-col items-stretch gap-3 xs:flex-row xs:items-center xs:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             {/* The FULL symbol, not `ticker`. The logo CDN keys on the
                 exchange-suffixed form — `BMW.DE.png` and `2454.TW.png` are
                 real logos there — so stripping the suffix first turned every
                 international listing into a 404 and a monogram plate. */}
-            <SymbolLogo symbol={apiSymbol} size="lg" className="shrink-0" />
+            <SymbolLogo
+              symbol={querySymbol}
+              type="crypto"
+              size="lg"
+              circular
+              logoUrl={pulseAsset?.logoUrl || `https://static.okx.com/cdn/oksupport/asset/currency/icon/${encodeURIComponent(base.toLowerCase())}.png`}
+              className="shrink-0"
+            />
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
+              <h1 className="truncate text-lg font-bold tracking-tight text-text-primary sm:text-xl">
                 {displayTitle}
               </h1>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className="truncate text-xs text-gray-500">
+                <p className="truncate text-xs text-text-muted">
                   {exchangeDisplayName(exchangeCode)} · {widgetSymbol}
                 </p>
+                {pulseAsset?.venues && pulseAsset.venues.length > 1 ? (
+                  <span
+                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-blue-500/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/25"
+                    title={`Traded across ${pulseAsset.venues.join(', ')}`}
+                  >
+                    Traded across {pulseAsset.venues.join(', ')}
+                  </span>
+                ) : pulseAsset?.primaryVenue ? (
+                  <span
+                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-surface-2 text-text-muted border border-hairline"
+                    title={`Primary venue ${pulseAsset.primaryVenue}`}
+                  >
+                    Traded on {pulseAsset.primaryVenue}
+                  </span>
+                ) : null}
                 {/* Market-hours badge. Reuses the pulsing-dot language from
                     the "Live" chip on /markets — open gets the same animated
                     green dot, closed gets a plain static one, so "this number
@@ -300,9 +405,9 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <TradeButton symbol={apiSymbol} />
-            <AlertButton symbol={apiSymbol} company={apiSymbol} />
-            <WatchlistButton symbol={apiSymbol} company={apiSymbol} type="compact" />
+            <TradeButton symbol={widgetSymbol} assetType="crypto" />
+            <AlertButton symbol={widgetSymbol} company={displayTitle} />
+            <WatchlistButton symbol={widgetSymbol} company={displayTitle} type="compact" />
           </div>
         </div>
 
@@ -321,10 +426,10 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
         >
           {quote && (
             <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-3">
-              <span className="tnum text-3xl font-bold leading-none text-gray-100 sm:text-5xl">
-                {quote.price.toFixed(2)}
+              <span className="tnum text-3xl font-bold leading-none text-text-primary sm:text-5xl">
+                {formatCoinPrice(quote.price)}
               </span>
-              <span className="text-sm font-medium text-gray-500">{quote.currency}</span>
+              <span className="text-sm font-medium text-text-muted">{quote.currency}</span>
               <span
                 className={`tnum inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold ${
                   up ? "bg-green-500/10 text-green-400" : "bg-red-500/10 text-red-400"
@@ -332,11 +437,11 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
               >
                 {up ? <ArrowUpRight className="h-4 w-4" aria-hidden /> : <ArrowDownRight className="h-4 w-4" aria-hidden />}
                 {up ? "+" : ""}
-                {quote.change.toFixed(2)} ({up ? "+" : ""}
+                {quote.price >= 1 ? quote.change.toFixed(2) : quote.change.toFixed(6)} ({up ? "+" : ""}
                 {quote.changePercent.toFixed(2)}%)
               </span>
               {marketStatus && (
-                <span className="text-xs text-gray-500">{marketStatus.detail}</span>
+                <span className="text-xs text-text-muted">{marketStatus.detail}</span>
               )}
             </div>
           )}
@@ -350,12 +455,12 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
               default screen space on a small viewport. From `sm:` up there's
               room to just show it. */}
           <details className="mt-3 sm:hidden">
-            <summary className="cursor-pointer text-xs font-medium text-gray-500 select-none">
+            <summary className="cursor-pointer text-xs font-medium text-text-muted select-none">
               About {ticker}
             </summary>
-            <p className="mt-2 text-sm leading-relaxed text-gray-400">{summary}</p>
+            <p className="mt-2 text-sm leading-relaxed text-text-secondary">{summary}</p>
           </details>
-          <p className="mt-4 hidden max-w-3xl text-sm leading-relaxed text-gray-400 sm:block">{summary}</p>
+          <p className="mt-4 hidden max-w-3xl text-sm leading-relaxed text-text-secondary sm:block">{summary}</p>
 
           {stats.length > 0 && (
             <>
@@ -368,10 +473,10 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
                     key={label}
                     className="flex shrink-0 items-center gap-2 rounded-lg border border-hairline bg-surface-2 px-2.5 py-1.5"
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-gray-500" aria-hidden />
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
                     <div>
-                      <dt className="whitespace-nowrap text-[10px] text-gray-500">{label}</dt>
-                      <dd className="tnum whitespace-nowrap text-xs font-semibold text-gray-100">{value}</dd>
+                      <dt className="whitespace-nowrap text-[10px] text-text-muted">{label}</dt>
+                      <dd className="tnum whitespace-nowrap text-xs font-semibold text-text-primary">{value}</dd>
                     </div>
                   </div>
                 ))}
@@ -383,21 +488,21 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
                     key={label}
                     className="group rounded-lg border border-hairline bg-surface-2 px-3 py-2.5 transition-colors hover:border-hairline-strong"
                   >
-                    <dt className="flex items-center gap-1.5 text-[11px] text-gray-500">
-                      <Icon className="h-3.5 w-3.5 shrink-0 text-gray-500 transition-colors group-hover:text-accent-ink" aria-hidden />
+                    <dt className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted transition-colors group-hover:text-accent-ink" aria-hidden />
                       {/* Linked to the glossary where a term has one — "P/E
                           (TTM)" means nothing to a first-time visitor without
                           it, and this is the one place on the page that
                           number is defined rather than just displayed. */}
                       {glossarySlug ? (
-                        <Link href={`/glossary/${glossarySlug}`} className="truncate underline decoration-dotted underline-offset-2 hover:text-gray-300">
+                        <Link href={`/glossary/${glossarySlug}`} className="truncate underline decoration-dotted underline-offset-2 hover:text-text-primary">
                           {label}
                         </Link>
                       ) : (
                         <span className="truncate">{label}</span>
                       )}
                     </dt>
-                    <dd className="tnum mt-1 truncate text-sm font-semibold text-gray-100">{value}</dd>
+                    <dd className="tnum mt-1 truncate text-sm font-semibold text-text-primary">{value}</dd>
                   </div>
                 ))}
               </dl>
@@ -407,15 +512,15 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
       </Panel>
 
       {/* ── Main grid: charts left, analysis right ── */}
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:gap-6 xl:grid-cols-5">
 
-        {/* Left: charts — full width on mobile, 3/5 on xl */}
-        <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-3">
-          <Panel>
+        {/* Left: charts & technical analysis — full width on mobile, 3/5 on xl */}
+        <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-3">
+          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
             <PanelHeader title="Candlestick Chart" />
             <PanelBody height="lg">
               <AdvancedStockChart
-                symbol={apiSymbol}
+                symbol={widgetSymbol}
                 style={1}
                 containerId="tv_candle_chart"
                 className="h-full"
@@ -423,67 +528,59 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
             </PanelBody>
           </Panel>
 
-          <Panel>
+          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
             <PanelHeader title="Baseline Chart" />
             <PanelBody height="md">
               <AdvancedStockChart
-                symbol={apiSymbol}
+                symbol={widgetSymbol}
                 style={10}
                 containerId="tv_baseline_chart"
                 className="h-full"
               />
             </PanelBody>
           </Panel>
-        </div>
 
-        {/* Right: analysis widgets — full width on mobile, 2/5 on xl */}
-        <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-2">
-          <Panel className="widget-frame">
+          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
             <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
             <PanelBody className="h-[440px]">
-              <TradingViewWidget
-                scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
-                config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)}
-                className="h-full w-full"
-                hideAttribution
-                fallbackLabel="Technical analysis"
+              <CryptoTechnicalAnalysis
+                base={base}
+                quote={quoteAsset}
+                venue={primaryVenue}
               />
             </PanelBody>
           </Panel>
+        </div>
 
-          <Panel className="widget-frame">
-            <PanelHeader title="Crypto News" subtitle="Latest updates and timeline" />
-            <PanelBody className="h-[620px] sm:h-[800px]">
-              <TradingViewWidget
-                scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-timeline.js"
-                config={SYMBOL_TIMELINE_WIDGET_CONFIG(widgetSymbol)}
-                className="h-full w-full"
-                hideAttribution
-                fallbackLabel="Crypto News"
-              />
-            </PanelBody>
-          </Panel>
+        {/* Right: trading panels & news — full width on mobile, 2/5 on xl */}
+        <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-2">
+          {/* Synchronized Multi-CEX Trading Panels (Venue Ladder + Live Tape) */}
+          <CryptoTradingPanels
+            symbol={querySymbol}
+            initialVenue={primaryVenue}
+          />
+
+          <CryptoNewsFeed
+            symbol={base}
+            initialTab="all"
+            maxHeight="max-h-[640px] sm:max-h-[800px]"
+          />
         </div>
       </div>
 
-      {/* ── Internal links ──
-          A symbol page had almost no outbound links before this — nothing to
-          send either a reader or a crawler on to related content. The compare
-          link uses the query-string route rather than /compare/[pair]'s
-          pretty path; proxy.ts 301s it there once that route ships, so this
-          doesn't need editing again when it does. */}
-      <div className="mt-6 flex flex-wrap gap-2 border-t border-hairline pt-6 sm:mt-8">
+      {/* ── Internal links ── */}
+      <div className="mt-6 px-3 sm:px-0 flex flex-wrap gap-2 border-t border-hairline pt-6 sm:mt-8">
         <Link
-          href={`/compare?symbols=${apiSymbol},${apiSymbol === "MSFT" ? "AAPL" : "MSFT"}`}
-          className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-gray-400 transition-colors hover:border-hairline-strong hover:text-gray-100"
+          href={`/compare?symbols=${base},${base === "BTC" ? "ETH" : "BTC"}`}
+          className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary"
         >
-          Compare {apiSymbol} with another symbol
+          Compare {base} with {base === "BTC" ? "ETH" : "BTC"}
         </Link>
         <Link
-          href="/markets/gainers"
-          className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-gray-400 transition-colors hover:border-hairline-strong hover:text-gray-100"
+          href="/crypto-dashboard"
+          className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary"
         >
-          Today&apos;s market movers
+          Crypto Market Overview & Pulse
         </Link>
       </div>
     </div>

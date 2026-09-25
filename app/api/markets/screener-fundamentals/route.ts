@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCompanyProfile, getKeyMetrics } from '@/lib/actions/finnhub.actions';
-import { getCryptoMarketCap } from '@/lib/actions/coingecko.actions';
+import { getCryptoMarketCap } from '@/lib/actions/crypto-market.actions';
 import { mapWithConcurrency } from '@/lib/async/concurrency';
 import { parseScreenerSymbols } from '@/lib/markets/screener-symbols';
 import { getYahooCompanyProfile } from '@/lib/providers/yahoo-profile';

@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { liveTicks } from '@/lib/live-ticks';
+import { marketDataHub } from '@/lib/market-engine/market-data-hub';
+import { isCryptoTicker } from '@/lib/markets/instrument-classification';
+import { isCryptoAsset, parseCryptoSymbol } from '@/lib/instruments/crypto-symbol';
+import { CRYPTO_CATEGORY_TAGS } from '@/lib/market-engine/crypto-screener';
 import { derivePreviousClose, applyLiveTick, flashDirection, type FlashDirection } from '@/lib/watchlist/live-price';
 
 export interface LiveRowState {
@@ -112,12 +116,44 @@ export function useLiveWatchlistPrices(
     };
 
     const symbols = symbolsKey ? symbolsKey.split(',') : [];
-    const releases = symbols.map((symbol) =>
-      liveTicks.subscribe(symbol, (tick) => {
+    const releases = symbols.map((symbol) => {
+      const isCrypto =
+        isCryptoAsset(symbol) ||
+        isCryptoTicker(symbol) ||
+        parseCryptoSymbol(symbol) !== null ||
+        symbol.endsWith('USDT') ||
+        symbol.endsWith('USD') ||
+        symbol in CRYPTO_CATEGORY_TAGS;
+
+      if (isCrypto) {
+        let pair = symbol;
+        const parsed = parseCryptoSymbol(symbol);
+        if (parsed) {
+          pair = `${parsed.base}-${parsed.quote}`;
+        } else if (isCryptoAsset(symbol)) {
+          pair = `${symbol.toUpperCase()}-USDT`;
+        } else if (!symbol.includes('-') && !symbol.includes('/')) {
+          if (symbol.endsWith('USDT')) {
+            pair = `${symbol.slice(0, -4)}-USDT`;
+          } else if (symbol.endsWith('USD')) {
+            pair = `${symbol.slice(0, -3)}-USDT`;
+          } else {
+            pair = `${symbol}-USDT`;
+          }
+        }
+        return marketDataHub.subscribeTicker('okx', pair, (ticker) => {
+          if (typeof ticker.last === 'number' && ticker.last > 0) {
+            pending.current.set(symbol, ticker.last);
+            if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
+          }
+        });
+      }
+
+      return liveTicks.subscribe(symbol, (tick) => {
         pending.current.set(symbol, tick.price);
         if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
-      }),
-    );
+      });
+    });
 
     // Captured once, up front: both refs hold the same Map instance for the
     // component's whole lifetime (only ever mutated, never reassigned), so

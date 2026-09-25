@@ -1,0 +1,893 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import {
+  Search,
+  RefreshCw,
+  Maximize2,
+  Minimize2,
+  ArrowUp,
+  ArrowDown,
+  Star,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import SymbolLogo from '@/components/SymbolLogo';
+import { useWatchlist } from '@/components/WatchlistProvider';
+import {
+  CryptoScreenerRow,
+  CryptoScreenerTab,
+  CRYPTO_CATEGORIES,
+  CryptoCategory,
+  formatCryptoPercent,
+  formatCryptoScreenerPrice,
+} from '@/lib/market-engine/crypto-screener';
+
+type SortField =
+  | 'name'
+  | 'price'
+  | 'change24h'
+  | 'change1h'
+  | 'change7d'
+  | 'marketCap'
+  | 'fdv'
+  | 'availableCoins'
+  | 'totalCoins'
+  | 'tradedVolume'
+  | 'high24h'
+  | 'low24h'
+  | 'athChangePercent';
+
+export default function CryptoScreener() {
+  const [rows, setRows] = useState<CryptoScreenerRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  // Tabs and Controls
+  const [tab, setTab] = useState<CryptoScreenerTab>('overview');
+  const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<CryptoCategory>('All categories');
+  const [preset, setPreset] = useState<string>('marketcap');
+
+  // Sorting
+  const [sortField, setSortField] = useState<SortField>('marketCap');
+  const [sortAsc, setSortAsc] = useState(false);
+
+  // Pagination
+  const [pageSize, setPageSize] = useState<number>(50);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Fullscreen
+  const containerRef = useRef<HTMLDivElement>(null);
+  const requestRef = useRef<AbortController | null>(null);
+  const requestGenerationRef = useRef(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Watchlist
+  const watchlist = useWatchlist();
+
+  const loadData = useCallback(async (isRefresh = false) => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const generation = ++requestGenerationRef.current;
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setLoadFailed(false);
+
+    try {
+      const res = await fetch('/api/crypto/screener', {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (Array.isArray(json.data) && generation === requestGenerationRef.current) {
+        setRows(json.data);
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        console.warn('[CryptoScreener] Failed to fetch data:', err);
+        if (generation === requestGenerationRef.current) setLoadFailed(true);
+        toast.error('Failed to load cryptocurrency screener data.');
+      }
+    } finally {
+      if (generation === requestGenerationRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+    return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- invalidates whichever request is current at cleanup time
+      requestGenerationRef.current++;
+      requestRef.current?.abort();
+    };
+  }, [loadData]);
+
+  // Fullscreen Handler
+  const toggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  // Filter & Sort Logic
+  const filteredAndSorted = useMemo(() => {
+    let result = [...rows];
+
+    // Search query
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      result = result.filter(
+        (r) => r.name.toLowerCase().includes(q) || r.symbol.toLowerCase().includes(q),
+      );
+    }
+
+    // Category
+    if (selectedCategory !== 'All categories') {
+      result = result.filter((r) => r.category === selectedCategory);
+    }
+
+    // Sort
+    result.sort((a, b) => {
+      let valA: number | string | null = null;
+      let valB: number | string | null = null;
+
+      switch (sortField) {
+        case 'name':
+          valA = a.name.toLowerCase();
+          valB = b.name.toLowerCase();
+          break;
+        case 'price':
+          valA = a.price;
+          valB = b.price;
+          break;
+        case 'change24h':
+          valA = a.change24h;
+          valB = b.change24h;
+          break;
+        case 'change1h':
+          valA = a.change1h ?? -9999;
+          valB = b.change1h ?? -9999;
+          break;
+        case 'change7d':
+          valA = a.change7d ?? -9999;
+          valB = b.change7d ?? -9999;
+          break;
+        case 'marketCap':
+          valA = a.marketCap;
+          valB = b.marketCap;
+          break;
+        case 'fdv':
+          valA = a.fdv ?? 0;
+          valB = b.fdv ?? 0;
+          break;
+        case 'availableCoins':
+          valA = a.availableCoins ?? 0;
+          valB = b.availableCoins ?? 0;
+          break;
+        case 'totalCoins':
+          valA = a.totalCoins ?? 0;
+          valB = b.totalCoins ?? 0;
+          break;
+        case 'tradedVolume':
+          valA = a.tradedVolume;
+          valB = b.tradedVolume;
+          break;
+        case 'high24h':
+          valA = a.high24h ?? 0;
+          valB = b.high24h ?? 0;
+          break;
+        case 'low24h':
+          valA = a.low24h ?? 0;
+          valB = b.low24h ?? 0;
+          break;
+        case 'athChangePercent':
+          valA = a.athChangePercent ?? -999;
+          valB = b.athChangePercent ?? -999;
+          break;
+        default:
+          valA = a.marketCap;
+          valB = b.marketCap;
+      }
+
+      if (typeof valA === 'string' && typeof valB === 'string') {
+        return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      }
+
+      const numA = Number(valA);
+      const numB = Number(valB);
+      return sortAsc ? numA - numB : numB - numA;
+    });
+
+    return result;
+  }, [rows, query, selectedCategory, sortField, sortAsc]);
+
+  // Pagination calculation
+  const totalMatches = filteredAndSorted.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatches / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedRows = useMemo(() => {
+    if (pageSize >= 1000) return filteredAndSorted;
+    const start = (safeCurrentPage - 1) * pageSize;
+    return filteredAndSorted.slice(start, start + pageSize);
+  }, [filteredAndSorted, safeCurrentPage, pageSize]);
+
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortField(field);
+      // Default price, marketCap, volume, change to descending
+      setSortAsc(field === 'name');
+    }
+    setCurrentPage(1);
+  };
+
+  const handlePresetChange = (value: string) => {
+    setPreset(value);
+    setCurrentPage(1);
+    switch (value) {
+      case 'gainers':
+        setSortField('change24h');
+        setSortAsc(false);
+        break;
+      case 'losers':
+        setSortField('change24h');
+        setSortAsc(true);
+        break;
+      case 'volume':
+        setSortField('tradedVolume');
+        setSortAsc(false);
+        break;
+      case 'fdv':
+        setSortField('fdv');
+        setSortAsc(false);
+        break;
+      case '7dgainers':
+        setSortField('change7d');
+        setSortAsc(false);
+        break;
+      case 'marketcap':
+      default:
+        setSortField('marketCap');
+        setSortAsc(false);
+        break;
+    }
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className={`rounded-none sm:rounded-2xl border-x-0 sm:border-x border-y sm:border border-hairline bg-surface-1 shadow-none sm:shadow-sm overflow-hidden flex flex-col w-full ${
+        isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-surface-1 h-screen max-h-screen overflow-hidden' : ''
+      }`}
+    >
+      {/* ─────────────────────────────────────────────────────────────
+          1. HEADER WITH TABS & TOOLS
+          ───────────────────────────────────────────────────────────── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 border-b border-hairline px-3 py-2 sm:px-4 sm:py-2.5 bg-surface-1 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <h2 className="text-sm sm:text-base font-bold tracking-tight text-text-primary">
+              Crypto Screener
+            </h2>
+            <div className="live-indicator shrink-0" title="Live multi-exchange pricing active" />
+            <span className="sm:hidden font-mono text-[10px] text-text-muted bg-surface-2 px-1.5 py-0.5 rounded border border-hairline">
+              {totalMatches}
+            </span>
+          </div>
+          {/* Mobile-only quick action buttons */}
+          <div className="flex sm:hidden items-center gap-1">
+            <button
+              onClick={() => void loadData(true)}
+              disabled={refreshing}
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary transition-colors disabled:opacity-50"
+              title="Refresh market data"
+            >
+              <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
+            </button>
+            <button
+              onClick={toggleFullscreen}
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary transition-colors"
+              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Right Tools & Tabs */}
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+          {/* Tabs: compact segmented control */}
+          <div className="flex items-center rounded-md sm:rounded-lg border border-hairline bg-surface-2/60 p-0.5 text-[11px] sm:text-xs flex-1 sm:flex-none justify-between sm:justify-start">
+            <button
+              onClick={() => setTab('overview')}
+              className={`rounded px-2.5 py-0.5 sm:px-3 sm:py-1 font-medium transition-all ${
+                tab === 'overview'
+                  ? 'bg-surface-3 text-text-primary shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+            >
+              Overview
+            </button>
+            <button
+              onClick={() => setTab('performance')}
+              className={`rounded px-2.5 py-0.5 sm:px-3 sm:py-1 font-medium transition-all ${
+                tab === 'performance'
+                  ? 'bg-surface-3 text-text-primary shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+            >
+              Performance
+            </button>
+            <button
+              onClick={() => setTab('valuation')}
+              className={`rounded px-2.5 py-0.5 sm:px-3 sm:py-1 font-medium transition-all ${
+                tab === 'valuation'
+                  ? 'bg-surface-3 text-text-primary shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+            >
+              Valuation
+            </button>
+          </div>
+
+          {/* Desktop action buttons */}
+          <div className="hidden sm:flex items-center gap-1.5">
+            <button
+              onClick={() => void loadData(true)}
+              disabled={refreshing}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors disabled:opacity-50"
+              title="Refresh market data"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
+            </button>
+            <button
+              onClick={toggleFullscreen}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors"
+              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────
+          2. FILTER & SEARCH SUBHEADER (All 3 in one single line on small screen)
+          ───────────────────────────────────────────────────────────── */}
+      <div className="border-b border-hairline bg-surface-1/50 px-2 sm:px-4 py-1.5 sm:py-2 shrink-0">
+        <div className="flex items-center justify-between gap-1 sm:gap-2 w-full">
+          <div className="flex items-center gap-1 sm:gap-2 flex-1 min-w-0">
+            {/* 1. Search Input */}
+            <div className="relative flex-1 min-w-[70px] sm:max-w-xs">
+              <Search className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search coin..."
+                className="h-7 sm:h-8 w-full rounded-md sm:rounded-lg border border-hairline bg-surface-2/80 pl-6.5 sm:pl-8 pr-1.5 sm:pr-2.5 text-[11px] sm:text-xs text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-hairline-strong truncate"
+              />
+            </div>
+
+            {/* 2. Market Cap (Preset Selector) */}
+            <select
+              value={preset}
+              onChange={(e) => handlePresetChange(e.target.value)}
+              aria-label="Preset filter"
+              className="h-7 sm:h-8 w-[96px] xs:w-[114px] sm:w-auto shrink-0 rounded-md sm:rounded-lg border border-hairline bg-surface-2/80 px-1 sm:px-2.5 text-[10px] sm:text-xs text-text-secondary outline-none focus:border-hairline-strong cursor-pointer truncate"
+            >
+              <option value="marketcap">Market Cap</option>
+              <option value="gainers">Top Gainers</option>
+              <option value="losers">Top Losers</option>
+              <option value="volume">Highest Vol</option>
+              <option value="fdv">Highest FDV</option>
+              <option value="7dgainers">Top 7d</option>
+            </select>
+
+            {/* 3. Category Dropdown */}
+            <select
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value as CryptoCategory);
+                setCurrentPage(1);
+              }}
+              aria-label="Category filter"
+              className="h-7 sm:h-8 w-[94px] xs:w-[110px] sm:w-auto shrink-0 rounded-md sm:rounded-lg border border-hairline bg-surface-2/80 px-1 sm:px-2.5 text-[10px] sm:text-xs text-text-secondary outline-none focus:border-hairline-strong cursor-pointer truncate"
+            >
+              {CRYPTO_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Match Count Indicator (Desktop) */}
+          <div className="hidden sm:flex items-center gap-1.5 text-xs text-text-muted shrink-0 ml-auto">
+            <span className="text-[10px] text-text-muted hidden md:inline">Universe: 250 Top Assets</span>
+            <span className="font-mono text-[10px] sm:text-[11px] font-semibold text-text-secondary bg-surface-2 px-1.5 py-0.5 rounded border border-hairline">
+              {totalMatches} {totalMatches === 1 ? 'MATCH' : 'MATCHES'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────
+          3. SCREENER TABLE (Matching TradingView Reference)
+          ───────────────────────────────────────────────────────────── */}
+      <div
+        className={`custom-scrollbar touch-pan-x touch-pan-y overflow-auto overscroll-contain ${
+          isFullscreen ? 'flex-1 min-h-0' : 'min-h-[380px] max-h-[72dvh]'
+        }`}
+      >
+        <table className="w-full min-w-max border-separate border-spacing-0 text-left text-xs [&_tbody_td]:border-b [&_tbody_td]:border-hairline [&_td]:px-2.5 [&_td]:py-2 sm:[&_td]:px-4 sm:[&_td]:py-2.5 [&_th]:px-2.5 [&_th]:py-2 sm:[&_th]:px-4 sm:[&_th]:py-2.5">
+          <thead className="sticky top-0 z-20 bg-surface-1 border-b border-hairline text-text-muted font-semibold select-none text-[11px] uppercase tracking-wider">
+            <tr>
+              {/* 1. NAME Column (Sticky Left) */}
+              <th
+                className={`sticky left-0 z-30 min-w-[135px] sm:min-w-[185px] cursor-pointer border-r border-hairline bg-surface-1 text-left transition-colors hover:bg-surface-2 ${
+                  sortField === 'name' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                }`}
+                onClick={() => handleSort('name')}
+              >
+                <div className="relative pb-1">
+                  <div className="flex items-center gap-1.5">
+                    <span>NAME</span>
+                    {sortField === 'name' && (
+                      sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                    )}
+                  </div>
+                  <div className="text-[9px] font-normal font-mono text-text-muted lowercase normal-case tracking-normal">
+                    {totalMatches} matches
+                  </div>
+                  {sortField === 'name' && (
+                    <div className="absolute -bottom-2.5 sm:-bottom-3 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                  )}
+                </div>
+              </th>
+
+              {/* OVERVIEW TAB COLUMNS (TradingView Reference Layout) */}
+              {tab === 'overview' && (
+                <>
+                  {/* MKT CAP */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'marketCap' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('marketCap')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>MKT CAP</span>
+                      {sortField === 'marketCap' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'marketCap' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+
+                  {/* FD MKT CAP */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'fdv' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('fdv')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>FD MKT CAP</span>
+                      {sortField === 'fdv' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'fdv' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+
+                  {/* PRICE */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'price' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('price')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>PRICE</span>
+                      {sortField === 'price' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'price' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+
+                  {/* AVAIL COINS */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'availableCoins' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('availableCoins')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>AVAIL COINS</span>
+                      {sortField === 'availableCoins' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'availableCoins' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+
+                  {/* TOTAL COINS */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'totalCoins' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('totalCoins')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>TOTAL COINS</span>
+                      {sortField === 'totalCoins' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'totalCoins' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+
+                  {/* TRADED VOL */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'tradedVolume' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('tradedVolume')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>TRADED VOL</span>
+                      {sortField === 'tradedVolume' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'tradedVolume' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+
+                  {/* CHG % */}
+                  <th
+                    className={`relative text-right cursor-pointer transition-colors hover:bg-surface-2 ${
+                      sortField === 'change24h' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
+                    onClick={() => handleSort('change24h')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span>CHG %</span>
+                      {sortField === 'change24h' && (
+                        sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      )}
+                    </div>
+                    {sortField === 'change24h' && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-500 rounded-full" />
+                    )}
+                  </th>
+                </>
+              )}
+
+              {/* PERFORMANCE TAB COLUMNS */}
+              {tab === 'performance' && (
+                <>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('price')}>PRICE</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('change1h')}>1H CHG %</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('change24h')}>24H CHG %</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('change7d')}>7D CHG %</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('high24h')}>24H HIGH</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('low24h')}>24H LOW</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('athChangePercent')}>ATH DIST %</th>
+                </>
+              )}
+
+              {/* VALUATION TAB COLUMNS */}
+              {tab === 'valuation' && (
+                <>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('price')}>PRICE</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('marketCap')}>MKT CAP</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('fdv')}>FD MKT CAP</th>
+                  <th className="text-right">FDV / MCAP</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('availableCoins')}>AVAIL COINS</th>
+                  <th className="text-right cursor-pointer hover:bg-surface-2" onClick={() => handleSort('totalCoins')}>TOTAL COINS</th>
+                  <th className="text-right">CIRCULATING %</th>
+                </>
+              )}
+
+              {/* Action Column */}
+              <th className="w-10 text-center text-text-muted font-normal">
+                <Star className="h-3.5 w-3.5 mx-auto" />
+              </th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-hairline">
+            {loading ? (
+              // Loading Skeleton
+              Array.from({ length: 12 }).map((_, i) => (
+                <tr key={i} className="animate-pulse bg-surface-1">
+                  <td className="sticky left-0 bg-surface-1 border-r border-hairline py-2.5 px-2.5 sm:px-3">
+                    <div className="flex items-center gap-2">
+                      <div className="h-6 w-6 rounded-full bg-surface-3 shrink-0" />
+                      <div className="space-y-1 flex-1">
+                        <div className="h-3 w-20 rounded bg-surface-3" />
+                        <div className="h-2 w-10 rounded bg-surface-3" />
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-16 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-16 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-16 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-16 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-16 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-16 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-3 text-right"><div className="h-3 w-12 ml-auto rounded bg-surface-3" /></td>
+                  <td className="py-2.5 px-2 text-center"><div className="h-4 w-4 mx-auto rounded bg-surface-3" /></td>
+                </tr>
+              ))
+            ) : loadFailed && rows.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="h-48 text-center text-xs text-text-muted">
+                  <div className="flex flex-col items-center gap-3">
+                    <span>Market screener data is temporarily unavailable.</span>
+                    <button type="button" onClick={() => void loadData(true)} className="rounded-md border border-hairline bg-surface-2 px-3 py-1.5 font-semibold text-text-secondary hover:bg-surface-3 hover:text-text-primary">
+                      Try again
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ) : paginatedRows.length > 0 ? (
+              paginatedRows.map((row) => {
+                const chg24 = formatCryptoPercent(row.change24h);
+                const chg1h = formatCryptoPercent(row.change1h);
+                const chg7d = formatCryptoPercent(row.change7d);
+                const athDist = formatCryptoPercent(row.athChangePercent);
+                const pairSymbol = row.symbol.includes('-') || row.symbol.endsWith('USDT') ? row.symbol : `${row.symbol}-USDT`;
+                const isWatched = (watchlist?.isWatched?.(row.symbol) || watchlist?.isWatched?.(pairSymbol)) ?? false;
+
+                // Circulating % and FDV/MCap
+                const circPercent = row.totalCoins && row.availableCoins && row.totalCoins > 0
+                  ? Math.min(100, (row.availableCoins / row.totalCoins) * 100).toFixed(1) + '%'
+                  : '—';
+                const fdvRatio = row.marketCap > 0 && row.fdv
+                  ? (row.fdv / row.marketCap).toFixed(2) + 'x'
+                  : '—';
+
+                return (
+                  <tr
+                    key={row.id}
+                    className="group bg-surface-1 even:bg-surface-2/20 hover:bg-surface-3/60 transition-colors"
+                  >
+                    {/* NAME Column */}
+                    <td className="sticky left-0 z-10 border-r border-hairline bg-surface-1 transition-colors group-hover:bg-surface-2 py-2 px-2.5 sm:px-3">
+                      <Link
+                        href={`/crypto/${encodeURIComponent(row.symbol.toLowerCase())}`}
+                        className="flex items-center gap-2 min-w-0"
+                      >
+                        <SymbolLogo
+                          symbol={row.symbol}
+                          size="sm"
+                          circular
+                          logoUrl={row.logoUrl}
+                        />
+                        <div className="flex flex-col min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors text-xs truncate max-w-[105px] sm:max-w-[135px]">
+                              {row.name}
+                            </span>
+                            <span className="text-text-muted text-[10px] font-mono shrink-0">
+                              {row.symbol}
+                            </span>
+                          </div>
+                          {row.category && (
+                            <span className="text-[9px] text-text-muted font-medium tracking-tight">
+                              {row.category}
+                            </span>
+                          )}
+                        </div>
+                      </Link>
+                    </td>
+
+                    {/* OVERVIEW TAB DATA (TV Layout) */}
+                    {tab === 'overview' && (
+                      <>
+                        <td className="text-right font-mono font-medium text-text-secondary text-xs">
+                          {row.marketCapFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.fdvFormatted}
+                        </td>
+                        <td className="text-right font-mono font-medium text-text-primary text-xs">
+                          {row.priceFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.availableCoinsFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.totalCoinsFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.tradedVolumeFormatted}
+                        </td>
+                        <td className={`text-right font-mono text-xs ${chg24.color}`}>
+                          {chg24.text}
+                        </td>
+                      </>
+                    )}
+
+                    {/* PERFORMANCE TAB DATA */}
+                    {tab === 'performance' && (
+                      <>
+                        <td className="text-right font-mono text-text-primary text-xs">
+                          {row.priceFormatted}
+                        </td>
+                        <td className={`text-right font-mono text-xs ${chg1h.color}`}>
+                          {chg1h.text}
+                        </td>
+                        <td className={`text-right font-mono text-xs ${chg24.color}`}>
+                          {chg24.text}
+                        </td>
+                        <td className={`text-right font-mono text-xs ${chg7d.color}`}>
+                          {chg7d.text}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {formatCryptoScreenerPrice(row.high24h)}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {formatCryptoScreenerPrice(row.low24h)}
+                        </td>
+                        <td className={`text-right font-mono text-xs ${athDist.color}`}>
+                          {athDist.text}
+                        </td>
+                      </>
+                    )}
+
+                    {/* VALUATION TAB DATA */}
+                    {tab === 'valuation' && (
+                      <>
+                        <td className="text-right font-mono text-text-primary text-xs">
+                          {row.priceFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.marketCapFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.fdvFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {fdvRatio}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.availableCoinsFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {row.totalCoinsFormatted}
+                        </td>
+                        <td className="text-right font-mono text-text-secondary text-xs">
+                          {circPercent}
+                        </td>
+                      </>
+                    )}
+
+                    {/* Action Column: Watchlist Star */}
+                    <td className="text-center py-2 px-2">
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (watchlist?.toggle) {
+                            watchlist.toggle(pairSymbol, row.name);
+                          }
+                        }}
+                        className={`tap-target flex h-6 w-6 items-center justify-center rounded transition-colors mx-auto ${
+                          isWatched
+                            ? 'text-amber-400 hover:text-amber-300'
+                            : 'text-text-muted hover:text-text-primary opacity-60 group-hover:opacity-100'
+                        }`}
+                        title={isWatched ? `Remove ${pairSymbol} from watchlist` : `Add ${pairSymbol} to watchlist`}
+                      >
+                        <Star className={`h-3.5 w-3.5 ${isWatched ? 'fill-amber-400' : ''}`} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            ) : (
+              <tr>
+                <td colSpan={9} className="py-12 text-center text-text-muted text-xs">
+                  No cryptocurrencies match your search filters.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────
+          4. PAGINATION FOOTER
+          ───────────────────────────────────────────────────────────── */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-hairline px-4 py-3 bg-surface-1 text-xs text-text-muted shrink-0">
+        {/* Page size toggle */}
+        <div className="flex items-center gap-2">
+          <span>Show rows:</span>
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setCurrentPage(1);
+            }}
+            className="h-7 rounded border border-hairline bg-surface-2 px-2 text-xs text-text-secondary outline-none focus:border-hairline-strong cursor-pointer"
+          >
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
+            <option value={250}>250 (All)</option>
+          </select>
+          <span className="text-text-muted font-mono text-[11px] ml-2">
+            Showing {paginatedRows.length > 0 ? (safeCurrentPage - 1) * pageSize + 1 : 0}–
+            {Math.min(safeCurrentPage * pageSize, totalMatches)} of {totalMatches}
+          </span>
+        </div>
+
+        {/* Page buttons */}
+        {totalPages > 1 && (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={safeCurrentPage <= 1}
+              className="flex h-7 w-7 items-center justify-center rounded border border-hairline bg-surface-2 text-text-secondary hover:bg-surface-3 hover:text-text-primary transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              title="Previous Page"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <span className="font-mono text-xs px-2 text-text-secondary">
+              Page {safeCurrentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safeCurrentPage >= totalPages}
+              className="flex h-7 w-7 items-center justify-center rounded border border-hairline bg-surface-2 text-text-secondary hover:bg-surface-3 hover:text-text-primary transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              title="Next Page"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

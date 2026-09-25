@@ -171,6 +171,6 @@ export default async function proxy(request: NextRequest) {
  */
 export const config = {
     matcher: [
-        '/((?!api|_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|opengraph-image|placeholder.svg|robots.txt|sitemap.xml|manifest.webmanifest|sign-in|sign-up|assets|charting_library|readme).*)',
+        '/((?!api|_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|opengraph-image|placeholder.svg|robots.txt|sitemap.xml|manifest.webmanifest|sign-in|sign-up|assets|charting_library|readme|venues).*)',
     ],
 };

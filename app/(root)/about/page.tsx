@@ -22,7 +22,7 @@ import {
 export const metadata: Metadata = buildMetadata({
   title: "About WOWS",
   description:
-    "WOWS is a market terminal built by Shain Wai Yan at Shain Studio — licensed TradingView charts, live global data, and Schema market intelligence, in one browser tab.",
+    "WOWS is a market terminal built by Shain Wai Yan at Shain Studio — licensed charts, nine-exchange crypto data and Schema market intelligence in one tab.",
   path: "/about",
 });
 
@@ -70,6 +70,17 @@ export default function AboutPage() {
             and search are open to anyone with no account required, because the point is to be
             useful to someone deciding whether a tool is worth trusting before asking them to sign
             up for it.
+          </p>
+
+          <h2>One crypto market, nine venues</h2>
+          <p>
+            WOWS integrates public market data from Binance, OKX, Bybit, Bitget, Kraken, HTX,
+            Crypto.com, Bitvavo and Upbit. The engine normalizes live quotes, trades and order books
+            without erasing where a price came from, and keeps unlike quote currencies out of the
+            same best-price ranking unless a current conversion rate is available. Market-wide
+            breadth and movers use a five-venue server-side subset; the live trading panels can use
+            all nine. The full methodology and freshness limits are documented on the{" "}
+            <Link href="/data-sources">data sources page</Link>.
           </p>
 
           <h2>Who builds it</h2>

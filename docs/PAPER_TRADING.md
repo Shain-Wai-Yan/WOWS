@@ -28,7 +28,7 @@ It is a **simulation** — no real money, no real broker, no real order routing.
 | Layer | File(s) | Responsibility |
 |---|---|---|
 | Pure math engine | `lib/paper-trading/engine.ts` | Deterministic, I/O-free calculations: fills, average cost, P&L, valuation, buying power, margin, stats, triggers. Unit-testable. |
-| Pricing | `lib/paper-trading/pricing.ts` | Live price/quote lookup (Yahoo v8 via existing `getStockQuote`); stock & crypto. |
+| Pricing | `lib/paper-trading/pricing.ts`, `crypto-pricing.ts` | Shared stock quote stack plus fresh exchange BBO for crypto execution; Yahoo is valuation-only fallback. |
 | Persistence | `database/models/paperTrading.model.ts` | Mongoose models (account, positions, orders, trades, equity points). |
 | Order engine (DB ops) | `lib/paper-trading/order-engine.ts` | All DB mutations keyed by `userId`; order placement/fill/cancel, evaluation of resting orders, margin liquidation, snapshot building, leaderboard. **No auth** (callers supply userId). |
 | Server actions | `lib/actions/paperTrading.actions.ts` | Thin **session-gated** wrappers (`'use server'`). |
@@ -205,7 +205,7 @@ and a crashed worker becomes recoverable after the lease expires.
 - [x] **Margin account** (Reg-T): 50% initial, 25% maintenance, `buyingPower = 2×equity − grossExposure`.
 - [x] **Automatic margin-call liquidation** when maintenance is breached.
 - [x] **Fractional** quantities (and `$ amount → shares` sizing).
-- [x] **Stocks + crypto** (crypto mapped to Yahoo `-USD`).
+- [x] **Stocks + crypto** (crypto market orders require a fresh exchange bid/ask; valuation can fall back to Yahoo `<BASE>-USD`).
 - [x] **Commission** ($1/order) and **slippage** (5 bps) simulation.
 - [x] **Average-cost basis**, sign-aware **realized & unrealized P&L**, position **flipping** (long↔short).
 - [x] **Cancel** open orders; **Reset** account to starting balance.
@@ -275,12 +275,12 @@ position, and a verified user account is required.
 
 These are intentional simplifications of a teaching simulator — flagged for transparency:
 
-1. **Prices** come from free Yahoo endpoints (last trade/quote), not a live order book. No bid/ask spread modelling beyond fixed slippage, **no partial fills**, no real liquidity/market-impact.
+1. **Prices** come from public providers. Crypto market fills require a fresh non-crossed exchange BBO; stock fills and fallback valuations use the shared quote stack. The simulator still applies fixed slippage and models neither **partial fills** nor real liquidity/market impact.
 2. **Resting-order fills** are evaluated on the ~1-minute cron or on page load — **not tick-by-tick**. A price that gaps through a limit/stop fills at the trigger ± slippage, not at the gap price.
 3. **Costs**: flat $1 commission and fixed 5 bps slippage. **No** margin interest, short-borrow fees, dividends, splits, or other corporate actions.
 4. **Margin/liquidation** is simplified: bounded "largest-loser-first" liquidation, evaluated between cron runs (not continuously). Short P&L uses average cost. It is live when the paper worker is running; `dryRun` remains available for migration rehearsals.
 5. **Today's P&L** measures from the previous UTC day's stored `daily` close, falling back to the opening balance only for an account that has never had one. A brand-new account therefore reports its lifetime change on day one, which is also the correct answer for it.
-6. **Crypto** universe is limited to symbols Yahoo resolves as `<BASE>-USD`.
+6. **Crypto** execution is limited to pairs supported by the selected venue adapters. Portfolio valuation can fall back to symbols Yahoo resolves as `<BASE>-USD`; that fallback is never used for a fresh market-order fill.
 7. **Concurrency**: fills and resets use MongoDB transactions plus an account ledger-version guard. A conflicting request fails safely and must be retried; it cannot double-spend cash or resurrect a reset position. MongoDB must run as a replica set (Atlas does) for these transactions.
 8. **Leaderboard** values every account's positions on each call (external quote fetches scale with total open symbols) — fine at current scale; should be cached/snapshotted for large user counts.
 9. **Tests:** `npm test` covers pure engines and analytics. `npm run test:integration` uses an isolated local MongoDB replica set with mocked market prices to test order transactions, retries, rollback, response failures and backup ownership. Its first run downloads a MongoDB binary; no production credentials are used.

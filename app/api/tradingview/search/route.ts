@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { TtlCache } from '@/lib/route-cache';
+import { searchCryptoCatalog } from '@/lib/market-engine/crypto-catalog';
 
 const CACHE_TTL = 5 * 60 * 1000;
 const SEARCH_TIMEOUT = 6000;
@@ -15,7 +16,7 @@ const supportedExchanges = new Set([
   'EURONEXT', 'XETRA', 'FWB', 'LSE', 'VIE', 'TSE', 'TSX', 'TSXV',
   'BOVESPA', 'BMV', 'SGX', 'SSE', 'SZSE', 'HKEX', 'IDX', 'KRX', 'TWSE',
   'TASE', 'STO', 'OSL', 'NSE', 'BSE', 'ATHEN', 'BURSA', 'SET', 'SIX',
-  'CPH', 'HEL', 'ICE', 'ASX', 'JSE', 'BINANCE', 'COINBASE',
+  'CPH', 'HEL', 'ICE', 'ASX', 'JSE', 'BINANCE', 'OKX', 'COINBASE',
 ]);
 
 const exchangeMappings: { [key: string]: string } = {
@@ -29,7 +30,7 @@ const exchangeMappings: { [key: string]: string } = {
 };
 
 const cryptoPatterns = /^(BTC|ETH|ADA|SOL|XRP|DOGE|SHIB|MATIC|LINK|AVAX|DOT|ATOM|NEAR|FTX|CRO|LUNA|USDT|USDC|BUSD|DAI|WETH)/i;
-const cryptoExchanges = /BINANCE|COINBASE|CRYPTO|DERIBIT|BYBIT/i;
+const cryptoExchanges = /BINANCE|OKX|COINBASE|CRYPTO|DERIBIT|BYBIT/i;
 
 interface SearchResult {
   symbol: string;
@@ -78,16 +79,24 @@ function scoreResult(result: SearchResult, query: string): number {
   if (lowerDesc.toLowerCase().startsWith(lowerQuery)) score += 500;
   else if (lowerDesc.includes(lowerQuery)) score += 150;
 
-  if (result.type === 'stock') score += 100;
-  if (result.type === 'crypto') score += 50;
-  if (result.type === 'fund') score += 30;
-
-  const exchangeWeight: { [key: string]: number } = {
-    'NASDAQ': 200, 'NYSE': 150, 'BINANCE': 100, 'HKEX': 80, 'LSE': 80,
-    'EURONEXT': 70, 'TSE': 70, 'SSE': 60, 'BSE': 60, 'XETRA': 50,
-  };
-  
-  score += exchangeWeight[result.exchange] || 20;
+  if (result.type === 'stock') {
+    score += 100;
+    const stockWeight: Record<string, number> = {
+      'NASDAQ': 200, 'NYSE': 150, 'HKEX': 80, 'LSE': 80, 'EURONEXT': 70, 'TSE': 70, 'SSE': 60, 'BSE': 60, 'XETRA': 50,
+    };
+    score += stockWeight[result.exchange] || 20;
+  } else if (result.type === 'crypto') {
+    score += 150;
+    const cryptoWeight: Record<string, number> = {
+      'OKX': 350, 'BINANCE': 350, 'COINBASE': 300,
+    };
+    score += cryptoWeight[result.exchange] || 10;
+  } else if (result.type === 'fund') {
+    score += 50;
+    score += 50;
+  } else {
+    score += 20;
+  }
 
   return score;
 }
@@ -197,6 +206,25 @@ async function fetchYahooResults(query: string): Promise<SearchResult[]> {
   }
 }
 
+async function fetchCryptoResults(query: string, exchangeFilter?: string): Promise<SearchResult[]> {
+  try {
+    const cryptoMatches = await searchCryptoCatalog(query, {
+      exchange: exchangeFilter,
+      limit: 60,
+    });
+    return cryptoMatches.map((c) => ({
+      symbol: `${c.exchange}:${c.symbol}`,
+      full_name: `${c.exchange}:${c.symbol}`,
+      description: `${c.name} (${c.baseAsset}/${c.quoteAsset})`,
+      exchange: c.exchange,
+      type: 'crypto',
+    }));
+  } catch (error) {
+    console.error('[Search] Crypto catalog failed:', error);
+    return [];
+  }
+}
+
 export async function GET(request: Request): Promise<NextResponse<SearchResult[]>> {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get('query') || '').trim();
@@ -237,18 +265,18 @@ export async function GET(request: Request): Promise<NextResponse<SearchResult[]
   const FINNHUB_KEY = process.env.FINNHUB_API_KEY;
   let allResults: SearchResult[] = [];
 
-  if (FINNHUB_KEY) {
-    const [finnhubResults, yahooResults] = await Promise.all([
-      fetchFinnhubResults(query, FINNHUB_KEY),
-      fetchYahooResults(query),
-    ]);
+  const promises: Promise<SearchResult[]>[] = [
+    fetchCryptoResults(query, exchangeFilter),
+    fetchYahooResults(query),
+  ];
 
-    allResults = [...finnhubResults, ...yahooResults];
-    console.log(`[Search] Combined: ${finnhubResults.length} + ${yahooResults.length} results`);
-  } else {
-    allResults = await fetchYahooResults(query);
-    console.log(`[Search] Yahoo only: ${allResults.length} results`);
+  if (FINNHUB_KEY) {
+    promises.push(fetchFinnhubResults(query, FINNHUB_KEY));
   }
+
+  const resultArrays = await Promise.all(promises);
+  allResults = resultArrays.flat();
+  console.log(`[Search] Combined across crypto, Yahoo, Finnhub: ${allResults.length} total raw candidates`);
 
   const dedupedResults = deduplicateAndRank(allResults, query);
 

@@ -35,6 +35,45 @@ function guessPriceScale(price: number | null): number {
   return 100;
 }
 
+import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
+import { cleanRawSymbol } from '@/lib/market-engine/market-resolver';
+
+function guessCryptoPriceScale(symbol: string): number {
+  const clean = cleanRawSymbol(symbol);
+  let base = clean;
+  if (clean === 'USDC' || clean === 'USDT') base = clean;
+  else if (clean.length > 4 && clean.endsWith('USDT')) base = clean.slice(0, -4);
+  else if (clean.length > 4 && clean.endsWith('USDC')) base = clean.slice(0, -4);
+  else if (clean.length > 3 && clean.endsWith('USD')) base = clean.slice(0, -3);
+
+  const stablecoins = new Set(['USDC', 'USDT', 'DAI', 'FDUSD', 'TUSD', 'PYUSD', 'USDE', 'BUSD']);
+  if (stablecoins.has(base)) return 10000; // 4 decimals (e.g. 1.0002)
+
+  // Micro-cap or meme coins with sub-cent prices (< $0.001) need 8 decimals
+  const microMemeCoins = new Set([
+    'PEPE', 'SHIB', 'BONK', 'FLOKI', 'LUNC', 'SATS', 'BTT', 'BABYDOGE', 'LADYS',
+    'TURBO', 'MEME', 'MOG', 'NEIRO', 'CAT', 'DOGS', 'NOT', 'HAMSTR', 'HMSTR',
+  ]);
+  if (microMemeCoins.has(base)) return 100000000; // 8 decimals (0.00000001)
+
+  // Sub-dollar coins (< $1.00) need 4 to 6 decimals
+  const subDollarCoins = new Set([
+    'DOGE', 'ADA', 'XRP', 'TRX', 'MATIC', 'POL', 'GALA', 'CHZ', 'VET', 'ONE',
+    'ALGO', 'FTM', 'HBAR', 'JASMY', 'KAS', 'CRV', 'PYTH', 'ZIL', 'SAND', 'MANA',
+    'CVC', 'CREAM', 'IOST', 'HOT', 'ANKR', 'KEY', 'DENT', 'REEF', 'XLM', 'SUI',
+  ]);
+  if (subDollarCoins.has(base)) return 10000; // 4 decimals (0.0001)
+
+  // Large-cap high-price coins (> $50) are best formatted with 2 decimals
+  const highPriceCoins = new Set([
+    'BTC', 'ETH', 'BNB', 'SOL', 'BCH', 'LTC', 'AAVE', 'MKR', 'AVAX', 'QNT', 'TAO',
+  ]);
+  if (highPriceCoins.has(base)) return 100;
+
+  // Default for all other crypto: 4 decimals (0.0001)
+  return 10000;
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const symbol = searchParams.get('symbol') || '';
@@ -55,6 +94,62 @@ export async function GET(request: Request) {
   
   if (symbol.includes(':')) {
     [exchange, ticker] = symbol.split(':');
+  }
+
+  // Direct high-fidelity resolution for Crypto symbols
+  const upperExchange = exchange.toUpperCase();
+  const isExplicitCryptoExchange = upperExchange === 'BINANCE' || upperExchange === 'OKX' || upperExchange === 'COINBASE';
+  const cryptoInfo = detectCryptoVenueAndSymbol(symbol);
+
+  if (isExplicitCryptoExchange || cryptoInfo.isCrypto) {
+    const resolvedExchange = isExplicitCryptoExchange ? upperExchange : cryptoInfo.venue.toUpperCase();
+    const cleanSym = cleanRawSymbol(ticker);
+    let base = cleanSym;
+    let quote = 'USDT';
+    if (cleanSym === 'USDC') {
+      base = 'USDC';
+      quote = upperExchange === 'COINBASE' || upperExchange === 'KRAKEN' ? 'USD' : 'USDT';
+    } else if (cleanSym === 'USDT') {
+      base = 'USDT';
+      quote = upperExchange === 'COINBASE' || upperExchange === 'KRAKEN' ? 'USD' : 'USDC';
+    } else if (cleanSym.length > 4 && cleanSym.endsWith('USDT')) {
+      base = cleanSym.slice(0, -4);
+      quote = 'USDT';
+    } else if (cleanSym.length > 4 && cleanSym.endsWith('USDC')) {
+      base = cleanSym.slice(0, -4);
+      quote = 'USDC';
+    } else if (cleanSym.length > 3 && cleanSym.endsWith('USD')) {
+      base = cleanSym.slice(0, -3);
+      quote = 'USD';
+    } else if (cleanSym.length > 3 && cleanSym.endsWith('EUR')) {
+      base = cleanSym.slice(0, -3);
+      quote = 'EUR';
+    } else if (cleanSym.length > 5 && cleanSym.endsWith('FDUSD')) {
+      base = cleanSym.slice(0, -5);
+      quote = 'FDUSD';
+    }
+
+    const pricescale = guessCryptoPriceScale(symbol);
+
+    const symbolInfo = {
+      name: symbol,
+      ticker: symbol,
+      description: `${base}/${quote}`,
+      exchange: resolvedExchange,
+      type: 'crypto',
+      session: '24x7',
+      timezone: 'Etc/UTC',
+      minmov: 1,
+      pricescale,
+      has_intraday: true,
+      has_daily: true,
+      has_weekly_and_monthly: true,
+      supported_resolutions: ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
+      currency_code: quote,
+    };
+
+    symbolCache.set(symbol, symbolInfo);
+    return NextResponse.json(symbolInfo, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
   }
 
   const FINNHUB_KEY = process.env.FINNHUB_API_KEY;
@@ -148,7 +243,7 @@ export async function GET(request: Request) {
 
             if (meta) {
                 const isCrypto = meta.instrumentType === 'CRYPTOCURRENCY';
-                const rawExchange = meta.fullExchangeName || meta.exchangeName || exchange;
+                const rawExchange = exchange || meta.fullExchangeName || meta.exchangeName;
                 // Canonical code, so the session/timezone lookups below actually hit.
                 const exchangeKey = normalizeExchange(rawExchange);
                 const resolvedExchange = exchangeKey === 'DEFAULT' ? (rawExchange || 'NASDAQ') : exchangeKey;

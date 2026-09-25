@@ -11,7 +11,7 @@ import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
-import { PanelRightOpen, PanelRightClose, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Plus, Undo2 } from "lucide-react";
+import { PanelRightOpen, PanelRightClose, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Plus, Undo2, Layers } from "lucide-react";
 import AlertDialog from "@/components/alerts/AlertDialog";
 import WorkstationNews from "@/components/watchlist/WorkstationNews";
 import AIAnalyst from "@/components/AIAnalyst";
@@ -21,10 +21,12 @@ import { classifyPaperAsset } from "@/lib/watchlist/format";
 import useIsDesktopViewport from "@/hooks/useIsDesktopViewport";
 import { toChartSymbol } from "@/lib/chart-symbols";
 import WorkstationPortfolio from "@/components/workstation/WorkstationPortfolio";
+import MarketToolPanel from "@/components/market-engine/MarketToolPanel";
+import type { CryptoVenue } from "@/lib/market-engine/types";
 
-type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema";
-type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema";
-type LandscapeDrawer = "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema";
+type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema" | "market";
+type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market";
+type LandscapeDrawer = "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market";
 
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -67,6 +69,7 @@ export default function WorkstationScreen({
   }, [initialTargetSymbol, watchlistItems, chartSymbols, previewMovers]);
 
   const [activeSymbol, setActiveSymbol] = useState<string>(initialSymbol);
+  const [primaryVenue, setPrimaryVenue] = useState<CryptoVenue>("okx");
   const [panelOpen, setPanelOpen] = useState(true);
   const [activeToolTab, setActiveToolTab] = useState<ToolTab>("watchlist");
   const [mobileView, setMobileView] = useState<MobileView>("chart");
@@ -92,6 +95,10 @@ export default function WorkstationScreen({
     const assetType: AssetType = classifyPaperAsset({ symbol: activeSymbol });
     openTicket(activeSymbol, assetType, { presentation: "dock", side });
   }, [activeSymbol, openTicket]);
+
+  const handleSelectPrimaryVenue = useCallback((venue: CryptoVenue) => {
+    setPrimaryVenue(venue);
+  }, []);
 
   const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
@@ -119,7 +126,7 @@ export default function WorkstationScreen({
       } else if (orderDockOpen) {
         closeTicket();
       }
-      if (view === "watchlist" || view === "portfolio" || view === "alerts" || view === "news" || view === "schema") {
+      if (view === "watchlist" || view === "portfolio" || view === "alerts" || view === "news" || view === "schema" || view === "market") {
         setPanelOpen(true);
       }
       setMobileView(view);
@@ -472,6 +479,8 @@ export default function WorkstationScreen({
             isWorkstationRoute={true}
             headerCenterSlot={mobileFullscreenPill}
             onTerminalShortcut={(action) => cycleWatchlist(action === 'next-symbol' ? 1 : -1)}
+            primaryVenue={primaryVenue}
+            onPrimaryVenueChange={handleSelectPrimaryVenue}
           />
         </div>
 
@@ -566,7 +575,7 @@ export default function WorkstationScreen({
                 </div>
               )}
 
-              {(mobileView === "schema" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "news" && activeToolTab === "schema")) && (
+              {(mobileView === "schema" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "news" && mobileView !== "market" && activeToolTab === "schema")) && (
                 <div className="relative flex-1 min-h-0 h-full flex flex-col bg-surface-1 rounded-none">
                   <AIAnalyst
                     chatOnly={true}
@@ -574,6 +583,20 @@ export default function WorkstationScreen({
                     onClose={() => {
                       setActiveToolTab("watchlist");
                       if (mobileView === "schema") setMobileView("chart");
+                    }}
+                  />
+                </div>
+              )}
+
+              {(mobileView === "market" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "news" && mobileView !== "schema" && mobileView !== "portfolio" && activeToolTab === "market")) && (
+                <div className="relative flex-1 min-h-0 h-full flex flex-col bg-surface-1 rounded-none">
+                  <MarketToolPanel
+                    symbol={activeSymbol}
+                    primaryVenue={primaryVenue}
+                    onSelectPrimaryVenue={handleSelectPrimaryVenue}
+                    onClose={() => {
+                      setActiveToolTab("watchlist");
+                      if (mobileView === "market") setMobileView("chart");
                     }}
                   />
                 </div>
@@ -629,6 +652,14 @@ export default function WorkstationScreen({
                 className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "schema" ? "bg-accent-ink/10 text-accent-ink ring-1 ring-accent-ink/20" : "text-zinc-400 hover:bg-surface-2 hover:text-accent-ink"}`}
               >
                 <SchemaMark className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => switchDesktopTool("market")}
+                title="Market Depth & Venues"
+                className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "market" ? "bg-indigo-500/20 text-indigo-400 ring-1 ring-indigo-500/30" : "text-zinc-400 hover:bg-surface-2 hover:text-indigo-400"}`}
+              >
+                <Layers className="h-3.5 w-3.5" />
               </button>
             </div>
             <div className="flex flex-col items-center gap-2">
@@ -775,6 +806,17 @@ export default function WorkstationScreen({
               />
             </div>
           )}
+
+          {visitedDrawers["market"] && (
+            <div className={landscapeDrawer === "market" ? "flex h-full min-h-0 flex-col" : "hidden"}>
+              <MarketToolPanel
+                symbol={activeSymbol}
+                primaryVenue={primaryVenue}
+                onSelectPrimaryVenue={handleSelectPrimaryVenue}
+                onClose={() => toggleLandscapeDrawer(null)}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -878,6 +920,20 @@ export default function WorkstationScreen({
             }`}
           >
             <SchemaMark className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+          </button>
+
+          {/* Toggle Market Depth & Venues Drawer */}
+          <button
+            type="button"
+            onClick={() => toggleLandscapeDrawer("market")}
+            title="Market Depth & Venues"
+            className={`tap-target flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded transition-colors ${
+              landscapeDrawer === "market"
+                ? "bg-indigo-500/20 text-indigo-400 shadow-sm ring-1 ring-indigo-500/30"
+                : "text-zinc-500 hover:bg-surface-2 hover:text-indigo-400"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
         </div>
 

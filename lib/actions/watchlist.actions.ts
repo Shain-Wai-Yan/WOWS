@@ -5,7 +5,7 @@ import { Watchlist } from '../../database/models/watchlist.model.ts';
 import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '../../types/watchlist.types.ts';
-import { getCryptoMarketCap } from '../../lib/actions/coingecko.actions.ts';
+import { getCryptoMarketCap } from '../../lib/actions/crypto-market.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';

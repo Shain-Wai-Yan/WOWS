@@ -20,6 +20,8 @@ import { DATAFEED_CONFIG } from './datafeed-config.ts';
 import { foldTick, rolledPastBar, alignTrailingBar, type LiveBar } from './live-bar.ts';
 import { liveTicks, type LiveTick } from './live-ticks.ts';
 import { maxHistoryWindowSeconds } from './history-chunks.ts';
+import { tradeStore } from './market-engine/trade-store.ts';
+import { detectCryptoVenueAndSymbol } from './stream/symbols.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
@@ -124,6 +126,8 @@ interface Subscription {
   interval: ReturnType<typeof setInterval>;
   /** Detaches this subscription from the shared live-tick source. */
   releaseLive: () => void;
+  /** Detaches direct crypto trade stream if active. */
+  releaseCrypto?: () => void;
 }
 
 export class UDFDatafeed {
@@ -1334,14 +1338,38 @@ export class UDFDatafeed {
       releaseLive: () => {},
     });
 
+    // Direct browser-based crypto streaming via TradeStore Tier 1 (immediate unbatched trades)
+    let releaseCrypto: (() => void) | undefined;
+    const cryptoInfo = detectCryptoVenueAndSymbol(apiSymbol);
+    if (cryptoInfo.isCrypto && cryptoInfo.supportsDirectMarketData && typeof window !== 'undefined') {
+      releaseCrypto = tradeStore.subscribeRawTrades(
+        cryptoInfo.venue,
+        cryptoInfo.symbol,
+        (trade) => {
+          this.handleTick(subscriberUID, {
+            symbol: apiSymbol,
+            price: trade.price,
+            timeMs: trade.timestamp,
+          });
+        },
+      );
+    }
+
     // Shared across every chart on the page — see lib/live-ticks.ts. Returns a
     // no-op when the stream is not configured or the symbol has no live feed,
     // in which case this subscription is served by the poll alone, exactly as
     // it was before the stream existed.
-    const release = liveTicks.subscribe(apiSymbol, (tick) => this.handleTick(subscriberUID, tick));
+    const release = releaseCrypto
+      ? () => {}
+      : liveTicks.subscribe(apiSymbol, (tick) => this.handleTick(subscriberUID, tick));
     const sub = this.subscriptions.get(subscriberUID);
-    if (sub) sub.releaseLive = release;
-    else release(); // torn down mid-call; don't leak the subscription
+    if (sub) {
+      sub.releaseLive = release;
+      sub.releaseCrypto = releaseCrypto;
+    } else {
+      release(); // torn down mid-call; don't leak the subscription
+      releaseCrypto?.();
+    }
 
     this.ensureVisibilityListener();
   };
@@ -1357,6 +1385,7 @@ export class UDFDatafeed {
     // Refcounted: the shared source only drops the symbol upstream once every
     // chart watching it has gone.
     sub.releaseLive();
+    sub.releaseCrypto?.();
     if (this.subscriptions.size === 0) this.teardownVisibilityListener();
   };
 

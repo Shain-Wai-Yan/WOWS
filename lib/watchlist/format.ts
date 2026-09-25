@@ -38,6 +38,11 @@ export function classifyAsset(item: { symbol: string; company?: string; assetTyp
     return "forex";
   }
 
+  // Crypto exchange prefixes.
+  if (/^(BINANCE|OKX|COINBASE|BITSTAMP|BYBIT|KRAKEN):/i.test(symbol)) {
+    return "crypto";
+  }
+
   // Crypto fallback using the robust regex parser. Real provider metadata is preferred.
   if (parseCryptoSymbol(symbol)) {
     return "crypto";

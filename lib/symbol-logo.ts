@@ -92,11 +92,25 @@ export function logoSources(symbol: string, type?: string): string[] {
     // A stale upstream asset type must not turn an unrecognised futures symbol
     // into a crypto ticker. Unknown futures can still use the equity providers
     // and then fall back to the shared monogram.
-    if (crypto || (type === 'crypto' && !s.endsWith('=F'))) {
-        const base = crypto?.base ?? s.replace(/(?:USDT|USD)$/, '');
+    if (crypto || (type === 'crypto' && !s.endsWith('=F')) || s.endsWith('USDT') || s.endsWith('USDC') || s === 'USDC' || s === 'USDT') {
+        let base = crypto?.base;
+        if (!base) {
+            if (s === 'USDC' || s === 'USDT' || s === 'DAI' || s === 'FDUSD') {
+                base = s;
+            } else if (s.length > 4 && s.endsWith('USDT')) {
+                base = s.slice(0, -4);
+            } else if (s.length > 4 && s.endsWith('USDC')) {
+                base = s.slice(0, -4);
+            } else if (s.length > 3 && s.endsWith('USD')) {
+                base = s.slice(0, -3);
+            } else {
+                base = s;
+            }
+        }
+        const lower = base.toLowerCase();
         return [
-            `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${base.toLowerCase()}.png`,
-            `https://assets.coincap.io/assets/icons/${base.toLowerCase()}@2x.png`,
+            `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${lower}.png`,
+            `https://assets.coincap.io/assets/icons/${lower}@2x.png`,
         ];
     }
 
@@ -104,6 +118,40 @@ export function logoSources(symbol: string, type?: string): string[] {
     return [
         `https://assets.parqet.com/logos/symbol/${encoded}?format=png`,
         `https://financialmodelingprep.com/image-stock/${encoded}.png`,
+    ];
+}
+
+/**
+ * Multi-venue high-resolution CDN chain for crypto assets.
+ * Walks OKX static assets, SpotHQ 128px icons, Binance asset CDN, and CoinCap.
+ */
+export function getCryptoLogoSources(symbol: string): string[] {
+    const unqualified = symbol.trim().split(":").at(-1) || symbol.trim();
+    const crypto = parseCryptoSymbol(unqualified);
+    const s = unqualified.toUpperCase().replace(/[-/_]/g, '');
+    let base = crypto?.base;
+    if (!base) {
+        if (s === 'USDC' || s === 'USDT' || s === 'DAI' || s === 'FDUSD') {
+            base = s;
+        } else if (s.length > 4 && s.endsWith('USDT')) {
+            base = s.slice(0, -4);
+        } else if (s.length > 4 && s.endsWith('USDC')) {
+            base = s.slice(0, -4);
+        } else if (s.length > 3 && s.endsWith('USD')) {
+            base = s.slice(0, -3);
+        } else {
+            base = s;
+        }
+    }
+    const lower = base.toLowerCase();
+    const upper = base.toUpperCase();
+
+    return [
+        `https://static.okx.com/cdn/oksupport/asset/currency/icon/${lower}.png`,
+        `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${lower}.png`,
+        `https://bin.bnbstatic.com/static/images/common/coins/${upper}.png`,
+        `https://assets.coincap.io/assets/icons/${lower}@2x.png`,
+        `https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/32/color/${lower}.png`,
     ];
 }
 
@@ -127,6 +175,14 @@ export function displaySymbol(symbol: string): string {
  */
 export function monogram(symbol: string): string {
     const crypto = parseCryptoSymbol(symbol);
-    const base = crypto ? crypto.base : symbol.split(/[-.]/)[0] || symbol;
-    return base.slice(0, 2).toUpperCase();
+    let base = crypto ? crypto.base : '';
+    if (!base) {
+        const clean = symbol.trim().replace(/^.*:/, '').replace(/[-/_]/g, '');
+        if (clean === 'USDC' || clean === 'USDT') {
+            base = clean;
+        } else {
+            base = symbol.split(/[-.]/)[0]?.replace(/^[^\w]+/, '') || symbol;
+        }
+    }
+    return (base || symbol).slice(0, 2).toUpperCase();
 }

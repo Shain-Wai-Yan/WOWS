@@ -4,6 +4,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { usePaperTrading } from '@/components/PaperTradingProvider';
 import { getLivePrice } from '@/lib/actions/paperTrading.actions';
 import { liveTicks } from '@/lib/live-ticks';
+import { marketDataHub } from '@/lib/market-engine/market-data-hub';
+import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
 import { classifyPaperAsset } from '@/lib/watchlist/format';
 import styles from './ChartTradeOverlay.module.css';
 
@@ -37,6 +39,8 @@ function ChartTradeOverlay({
 }: ChartTradeOverlayProps) {
   const { openTicket, authenticated } = usePaperTrading();
   const [price, setPrice] = useState<number | null>(null);
+  const [liveBid, setLiveBid] = useState<number | null>(null);
+  const [liveAsk, setLiveAsk] = useState<number | null>(null);
   const [chartChromeOpen, setChartChromeOpen] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const assetType = classifyPaperAsset({ symbol });
@@ -217,6 +221,8 @@ function ChartTradeOverlay({
   useEffect(() => {
     if (!authenticated) {
       setPrice(null);
+      setLiveBid(null);
+      setLiveAsk(null);
       return;
     }
 
@@ -224,6 +230,8 @@ function ChartTradeOverlay({
     // The new request may be slow or unsupported, in which case showing the
     // old price beside the new symbol would be materially misleading.
     setPrice(null);
+    setLiveBid(null);
+    setLiveAsk(null);
     let active = true;
     let requestRevision = 0;
     let liveRevision = 0;
@@ -253,14 +261,28 @@ function ChartTradeOverlay({
     };
 
     void refresh();
-    const release = liveTicks.subscribe(symbol, (tick) => {
-      if (active && Number.isFinite(tick.price) && tick.price > 0) {
+    let unsubCrypto: (() => void) | null = null;
+    const cryptoInfo = detectCryptoVenueAndSymbol(symbol);
+    if (assetType === 'crypto' && cryptoInfo.supportsDirectMarketData) {
+      unsubCrypto = marketDataHub.subscribeQuote(cryptoInfo.venue, cryptoInfo.symbol, (q) => {
+        if (!active) return;
         liveRevision += 1;
-        setPrice(tick.price);
-      }
-    });
+        if (q.bid > 0) setLiveBid(q.bid);
+        if (q.ask > 0) setLiveAsk(q.ask);
+        const mid = q.ask > 0 && q.bid > 0 ? (q.bid + q.ask) / 2 : q.ask || q.bid;
+        if (mid > 0) setPrice(mid);
+      });
+    }
+    const release = unsubCrypto
+      ? () => {}
+      : liveTicks.subscribe(symbol, (tick) => {
+          if (active && Number.isFinite(tick.price) && tick.price > 0) {
+            liveRevision += 1;
+            setPrice(tick.price);
+          }
+        });
 
-    // Live ticks are the primary source. This slower refresh repairs a stale
+    // Live ticks / WS quotes are the primary source. This slower refresh repairs a stale
     // display after sleep, connectivity loss, or a closed market reconnect.
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
@@ -269,6 +291,7 @@ function ChartTradeOverlay({
     return () => {
       active = false;
       release();
+      if (unsubCrypto) unsubCrypto();
       window.clearInterval(timer);
     };
   }, [assetType, authenticated, symbol]);
@@ -278,14 +301,17 @@ function ChartTradeOverlay({
   // Preserve cents for ordinary equities while retaining four significant
   // digits for sub-dollar crypto and penny assets. This avoids presenting a
   // valid positive quote as 0.00 without making common prices visually noisy.
-  const exactQuote = price === null
-    ? null
-    : price < 1
-      ? price.toPrecision(4)
-      : price.toFixed(2);
+  const formatExact = (val: number | null) => {
+    if (val === null || !Number.isFinite(val) || val <= 0) return null;
+    return val < 1 ? val.toPrecision(4) : val.toFixed(2);
+  };
+
+  const buyExactQuote = formatExact(liveAsk ?? price);
+  const sellExactQuote = formatExact(liveBid ?? price);
   // An order control must never hide executable-price changes behind a compact
   // suffix. CSS adapts the typography in narrow panes; the value stays exact.
-  const quote = exactQuote ?? '—';
+  const buyQuote = buyExactQuote ?? '—';
+  const sellQuote = sellExactQuote ?? '—';
   const presentation = canDock ? 'dock' : 'modal';
   const positionClass = isSplitMode ? styles.split : styles.single;
   const shortClass = isSplitMode && totalRows >= 5 ? styles.short : '';
@@ -301,10 +327,10 @@ function ChartTradeOverlay({
           type="button"
           onClick={() => openTicket(symbol, assetType, { presentation, side: 'buy' })}
           className={`${styles.button} ${styles.buy}`}
-          aria-label={`Buy ${symbol}${exactQuote === null ? '' : ` at ${exactQuote}`}`}
+          aria-label={`Buy ${symbol}${buyExactQuote === null ? '' : ` at ${buyExactQuote}`}`}
           title={`Buy ${symbol}`}
         >
-          <span className={styles.price}>{quote}</span>
+          <span className={styles.price}>{buyQuote}</span>
           <span className={styles.side}>Buy</span>
         </button>
 
@@ -314,10 +340,10 @@ function ChartTradeOverlay({
           type="button"
           onClick={() => openTicket(symbol, assetType, { presentation, side: 'sell' })}
           className={`${styles.button} ${styles.sell}`}
-          aria-label={`Sell ${symbol}${exactQuote === null ? '' : ` at ${exactQuote}`}`}
+          aria-label={`Sell ${symbol}${sellExactQuote === null ? '' : ` at ${sellExactQuote}`}`}
           title={`Sell ${symbol}`}
         >
-          <span className={styles.price}>{quote}</span>
+          <span className={styles.price}>{sellQuote}</span>
           <span className={styles.side}>Sell</span>
         </button>
       </div>

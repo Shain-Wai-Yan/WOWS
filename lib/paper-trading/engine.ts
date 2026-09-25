@@ -53,9 +53,10 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 export function canonicalPaperSymbol(rawSymbol: string, assetType: AssetType = 'stock'): string {
   const sym = String(rawSymbol ?? '').trim().toUpperCase();
   if (!sym) return '';
-  if (assetType !== 'crypto') return sym;
+  const isExplicitCryptoExchange = /^(BINANCE|OKX|COINBASE|BITSTAMP|BYBIT|KRAKEN):/i.test(sym);
+  if (assetType !== 'crypto' && !isExplicitCryptoExchange) return sym;
 
-  const clean = sym.replace(/^(BINANCE|COINBASE|BITSTAMP):/i, '').replace(/[-/]/g, '');
+  const clean = sym.replace(/^[A-Z0-9_-]+:/i, '').replace(/[-/]/g, '');
   if (clean.endsWith('USDT')) return clean;
   if (clean.endsWith('USD')) return `${clean.slice(0, -3)}USDT`;
   if (clean.endsWith('EUR') || clean.endsWith('GBP')) return clean;
@@ -76,10 +77,20 @@ export function computeFillPrice(
   stopPrice?: number,
 ): number {
   let base = livePrice;
-  if (type === 'limit' && limitPrice != null) base = limitPrice;
+  // A marketable limit receives the live price when it is better; adverse
+  // simulated slippage is capped at the user's limit below.
+  if (type === 'limit' && limitPrice != null) base = livePrice;
   if (type === 'stop' && stopPrice != null) base = livePrice; // stop becomes a market order once triggered
   const slip = (SLIPPAGE_BPS / 10_000) * base;
-  return round2(side === 'buy' ? base + slip : base - slip);
+  const rawFill = round2(side === 'buy' ? base + slip : base - slip);
+
+  // Invariant: Simulated slippage must never cause a limit order to fill worse than its limit
+  if (type === 'limit' && limitPrice != null) {
+    if (side === 'buy') return Math.min(rawFill, limitPrice);
+    if (side === 'sell') return Math.max(rawFill, limitPrice);
+  }
+
+  return rawFill;
 }
 
 // ── Applying a fill to (cash, position) ───────────────────────────────────────

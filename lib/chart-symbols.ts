@@ -32,17 +32,19 @@ export const MAX_CHART_PANES = 8;
  */
 export function toChartSymbol(raw: string): string | null {
   const symbol = raw?.trim().toUpperCase();
+  if (!symbol) return null;
+  const clean = symbol.includes(':') ? symbol.split(':')[1] : symbol;
   // Symbols are interpolated into datafeed requests. Keep this aligned with
   // the server-side ticker validator instead of accepting arbitrary query text.
-  if (!/^[A-Z0-9.\-=]{1,15}$/.test(symbol)) return null;
+  if (!clean || !/^[A-Z0-9.\-=]{1,15}$/.test(clean)) return null;
 
-  const crypto = parseCryptoSymbol(symbol);
-  if (!crypto) return symbol;
+  const crypto = parseCryptoSymbol(clean);
+  if (!crypto) return clean;
 
-  if (symbol.includes('-')) {
+  if (clean.includes('-')) {
     // `parseCryptoSymbol` strips Yahoo collision ids. If the raw base changed,
     // charting the repaired ticker could silently show a different asset.
-    const rawBase = symbol.slice(0, symbol.lastIndexOf('-'));
+    const rawBase = clean.slice(0, clean.lastIndexOf('-'));
     if (rawBase !== crypto.base) return null;
   }
 

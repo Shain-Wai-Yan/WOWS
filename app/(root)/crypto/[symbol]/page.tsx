@@ -21,7 +21,7 @@ import {
   getMarketStatus,
 } from "@/lib/exchange-metadata";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
-import { getCryptoMarketCap } from "@/lib/actions/coingecko.actions";
+import { getCryptoMarketCap } from "@/lib/actions/crypto-market.actions";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
@@ -29,6 +29,8 @@ import SymbolLogo from "@/components/SymbolLogo";
 import WatchlistButton from "@/components/WatchlistButton";
 import TradeButton from "@/components/trade/TradeButton";
 import AlertButton from "@/components/alerts/AlertButton";
+import VenueLadder from "@/components/market-engine/VenueLadder";
+import TradeTape from "@/components/trade/TradeTape";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import {
   TECHNICAL_ANALYSIS_WIDGET_CONFIG,
@@ -76,23 +78,40 @@ export async function generateMetadata({ params }: StockDetailsPageProps): Promi
   }
 
   const symbol = raw.toUpperCase();
-  const { quote } = await loadSymbolData(symbol);
+  const clean = symbol.replace(/^(BINANCE|OKX|COINBASE):/i, '').replace(/[-/_]/g, '');
+  let base = clean;
+  let quoteAsset = "USDT";
+  if (clean === "USDC") {
+    base = "USDC";
+    quoteAsset = "USDT";
+  } else if (clean === "USDT") {
+    base = "USDT";
+    quoteAsset = "USD";
+  } else if (clean.length > 4 && clean.endsWith("USDT")) {
+    base = clean.slice(0, -4);
+    quoteAsset = "USDT";
+  } else if (clean.length > 4 && clean.endsWith("USDC")) {
+    base = clean.slice(0, -4);
+    quoteAsset = "USDC";
+  } else if (clean.length > 3 && clean.endsWith("USD")) {
+    base = clean.slice(0, -3);
+    quoteAsset = "USD";
+  }
+  const querySymbol = `${base}-${quoteAsset}`;
+  const { quote } = await loadSymbolData(querySymbol);
 
   const exchangeName = exchangeDisplayName(exchangeCodeFor(symbol));
 
-  const title = `${symbol} Crypto Price, Chart & News`;
+  const title = `${base}/${quoteAsset} Crypto Price, Chart & News`;
 
   const description = quote
-    ? `${symbol} is trading at ${quote.price.toFixed(2)} ${quote.currency} on ${exchangeName}, ${quote.changePercent >= 0 ? "up" : "down"} ${Math.abs(quote.changePercent).toFixed(2)}% today. Live chart, technical analysis and news on WOWS.`
-    : `Live ${symbol} price, interactive candlestick and baseline charts, technical analysis, and latest crypto news on WOWS.`;
+    ? `${base} is trading at ${quote.price.toFixed(2)} ${quote.currency} on ${exchangeName}, ${quote.changePercent >= 0 ? "up" : "down"} ${Math.abs(quote.changePercent).toFixed(2)}% today. Live chart, technical analysis and news on WOWS.`
+    : `Live ${base}/${quoteAsset} price, interactive candlestick and baseline charts, technical analysis, and latest crypto news on WOWS.`;
 
   return buildMetadata({
     title,
     description,
-    path: `/stocks/${symbol}`,
-    // Curated symbols are the pages worth Google's crawl budget and worth
-    // showing up in the sitemap; the rest stay reachable — this is a tool, not
-    // a walled directory — but out of the index. See symbol-universe.ts.
+    path: `/crypto/${raw.toLowerCase()}`,
     noindex: !isCuratedSymbol(symbol),
   });
 }
@@ -150,23 +169,41 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
   }
 
   const apiSymbol = rawSymbol.toUpperCase();
-  const widgetSymbol = `BINANCE:${apiSymbol}`; // Force TradingView to pull from Binance
-  const exchangeCode = "BINANCE";
 
-  let base = apiSymbol;
-  let quoteAsset = "USD";
-  if (apiSymbol.endsWith("USDT")) {
-    base = apiSymbol.slice(0, -4);
+  let exchangeCode = "BINANCE";
+  let clean = apiSymbol;
+  if (apiSymbol.includes(":")) {
+    const parts = apiSymbol.split(":");
+    exchangeCode = parts[0];
+    clean = parts[1];
+  }
+  clean = clean.replace(/[-/_]/g, "");
+
+  let base = clean;
+  let quoteAsset = "USDT";
+  if (clean === "USDC") {
+    base = "USDC";
+    quoteAsset = exchangeCode === "COINBASE" || exchangeCode === "KRAKEN" ? "USD" : "USDT";
+  } else if (clean === "USDT") {
+    base = "USDT";
+    quoteAsset = exchangeCode === "COINBASE" || exchangeCode === "KRAKEN" ? "USD" : "USDC";
+  } else if (clean.length > 4 && clean.endsWith("USDT")) {
+    base = clean.slice(0, -4);
     quoteAsset = "USDT";
-  } else if (apiSymbol.endsWith("USD")) {
-    base = apiSymbol.slice(0, -3);
+  } else if (clean.length > 4 && clean.endsWith("USDC")) {
+    base = clean.slice(0, -4);
+    quoteAsset = "USDC";
+  } else if (clean.length > 3 && clean.endsWith("USD")) {
+    base = clean.slice(0, -3);
     quoteAsset = "USD";
   }
 
+  const querySymbol = `${base}-${quoteAsset}`;
+  const widgetSymbol = `${exchangeCode}:${base}${quoteAsset}`;
   const displayTitle = `${base}/${quoteAsset}`;
   const ticker = apiSymbol;
 
-  const { quote, cryptoMarketData } = await loadSymbolData(apiSymbol);
+  const { quote, cryptoMarketData } = await loadSymbolData(querySymbol);
   const up = (quote?.changePercent ?? 0) >= 0;
 
   const summary = buildSummary({ base, quoteAsset, exchangeCode, quote });
@@ -261,7 +298,14 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
                 exchange-suffixed form — `BMW.DE.png` and `2454.TW.png` are
                 real logos there — so stripping the suffix first turned every
                 international listing into a 404 and a monogram plate. */}
-            <SymbolLogo symbol={apiSymbol} size="lg" className="shrink-0" />
+            <SymbolLogo
+              symbol={querySymbol}
+              type="crypto"
+              size="lg"
+              circular
+              logoUrl={`https://static.okx.com/cdn/oksupport/asset/currency/icon/${base.toLowerCase()}.png`}
+              className="shrink-0"
+            />
             <div className="min-w-0">
               <h1 className="truncate text-lg font-bold tracking-tight text-gray-100 sm:text-xl">
                 {displayTitle}
@@ -300,9 +344,9 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <TradeButton symbol={apiSymbol} />
-            <AlertButton symbol={apiSymbol} company={apiSymbol} />
-            <WatchlistButton symbol={apiSymbol} company={apiSymbol} type="compact" />
+            <TradeButton symbol={widgetSymbol} assetType="crypto" />
+            <AlertButton symbol={widgetSymbol} company={displayTitle} />
+            <WatchlistButton symbol={widgetSymbol} company={displayTitle} type="compact" />
           </div>
         </div>
 
@@ -415,7 +459,7 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
             <PanelHeader title="Candlestick Chart" />
             <PanelBody height="lg">
               <AdvancedStockChart
-                symbol={apiSymbol}
+                symbol={widgetSymbol}
                 style={1}
                 containerId="tv_candle_chart"
                 className="h-full"
@@ -427,7 +471,7 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
             <PanelHeader title="Baseline Chart" />
             <PanelBody height="md">
               <AdvancedStockChart
-                symbol={apiSymbol}
+                symbol={widgetSymbol}
                 style={10}
                 containerId="tv_baseline_chart"
                 className="h-full"
@@ -436,8 +480,24 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
           </Panel>
         </div>
 
-        {/* Right: analysis widgets — full width on mobile, 2/5 on xl */}
+        {/* Right: analysis & market data — full width on mobile, 2/5 on xl */}
         <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-2">
+          {/* Live Multi-CEX Venue Ladder */}
+          <Panel>
+            <PanelHeader title="Venue Ladder & Quotes" subtitle="Real-time multi-exchange BBO comparison" />
+            <PanelBody className="p-0">
+              <VenueLadder symbol={querySymbol} primaryVenue="okx" className="border-0 rounded-none" />
+            </PanelBody>
+          </Panel>
+
+          {/* Live Trades Tape */}
+          <Panel>
+            <PanelHeader title="Live Time & Sales" subtitle="Real-time order flow and tape" />
+            <PanelBody className="p-0 h-[320px]">
+              <TradeTape symbol={querySymbol} className="h-full border-0 rounded-none" />
+            </PanelBody>
+          </Panel>
+
           <Panel className="widget-frame">
             <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
             <PanelBody className="h-[440px]">

@@ -1,20 +1,18 @@
-/**
- * Live execution prices for the paper-trading engine. Stocks reuse the existing
- * Yahoo v8 quote helper; crypto maps the ticker to Yahoo's `-USD` pair.
- */
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
 import { getAlpacaSnapshots } from '../../lib/actions/alpaca.actions.ts';
 import { getLiveQuotes, resolvePrice } from '../../lib/live-price-cache.ts';
 import { averageVolume } from '../../lib/alerts/engine.ts';
-import type { AssetType } from '../../lib/paper-trading/engine.ts';
+import type { AssetType, OrderSide } from '../../lib/paper-trading/engine.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
+import type { CryptoVenue } from '../market-engine/types.ts';
+import { getCryptoExecutionQuote } from './crypto-pricing.ts';
 
 const PROVIDER_FALLBACK_CONCURRENCY = 8;
 
 /** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BTC-USDT, BINANCE:BTCUSDT → BTC-USD). */
 export function toYahooCrypto(symbol: string): string {
-  let t = symbol.toUpperCase().trim().replace(/^(BINANCE|BITSTAMP|COINBASE):/g, '');
+  let t = symbol.toUpperCase().trim().replace(/^[A-Z0-9_-]+:/g, '');
   t = t.replace(/[-/]/g, '');
   if (t.endsWith('USDT')) t = t.slice(0, -4);
   else if (t.endsWith('USD')) t = t.slice(0, -3);
@@ -24,14 +22,38 @@ export function toYahooCrypto(symbol: string): string {
 /**
  * Current live price for a single symbol, or null if unavailable.
  *
- * Tries the stream worker's live-tick cache first — a same-process lookup
- * against whatever the worker already has fresh, in practice hit whenever this
- * symbol is open in someone's chart or watchlist right now — before falling
- * through to the Yahoo request this always used. `getLiveQuotes` already
- * degrades an unconfigured/unreachable/timed-out worker to `{}`, so the
- * fallback below is unconditional, not a branch on whether the worker is up.
+ * For crypto:
+ * - Queries authoritative exchange REST BBO via getCryptoExecutionQuote.
+ * - When fresh === true (market order execution), Yahoo is NEVER used as a fallback
+ *   (invariant #2: market fills require a real Bid/Ask).
+ * - When fresh === false (valuation / alerts), Yahoo is permitted as a secondary fallback.
+ *
+ * For stocks:
+ * - Checks live-tick cache first before falling back to Yahoo quote helper.
  */
-export async function getExecutionPrice(symbol: string, assetType: AssetType): Promise<number | null> {
+export async function getExecutionPrice(
+  symbol: string,
+  assetType: AssetType,
+  side?: OrderSide,
+  venue?: CryptoVenue | 'auto',
+  fresh: boolean = false,
+): Promise<number | null> {
+  if (assetType === 'crypto') {
+    const cryptoQuote = await getCryptoExecutionQuote({
+      symbol,
+      venue,
+      side,
+      fresh,
+    });
+    if (cryptoQuote && cryptoQuote.executionPrice > 0) {
+      return cryptoQuote.executionPrice;
+    }
+    // Invariant #2: Never use Yahoo for market-order execution fills!
+    if (fresh) {
+      return null;
+    }
+  }
+
   const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
   // The stream cache contains a raw exchange quote but not its currency/unit
   // metadata. Never use it for an international stock: AZN.L can arrive as

@@ -13,8 +13,10 @@ import {
 import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/types";
 import { pendingSubmission, completeSubmission, PendingSubmissionCorruptError, resetPendingSubmissions } from "@/lib/paper-trading/pending-submission";
 import type { AssetType, OrderSide, OrderType } from "@/lib/paper-trading/engine";
+import type { CryptoVenue } from "@/lib/market-engine/types";
 import OrderTicket from "@/components/trade/OrderTicket";
 import { fmtQty } from "@/components/trade/format";
+import { classifyPaperAsset } from "@/lib/watchlist/format";
 
 export type TicketPresentation = "modal" | "dock";
 export type OpenTicketOptions = {
@@ -22,6 +24,7 @@ export type OpenTicketOptions = {
   side?: OrderSide;
   initialQuantity?: number;
   initialType?: OrderType;
+  venue?: CryptoVenue | 'auto';
 };
 
 type TicketState = {
@@ -32,6 +35,7 @@ type TicketState = {
   side?: OrderSide;
   initialQuantity?: number;
   initialType?: OrderType;
+  venue?: CryptoVenue | 'auto';
 };
 
 type PaperTradingContextValue = {
@@ -280,20 +284,22 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   }, [applySnapshot]);
 
   const openTicket = useCallback(
-    (symbol = "", assetType: AssetType = "stock", options: OpenTicketOptions = {}) => setTicket({
-      open: true,
-      symbol: symbol.toUpperCase(),
-      assetType,
-      // A native fullscreen session can only display descendants of its
-      // fullscreen element. The dashboard owns a dock inside that element,
-      // whereas the global modal is portalled at the document root. Prefer the
-      // dock whenever it is registered so trade buttons in the watchlist (and
-      // other workstation controls) cannot open a portal outside fullscreen.
-      presentation: options.presentation ?? (orderDockCount > 0 ? "dock" : "modal"),
-      side: options.side,
-      initialQuantity: options.initialQuantity,
-      initialType: options.initialType,
-    }),
+    (symbol = "", assetType?: AssetType, options: OpenTicketOptions = {}) => {
+      const normalizedSymbol = symbol.toUpperCase();
+      const resolvedAssetType = assetType && assetType !== "stock"
+        ? assetType
+        : classifyPaperAsset({ symbol: normalizedSymbol, assetType });
+      setTicket({
+        open: true,
+        symbol: normalizedSymbol,
+        assetType: resolvedAssetType,
+        presentation: options.presentation ?? (orderDockCount > 0 ? "dock" : "modal"),
+        side: options.side,
+        initialQuantity: options.initialQuantity,
+        initialType: options.initialType,
+        venue: options.venue,
+      });
+    },
     [orderDockCount],
   );
   const syncOpenTicketInstrument = useCallback((symbol: string, assetType: AssetType) => {

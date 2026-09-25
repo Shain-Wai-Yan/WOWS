@@ -100,8 +100,9 @@ describe('computeFillPrice', () => {
     assert.equal(computeFillPrice('sell', 'market', 1000), 1000 - SLIP_AT_1000);
   });
 
-  test('a limit order prices off its limit, not the live price', () => {
-    assert.equal(computeFillPrice('buy', 'limit', 2000, 1000), 1000 + SLIP_AT_1000);
+  test('a marketable limit uses the live price but never fills past its limit', () => {
+    assert.equal(computeFillPrice('buy', 'limit', 900, 1000), 900.45);
+    assert.equal(computeFillPrice('buy', 'limit', 999.9, 1000), 1000);
   });
 
   test('a triggered stop prices off the live price, not the stop', () => {

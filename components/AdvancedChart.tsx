@@ -4,9 +4,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import Link from 'next/link';
-import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea } from 'lucide-react';
+import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea, Activity } from 'lucide-react';
 import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
 import ChartTradeOverlay from '@/components/charts/ChartTradeOverlay';
+import BottomTerminalDock from '@/components/trade/BottomTerminalDock';
+import type { CryptoVenue } from '@/lib/market-engine/types';
+import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
 import { IndicatorModal } from '@/components/charts/IndicatorModal';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
@@ -140,6 +143,10 @@ interface AdvancedChartProps {
   activeSymbol?: string;
   /** Notifies parent when the active symbol or active pane changes */
   onActiveSymbolChange?: (symbol: string) => void;
+  /** Primary venue for live crypto streaming */
+  primaryVenue?: CryptoVenue;
+  /** Callback when primary venue changes in docked tools */
+  onPrimaryVenueChange?: (venue: CryptoVenue) => void;
   /** Optional slot rendered between the ticker indicator and chart controls in the header */
   headerCenterSlot?: React.ReactNode;
   /** Terminal navigation forwarded from shortcuts pressed inside chart iframes. */
@@ -158,6 +165,8 @@ const AdvancedChart = ({
   isWorkstationRoute = false,
   activeSymbol: controlledActiveSymbol,
   onActiveSymbolChange,
+  primaryVenue = 'okx',
+  onPrimaryVenueChange,
   headerCenterSlot,
   onTerminalShortcut,
 }: AdvancedChartProps) => {
@@ -173,6 +182,8 @@ const AdvancedChart = ({
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
+  const [showTape, setShowTape] = useState(false);
+  const [tapeHeight, setTapeHeight] = useState<'compact' | 'standard' | 'tall'>('standard');
   const [workspaceChangeVersion, setWorkspaceChangeVersion] = useState(0);
   const restoringWorkspaceRef = useRef(false);
   const restoreGenerationRef = useRef(0);
@@ -591,6 +602,7 @@ const AdvancedChart = ({
    * not ticked since the closing bell.
    */
   const live = useLiveSymbolStatus(activeSymbol);
+  const isCryptoActive = useMemo(() => detectCryptoVenueAndSymbol(activeSymbol).isCrypto, [activeSymbol]);
 
   // Height: one pane keeps the original fixed sizing. A grid grows with its rows
   // instead, so panes are never squeezed below a readable height, and fills the
@@ -791,6 +803,26 @@ const AdvancedChart = ({
                 <RotateCcw className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                 <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Replay</span>
               </button>
+              <div className="h-3.5 w-px bg-hairline shrink-0 my-auto" />
+              <button
+                type="button"
+                onClick={() => setShowTape((prev) => !prev)}
+                aria-pressed={showTape}
+                title="Time & Sales (Live Trade Tape)"
+                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
+                  isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                } ${
+                  showTape
+                    ? 'bg-indigo-600 text-white shadow-xs font-bold'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
+                }`}
+              >
+                <Activity className={`h-3.5 w-3.5 ${showTape ? 'text-white' : 'text-indigo-400'} shrink-0`} aria-hidden="true" />
+                <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Tape</span>
+                {isCryptoActive && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                )}
+              </button>
             </div>
 
             {/* Layout Picker (desktop only) */}
@@ -886,75 +918,119 @@ const AdvancedChart = ({
           </div>
         </div>
 
-        <div className={`relative w-full ${isWorkstationRoute ? 'p-0' : 'p-0 sm:p-1.5'} flex flex-col ${isFullscreen || isWorkstationRoute ? 'min-h-0 flex-1' : ''}`}>
-          {datafeed && theme && layout && sync ? (
-            <div
-              className={`grid ${isWorkstationRoute ? 'gap-0' : 'gap-1.5'} ${
-                maximized && !isFullscreen && !isWorkstationRoute ? 'h-[520px] md:h-[640px]' : gridSizing
-              } ${isFullscreen || isWorkstationRoute ? 'min-h-0 flex-1' : ''}`}
-              // Areas rather than a column count, because the arrangements are
-              // not all uniform grids — "one left, three right" and "one top,
-              // three below" cannot be expressed as a column count at all. One
-              // description drives the grid here and the preview icon in the
-              // picker, so the two can never disagree.
-              style={maximized
-                ? undefined
-                : {
-                    gridTemplateAreas: templateAreas(layout),
-                    gridTemplateColumns: gridColumns,
-                    gridTemplateRows: gridRows,
-                  }}
-            >
-              {shownSymbols.map((sym, i) => (
-                (!maximized || i === activeIndex) && (
-                  <div
-                    // Keyed by position, not symbol: a symbol change should move
-                    // a live chart, not throw away its iframe and build another.
-                    key={i}
-                    data-chart-trade-host
-                    className="min-h-0 min-w-0 relative"
-                    style={{
-                      ...(maximized ? {} : { gridArea: SLOTS[i] }),
-                      containerName: 'chart-pane',
-                      containerType: 'inline-size',
+        <div
+          className={`relative w-full ${isWorkstationRoute ? 'p-0' : 'p-0 sm:p-1.5'} ${
+            isMobileLandscape ? 'flex flex-row' : 'flex flex-col'
+          } ${isFullscreen || isWorkstationRoute ? 'min-h-0 flex-1' : ''}`}
+        >
+          <div
+            className={`relative flex-1 min-w-0 ${
+              isFullscreen || isWorkstationRoute
+                ? isMobileLandscape
+                  ? 'h-full flex flex-col'
+                  : 'min-h-0 flex flex-col'
+                : ''
+            }`}
+          >
+            {datafeed && theme && layout && sync ? (
+              <div
+                className={`grid ${isWorkstationRoute ? 'gap-0' : 'gap-1.5'} ${
+                  maximized && !isFullscreen && !isWorkstationRoute ? 'h-[520px] md:h-[640px]' : gridSizing
+                } ${isFullscreen || isWorkstationRoute ? 'min-h-0 flex-1' : ''}`}
+                // Areas rather than a column count, because the arrangements are
+                // not all uniform grids — "one left, three right" and "one top,
+                // three below" cannot be expressed as a column count at all. One
+                // description drives the grid here and the preview icon in the
+                // picker, so the two can never disagree.
+                style={maximized
+                  ? undefined
+                  : {
+                      gridTemplateAreas: templateAreas(layout),
+                      gridTemplateColumns: gridColumns,
+                      gridTemplateRows: gridRows,
                     }}
-                  >
-                    <ChartPane
-                      ref={paneRefCallbacks[i]}
-                      index={i}
-                      symbol={sym}
-                      interval={timeframe.resolution}
-                      rangeDays={timeframe.days}
-                      timeframeVersion={timeframeVersion}
-                      chartStyle={chartStyle}
-                      theme={theme}
-                      datafeed={datafeed}
-                      isActive={i === activeIndex}
-                      isSplit={isSplit && !maximized}
-                      isWorkstationRoute={isWorkstationRoute}
-                      onActivate={handleActivate}
-                      onReady={handleReady}
-                      onRangeChange={handleRangeChange}
-                      onRemoved={handleRemoved}
-                      shouldReportRange={shouldReportRange}
-                      onSymbolChange={handlePaneSymbolChange}
-                      onWorkspaceChange={markWorkspaceChanged}
-                      onTerminalShortcut={onTerminalShortcut}
-                    />
-                    <ChartTradeOverlay
-                      symbol={sym}
-                      isSplitMode={isSplit && !maximized}
-                      totalRows={maximized || !layout ? 1 : templateDimensions(layout).rows}
-                      canDock={enableDockedTrading}
-                      isUnder={indicatorModalOpen}
-                      observeChartChrome
-                    />
-                  </div>
-                )
-              ))}
+              >
+                {shownSymbols.map((sym, i) => (
+                  (!maximized || i === activeIndex) && (
+                    <div
+                      // Keyed by position, not symbol: a symbol change should move
+                      // a live chart, not throw away its iframe and build another.
+                      key={i}
+                      data-chart-trade-host
+                      className="min-h-0 min-w-0 relative"
+                      style={{
+                        ...(maximized ? {} : { gridArea: SLOTS[i] }),
+                        containerName: 'chart-pane',
+                        containerType: 'inline-size',
+                      }}
+                    >
+                      <ChartPane
+                        ref={paneRefCallbacks[i]}
+                        index={i}
+                        symbol={sym}
+                        interval={timeframe.resolution}
+                        rangeDays={timeframe.days}
+                        timeframeVersion={timeframeVersion}
+                        chartStyle={chartStyle}
+                        theme={theme}
+                        datafeed={datafeed}
+                        isActive={i === activeIndex}
+                        isSplit={isSplit && !maximized}
+                        isWorkstationRoute={isWorkstationRoute}
+                        onActivate={handleActivate}
+                        onReady={handleReady}
+                        onRangeChange={handleRangeChange}
+                        onRemoved={handleRemoved}
+                        shouldReportRange={shouldReportRange}
+                        onSymbolChange={handlePaneSymbolChange}
+                        onWorkspaceChange={markWorkspaceChanged}
+                        onTerminalShortcut={onTerminalShortcut}
+                      />
+                      <ChartTradeOverlay
+                        symbol={sym}
+                        isSplitMode={isSplit && !maximized}
+                        totalRows={maximized || !layout ? 1 : templateDimensions(layout).rows}
+                        canDock={enableDockedTrading}
+                        isUnder={indicatorModalOpen}
+                        observeChartChrome
+                      />
+                    </div>
+                  )
+                ))}
+              </div>
+            ) : (
+              <div className={gridSizing} />
+            )}
+          </div>
+
+          {/* Docked Multi-Tab Terminal Panel (Trades, Data Log, Market Depth, Pair Info) */}
+          {showTape && (
+            <div
+              className={`shrink-0 bg-surface-1 flex flex-col z-20 transition-all duration-150 ${
+                isMobileLandscape
+                  ? 'h-full border-l border-hairline'
+                  : 'w-full border-t border-hairline'
+              }`}
+              style={
+                isMobileLandscape
+                  ? { width: 'clamp(280px, 38vw, 360px)' }
+                  : { height: tapeHeight === 'tall' ? 380 : tapeHeight === 'compact' ? 220 : 280 }
+              }
+            >
+              <BottomTerminalDock
+                symbol={activeSymbol || 'BTC/USDT'}
+                venue={primaryVenue}
+                onVenueChange={onPrimaryVenueChange}
+                className="h-full rounded-none border-0"
+                onClose={() => setShowTape(false)}
+                onToggleHeight={() =>
+                  setTapeHeight((curr) =>
+                    curr === 'compact' ? 'standard' : curr === 'standard' ? 'tall' : 'compact'
+                  )
+                }
+                isExpanded={tapeHeight === 'tall'}
+              />
             </div>
-          ) : (
-            <div className={gridSizing} />
           )}
         </div>
 

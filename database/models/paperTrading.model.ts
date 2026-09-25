@@ -4,6 +4,7 @@ const { Schema, model, models } = mongoose;
 import { TRADE_NOTE_MAX_LENGTH } from '../../lib/paper-trading/engine.ts';
 import type { AssetType, OrderSide, OrderType, TimeInForce } from '../../lib/paper-trading/engine.ts';
 import type { RiskSizingMetadata } from '../../lib/paper-trading/risk-sizing.ts';
+import { HISTORICAL_CRYPTO_VENUES, type CryptoVenue } from '../../lib/market-engine/types.ts';
 
 /**
  * The note cap expressed in UTF-16 units, which is the unit Mongoose's
@@ -131,6 +132,7 @@ export interface PaperOrder extends Document {
    */
   thesis?: string;
   riskSizing?: RiskSizingMetadata;
+  venue?: CryptoVenue;
   createdAt: Date;
   filledAt?: Date;
 }
@@ -160,6 +162,7 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     reason: { type: String },
     thesis: { type: String, maxlength: NOTE_MAXLENGTH_UTF16, trim: true },
     riskSizing: { type: Schema.Types.Mixed },
+    venue: { type: String, enum: HISTORICAL_CRYPTO_VENUES },
     createdAt: { type: Date, default: Date.now },
     filledAt: { type: Date },
   },
@@ -199,6 +202,7 @@ export interface PaperTrade extends Document {
   executedAt: Date;
   note?: string;
   riskSizing?: RiskSizingMetadata;
+  venue?: CryptoVenue;
 }
 
 const PaperTradeSchema = new Schema<PaperTrade>(
@@ -219,6 +223,7 @@ const PaperTradeSchema = new Schema<PaperTrade>(
     executedAt: { type: Date, default: Date.now },
     note: { type: String, maxlength: NOTE_MAXLENGTH_UTF16, trim: true },
     riskSizing: { type: Schema.Types.Mixed },
+    venue: { type: String, enum: HISTORICAL_CRYPTO_VENUES },
   },
   { timestamps: false }
 );

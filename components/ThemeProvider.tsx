@@ -12,7 +12,23 @@ import type { ComponentProps } from "react"
  */
 export default function ThemeProvider({
   children,
+  scriptProps,
   ...props
 }: ComponentProps<typeof NextThemesProvider>) {
-  return <NextThemesProvider {...props}>{children}</NextThemesProvider>
+  return (
+    <NextThemesProvider
+      {...props}
+      scriptProps={{
+        ...scriptProps,
+        // next-themes emits its anti-flash initializer from this Client
+        // Component. React 19 warns when an executable script is produced by a
+        // client render, and scripts inserted during a soft render would not
+        // execute anyway. Keep it executable in the server HTML for the first
+        // paint, then inert during hydration or a client remount.
+        type: typeof window === "undefined" ? "text/javascript" : "text/plain",
+      }}
+    >
+      {children}
+    </NextThemesProvider>
+  )
 }

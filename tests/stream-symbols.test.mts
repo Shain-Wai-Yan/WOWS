@@ -8,7 +8,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { routeSymbol, isStreamable } from '../lib/stream/symbols.ts';
+import { detectCryptoVenueAndSymbol, routeSymbol, isStreamable } from '../lib/stream/symbols.ts';
 import { shardForSymbol, hashSymbol, poolCapacity, SYMBOLS_PER_SHARD } from '../lib/stream/sharding.ts';
 
 describe('routeSymbol — equities', () => {
@@ -76,6 +76,18 @@ describe('isStreamable', () => {
     assert.equal(isStreamable('AAPL'), true);
     assert.equal(isStreamable('BTCUSD'), true);
     assert.equal(isStreamable('AIR.PA'), false);
+  });
+});
+
+describe('detectCryptoVenueAndSymbol', () => {
+  test('uses direct market data only for adapters this engine actually supports', () => {
+    assert.equal(detectCryptoVenueAndSymbol('OKX:BTCUSDT').supportsDirectMarketData, true);
+    assert.equal(detectCryptoVenueAndSymbol('BYBIT:BTCUSDT').supportsDirectMarketData, true);
+    assert.equal(detectCryptoVenueAndSymbol('BITGET:BTCUSDT').venue, 'bitget');
+    assert.equal(detectCryptoVenueAndSymbol('BINANCE:BTCUSDT').symbol, 'BTC/USDT');
+    assert.equal(detectCryptoVenueAndSymbol('KRAKEN:BTCUSD').supportsDirectMarketData, true);
+    assert.equal(detectCryptoVenueAndSymbol('COINBASE:BTCUSD').supportsDirectMarketData, false);
+    assert.equal(detectCryptoVenueAndSymbol('AAPL').supportsDirectMarketData, false);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   type BarData,
   type ResolutionMaps,
 } from '@/lib/providers/yahoo-history';
+import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
 
 /**
  * ============================================================================
@@ -304,6 +305,122 @@ async function fetchFromBinance(
   }
 }
 
+function mapToOkxBar(binanceInterval: string): string {
+  if (binanceInterval === '1d') return '1D';
+  if (binanceInterval === '1w') return '1W';
+  if (binanceInterval === '1M') return '1M';
+  if (binanceInterval.endsWith('h')) return binanceInterval.toUpperCase();
+  return binanceInterval;
+}
+
+async function fetchFromOkx(
+  rawTicker: string,
+  mapped: ResolutionMaps,
+  from: number,
+  to: number
+): Promise<BarData[]> {
+  try {
+    let instId = rawTicker;
+    if (instId === 'USDC') {
+      instId = 'USDC-USDT';
+    } else if (instId === 'USDT') {
+      instId = 'USDC-USDT';
+    } else if (!instId.includes('-')) {
+      if (instId.length > 4 && instId.endsWith('USDT')) instId = `${instId.slice(0, -4)}-USDT`;
+      else if (instId.length > 4 && instId.endsWith('USDC')) instId = `${instId.slice(0, -4)}-USDC`;
+      else if (instId.length > 3 && instId.endsWith('USD')) instId = `${instId.slice(0, -3)}-USD`;
+      else instId = `${instId}-USDT`;
+    }
+    const bar = mapToOkxBar(mapped.binance);
+    const after = to * 1000;
+    const before = from * 1000;
+
+    // 1) Try recent candles endpoint
+    let url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&before=${before}&after=${after}&limit=100`;
+    let res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    let json = res.ok ? await res.json() : null;
+
+    // 2) If empty, fall back to deep history endpoint
+    if (!json?.data || !Array.isArray(json.data) || json.data.length === 0) {
+      url = `https://www.okx.com/api/v5/market/history-candles?instId=${encodeURIComponent(instId)}&bar=${bar}&after=${after}&limit=100`;
+      res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      json = res.ok ? await res.json() : null;
+    }
+
+    if (!json?.data || !Array.isArray(json.data) || json.data.length === 0) return [];
+
+    const bars: BarData[] = json.data.map((k: string[]) => ({
+      time: Math.floor(parseInt(k[0], 10) / 1000),
+      open: parseFloat(k[1]),
+      high: parseFloat(k[2]),
+      low: parseFloat(k[3]),
+      close: parseFloat(k[4]),
+      volume: parseFloat(k[5]),
+    }));
+    return normalizeBars(bars);
+  } catch (e) {
+    console.error(`[History] ❌ OKX failed: ${e}`);
+    return [];
+  }
+}
+
+function mapToCoinbaseGranularity(resolution: string): number {
+  const n = parseInt(resolution, 10);
+  if (!isNaN(n) && n > 0) {
+    if (n < 5) return 60; // 1m
+    if (n < 15) return 300; // 5m
+    if (n < 60) return 900; // 15m
+    if (n < 360) return 3600; // 1h
+    return 21600; // 6h
+  }
+  return 86400; // 1d
+}
+
+async function fetchFromCoinbase(
+  rawTicker: string,
+  resolution: string,
+  from: number,
+  to: number
+): Promise<BarData[]> {
+  try {
+    let productId = rawTicker;
+    if (productId === 'USDC') {
+      productId = 'USDC-USD';
+    } else if (productId === 'USDT') {
+      productId = 'USDT-USD';
+    } else if (!productId.includes('-')) {
+      if (productId.length > 3 && productId.endsWith('USD')) productId = `${productId.slice(0, -3)}-USD`;
+      else if (productId.length > 4 && productId.endsWith('USDC')) productId = `${productId.slice(0, -4)}-USDC`;
+      else if (productId.length > 4 && productId.endsWith('USDT')) productId = `${productId.slice(0, -4)}-USDT`;
+    }
+    const granularity = mapToCoinbaseGranularity(resolution);
+    const startIso = new Date(from * 1000).toISOString();
+    const endIso = new Date(to * 1000).toISOString();
+    const url = `https://api.exchange.coinbase.com/products/${encodeURIComponent(productId)}/candles?granularity=${granularity}&start=${startIso}&end=${endIso}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    if (!Array.isArray(json) || json.length === 0) return [];
+
+    // Coinbase candle format: [time, low, high, open, close, volume]
+    const bars: BarData[] = json.map((k: number[]) => ({
+      time: k[0],
+      open: k[3],
+      high: k[2],
+      low: k[1],
+      close: k[4],
+      volume: k[5] || 0,
+    }));
+    return normalizeBars(bars);
+  } catch (e) {
+    console.error(`[History] ❌ Coinbase failed: ${e}`);
+    return [];
+  }
+}
+
 /**
  * Fetches a 1m window that exceeds Yahoo's 8-day-per-request cap.
  *
@@ -475,16 +592,41 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   if (symbol.includes(':')) {
     [exchangePrefix, ticker] = symbol.split(':');
-    isCrypto = exchangePrefix === 'BINANCE' || exchangePrefix === 'INDEX';
+    const upperPrefix = exchangePrefix.toUpperCase();
+    isCrypto = upperPrefix === 'BINANCE' || upperPrefix === 'OKX' || upperPrefix === 'COINBASE' || upperPrefix === 'INDEX';
   }
 
-  // If no prefix, check if ticker looks like crypto (USDT, BTC, ETH suffixes)
-  if (!isCrypto && (ticker.endsWith('USDT') || ticker.endsWith('BTC') || ticker.endsWith('ETH'))) {
-    isCrypto = true;
+  // If no prefix, check if ticker looks like crypto (USDT, BTC, ETH suffixes or catalog match)
+  if (!isCrypto) {
+    const cryptoInfo = detectCryptoVenueAndSymbol(symbol);
+    if (
+      cryptoInfo.isCrypto ||
+      ticker === 'USDC' ||
+      ticker === 'USDT' ||
+      (ticker.length > 4 && (ticker.endsWith('USDT') || ticker.endsWith('USDC'))) ||
+      ticker.endsWith('BTC') ||
+      ticker.endsWith('ETH')
+    ) {
+      isCrypto = true;
+    }
   }
 
   // Clean up ticker format (remove /, -)
   ticker = ticker.replace(/[\/-]/g, '').toUpperCase();
+
+  // If identified as crypto:
+  // Normalize stablecoins and bare tickers (e.g. USDC -> USDCUSDT, BTC -> BTCUSDT)
+  if (isCrypto) {
+    if (ticker === 'USDC' || ticker === 'USDT') {
+      ticker = 'USDCUSDT';
+    } else if (
+      !ticker.endsWith('USDT') &&
+      !(ticker.length > 4 && ticker.endsWith('USDC')) &&
+      !(ticker.length > 3 && ticker.endsWith('USD'))
+    ) {
+      ticker = `${ticker}USDT`;
+    }
+  }
 
   const mapped = mapResolution(resolution);
   const POLYGON = process.env.POLYGON_API_KEY;
@@ -495,13 +637,32 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   const upstreamStart = Date.now();
   let bars: BarData[] = [];
 
-  // Crypto → Binance (with Yahoo -USD fallback). Stocks → Yahoo first, then
+  // Crypto → Binance/OKX (with Yahoo -USD fallback). Stocks → Yahoo first, then
   // Polygon only if Yahoo came back empty — it is rate-limited on the free tier,
   // so we avoid hammering it on every request.
-  const yahooTicker = ticker.endsWith('USDT') ? `${ticker.slice(0, -4)}-USD` : ticker;
+  const yahooTicker = ticker === 'USDCUSDT' || ticker === 'USDC'
+    ? 'USDC-USD'
+    : ticker === 'USDT' || ticker === 'USDTUSD'
+      ? 'USDT-USD'
+      : (ticker.length > 4 && ticker.endsWith('USDT'))
+        ? `${ticker.slice(0, -4)}-USD`
+        : ticker;
 
   if (isCrypto) {
-    bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
+    const venue = exchangePrefix.toUpperCase();
+    if (venue === 'OKX') {
+      bars = await fetchFromOkx(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
+      if (bars.length === 0) bars = await fetchFromCoinbase(ticker, resolution, from, to);
+    } else if (venue === 'COINBASE') {
+      bars = await fetchFromCoinbase(ticker, resolution, from, to);
+      if (bars.length === 0) bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
+      if (bars.length === 0) bars = await fetchFromOkx(ticker, mapped, from, to);
+    } else {
+      bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
+      if (bars.length === 0) bars = await fetchFromOkx(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromCoinbase(ticker, resolution, from, to);
+    }
     if (bars.length === 0) {
       bars = await fetchFromYahoo(yahooTicker, mapped, from, to);
     }
@@ -541,9 +702,24 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
     if (cachedProbe && Date.now() - cachedProbe.timestamp < HISTORICAL_CACHE_TTL) {
       nextTime = cachedProbe.data.nextTime;
     } else {
-      const older = isCrypto
-        ? await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE)
-        : await fetchFromYahoo(yahooTicker, mapped, probeFrom, from);
+      let older: BarData[] = [];
+      if (isCrypto) {
+        if (exchangePrefix.toUpperCase() === 'COINBASE') {
+          older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
+        } else if (exchangePrefix.toUpperCase() === 'OKX') {
+          older = await fetchFromOkx(ticker, mapped, probeFrom, from);
+        } else {
+          older = await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE);
+        }
+        if (older.length === 0) {
+          older = await fetchFromOkx(ticker, mapped, probeFrom, from);
+        }
+        if (older.length === 0) {
+          older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
+        }
+      } else {
+        older = await fetchFromYahoo(yahooTicker, mapped, probeFrom, from);
+      }
       nextTime = older.length > 0 ? older[older.length - 1].time : undefined;
       historyCache.set(probeKey, {
         data: { s: 'no_data', nextTime }, timestamp: Date.now(), hits: 0,

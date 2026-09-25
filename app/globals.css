@@ -333,7 +333,10 @@
   --color-tint-hover: var(--tint-hover);
 
   --color-text-primary: var(--text-primary);
+  --color-text-strong: var(--text-strong);
+  --color-text-body: var(--text-body);
   --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
   --color-text-tertiary: var(--text-tertiary);
 
   /* --- Brand accent (WOWS gold) --------------------------------------

@@ -1,5 +1,4 @@
-/** Yahoo's convention for a crypto pair: BASE-QUOTE, e.g. `BTC-USD`. Or Binance style: `ETHUSDT` */
-const CRYPTO_PAIR = /^([A-Z0-9]+)-(USD|USDT|EUR|GBP)$|^([A-Z0-9]+)(USDT|USD)$/i;
+const CRYPTO_PAIR = /^([A-Z0-9]+)[-/](USD|USDT|USDC|EUR|GBP|KRW|TRY|FDUSD)$|^([A-Z0-9]+)(USDT|USDC|FDUSD|USD|EUR|KRW|GBP|TRY)$/i;
 
 /**
  * Yahoo appends a numeric id to a crypto ticker when two assets claim the same
@@ -15,9 +14,10 @@ export interface CryptoParts {
     /** The quote currency, e.g. `USD`. */
     quote: string;
 }
-
 export function parseCryptoSymbol(symbol: string): CryptoParts | null {
-    const match = CRYPTO_PAIR.exec(symbol.toUpperCase());
+    if (!symbol) return null;
+    const raw = symbol.includes(':') ? symbol.split(':')[1] : symbol;
+    const match = CRYPTO_PAIR.exec(raw.trim().toUpperCase());
     if (!match) return null;
 
     const base = (match[1] || match[3]).replace(COLLISION_ID, '');

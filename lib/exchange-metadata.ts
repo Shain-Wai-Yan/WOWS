@@ -25,7 +25,7 @@
  */
 export const exchangeSessions: Record<string, string> = {
   'NASDAQ': '0930-1600', 'NYSE': '0930-1600', 'ARCA': '0930-1600', 'AMEX': '0930-1600',
-  'BATS': '0930-1600', 'OTC': '0930-1600', 'BINANCE': '24x7', 'COINBASE': '24x7',
+  'BATS': '0930-1600', 'OTC': '0930-1600', 'BINANCE': '24x7', 'OKX': '24x7', 'COINBASE': '24x7',
   // Xetra's own continuous session is 0900-1730 CET. It previously shared
   // FWB's 0800-2200, which is the Frankfurt floor / Tradegate retail window —
   // a different venue with genuinely longer hours. The two only became
@@ -54,7 +54,7 @@ export const exchangeSessions: Record<string, string> = {
 export const exchangeTimezones: Record<string, string> = {
   'NASDAQ': 'America/New_York', 'NYSE': 'America/New_York', 'ARCA': 'America/New_York',
   'AMEX': 'America/New_York', 'BATS': 'America/New_York', 'OTC': 'America/New_York',
-  'BINANCE': 'Etc/UTC', 'COINBASE': 'Etc/UTC',
+  'BINANCE': 'Etc/UTC', 'OKX': 'Etc/UTC', 'COINBASE': 'Etc/UTC',
   'EURONEXT': 'Europe/Paris', 'XETRA': 'Europe/Berlin', 'FWB': 'Europe/Berlin',
   'LSE': 'Europe/London', 'VIE': 'Europe/Vienna', 'TSE': 'Asia/Tokyo',
   'TSX': 'America/Toronto', 'TSXV': 'America/Toronto', 'BOVESPA': 'America/Sao_Paulo',
@@ -139,6 +139,7 @@ const exchangeAliases: [RegExp, string][] = [
   [/JOHANNESBURG|\bJSE\b/i, 'JSE'],
   [/AUSTRALIAN|\bASX\b|SYDNEY/i, 'ASX'],
   [/BINANCE/i, 'BINANCE'],
+  [/OKX/i, 'OKX'],
   [/COINBASE|\bCCC\b|CRYPTO/i, 'COINBASE'],
 ];
 

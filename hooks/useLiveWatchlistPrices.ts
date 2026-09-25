@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { liveTicks } from '@/lib/live-ticks';
+import { marketDataHub } from '@/lib/market-engine/market-data-hub';
+import { isCryptoTicker } from '@/lib/markets/instrument-classification';
 import { derivePreviousClose, applyLiveTick, flashDirection, type FlashDirection } from '@/lib/watchlist/live-price';
 
 export interface LiveRowState {
@@ -112,12 +114,22 @@ export function useLiveWatchlistPrices(
     };
 
     const symbols = symbolsKey ? symbolsKey.split(',') : [];
-    const releases = symbols.map((symbol) =>
-      liveTicks.subscribe(symbol, (tick) => {
+    const releases = symbols.map((symbol) => {
+      const isCrypto = isCryptoTicker(symbol);
+      if (isCrypto) {
+        return marketDataHub.subscribeTicker('okx', symbol, (ticker) => {
+          if (typeof ticker.last === 'number' && ticker.last > 0) {
+            pending.current.set(symbol, ticker.last);
+            if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
+          }
+        });
+      }
+
+      return liveTicks.subscribe(symbol, (tick) => {
         pending.current.set(symbol, tick.price);
         if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
-      }),
-    );
+      });
+    });
 
     // Captured once, up front: both refs hold the same Map instance for the
     // component's whole lifetime (only ever mutated, never reassigned), so

@@ -514,7 +514,7 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
       {/* ── Main grid: charts left, analysis right ── */}
       <div className="grid grid-cols-1 gap-3 sm:gap-6 xl:grid-cols-5">
 
-        {/* Left: charts — full width on mobile, 3/5 on xl */}
+        {/* Left: charts & technical analysis — full width on mobile, 3/5 on xl */}
         <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-3">
           <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
             <PanelHeader title="Candlestick Chart" />
@@ -539,15 +539,6 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
               />
             </PanelBody>
           </Panel>
-        </div>
-
-        {/* Right: analysis & market data — full width on mobile, 2/5 on xl */}
-        <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-2">
-          {/* Synchronized Multi-CEX Trading Panels (Venue Ladder + Live Tape) */}
-          <CryptoTradingPanels
-            symbol={querySymbol}
-            initialVenue={primaryVenue}
-          />
 
           <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
             <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
@@ -559,6 +550,15 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
               />
             </PanelBody>
           </Panel>
+        </div>
+
+        {/* Right: trading panels & news — full width on mobile, 2/5 on xl */}
+        <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-2">
+          {/* Synchronized Multi-CEX Trading Panels (Venue Ladder + Live Tape) */}
+          <CryptoTradingPanels
+            symbol={querySymbol}
+            initialVenue={primaryVenue}
+          />
 
           <CryptoNewsFeed
             symbol={base}

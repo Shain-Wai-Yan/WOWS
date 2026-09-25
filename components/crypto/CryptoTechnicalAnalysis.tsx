@@ -198,59 +198,82 @@ export default function CryptoTechnicalAnalysis({
         </div>
 
         {status === 'loading' ? (
-          <div className="mt-5 space-y-4 animate-pulse" aria-label="Loading exchange technical analysis">
-            <div className="mx-auto h-32 w-60 rounded-full bg-surface-2/70" />
-            <div className="mx-auto grid max-w-xs grid-cols-3 gap-8">{[1, 2, 3].map((key) => <div key={key} className="h-12 rounded bg-surface-2" />)}</div>
+          <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 md:items-center animate-pulse" aria-label="Loading exchange technical analysis">
+            <div className="order-2 md:order-1 h-64 rounded bg-surface-2/70" />
+            <div className="order-1 md:order-2 space-y-4">
+              <div className="mx-auto h-32 w-60 rounded-full bg-surface-2/70" />
+              <div className="mx-auto grid max-w-xs grid-cols-3 gap-8">
+                {[1, 2, 3].map((key) => (
+                  <div key={key} className="h-12 rounded bg-surface-2" />
+                ))}
+              </div>
+            </div>
           </div>
         ) : summary ? (
-          <>
-            <p className="mt-2 text-center text-[10px] uppercase tracking-[0.16em] text-text-muted">
-              {source?.venue} · real exchange candles
-            </p>
-            <TechnicalMeter score={score} signalLabel={signalLabel} />
-            <div className="mx-auto mt-3 grid max-w-xs grid-cols-3 gap-8 text-center">
-              <div><p className="text-xs font-semibold text-text-primary">Sell</p><p className="mt-1 font-mono text-xl text-rose-400">{summary.sell}</p></div>
-              <div><p className="text-xs font-semibold text-text-primary">Neutral</p><p className="mt-1 font-mono text-xl text-text-muted">{summary.neutral}</p></div>
-              <div><p className="text-xs font-semibold text-text-primary">Buy</p><p className="mt-1 font-mono text-xl text-blue-500">{summary.buy}</p></div>
-            </div>
-            <div className="mt-6 overflow-hidden border border-hairline bg-surface-1">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 border-b border-hairline bg-surface-2/70 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                <span>Indicator</span>
-                <span className="text-right">Value</span>
-                <span className="text-right">Signal</span>
-              </div>
-              <div className="divide-y divide-hairline">
-                {summary.indicators.map((indicator, index) => {
-                  const signalTone = indicator.signal === 'buy'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : indicator.signal === 'sell'
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-amber-600 dark:text-amber-400';
-                  const dotTone = indicator.signal === 'buy'
-                    ? 'bg-emerald-500 dark:bg-emerald-400'
-                    : indicator.signal === 'sell'
-                      ? 'bg-rose-500 dark:bg-rose-400'
-                      : 'bg-amber-500 dark:bg-amber-400';
+          <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2 md:items-center">
+            {/* Calculation / Indicator breakdown: Left on desktop, bottom on mobile */}
+            <div className="order-2 md:order-1">
+              <div className="overflow-hidden border border-hairline bg-surface-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 border-b border-hairline bg-surface-2/70 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                  <span>Indicator</span>
+                  <span className="text-right">Value</span>
+                  <span className="text-right">Signal</span>
+                </div>
+                <div className="divide-y divide-hairline">
+                  {summary.indicators.map((indicator, index) => {
+                    const signalTone = indicator.signal === 'buy'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : indicator.signal === 'sell'
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-amber-600 dark:text-amber-400';
+                    const dotTone = indicator.signal === 'buy'
+                      ? 'bg-emerald-500 dark:bg-emerald-400'
+                      : indicator.signal === 'sell'
+                        ? 'bg-rose-500 dark:bg-rose-400'
+                        : 'bg-amber-500 dark:bg-amber-400';
 
-                  return (
-                    <div
-                      key={indicator.name}
-                      className={`grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 px-3 py-2.5 text-xs transition-colors hover:bg-surface-2/70 ${
-                        index % 2 === 1 ? 'bg-surface-2/25' : ''
-                      }`}
-                    >
-                      <span className="truncate font-medium text-text-primary">{indicator.name}</span>
-                      <span className="font-mono tabular-nums text-text-secondary">{indicator.displayValue}</span>
-                      <span className={`inline-flex items-center justify-end gap-1.5 font-semibold uppercase ${signalTone}`}>
-                        <span className={`size-1.5 rounded-full ${dotTone}`} aria-hidden />
-                        {indicator.signal}
-                      </span>
-                    </div>
-                  );
-                })}
+                    return (
+                      <div
+                        key={indicator.name}
+                        className={`grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 px-3 py-2 text-xs transition-colors hover:bg-surface-2/70 ${
+                          index % 2 === 1 ? 'bg-surface-2/25' : ''
+                        }`}
+                      >
+                        <span className="truncate font-medium text-text-primary">{indicator.name}</span>
+                        <span className="font-mono tabular-nums text-text-secondary">{indicator.displayValue}</span>
+                        <span className={`inline-flex items-center justify-end gap-1.5 font-semibold uppercase ${signalTone}`}>
+                          <span className={`size-1.5 rounded-full ${dotTone}`} aria-hidden />
+                          {indicator.signal}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </>
+
+            {/* Technical Meter & Consensus counts: Right on desktop, top on mobile */}
+            <div className="order-1 md:order-2 flex flex-col items-center justify-center">
+              <p className="text-center text-[10px] uppercase tracking-[0.16em] text-text-muted">
+                {source?.venue} · real exchange candles
+              </p>
+              <TechnicalMeter score={score} signalLabel={signalLabel} />
+              <div className="mx-auto mt-2 grid w-full max-w-xs grid-cols-3 gap-4 text-center">
+                <div>
+                  <p className="text-xs font-semibold text-text-primary">Sell</p>
+                  <p className="mt-0.5 font-mono text-lg sm:text-xl text-rose-400">{summary.sell}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-text-primary">Neutral</p>
+                  <p className="mt-0.5 font-mono text-lg sm:text-xl text-text-muted">{summary.neutral}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-text-primary">Buy</p>
+                  <p className="mt-0.5 font-mono text-lg sm:text-xl text-blue-500">{summary.buy}</p>
+                </div>
+              </div>
+            </div>
+          </div>
         ) : (
           <div className="flex h-full items-center justify-center text-center text-xs text-text-muted">
             Exchange candle history is temporarily unavailable for this pair.

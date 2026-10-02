@@ -6,6 +6,8 @@
  * margin (Reg-T style). Server actions and the Inngest engine call these.
  */
 
+import { getCryptoBase } from '../instruments/crypto-symbol.ts';
+
 // ── Types ────────────────────────────────────────────────────────────────────
 export type AssetType = 'stock' | 'crypto';
 export type OrderSide = 'buy' | 'sell';
@@ -43,6 +45,20 @@ export const SLIPPAGE_BPS = 5; // 5 basis points (0.05%) adverse slippage
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/**
+ * Prices need materially more precision than cash. Two-decimal rounding turns
+ * legitimate sub-cent crypto prices into zero, so retain eight significant
+ * digits (up to twelve decimal places) while keeping ordinary stock prices at
+ * familiar cent precision.
+ */
+export function roundExecutionPrice(value: number): number {
+  if (!Number.isFinite(value) || value === 0) return value;
+  const magnitude = Math.floor(Math.log10(Math.abs(value)));
+  const decimals = Math.min(12, Math.max(2, 7 - magnitude));
+  const factor = 10 ** decimals;
+  return Math.round((value + Number.EPSILON) * factor) / factor;
+}
+
 // ── Symbol normalization ─────────────────────────────────────────────────────
 /**
  * Canonicalizes a ticker for paper trading.
@@ -56,11 +72,12 @@ export function canonicalPaperSymbol(rawSymbol: string, assetType: AssetType = '
   const isExplicitCryptoExchange = /^(BINANCE|OKX|COINBASE|BITSTAMP|BYBIT|KRAKEN):/i.test(sym);
   if (assetType !== 'crypto' && !isExplicitCryptoExchange) return sym;
 
-  const clean = sym.replace(/^[A-Z0-9_-]+:/i, '').replace(/[-/]/g, '');
-  if (clean.endsWith('USDT')) return clean;
-  if (clean.endsWith('USD')) return `${clean.slice(0, -3)}USDT`;
-  if (clean.endsWith('EUR') || clean.endsWith('GBP')) return clean;
-  return `${clean}USDT`;
+  const withoutVenue = sym.replace(/^[A-Z0-9_-]+:/i, '');
+  const clean = withoutVenue.replace(/[-/_]/g, '');
+  if (clean === 'USDT') return clean;
+  const base = getCryptoBase(withoutVenue);
+  if (base) return `${base}USDT`;
+  return clean.endsWith('USDT') ? clean : `${clean}USDT`;
 }
 
 // ── Fill pricing ─────────────────────────────────────────────────────────────
@@ -82,7 +99,7 @@ export function computeFillPrice(
   if (type === 'limit' && limitPrice != null) base = livePrice;
   if (type === 'stop' && stopPrice != null) base = livePrice; // stop becomes a market order once triggered
   const slip = (SLIPPAGE_BPS / 10_000) * base;
-  const rawFill = round2(side === 'buy' ? base + slip : base - slip);
+  const rawFill = roundExecutionPrice(side === 'buy' ? base + slip : base - slip);
 
   // Invariant: Simulated slippage must never cause a limit order to fill worse than its limit
   if (type === 'limit' && limitPrice != null) {
@@ -132,6 +149,9 @@ export function applyFill(
   const oldAvgNative = position?.avgCostNative ?? position?.avgCost ?? 0;
   const oldCostBasisUsd = position?.costBasisUsd ?? Math.abs(oldQty) * oldAvgNative * fxRate;
   const newQty = oldQty + signedDelta;
+  const currencyChanged = Boolean(
+    position?.currency && position.currency.toUpperCase() !== String(currency).toUpperCase(),
+  );
 
   const notionalUsd = signedDelta * fillPriceNative * fxRate;
   const newCash = round2(cash - notionalUsd - fee);
@@ -178,20 +198,27 @@ export function applyFill(
     return { newCash, newPosition: null, realizedPnl: realizedPnlUsd };
   }
 
+  // A venue or pair change can move an existing crypto position from one
+  // quote currency to another. Historical USD basis is authoritative; raw
+  // native prices from different currencies must never be averaged together.
+  if (currencyChanged) {
+    resultAvgNative = newCostBasisUsd / (Math.abs(newQty) * fxRate);
+  }
+
   const newPosition = {
     symbol,
     assetType,
     quantity: newQty,
     currency,
-    avgCostNative: round2(resultAvgNative),
+    avgCostNative: roundExecutionPrice(resultAvgNative),
     costBasisUsd: round2(newCostBasisUsd),
-    ...(legacyCall ? { avgCost: round2(resultAvgNative) } : {}),
+    ...(legacyCall ? { avgCost: roundExecutionPrice(resultAvgNative) } : {}),
   };
 
   return {
     newCash,
     newPosition: legacyCall
-      ? { symbol, assetType, quantity: newQty, avgCost: round2(resultAvgNative) }
+      ? { symbol, assetType, quantity: newQty, avgCost: roundExecutionPrice(resultAvgNative) }
       : newPosition,
     realizedPnl: realizedPnlUsd,
   };
@@ -251,7 +278,6 @@ export function valuePortfolio(
     const hasUsablePrice =
       typeof suppliedPrice === 'number' && Number.isFinite(suppliedPrice) && suppliedPrice > 0;
     const avgCostNative = p.avgCostNative ?? p.avgCost ?? 0;
-    const priceNative = hasUsablePrice ? suppliedPrice : avgCostNative;
     if (!hasUsablePrice) {
       missingPrices.push(p.symbol);
     }
@@ -273,7 +299,19 @@ export function valuePortfolio(
       : hasUsableFx
         ? suppliedFx
         : (Number.isFinite(entryFx) && entryFx > 0 ? entryFx : 1);
-    const priceUsd = priceNative * fxRate;
+    // The shared crypto pricing sweep deliberately returns USD-normalized
+    // prices (`BTC-USD`) so one symbol has one value across every account.
+    // Positions still retain their venue-native quote currency for display and
+    // execution history, so convert the USD observation back to that native
+    // unit exactly once. Stocks continue to arrive in their native currency.
+    const priceNative = p.assetType === 'crypto' && hasUsablePrice
+      ? suppliedPrice / fxRate
+      : hasUsablePrice
+        ? suppliedPrice
+        : avgCostNative;
+    const priceUsd = p.assetType === 'crypto' && hasUsablePrice
+      ? suppliedPrice
+      : priceNative * fxRate;
     const marketValue = p.quantity * priceUsd; // signed USD
 
     // sign-aware P&L in USD
@@ -295,10 +333,10 @@ export function valuePortfolio(
 
   const valued: ValuedPosition[] = raw.map(({ p, priceNative, priceUsd, marketValue, unrealizedPnl, unrealizedPnlPercent }) => ({
     ...p,
-    priceNative: round2(priceNative),
-    priceUsd: round2(priceUsd),
-    price: round2(priceNative),
-    avgCost: round2(p.avgCostNative ?? p.avgCost ?? 0),
+    priceNative: roundExecutionPrice(priceNative),
+    priceUsd: roundExecutionPrice(priceUsd),
+    price: roundExecutionPrice(priceNative),
+    avgCost: roundExecutionPrice(p.avgCostNative ?? p.avgCost ?? 0),
     marketValue: round2(marketValue),
     unrealizedPnl: round2(unrealizedPnl),
     unrealizedPnlPercent: round2(unrealizedPnlPercent),

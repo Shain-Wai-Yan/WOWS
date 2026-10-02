@@ -18,6 +18,7 @@ import { PaperSubmissionModel, type PaperSubmission } from '../../database/model
 import { Types, type ClientSession } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { submissionIdentity } from './submission.ts';
+import { isPaperOrderRateLimited } from '../redis/rate-limit.ts';
 import type { OrderSubmissionInput, OrderReceipt } from './types.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
@@ -25,7 +26,11 @@ import { getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-tradin
 import { getCryptoExecutionQuote } from '../../lib/paper-trading/crypto-pricing.ts';
 import { isCryptoVenue, type CryptoVenue } from '../../lib/market-engine/types.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
-import { getExchangeRate, getExchangeRates } from '../../lib/paper-trading/fx.ts';
+import {
+  getExchangeRateQuote,
+  getExchangeRates,
+  type FxRateQuote,
+} from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
 import { calculateRiskSize, type RiskSizingMetadata } from '../../lib/paper-trading/risk-sizing.ts';
@@ -203,10 +208,18 @@ const toOrderDTO = (o: any): OrderDTO => ({
   type: o.type,
   quantity: o.quantity,
   currency: String(o.currency || 'USD').toUpperCase(),
+  executionCurrency: o.executionCurrency
+    ? String(o.executionCurrency).toUpperCase()
+    : o.status === 'filled' ? String(o.currency || 'USD').toUpperCase() : undefined,
   estimatedFxRate: Number.isFinite(o.estimatedFxRate)
     ? o.estimatedFxRate
     : String(o.currency || 'USD').toUpperCase() === 'USD' ? 1 : 0,
   estimatedUsdValue: o.estimatedUsdValue ?? undefined,
+  executionFxRate: Number.isFinite(o.executionFxRate)
+    ? o.executionFxRate
+    : o.status === 'filled' && Number.isFinite(o.estimatedFxRate) ? o.estimatedFxRate : undefined,
+  filledUsdValue: o.filledUsdValue
+    ?? (o.status === 'filled' ? o.estimatedUsdValue : undefined),
   limitPrice: o.limitPrice ?? undefined,
   stopPrice: o.stopPrice ?? undefined,
   timeInForce: o.timeInForce,
@@ -326,6 +339,7 @@ async function executeFill(
   bracket?: BracketPrices,
   fillGuard?: FillGuard,
   submission?: PaperSubmission,
+  fxQuote?: FxRateQuote,
 ): Promise<engine.FillResult> {
   const conn = await connectToDatabase();
   const session = await conn.startSession();
@@ -396,6 +410,13 @@ async function executeFill(
               filledPrice: fillPriceNative,
               filledQty: quantity,
               filledAt: new Date(),
+              executionCurrency: currency,
+              executionFxRate: fxRate,
+              filledUsdValue: quantity * fillPriceNative * fxRate,
+              ...(fxQuote ? {
+                executionFxSource: fxQuote.source,
+                executionFxFallback: fxQuote.isFallback,
+              } : {}),
               ...(fillVenue ? { venue: fillVenue } : {}),
             },
           },
@@ -463,6 +484,8 @@ async function executeFill(
         priceNative: fillPriceNative,
         fxPair: currency === 'USD' ? 'USDUSD' : `${currency}USD=X`,
         fxRate,
+        fxSource: fxQuote?.source,
+        fxFallback: fxQuote?.isFallback ?? false,
         notionalNative: quantity * fillPriceNative,
         notionalUsd: quantity * fillPriceNative * fxRate,
         commission: engine.COMMISSION,
@@ -615,7 +638,8 @@ export async function runMarginCall(
       const side: engine.OrderSide = worst.quantity > 0 ? 'sell' : 'buy';
       const qty = Math.abs(worst.quantity);
       const fillPriceNative = engine.computeFillPrice(side, 'market', worst.priceNative);
-      const fxRate = await getExchangeRate(worst.currency ?? 'USD', 'USD');
+      const liquidationFx = await getExchangeRateQuote(worst.currency ?? 'USD', 'USD');
+      const fxRate = liquidationFx.rate;
       try {
         await executeFill(userId, account, side, worst.symbol, worst.assetType, worst.currency ?? 'USD', qty, fillPriceNative, fxRate,
           undefined, {
@@ -624,12 +648,19 @@ export async function runMarginCall(
               userId, symbol: worst.symbol, assetType: worst.assetType, side,
               type: 'market', quantity: qty, timeInForce: 'gtc', status: 'filled',
               filledPrice: fillPriceNative, filledQty: qty,
-              currency: worst.currency ?? 'USD', estimatedFxRate: fxRate,
+              currency: worst.currency ?? 'USD', executionCurrency: worst.currency ?? 'USD', estimatedFxRate: fxRate,
+              estimatedFxSource: liquidationFx.source,
+              estimatedFxFallback: liquidationFx.isFallback,
+              executionFxRate: fxRate, executionFxSource: liquidationFx.source,
+              executionFxFallback: liquidationFx.isFallback,
+              filledUsdValue: qty * fillPriceNative * fxRate,
               reason: 'Margin call liquidation', createdAt: new Date(), filledAt: new Date(),
             },
           },
           undefined,
           { ledgerVersion: Number(account.ledgerVersion ?? 0) },
+          undefined,
+          liquidationFx,
         );
         liquidated += 1;
       } catch (error) {
@@ -693,6 +724,9 @@ export async function evaluateUserOpenOrders(
     }
 
     let price = prices[order.symbol];
+    let executionCurrency = order.currency;
+    let quoteToOrderRate = 1.0;
+    let quoteConversion: FxRateQuote | undefined;
     let fillVenue: CryptoVenue | undefined;
     if (order.assetType === 'crypto') {
       const orderVenue = isCryptoVenue(String(order.venue)) ? order.venue : 'auto';
@@ -700,10 +734,22 @@ export async function evaluateUserOpenOrders(
         symbol: order.symbol,
         venue: orderVenue,
         side: order.side,
+        quantity: order.quantity,
         fresh: true,
       });
       if (!quote) continue;
-      price = quote.executionPrice;
+      executionCurrency = quote.quoteCurrency;
+      if (executionCurrency !== order.currency) {
+        try {
+          quoteConversion = await getExchangeRateQuote(executionCurrency, order.currency);
+          quoteToOrderRate = quoteConversion.rate;
+        } catch {
+          continue;
+        }
+      }
+      // Trigger levels were entered in the order's original quote currency.
+      // Compare like-for-like even if a venue now reports another quote.
+      price = quote.executionPrice * quoteToOrderRate;
       fillVenue = quote.venue;
     }
     if (price == null) continue;
@@ -713,14 +759,25 @@ export async function evaluateUserOpenOrders(
     if (val.missingPrices.length > 0) continue;
     if (val.missingFxRates.length > 0) continue;
     const existing = val.positions.find((p) => p.symbol === order.symbol)?.quantity ?? 0;
-    const fillPriceNative = engine.computeFillPrice(order.side, order.type, price, order.limitPrice, order.stopPrice);
-    let fxRate = 1.0;
+    const fillPriceInOrderCurrency = engine.computeFillPrice(
+      order.side,
+      order.type,
+      price,
+      order.limitPrice,
+      order.stopPrice,
+    );
+    const fillPriceNative = fillPriceInOrderCurrency / quoteToOrderRate;
+    let executionFx: FxRateQuote;
     try {
-       fxRate = await getExchangeRate(order.currency, 'USD');
+       executionFx = await getExchangeRateQuote(executionCurrency, 'USD');
     } catch {
        // if we can't get the FX rate right now, we just skip evaluating this order on this tick
        continue;
     }
+    const fxRate = executionFx.rate;
+    const recordedFx: FxRateQuote = quoteConversion?.isFallback && !executionFx.isFallback
+      ? { ...executionFx, source: 'cross', isFallback: true }
+      : executionFx;
 
     if (order.reduceOnly && (existing === 0 || Math.sign(order.side === 'buy' ? order.quantity : -order.quantity) === Math.sign(existing))) {
       order.status = 'cancelled';
@@ -741,10 +798,13 @@ export async function evaluateUserOpenOrders(
     // The thesis was written when the order was placed, which for a resting
     // order may have been days ago and on a different device. Carrying it
     // forward is the whole reason it lives on the order document.
-    await executeFill(userId, acct, order.side, order.symbol, order.assetType, order.currency,
+    await executeFill(userId, acct, order.side, order.symbol, order.assetType, executionCurrency,
       fillQuantity, fillPriceNative, fxRate, order.thesis,
       { type: 'update', orderId: String(order._id) },
-      { takeProfitPrice: order.takeProfitPrice, stopLossPrice: order.stopLossPrice },
+      {
+        takeProfitPrice: order.takeProfitPrice == null ? undefined : order.takeProfitPrice / quoteToOrderRate,
+        stopLossPrice: order.stopLossPrice == null ? undefined : order.stopLossPrice / quoteToOrderRate,
+      },
       {
         ledgerVersion: Number(acct.ledgerVersion ?? 0),
         affordability: {
@@ -757,6 +817,8 @@ export async function evaluateUserOpenOrders(
         },
         venue: fillVenue,
       },
+      undefined,
+      recordedFx,
     );
     filled = true;
   }
@@ -792,6 +854,12 @@ export async function placeOrderForUser(
   };
   const prior = await readReceipt();
   if (prior) return prior;
+  // Rate-limit only new submissions. A retry of a committed request must still
+  // receive its authoritative receipt even after the account reaches its
+  // request ceiling.
+  if (await isPaperOrderRateLimited(userId)) {
+    return { ok: false, error: 'Too many order requests. Please wait a minute and try again.' };
+  }
   const submission: PaperSubmission = {
     ...identity, userId, requestId: input.requestId,
     orderId: new Types.ObjectId().toHexString(), createdAt: new Date(),
@@ -857,15 +925,20 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
       symbol,
       venue: raw.venue ?? 'auto',
       side,
+      quantity: orderType === 'market' ? quantity : undefined,
       fresh: true,
     });
     if (!cryptoQuote || cryptoQuote.executionPrice <= 0) {
       if (raw.venue && raw.venue !== 'auto') {
-        return { ok: false, error: `Execution venue ${String(raw.venue).toUpperCase()} is currently unavailable for ${symbol}` };
+        const detail = orderType === 'market' ? 'is unavailable or lacks enough visible liquidity' : 'is currently unavailable';
+        return { ok: false, error: `Execution venue ${String(raw.venue).toUpperCase()} ${detail} for ${symbol}` };
       }
-      return { ok: false, error: `Authoritative market quote unavailable for ${symbol}` };
+      const detail = orderType === 'market' ? 'with enough visible liquidity is available' : 'is available';
+      return { ok: false, error: `No authoritative market quote ${detail} for ${symbol}` };
     }
     live = cryptoQuote.executionPrice;
+    // Keep the venue's native quote currency. The FX layer resolves stablecoin
+    // quotes from live markets, so a depeg is reflected in execution and P&L.
     currency = cryptoQuote.quoteCurrency;
     executedVenue = cryptoQuote.venue;
   } else {
@@ -885,12 +958,13 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
     return { ok: false, error: `No live price for ${symbol}` };
   }
 
-  let fxRate = 1.0;
+  let fxQuote: FxRateQuote;
   try {
-     fxRate = await getExchangeRate(currency, 'USD');
+     fxQuote = await getExchangeRateQuote(currency, 'USD');
   } catch {
      return { ok: false, error: 'FX rate unavailable for ' + currency };
   }
+  const fxRate = fxQuote.rate;
 
   const bracketReference = orderType === 'limit'
     ? Number(raw.limitPrice)
@@ -951,7 +1025,13 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
         order: {
           _id: submission.orderId,
           userId, symbol, assetType, side, type: 'market',
-          quantity, currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * fillPriceNative * fxRate, timeInForce: tif, status: 'filled', filledPrice: fillPriceNative,
+          quantity, currency, estimatedFxRate: fxRate,
+          executionCurrency: currency,
+          estimatedFxSource: fxQuote.source, estimatedFxFallback: fxQuote.isFallback,
+          executionFxRate: fxRate, executionFxSource: fxQuote.source,
+          executionFxFallback: fxQuote.isFallback,
+          filledUsdValue: quantity * fillPriceNative * fxRate,
+          estimatedUsdValue: quantity * fillPriceNative * fxRate, timeInForce: tif, status: 'filled', filledPrice: fillPriceNative,
           filledQty: quantity, takeProfitPrice, stopLossPrice, thesis, riskSizing, venue: executedVenue, createdAt: new Date(), filledAt: new Date(),
         },
       },
@@ -968,6 +1048,7 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
         },
       },
       submission,
+      fxQuote,
     );
     await recordEquitySnapshot(userId, { force: true });
     await runMarginCall(userId, account);
@@ -1026,7 +1107,9 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
       await PaperOrderModel.create([{
         _id: submission.orderId,
         userId, symbol, assetType, side, type: orderType, quantity,
-        currency, estimatedFxRate: fxRate, estimatedUsdValue: quantity * refPrice * fxRate,
+        currency, estimatedFxRate: fxRate,
+        estimatedFxSource: fxQuote.source, estimatedFxFallback: fxQuote.isFallback,
+        estimatedUsdValue: quantity * refPrice * fxRate,
         limitPrice, stopPrice, timeInForce: tif, status: 'open',
         takeProfitPrice,
         stopLossPrice,

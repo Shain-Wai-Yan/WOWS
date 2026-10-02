@@ -202,7 +202,7 @@ test('deduplicateAndClusterArticles merges syndicated news across multiple sourc
 
 test('symbol extraction normalizes pair and exchange-prefixed queries', () => {
   const sanitize = (symbol: string) => {
-    let cleanSym = symbol.trim().toUpperCase().replace(/^[A-Z0-9]+:/, '');
+    const cleanSym = symbol.trim().toUpperCase().replace(/^[A-Z0-9]+:/, '');
     const stripped = cleanSym.replace(/[-/_]/g, '').replace(/USDT$|USD$|USDC$/i, '');
     return stripped || cleanSym.replace(/[-/_]/g, '');
   };
@@ -214,4 +214,3 @@ test('symbol extraction normalizes pair and exchange-prefixed queries', () => {
   assert.equal(sanitize('USDT'), 'USDT');
   assert.equal(sanitize('USDC'), 'USDC');
 });
-

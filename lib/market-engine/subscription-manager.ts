@@ -31,6 +31,7 @@ export interface SubscriptionManagerOptions {
 
 export class SubscriptionManager {
   private subscriptions = new Map<string, StreamSubscription>();
+  private generationSequence = 0;
   private readonly options?: SubscriptionManagerOptions;
 
   constructor(options?: SubscriptionManagerOptions) {
@@ -67,7 +68,7 @@ export class SubscriptionManager {
         listeners: new Set([listener]),
         refCount: 1,
         running: true,
-        generation: 1,
+        generation: ++this.generationSequence,
         onStart,
         onStop,
       };
@@ -96,7 +97,7 @@ export class SubscriptionManager {
 
       if (current.refCount <= 0) {
         current.running = false;
-        current.generation += 1;
+        current.generation = ++this.generationSequence;
         this.subscriptions.delete(key);
 
         try {
@@ -136,8 +137,8 @@ export class SubscriptionManager {
 
   advanceGeneration(key: string): number {
     const sub = this.subscriptions.get(key);
-    if (!sub) return 1;
-    sub.generation += 1;
+    if (!sub) return ++this.generationSequence;
+    sub.generation = ++this.generationSequence;
     return sub.generation;
   }
 
@@ -148,7 +149,7 @@ export class SubscriptionManager {
   clear(): void {
     for (const sub of this.subscriptions.values()) {
       sub.running = false;
-      sub.generation += 1;
+      sub.generation = ++this.generationSequence;
       try {
         if (sub.onStop) sub.onStop();
         else if (this.options?.onStopStream) this.options.onStopStream(sub);

@@ -6,12 +6,15 @@ import type { AssetType, OrderSide } from '../../lib/paper-trading/engine.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
 import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
 import type { CryptoVenue } from '../market-engine/types.ts';
+import { getCryptoBase } from '../instruments/crypto-symbol.ts';
 import { getCryptoExecutionQuote } from './crypto-pricing.ts';
 
 const PROVIDER_FALLBACK_CONCURRENCY = 8;
 
 /** Normalize a crypto ticker to Yahoo's `<BASE>-USD` form (BTC, BTCUSDT, BTC-USDT, BINANCE:BTCUSDT → BTC-USD). */
 export function toYahooCrypto(symbol: string): string {
+  const parsedBase = getCryptoBase(symbol);
+  if (parsedBase) return `${parsedBase}-USD`;
   let t = symbol.toUpperCase().trim().replace(/^[A-Z0-9_-]+:/g, '');
   t = t.replace(/[-/]/g, '');
   if (t.endsWith('USDT')) t = t.slice(0, -4);

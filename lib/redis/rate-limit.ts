@@ -23,6 +23,7 @@ const AI_RATE_LIMIT = 10;
 /** Window length in seconds. */
 const WINDOW_SECONDS = 60;
 const NEWS_RATE_LIMIT = 12;
+const PAPER_ORDER_RATE_LIMIT = 30;
 const fallback = new LocalRateLimiter();
 const INCREMENT_WITH_EXPIRY = `
 local count = redis.call('INCR', KEYS[1])
@@ -53,6 +54,25 @@ export async function isAiRateLimited(userId: string): Promise<boolean> {
     return count > AI_RATE_LIMIT;
   } catch {
     return localLimit(key, AI_RATE_LIMIT);
+  }
+}
+
+/**
+ * Paper orders fan out to several market-data venues before touching the
+ * ledger. Limit submission attempts per account so one authenticated client
+ * cannot exhaust exchange quotas or server sockets. Idempotent UI retries are
+ * comfortably below this ceiling.
+ */
+export async function isPaperOrderRateLimited(userId: string): Promise<boolean> {
+  const redis = getRedis();
+  const key = `rl:paper-order:${userId}`;
+  if (!redis) return localLimit(key, PAPER_ORDER_RATE_LIMIT);
+
+  try {
+    const count = await increment(redis, key);
+    return count > PAPER_ORDER_RATE_LIMIT;
+  } catch {
+    return localLimit(key, PAPER_ORDER_RATE_LIMIT);
   }
 }
 

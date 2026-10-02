@@ -210,9 +210,9 @@ export class VenueQuoteStore {
 
       quotes[venue] = venueQuote;
 
-      // Only fresh / live quotes qualify for BEST attributes
+      // Live and aging quotes remain usable until the documented stale cutoff.
       // Never compare unlike quote currencies without an observed FX rate.
-      if (freshness === 'live' && normBid !== null && normAsk !== null) {
+      if (freshness !== 'stale' && normBid !== null && normAsk !== null) {
         if (normBid > highestBid) {
           highestBid = normBid;
           bestBidVenue = venue;

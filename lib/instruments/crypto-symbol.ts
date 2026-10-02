@@ -1,4 +1,4 @@
-const CRYPTO_PAIR = /^([\p{L}\p{N}]+)[-/](USD|USDT|USDC|EUR|GBP|KRW|TRY|FDUSD)$|^([\p{L}\p{N}]+)(USDT|USDC|FDUSD|USD|EUR|KRW|GBP|TRY)$/iu;
+const CRYPTO_PAIR = /^([\p{L}\p{N}]+)[-/_](USD|USDT|USDC|FDUSD|BUSD|TUSD|DAI|PYUSD|USDE|EUR|GBP|AUD|CAD|CHF|JPY|KRW|TRY)$|^([\p{L}\p{N}]+)(USDT|USDC|FDUSD|BUSD|TUSD|DAI|PYUSD|USDE|USD|EUR|GBP|AUD|CAD|CHF|JPY|KRW|TRY)$/iu;
 
 /**
  * Yahoo appends a numeric id to a crypto ticker when two assets claim the same
@@ -80,10 +80,14 @@ export function getCryptoBase(symbol: string): string | null {
   const raw = clean.includes(':') ? clean.split(':')[1] : clean;
   if (raw.endsWith('=F')) return null;
 
+  const stripped = raw.replace(/[-/_]/g, '');
+  // A bare known asset can itself end in a quote-looking suffix (TUSD,
+  // PYUSD, BUSD). Resolve exact asset identities before parsing joined pairs.
+  if (KNOWN_CRYPTO_BASES.has(stripped)) return stripped;
+
   const crypto = parseCryptoSymbol(raw);
   if (crypto) return crypto.base;
 
-  const stripped = raw.replace(/[-/_]/g, '');
   if (stripped === 'USDC' || stripped === 'USDT' || stripped === 'DAI' || stripped === 'FDUSD') {
     return stripped;
   }
@@ -128,4 +132,3 @@ export function areSameCryptoAsset(a: string, b: string): boolean {
   if (aBase && bBase && aBase === bBase) return true;
   return false;
 }
-

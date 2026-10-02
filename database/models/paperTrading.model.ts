@@ -107,9 +107,18 @@ export interface PaperOrder extends Document {
   side: OrderSide;
   type: OrderType;
   quantity: number; // positive magnitude
+  /** Currency in which the user entered limit/stop/bracket prices. */
   currency: string;
+  /** Currency of the venue quote used for the fill; absent while open. */
+  executionCurrency?: string;
   estimatedFxRate: number;
+  estimatedFxSource?: string;
+  estimatedFxFallback?: boolean;
   estimatedUsdValue?: number;
+  executionFxRate?: number;
+  executionFxSource?: string;
+  executionFxFallback?: boolean;
+  filledUsdValue?: number;
   takeProfitPrice?: number;
   stopLossPrice?: number;
   parentOrderId?: string;
@@ -146,8 +155,15 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     type: { type: String, enum: ['market', 'limit', 'stop'], required: true },
     quantity: { type: Number, required: true },
     currency: { type: String, required: true, default: 'USD' },
+    executionCurrency: { type: String },
     estimatedFxRate: { type: Number, required: true, default: 1.0 },
+    estimatedFxSource: { type: String },
+    estimatedFxFallback: { type: Boolean, default: false },
     estimatedUsdValue: { type: Number },
+    executionFxRate: { type: Number },
+    executionFxSource: { type: String },
+    executionFxFallback: { type: Boolean, default: false },
+    filledUsdValue: { type: Number },
     takeProfitPrice: { type: Number },
     stopLossPrice: { type: Number },
     parentOrderId: { type: Schema.Types.ObjectId, ref: 'PaperOrder' },
@@ -193,6 +209,8 @@ export interface PaperTrade extends Document {
   priceNative: number;
   fxPair: string;
   fxRate: number;
+  fxSource?: string;
+  fxFallback?: boolean;
   notionalNative: number;
   notionalUsd: number;
   /** Legacy field retained for reading pre-v2 documents. */
@@ -216,6 +234,8 @@ const PaperTradeSchema = new Schema<PaperTrade>(
     price: { type: Number },
     fxPair: { type: String, required: true, default: 'USDUSD' },
     fxRate: { type: Number, required: true, default: 1.0 },
+    fxSource: { type: String },
+    fxFallback: { type: Boolean, default: false },
     notionalNative: { type: Number, required: true, default: 0 },
     notionalUsd: { type: Number, required: true, default: 0 },
     commission: { type: Number, default: 0 },

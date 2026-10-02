@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getRedis } from '../lib/redis/client.ts';
-import { isAiRateLimited } from '../lib/redis/rate-limit.ts';
+import { isAiRateLimited, isPaperOrderRateLimited } from '../lib/redis/rate-limit.ts';
 import { addAlertSymbol, removeAlertSymbol, getAlertSymbols } from '../lib/redis/alert-symbols.ts';
 import {
   updateLeaderboardScore,
@@ -49,6 +49,18 @@ describe('Upstash Redis Modules', () => {
         assert.equal(blocked, true, 'Request 11 should be blocked (429)');
       } finally {
         await redis.del(`rl:ai:${testUser}`);
+      }
+    });
+
+    test('paper orders are capped at 30 new submissions per minute', async () => {
+      const testUser = `test_paper_rate_user_${Date.now()}`;
+      try {
+        for (let i = 1; i <= 30; i++) {
+          assert.equal(await isPaperOrderRateLimited(testUser), false, `Request ${i} should be allowed`);
+        }
+        assert.equal(await isPaperOrderRateLimited(testUser), true, 'Request 31 should be blocked');
+      } finally {
+        if (redis) await redis.del(`rl:paper-order:${testUser}`);
       }
     });
   });

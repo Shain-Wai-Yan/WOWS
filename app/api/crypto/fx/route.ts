@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 
   let rate = fxRateToUsd(quote);
   if (rate === null) {
-    await ensureQuoteFxReady();
+    await ensureQuoteFxReady(quote);
     rate = fxRateToUsd(quote);
   }
   if (rate === null) {

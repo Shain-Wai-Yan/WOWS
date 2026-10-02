@@ -151,6 +151,12 @@ interface AdvancedChartProps {
   headerCenterSlot?: React.ReactNode;
   /** Terminal navigation forwarded from shortcuts pressed inside chart iframes. */
   onTerminalShortcut?: (action: 'next-symbol' | 'previous-symbol') => void;
+  /** Optional controlled state used when the workstation owns the tape dock. */
+  tapeOpen?: boolean;
+  /** Notifies the workstation when the Tape toolbar button is toggled. */
+  onTapeOpenChange?: (open: boolean) => void;
+  /** False when the tape is rendered by an outer dock layout. */
+  renderInternalTape?: boolean;
 }
 
 const AdvancedChart = ({
@@ -169,6 +175,9 @@ const AdvancedChart = ({
   onPrimaryVenueChange,
   headerCenterSlot,
   onTerminalShortcut,
+  tapeOpen: controlledTapeOpen,
+  onTapeOpenChange,
+  renderInternalTape = true,
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
@@ -182,7 +191,7 @@ const AdvancedChart = ({
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
-  const [showTape, setShowTape] = useState(false);
+  const [internalTapeOpen, setInternalTapeOpen] = useState(false);
   const [tapeHeight, setTapeHeight] = useState<'compact' | 'standard' | 'tall'>('standard');
   const [workspaceChangeVersion, setWorkspaceChangeVersion] = useState(0);
   const restoringWorkspaceRef = useRef(false);
@@ -213,6 +222,12 @@ const AdvancedChart = ({
    * Panes are not rendered until it exists.
    */
   const [datafeed, setDatafeed] = useState<UDFDatafeed | null>(null);
+
+  const showTape = controlledTapeOpen ?? internalTapeOpen;
+  const setTapeOpen = useCallback((open: boolean) => {
+    if (controlledTapeOpen === undefined) setInternalTapeOpen(open);
+    onTapeOpenChange?.(open);
+  }, [controlledTapeOpen, onTapeOpenChange]);
   useEffect(() => {
     const df = new UDFDatafeed('/api/tradingview');
     setDatafeed(df);
@@ -806,7 +821,7 @@ const AdvancedChart = ({
               <div className="h-3.5 w-px bg-hairline shrink-0 my-auto" />
               <button
                 type="button"
-                onClick={() => setShowTape((prev) => !prev)}
+                onClick={() => setTapeOpen(!showTape)}
                 aria-pressed={showTape}
                 title="Time & Sales (Live Trade Tape)"
                 className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
@@ -1004,7 +1019,7 @@ const AdvancedChart = ({
           </div>
 
           {/* Docked Multi-Tab Terminal Panel (Trades, Data Log, Market Depth, Pair Info) */}
-          {showTape && (
+          {showTape && renderInternalTape && (
             <div
               className={`shrink-0 bg-surface-1 flex flex-col z-20 transition-all duration-150 ${
                 isMobileLandscape
@@ -1021,8 +1036,9 @@ const AdvancedChart = ({
                 symbol={activeSymbol || 'BTC/USDT'}
                 venue={primaryVenue}
                 onVenueChange={onPrimaryVenueChange}
+                compact={true}
                 className="h-full rounded-none border-0"
-                onClose={() => setShowTape(false)}
+                onClose={() => setTapeOpen(false)}
                 onToggleHeight={() =>
                   setTapeHeight((curr) =>
                     curr === 'compact' ? 'standard' : curr === 'standard' ? 'tall' : 'compact'

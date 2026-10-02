@@ -25,12 +25,70 @@ import { CRYPTO_VENUES, isBrowserMarketDataRestricted, isCryptoVenue } from './t
 import { SubscriptionManager } from './subscription-manager.ts';
 import { ConnectionStateMachine } from './connection-state.ts';
 import { resolveMarket, synthesizeMarketSeed } from './market-resolver.ts';
+import { ReconnectSupervisor } from './reconnect-supervisor.ts';
+import { installCcxtBrowserWebSocketCompat } from './ccxt-browser-compat.ts';
 
 /** Bounded deduplication buffer size per trade subscription */
 const RECENT_TRADE_IDS_LIMIT = 500;
 
 /** Grace period before closing an idle exchange instance when 0 subscribers remain */
 const EXCHANGE_IDLE_GRACE_MS = 30_000;
+
+/** Avoid repeated venue-wide socket resets when several streams fail together. */
+const MIN_SOCKET_RESET_INTERVAL_MS = 15_000;
+
+/** Geo blocks should not hammer an endpoint that has already rejected this region. */
+const GEO_BLOCK_RETRY_MS = 5 * 60_000;
+
+/** Re-probe unavailable markets occasionally so newly listed coins can recover. */
+const UNSUPPORTED_PAIR_RETRY_MS = 15 * 60_000;
+
+export function isGeoRestrictionMessage(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes('451') ||
+    normalized.includes('legal reasons') ||
+    /restricted (?:location|country|jurisdiction|region)/.test(normalized) ||
+    /(?:location|country|jurisdiction|region).{0,30}(?:blocked|restricted|unavailable)/.test(normalized)
+  );
+}
+
+/**
+ * Some public exchange endpoints return only a generic firewall response for
+ * region/IP restrictions. Keep that interpretation venue-scoped so an auth
+ * failure or ordinary HTTP 403 elsewhere is not mislabeled as a geo block.
+ */
+export function isVenueAccessRestriction(venue: CryptoVenue, message: string): boolean {
+  if (isGeoRestrictionMessage(message)) return true;
+  if (venue !== 'cryptocom') return false;
+
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes('cloudflare ray id') &&
+    normalized.includes('you have been blocked')
+  );
+}
+
+function isNetworkConnectionError(error: unknown): boolean {
+  const name = (error as Error | undefined)?.name ?? '';
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    name === 'NetworkError' ||
+    /(?:websocket|network|connection).{0,40}(?:failed|closed|refused|error)/i.test(message) ||
+    /unexpected server response/i.test(message)
+  );
+}
+
+export function isUnsupportedPairError(error: unknown): boolean {
+  const name = (error as Error | undefined)?.name ?? '';
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    name === 'BadSymbol' ||
+    /does not have market symbol/i.test(message) ||
+    /(?:invalid|unknown|unsupported) (?:market )?symbol/i.test(message) ||
+    /(?:symbol|instrument|market).{0,40}(?:not found|does not exist|doesn't exist)/i.test(message)
+  );
+}
 
 /** Timeframe to milliseconds mapping for candle aggregation */
 export function timeframeToMs(timeframe: string): number {
@@ -144,6 +202,11 @@ interface VenueContext {
     aggregator: TradeCandleAggregator;
   }>;
   retrySleeps: Map<string, () => void>;
+  reconnectSupervisor: ReconnectSupervisor;
+  unsupportedSymbolsUntil: Map<string, number>;
+  hasEverReceivedData: boolean;
+  resetPromise: Promise<void> | null;
+  lastResetAt: number;
   idleTimeout: ReturnType<typeof setTimeout> | null;
   marketsPromise: Promise<Record<string, Market>> | null;
   isShuttingDown: boolean;
@@ -170,12 +233,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         } catch (err: unknown) {
           ctx.marketsPromise = null;
           const msg = this.errorMessage(err);
-          const isGeoBlocked =
-            msg.includes('451') ||
-            msg.includes('restricted') ||
-            msg.includes('403') ||
-            msg.includes('Legal Reasons');
-          if (isGeoBlocked) {
+          if (isVenueAccessRestriction(ctx.venue, msg)) {
             ctx.connectionMachine.markGeoBlocked(msg);
           } else {
             ctx.connectionMachine.markError(this.asError(err));
@@ -273,6 +331,11 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         recentTradeIdOrder: new Map(),
         syntheticAggregators: new Map(),
         retrySleeps: new Map(),
+        reconnectSupervisor: new ReconnectSupervisor(),
+        unsupportedSymbolsUntil: new Map(),
+        hasEverReceivedData: false,
+        resetPromise: null,
+        lastResetAt: 0,
         idleTimeout: null,
         marketsPromise: null,
         isShuttingDown: false,
@@ -281,12 +344,16 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
       return ctx;
     }
 
+    // Must run before a CCXT client binds Client.prototype.onMessage. HTX
+    // streams gzip ArrayBuffers in browsers; CCXT 4.5.84 otherwise treats
+    // those frames like Node Buffers and reconnects after every failed decode.
+    await installCcxtBrowserWebSocketCompat();
+
     let exchangeInstance: Exchange;
 
     const baseOptions = {
       enableRateLimit: true,
       rateLimit: 10,
-      streaming: { keepAlive: 0 },
       has: { fetchCurrencies: false },
     };
 
@@ -303,7 +370,6 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
           watchTicker: { name: 'ticker' },
           watchTickers: { name: 'ticker' },
         },
-        streaming: { keepAlive: 0 },
       });
       // Point REST to data-api.binance.vision mirror for unrestricted market loading & CORS
       if (exchangeInstance.urls?.api) {
@@ -384,18 +450,40 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
       unwatchCandles: Boolean(exchangeInstance.has?.unWatchOHLCV),
     };
 
+    // CCXT's transport heartbeat is the primary dead-socket detector. Market
+    // events can legitimately be quiet for minutes on thin coins, so this
+    // application-level watchdog is intentionally only a final safety net.
     const silenceTimeoutMs =
-      venue === 'bitvavo' ? 120_000 :
-      venue === 'upbit' ? 90_000 :
-      venue === 'kraken' ? 60_000 : 90_000;
+      venue === 'htx' ? 60_000 :
+      venue === 'cryptocom' ? 90_000 :
+      venue === 'bitvavo' || venue === 'upbit' ? 15 * 60_000 : 10 * 60_000;
 
+    let ctx: VenueContext | null = null;
     const connectionMachine = new ConnectionStateMachine(venue, {
       silenceTimeoutMs,
+      onSilenceTimeout: () => {
+        if (ctx) void this.resetVenueSocket(ctx, 'silence-timeout');
+      },
+      onWakeResume: () => {
+        if (ctx) void this.resetVenueSocket(ctx, 'browser-resume');
+      },
     });
+
+    // Track raw inbound frames, including HTX's server ping. Market updates
+    // can legitimately be quiet, so only watching delivered tickers/trades can
+    // mistake a healthy socket for a dead one.
+    const exchangeWithMessageHandler = exchangeInstance as unknown as {
+      handleMessage: (client: unknown, message: unknown) => unknown;
+    };
+    const originalHandleMessage = exchangeWithMessageHandler.handleMessage.bind(exchangeInstance);
+    exchangeWithMessageHandler.handleMessage = (client, message) => {
+      connectionMachine.recordActivity();
+      return originalHandleMessage(client, message);
+    };
 
     const subManager = new SubscriptionManager();
 
-    const ctx: VenueContext = {
+    ctx = {
       venue,
       instance: exchangeInstance,
       capabilities,
@@ -405,6 +493,11 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
       recentTradeIdOrder: new Map(),
       syntheticAggregators: new Map(),
       retrySleeps: new Map(),
+      reconnectSupervisor: new ReconnectSupervisor(),
+      unsupportedSymbolsUntil: new Map(),
+      hasEverReceivedData: false,
+      resetPromise: null,
+      lastResetAt: 0,
       idleTimeout: null,
       marketsPromise: null,
       isShuttingDown: false,
@@ -434,6 +527,8 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         ctx.isShuttingDown = true;
         for (const cancel of ctx.retrySleeps.values()) cancel();
         ctx.retrySleeps.clear();
+        ctx.reconnectSupervisor.clearAll();
+        ctx.unsupportedSymbolsUntil.clear();
         ctx.connectionMachine.dispose();
         const instance = ctx.instance;
         this.venues.delete(venue);
@@ -449,6 +544,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         }
       }
     }, EXCHANGE_IDLE_GRACE_MS);
+    ctx.idleTimeout.unref?.();
   }
 
   private cancelRetrySleep(ctx: VenueContext, channelKey: string): void {
@@ -457,6 +553,10 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
 
   private waitForRetry(ctx: VenueContext, channelKey: string, delayMs: number): Promise<void> {
     this.cancelRetrySleep(ctx, channelKey);
+    const browserPaused =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+    const boundedDelayMs = browserPaused ? Math.max(delayMs, 60_000) : delayMs;
     return new Promise((resolve) => {
       let settled = false;
       const finish = () => {
@@ -466,10 +566,102 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         if (ctx.retrySleeps.get(channelKey) === finish) ctx.retrySleeps.delete(channelKey);
         resolve();
       };
-      const timer = setTimeout(finish, delayMs);
+      const timer = setTimeout(finish, boundedDelayMs);
       timer.unref?.();
       ctx.retrySleeps.set(channelKey, finish);
     });
+  }
+
+  private markChannelHealthy(ctx: VenueContext, channelKey: string, ccxtSymbol: string): void {
+    ctx.hasEverReceivedData = true;
+    ctx.reconnectSupervisor.recordSuccess(channelKey);
+    ctx.unsupportedSymbolsUntil.delete(ccxtSymbol);
+    ctx.connectionMachine.markDataReceived();
+  }
+
+  private async recoverStreamError(
+    ctx: VenueContext,
+    channelKey: string,
+    ccxtSymbol: string,
+    error: unknown,
+  ): Promise<void> {
+    if (isSelfInflictedRejection(error)) {
+      // A watchdog reset deliberately closes the shared CCXT client. Active
+      // generations must re-enter watch*; unsubscribed generations are checked
+      // by each loop before this method is reached.
+      await this.waitForRetry(ctx, channelKey, 250);
+      return;
+    }
+
+    const message = this.errorMessage(error);
+
+    if (isUnsupportedPairError(error)) {
+      const wasUnsupported = (ctx.unsupportedSymbolsUntil.get(ccxtSymbol) ?? 0) > Date.now();
+      ctx.unsupportedSymbolsUntil.set(ccxtSymbol, Date.now() + UNSUPPORTED_PAIR_RETRY_MS);
+      ctx.connectionMachine.markError(this.asError(error));
+      if (!wasUnsupported) {
+        console.warn(`[CcxtVenueRuntime:${ctx.venue}] Unsupported pair ${ccxtSymbol}; retrying later.`);
+      }
+      await this.waitForRetry(ctx, channelKey, UNSUPPORTED_PAIR_RETRY_MS);
+      return;
+    }
+
+    if (isVenueAccessRestriction(ctx.venue, message)) {
+      ctx.connectionMachine.markGeoBlocked(message);
+      await this.waitForRetry(ctx, channelKey, GEO_BLOCK_RETRY_MS);
+      return;
+    }
+
+    ctx.connectionMachine.markError(this.asError(error));
+    const retry = ctx.reconnectSupervisor.recordFailure(channelKey);
+
+    // Browsers intentionally hide a failed WebSocket upgrade's HTTP status.
+    // Crypto.com's public endpoint therefore surfaces its regional 403 as an
+    // opaque NetworkError. After three clean-start handshake failures while
+    // online, stop the reconnect loop and expose the honest availability state.
+    const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (
+      ctx.venue === 'cryptocom' &&
+      !ctx.hasEverReceivedData &&
+      browserOnline &&
+      retry.failures >= 3 &&
+      isNetworkConnectionError(error)
+    ) {
+      ctx.connectionMachine.markGeoBlocked('Crypto.com public WebSocket access was rejected from this network');
+      await this.waitForRetry(ctx, channelKey, GEO_BLOCK_RETRY_MS);
+      return;
+    }
+
+    if (retry.failures === 1 || retry.failures === 3 || retry.failures === 6) {
+      console.warn(
+        `[CcxtVenueRuntime:${ctx.venue}] ${channelKey} retry ${retry.failures}` +
+        `${retry.circuitOpen ? ' (circuit cooling down)' : ''}: ${message}`,
+      );
+    }
+    await this.waitForRetry(ctx, channelKey, retry.delayMs);
+  }
+
+  private async resetVenueSocket(ctx: VenueContext, reason: string): Promise<void> {
+    if (ctx.isShuttingDown || !ctx.instance || !ctx.subManager.hasActiveSubscriptions()) return;
+    if (ctx.resetPromise) return ctx.resetPromise;
+
+    const now = Date.now();
+    if (now - ctx.lastResetAt < MIN_SOCKET_RESET_INTERVAL_MS) return;
+    ctx.lastResetAt = now;
+
+    const instance = ctx.instance;
+    ctx.resetPromise = (async () => {
+      try {
+        await instance.close(false);
+      } catch (error) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.warn(`[CcxtVenueRuntime:${ctx.venue}] Socket reset failed (${reason}):`, this.errorMessage(error));
+        }
+      } finally {
+        ctx.resetPromise = null;
+      }
+    })();
+    return ctx.resetPromise;
   }
 
 
@@ -577,6 +769,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
         () => {
           this.cancelRetrySleep(ctx, channelKey);
+          ctx.reconnectSupervisor.clear(channelKey);
           if (ctx.capabilities.unwatchTrades && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchTrades === 'function') {
             void ((ctx.instance as unknown as Record<string, (s: string) => Promise<unknown>>).unWatchTrades(ccxtSymbol)).catch(() => {});
           }
@@ -618,7 +811,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
           break;
         }
 
-        ctx.connectionMachine.markDataReceived();
+        this.markChannelHealthy(ctx, channelKey, ccxtSymbol);
         const trades = this.deduplicateTrades(ctx, channelKey, rawBatch);
 
         for (const trade of trades) {
@@ -642,24 +835,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
           break;
         }
 
-        if (isSelfInflictedRejection(err)) {
-          break;
-        }
-
-        const msg = this.errorMessage(err);
-        const isGeoBlocked =
-          msg.includes('451') ||
-          msg.includes('restricted') ||
-          msg.includes('403') ||
-          msg.includes('Legal Reasons');
-        if (isGeoBlocked) {
-          ctx.connectionMachine.markGeoBlocked(msg);
-          await this.waitForRetry(ctx, channelKey, 30_000);
-        } else {
-          ctx.connectionMachine.markError(this.asError(err));
-          const backoff = ctx.connectionMachine.computeBackoffMs();
-          await this.waitForRetry(ctx, channelKey, backoff);
-        }
+        await this.recoverStreamError(ctx, channelKey, ccxtSymbol, err);
       }
     }
   }
@@ -697,6 +873,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
         () => {
           this.cancelRetrySleep(ctx, channelKey);
+          ctx.reconnectSupervisor.clear(channelKey);
           if (ctx.capabilities.unwatchTicker && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchTicker === 'function') {
             void ((ctx.instance as unknown as Record<string, (s: string) => Promise<unknown>>).unWatchTicker(ccxtSymbol)).catch(() => {});
           }
@@ -727,7 +904,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         const raw = await ctx.instance.watchTicker(ccxtSymbol) as CcxtTicker;
         if (!ctx.subManager.isCurrentGeneration(channelKey, generation) || ctx.isShuttingDown) break;
 
-        ctx.connectionMachine.markDataReceived();
+        this.markChannelHealthy(ctx, channelKey, ccxtSymbol);
 
         const last = Number(raw.last ?? raw.close ?? 0);
         if (!Number.isFinite(last) || last <= 0) {
@@ -764,22 +941,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         ctx.subManager.dispatch(channelKey, normalizedTicker);
       } catch (err: unknown) {
         if (!ctx.subManager.isCurrentGeneration(channelKey, generation) || ctx.isShuttingDown) break;
-        if (isSelfInflictedRejection(err)) break;
-
-        const msg = this.errorMessage(err);
-        const isGeoBlocked =
-          msg.includes('451') ||
-          msg.includes('restricted') ||
-          msg.includes('403') ||
-          msg.includes('Legal Reasons');
-        if (isGeoBlocked) {
-          ctx.connectionMachine.markGeoBlocked(msg);
-          await this.waitForRetry(ctx, channelKey, 30_000);
-        } else {
-          ctx.connectionMachine.markError(this.asError(err));
-          const backoff = ctx.connectionMachine.computeBackoffMs();
-          await this.waitForRetry(ctx, channelKey, backoff);
-        }
+        await this.recoverStreamError(ctx, channelKey, ccxtSymbol, err);
       }
     }
   }
@@ -817,6 +979,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
         () => {
           this.cancelRetrySleep(ctx, channelKey);
+          ctx.reconnectSupervisor.clear(channelKey);
           if (ctx.capabilities.unwatchOrderBook && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchOrderBook === 'function') {
             void ((ctx.instance as unknown as Record<string, (s: string) => Promise<unknown>>).unWatchOrderBook(ccxtSymbol)).catch(() => {});
           }
@@ -907,7 +1070,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
 
         if (!ctx.subManager.isCurrentGeneration(channelKey, generation) || ctx.isShuttingDown) break;
 
-        ctx.connectionMachine.markDataReceived();
+        this.markChannelHealthy(ctx, channelKey, ccxtSymbol);
 
         const bids: [number, number][] = (raw.bids || [])
           .map((b) => [Number(b[0]), Number(b[1])] as [number, number])
@@ -943,23 +1106,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         ctx.subManager.dispatch(channelKey, normalizedBook);
       } catch (err: unknown) {
         if (!ctx.subManager.isCurrentGeneration(channelKey, generation) || ctx.isShuttingDown) break;
-        if (isSelfInflictedRejection(err)) break;
-
-        const msg = this.errorMessage(err);
-        console.warn(`[CcxtVenueRuntime:${ctx.venue}] OrderBook stream error:`, msg);
-        const isGeoBlocked =
-          msg.includes('451') ||
-          msg.includes('restricted') ||
-          msg.includes('403') ||
-          msg.includes('Legal Reasons');
-        if (isGeoBlocked) {
-          ctx.connectionMachine.markGeoBlocked(msg);
-          await this.waitForRetry(ctx, channelKey, 30_000);
-        } else {
-          ctx.connectionMachine.markError(this.asError(err));
-          const backoff = ctx.connectionMachine.computeBackoffMs();
-          await this.waitForRetry(ctx, channelKey, backoff);
-        }
+        await this.recoverStreamError(ctx, channelKey, ccxtSymbol, err);
       }
     }
   }
@@ -1005,6 +1152,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
           // On last subscriber leaving: execute wire unwatch if supported and schedule idle teardown
           () => {
             this.cancelRetrySleep(ctx, channelKey);
+            ctx.reconnectSupervisor.clear(channelKey);
             if (ctx.capabilities.unwatchCandles && ctx.instance && typeof (ctx.instance as unknown as Record<string, unknown>).unWatchOHLCV === 'function') {
               void ((ctx.instance as unknown as Record<string, (s: string, tf: string) => Promise<unknown>>).unWatchOHLCV(ccxtSymbol, timeframe)).catch(() => {});
             }
@@ -1062,7 +1210,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         const rawOhlcv = await instance.watchOHLCV(ccxtSymbol, timeframe) as OHLCV[];
         if (!ctx.subManager.isCurrentGeneration(channelKey, generation) || ctx.isShuttingDown) break;
 
-        ctx.connectionMachine.markDataReceived();
+        this.markChannelHealthy(ctx, channelKey, ccxtSymbol);
 
         if (Array.isArray(rawOhlcv) && rawOhlcv.length > 0) {
           const latest = rawOhlcv[rawOhlcv.length - 1];
@@ -1090,22 +1238,7 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
         }
       } catch (err: unknown) {
         if (!ctx.subManager.isCurrentGeneration(channelKey, generation) || ctx.isShuttingDown) break;
-        if (isSelfInflictedRejection(err)) break;
-
-        const msg = this.errorMessage(err);
-        const isGeoBlocked =
-          msg.includes('451') ||
-          msg.includes('restricted') ||
-          msg.includes('403') ||
-          msg.includes('Legal Reasons');
-        if (isGeoBlocked) {
-          ctx.connectionMachine.markGeoBlocked(msg);
-          await this.waitForRetry(ctx, channelKey, 30_000);
-        } else {
-          ctx.connectionMachine.markError(this.asError(err));
-          const backoff = ctx.connectionMachine.computeBackoffMs();
-          await this.waitForRetry(ctx, channelKey, backoff);
-        }
+        await this.recoverStreamError(ctx, channelKey, ccxtSymbol, err);
       }
     }
   }
@@ -1162,6 +1295,9 @@ export class CcxtVenueRuntime implements CryptoMarketAdapter {
       return null;
     }
     const resolved = resolveMarket(ctx.instance.markets, venue, symbol);
+    const unsupportedUntil = ctx.unsupportedSymbolsUntil.get(resolved.venueSymbol) ?? 0;
+    if (unsupportedUntil > Date.now()) return false;
+    if (unsupportedUntil > 0) ctx.unsupportedSymbolsUntil.delete(resolved.venueSymbol);
     return Boolean(ctx.instance.markets[resolved.venueSymbol]);
   }
 

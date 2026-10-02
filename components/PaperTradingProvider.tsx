@@ -76,7 +76,7 @@ function processFillAlerts(s: PortfolioSnapshot, userId?: string) {
   for (const o of s.recentlyFilledOrders) {
     const ts = o.filledAt ? new Date(o.filledAt).getTime() : 0;
     if (ts > lastSeen) {
-      toast.success(`Your ${o.type.toUpperCase()} order for ${o.symbol} filled at ${(o.filledPrice ?? 0).toFixed(2)} ${o.currency ?? "USD"}`);
+      toast.success(`Your ${o.type.toUpperCase()} order for ${o.symbol} filled at ${(o.filledPrice ?? 0).toFixed(2)} ${o.executionCurrency ?? o.currency ?? "USD"}`);
       if (ts > maxTs) maxTs = ts;
     }
   }

@@ -205,6 +205,22 @@ describe('multi-currency accounting', () => {
     assert.equal(closed.newPosition?.costBasisUsd, 6);
   });
 
+  test('a quote-currency change rebases native average cost from USD basis', () => {
+    const existing = {
+      symbol: 'BTCUSDT',
+      assetType: 'crypto',
+      quantity: 1,
+      currency: 'USDT',
+      avgCostNative: 100_000,
+      costBasisUsd: 98_000,
+    };
+    const added = applyFill(200_000, existing, 'BTCUSDT', 'crypto', 'USD', 1, 101_000, 1, COMMISSION);
+
+    assert.equal(added.newPosition?.currency, 'USD');
+    assert.equal(added.newPosition?.costBasisUsd, 199_000);
+    assert.equal(added.newPosition?.avgCostNative, 99_500);
+  });
+
   test('foreign valuation reflects current FX movement separately from price', () => {
     const v = valuePortfolio(
       99_989,
@@ -217,6 +233,30 @@ describe('multi-currency accounting', () => {
     assert.equal(v.longMarketValue, 12.1);
     assert.equal(v.totalUnrealizedPnl, 2.1);
     assert.equal(v.equity, 100_001.1);
+  });
+
+  test('crypto valuation does not apply stablecoin FX twice to a USD market price', () => {
+    const v = valuePortfolio(
+      0,
+      100_000,
+      [{
+        symbol: 'BTCUSDT',
+        assetType: 'crypto',
+        quantity: 1,
+        currency: 'USDT',
+        avgCostNative: 100_000,
+        costBasisUsd: 98_000,
+      }],
+      // The shared crypto sweep returns BTC-USD, not BTC-USDT.
+      { BTCUSDT: 100_000 },
+      {},
+      { USDT: 0.98 },
+    );
+
+    assert.equal(v.longMarketValue, 100_000);
+    assert.equal(v.positions[0].priceUsd, 100_000);
+    assert.equal(v.positions[0].priceNative, 102_040.82);
+    assert.equal(v.totalUnrealizedPnl, 2_000);
   });
 });
 
@@ -279,6 +319,24 @@ describe('valuePortfolio', () => {
     const v = valuePortfolio(0, 100_000, [long(10, 100)], {});
     assert.equal(v.equity, 1000);
     assert.equal(v.totalUnrealizedPnl, 0);
+  });
+
+  test('preserves sub-cent crypto prices in the portfolio snapshot', () => {
+    const v = valuePortfolio(
+      100_000,
+      100_000,
+      [{
+        symbol: 'SHIBUSDT', assetType: 'crypto', quantity: 1_000_000,
+        currency: 'USDT', avgCostNative: 0.00001234, costBasisUsd: 12.34,
+      }],
+      { SHIBUSDT: 0.00001321 },
+      {},
+      { USDT: 1 },
+    );
+    assert.equal(v.positions[0]?.priceNative, 0.00001321);
+    assert.equal(v.positions[0]?.priceUsd, 0.00001321);
+    assert.equal(v.positions[0]?.price, 0.00001321);
+    assert.equal(v.positions[0]?.avgCost, 0.00001234);
   });
 
   test('reports missing foreign FX separately from missing prices', () => {
@@ -642,6 +700,15 @@ describe('canonicalPaperSymbol and toYahooCrypto', () => {
     assert.equal(canonicalPaperSymbol('COINBASE:BTC-USD', 'crypto'), 'BTCUSDT');
     assert.equal(canonicalPaperSymbol('ETH', 'crypto'), 'ETHUSDT');
     assert.equal(canonicalPaperSymbol('SOL-USD', 'crypto'), 'SOLUSDT');
+    assert.equal(canonicalPaperSymbol('BTC-USDC', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BTC-FDUSD', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('ETH-DAI', 'crypto'), 'ETHUSDT');
+    assert.equal(canonicalPaperSymbol('BTC-PYUSD', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('BTC-KRW', 'crypto'), 'BTCUSDT');
+    assert.equal(canonicalPaperSymbol('TUSD', 'crypto'), 'TUSDUSDT');
+    assert.equal(canonicalPaperSymbol('PYUSD', 'crypto'), 'PYUSDUSDT');
+    assert.equal(canonicalPaperSymbol('BUSD', 'crypto'), 'BUSDUSDT');
+    assert.equal(canonicalPaperSymbol('USDT', 'crypto'), 'USDT');
   });
 
   test('canonicalPaperSymbol leaves stocks untouched', () => {
@@ -660,5 +727,26 @@ describe('canonicalPaperSymbol and toYahooCrypto', () => {
     assert.equal(toYahooCrypto('BTC-USD'), 'BTC-USD');
     assert.equal(toYahooCrypto('BINANCE:BTCUSDT'), 'BTC-USD');
     assert.equal(toYahooCrypto('ETHUSDT'), 'ETH-USD');
+    assert.equal(toYahooCrypto('BTC-USDC'), 'BTC-USD');
+    assert.equal(toYahooCrypto('BTC-FDUSD'), 'BTC-USD');
+    assert.equal(toYahooCrypto('ETH-DAI'), 'ETH-USD');
+    assert.equal(toYahooCrypto('TUSD'), 'TUSD-USD');
+    assert.equal(toYahooCrypto('PYUSD'), 'PYUSD-USD');
+  });
+});
+
+describe('sub-cent execution precision', () => {
+  test('market and limit fills preserve a positive low-priced crypto quote', () => {
+    const market = computeFillPrice('buy', 'market', 0.00001234);
+    const limit = computeFillPrice('buy', 'limit', 0.00001234, 0.000013);
+    assert.ok(market > 0);
+    assert.ok(limit > 0);
+    assert.ok(limit <= 0.000013);
+  });
+
+  test('position average cost does not round a sub-cent fill to zero', () => {
+    const result = applyFill(100_000, null, 'SHIBUSDT', 'crypto', 'USDT', 1_000_000, 0.00001234, 1);
+    assert.equal(result.newPosition?.avgCostNative, 0.00001234);
+    assert.equal(result.newPosition?.costBasisUsd, 12.34);
   });
 });

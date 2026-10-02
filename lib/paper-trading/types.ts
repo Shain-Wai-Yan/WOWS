@@ -62,9 +62,14 @@ export interface OrderDTO {
   side: OrderSide;
   type: OrderType;
   quantity: number;
+  /** Currency of the order's entered trigger/limit prices. */
   currency: string;
+  /** Venue-native currency of the fill. Falls back to `currency` for legacy records. */
+  executionCurrency?: string;
   estimatedFxRate: number;
   estimatedUsdValue?: number;
+  executionFxRate?: number;
+  filledUsdValue?: number;
   limitPrice?: number;
   stopPrice?: number;
   timeInForce: TimeInForce;

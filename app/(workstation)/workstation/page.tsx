@@ -35,7 +35,12 @@ const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
     const resolvedParams = await searchParams;
     const rawSymbol = resolvedParams?.symbol;
     const requestedSymbol = typeof rawSymbol === "string" ? toChartSymbol(rawSymbol) ?? undefined : undefined;
-    const session = await getCurrentSession();
+    let session = null;
+    try {
+        session = await getCurrentSession();
+    } catch (error) {
+        console.error("[workstation] session lookup failed, falling back to guest mode:", error);
+    }
 
     if (!session?.user) {
         // Unauthenticated users get the active movers instead of a watchlist
@@ -60,7 +65,12 @@ const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
         );
     }
 
-    const watchlistItems = await getWatchlistItems();
+    let watchlistItems: Awaited<ReturnType<typeof getWatchlistItems>> = [];
+    try {
+        watchlistItems = await getWatchlistItems();
+    } catch (error) {
+        console.error("[workstation] getWatchlistItems failed, falling back to empty:", error);
+    }
     let chartSymbols = toChartSymbols(watchlistItems.map((item) => item.symbol));
     let previewMovers: Mover[] | undefined;
 

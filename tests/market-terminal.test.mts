@@ -99,6 +99,32 @@ test('VenueQuoteStore: excludes stale quotes from Best calculations', async () =
   store.destroy();
 });
 
+test('VenueQuoteStore: aging quotes remain eligible until the stale cutoff', () => {
+  stablecoinFxCache.setRate('USDT', 1);
+  const store = new VenueQuoteStore('BTC/USDT');
+  const agingTime = Date.now() - 2000;
+  type InternalVenueQuoteStore = {
+    rawQuotes: Map<string, {
+      base: string;
+      quote: string;
+      bid: number;
+      ask: number;
+      exchangeTimestamp: number;
+      receivedAt: number;
+    }>;
+  };
+  (store as unknown as InternalVenueQuoteStore).rawQuotes.set('okx', {
+    base: 'BTC', quote: 'USDT', bid: 105, ask: 106,
+    exchangeTimestamp: agingTime, receivedAt: agingTime,
+  });
+
+  const snap = store.getSnapshot();
+  assert.equal(snap.quotes.okx?.freshness, 'aging');
+  assert.equal(snap.bestBidVenue, 'okx');
+  assert.equal(snap.bestAskVenue, 'okx');
+  store.destroy();
+});
+
 test('VenueQuoteStore: fault isolation - one venue missing or cleared does not break ladder', () => {
   const store = new VenueQuoteStore('BTC/USDT');
 

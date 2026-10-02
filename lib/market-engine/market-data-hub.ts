@@ -37,6 +37,7 @@ export type { VenueQuote, VenueLadderSnapshot };
 interface ActiveBookHolder {
   subscribers: Set<(book: OrderBook) => void>;
   latestBook: OrderBook | null;
+  latestReceivedAt: number;
   unsubWire: Unsubscribe | null;
 }
 
@@ -76,12 +77,14 @@ export class MarketDataHub {
       holder = {
         subscribers: new Set(),
         latestBook: null,
+        latestReceivedAt: 0,
         unsubWire: null,
       };
       this.activeBooks.set(key, holder);
 
       holder.unsubWire = cryptoMarketAdapter.subscribeOrderBook(venue, symbol, (book) => {
         holder!.latestBook = book;
+        holder!.latestReceivedAt = Date.now();
         for (const sub of holder!.subscribers) {
           if (typeof sub !== 'function') {
             holder!.subscribers.delete(sub);
@@ -288,6 +291,8 @@ export class MarketDataHub {
     }
 
     const unsubs: Unsubscribe[] = [];
+    const pendingStarts = new Set<ReturnType<typeof setTimeout>>();
+    let released = false;
 
     // Start the visible venue first, then fan out. Browser-restricted venues
     // remain explicit in availability without constructing dead runtimes.
@@ -295,8 +300,15 @@ export class MarketDataHub {
       primaryVenue,
       ...SUPPORTED_CRYPTO_VENUES.filter((venue) => venue !== primaryVenue),
     ];
-    for (const venue of venueOrder) {
-      if (typeof window !== 'undefined' && isBrowserMarketDataRestricted(venue)) continue;
+    const startVenue = (venue: CryptoVenue) => {
+      if (released) return;
+      if (typeof window !== 'undefined' && isBrowserMarketDataRestricted(venue)) return;
+      // Availability can change without a quote frame (geo block, unsupported
+      // pair, reconnect). Mark the shared snapshot dirty so the ladder reports
+      // that state instead of remaining stuck on "connecting".
+      unsubs.push(cryptoMarketAdapter.onConnectionStateChange(venue, () => {
+        if (!released) store!.invalidateNormalization();
+      }));
       const bookHolder = this.activeBooks.get(this.bookKey(venue, symbol));
 
       // If active L2 book exists, seed initial quote immediately
@@ -313,7 +325,7 @@ export class MarketDataHub {
       const tickerUnsub = this.subscribeTicker(venue, symbol, (ticker) => {
         // Only use ticker if no active book holder exists for this venue to prevent jitter
         const activeBook = this.activeBooks.get(this.bookKey(venue, symbol));
-        if (!activeBook || !activeBook.latestBook) {
+        if (!activeBook || !activeBook.latestBook || Date.now() - activeBook.latestReceivedAt > 3_000) {
           if (ticker.bid && ticker.ask) {
             store!.pushQuote(venue, {
               bid: ticker.bid,
@@ -341,6 +353,23 @@ export class MarketDataHub {
         });
         unsubs.push(bookUnsub);
       }
+    };
+
+    // Opening nine exchange sockets in the same task causes a burst of module
+    // initialization, DNS/TLS work, and React updates. Keep the selected venue
+    // immediate and progressively fan out the comparison venues.
+    for (const [index, venue] of venueOrder.entries()) {
+      if (typeof window !== 'undefined' && isBrowserMarketDataRestricted(venue)) continue;
+      if (index === 0) {
+        startVenue(venue);
+        continue;
+      }
+      const timer = setTimeout(() => {
+        pendingStarts.delete(timer);
+        startVenue(venue);
+      }, index * 150);
+      timer.unref?.();
+      pendingStarts.add(timer);
     }
 
     // Subscribe caller to store presentation snapshot
@@ -354,11 +383,12 @@ export class MarketDataHub {
       cb(snap);
     });
 
-    let released = false;
     return () => {
       if (released) return;
       released = true;
       storeUnsub();
+      for (const timer of pendingStarts) clearTimeout(timer);
+      pendingStarts.clear();
       for (const u of unsubs) u();
       const remaining = (this.ladderRefCounts.get(symbol) ?? 1) - 1;
       if (remaining <= 0) {
@@ -384,22 +414,65 @@ export class MarketDataHub {
     symbol: string,
     cb: (quote: VenueQuote) => void,
   ): Unsubscribe {
-    const primaryVenue: CryptoVenue = venue === 'auto' ? 'okx' : venue;
-    return this.subscribeVenueLadder(symbol, primaryVenue, (snap) => {
-      let q: VenueQuote | null = null;
-      if (venue === 'auto') {
-        if (snap.bestAskVenue && snap.quotes[snap.bestAskVenue]) {
-          q = snap.quotes[snap.bestAskVenue];
-        } else {
-          q = SUPPORTED_CRYPTO_VENUES.map((candidate) => snap.quotes[candidate]).find(Boolean) ?? null;
+    if (venue === 'auto') {
+      return this.subscribeVenueLadder(symbol, 'okx', (snap) => {
+        const quote = snap.bestAskVenue && snap.quotes[snap.bestAskVenue]
+          ? snap.quotes[snap.bestAskVenue]
+          : SUPPORTED_CRYPTO_VENUES.map((candidate) => snap.quotes[candidate]).find(Boolean) ?? null;
+        if (quote) cb(quote);
+      });
+    }
+
+    const emit = (bid: number, ask: number, exchangeTimestamp: number): void => {
+      if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) return;
+      const { base, quote } = parseNormalizedSymbol(symbol);
+      const spread = ask - bid;
+      cb({
+        venue,
+        base,
+        quote,
+        bid,
+        ask,
+        spread,
+        bps: bid > 0 ? (spread / bid) * 10_000 : 0,
+        exchangeTimestamp,
+        receivedAt: Date.now(),
+        ageMs: 0,
+        freshness: 'live',
+        isStale: false,
+        availability: 'live',
+      });
+    };
+
+    if (venue === 'upbit') {
+      return this.subscribeOrderBook(venue, symbol, (book) => {
+        if (book.bids.length > 0 && book.asks.length > 0) {
+          emit(book.bids[0][0], book.asks[0][0], book.timestamp);
         }
-      } else {
-        q = snap.quotes[venue];
-      }
-      if (q) {
-        cb(q);
-      }
-    });
+      });
+    }
+
+    const unsubs: Unsubscribe[] = [];
+    if (this.activeBooks.has(this.bookKey(venue, symbol))) {
+      unsubs.push(this.subscribeOrderBook(venue, symbol, (book) => {
+        if (book.bids.length > 0 && book.asks.length > 0) {
+          emit(book.bids[0][0], book.asks[0][0], book.timestamp);
+        }
+      }));
+    }
+
+    unsubs.push(this.subscribeTicker(venue, symbol, (ticker) => {
+      const book = this.activeBooks.get(this.bookKey(venue, symbol));
+      if (book?.latestBook && Date.now() - book.latestReceivedAt <= 3_000) return;
+      emit(ticker.bid, ticker.ask, ticker.timestamp);
+    }));
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const unsubscribe of unsubs) unsubscribe();
+    };
   }
 }
 

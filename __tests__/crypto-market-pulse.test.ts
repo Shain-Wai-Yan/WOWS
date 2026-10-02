@@ -255,6 +255,15 @@ describe('Crypto Market Pulse Multi-Exchange Engine', () => {
     expect(usdc!).toBeGreaterThan(0.90);
     expect(usdc!).toBeLessThan(1.10);
 
+    await ensureQuoteFxReady('DAI');
+    await ensureQuoteFxReady('PYUSD');
+    for (const quote of ['DAI', 'PYUSD']) {
+      const rate = fxRateToUsd(quote);
+      expect(rate, `${quote}/USD must have a market observation`).not.toBeNull();
+      expect(rate!).toBeGreaterThan(0.90);
+      expect(rate!).toBeLessThan(1.10);
+    }
+
     // Unobserved currency must return null — NEVER silently fall back to 1.0
     expect(fxRateToUsd('NON_EXISTENT_QUOTE_CURRENCY')).toBeNull();
   }, 30000);

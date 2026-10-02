@@ -3,6 +3,9 @@ import type { QuoteFxSnapshot } from './types';
 import { state, DEFAULT_HEADERS, fetchJson, isRecord, finiteNumber } from './state';
 
 export const quoteFxCache = new Map<string, QuoteFxSnapshot>();
+const CORE_STABLECOINS = ['USDT', 'USDC', 'FDUSD'] as const;
+const API_STABLECOINS = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'PYUSD']);
+const API_FIAT_QUOTES = new Set(['EUR', 'GBP', 'AUD', 'CAD', 'CHF', 'JPY']);
 // USD is mathematically 1.0 (exact base reference)
 quoteFxCache.set('USD', { rate: 1.0, updatedAt: Date.now(), source: 'base' });
 
@@ -60,17 +63,22 @@ export async function refreshQuoteFxRates(
  * FX rates against USD before exchange tickers are parsed.
  * Eliminates the cold-start race where USDT/USDC rates were unobserved on initial boot.
  */
-export async function ensureQuoteFxReady(): Promise<void> {
-  const needsStableWarm =
-    fxRateToUsd('USDT') === null || fxRateToUsd('USDC') === null || fxRateToUsd('FDUSD') === null;
-  const needsFiatWarm = fxRateToUsd('EUR') === null;
+export async function ensureQuoteFxReady(requestedQuote?: string): Promise<void> {
+  const normalizedRequest = requestedQuote?.trim().toUpperCase();
+  const stablecoinsToCheck = normalizedRequest && API_STABLECOINS.has(normalizedRequest)
+    ? [normalizedRequest]
+    : CORE_STABLECOINS;
+  const needsStableWarm = stablecoinsToCheck.some((quote) => fxRateToUsd(quote) === null);
+  const needsFiatWarm = normalizedRequest
+    ? API_FIAT_QUOTES.has(normalizedRequest) && fxRateToUsd(normalizedRequest) === null
+    : fxRateToUsd('EUR') === null;
 
   if (!needsStableWarm && !needsFiatWarm) return;
   if (state.quoteFxRefreshPromise) {
     await state.quoteFxRefreshPromise;
     // A concurrent pulse warm may intentionally have skipped fiat currencies.
     // Re-evaluate instead of incorrectly treating that narrower warm as full.
-    return ensureQuoteFxReady();
+    return ensureQuoteFxReady(requestedQuote);
   }
 
   state.quoteFxRefreshPromise = warmQuoteFxRates(needsStableWarm);
@@ -88,8 +96,7 @@ export async function ensureQuoteFxReady(): Promise<void> {
  * to call ensureQuoteFxReady() when a fiat quote is actually requested.
  */
 export async function ensureStablecoinFxReady(): Promise<void> {
-  const needsStableWarm =
-    fxRateToUsd('USDT') === null || fxRateToUsd('USDC') === null || fxRateToUsd('FDUSD') === null;
+  const needsStableWarm = CORE_STABLECOINS.some((quote) => fxRateToUsd(quote) === null);
   if (!needsStableWarm) return;
   if (state.quoteFxRefreshPromise) {
     await state.quoteFxRefreshPromise;
@@ -120,7 +127,7 @@ async function warmQuoteFxRates(needsStableWarm: boolean): Promise<void> {
 
 async function warmStablecoinRates(): Promise<void> {
   try {
-    const krakenRes = await fetchJson('https://api.kraken.com/0/public/Ticker?pair=USDTUSD,USDCUSD,EURUSD', {
+    const krakenRes = await fetchJson('https://api.kraken.com/0/public/Ticker?pair=USDTUSD,USDCUSD,DAIUSD,EURUSD', {
       headers: DEFAULT_HEADERS,
       signal: AbortSignal.timeout(3000),
     });
@@ -134,6 +141,11 @@ async function warmStablecoinRates(): Promise<void> {
         const p = finiteNumber(res.USDCUSD.c[0]);
         if (p !== null && p > 0) updateQuoteFxRate('USDC', p, 'kraken-warm');
       }
+      const daiTicker = isRecord(res.DAIUSD) ? res.DAIUSD : isRecord(res.DAIZUSD) ? res.DAIZUSD : null;
+      if (daiTicker && Array.isArray(daiTicker.c)) {
+        const p = finiteNumber(daiTicker.c[0]);
+        if (p !== null && p > 0) updateQuoteFxRate('DAI', p, 'kraken-warm');
+      }
       if (isRecord(res.ZEURZUSD) && Array.isArray(res.ZEURZUSD.c)) {
         const p = finiteNumber(res.ZEURZUSD.c[0]);
         if (p !== null && p > 0) updateQuoteFxRate('EUR', p, 'kraken-warm');
@@ -143,10 +155,10 @@ async function warmStablecoinRates(): Promise<void> {
     // Fall back to CoinGecko simple price
   }
 
-  if (fxRateToUsd('USDT') === null || fxRateToUsd('USDC') === null || fxRateToUsd('FDUSD') === null) {
+  if (Array.from(API_STABLECOINS).some((quote) => fxRateToUsd(quote) === null)) {
     try {
       const cgRes = await fetchJson(
-        'https://api.coingecko.com/api/v3/simple/price?ids=tether,usd-coin,first-digital-usd&vs_currencies=usd',
+        'https://api.coingecko.com/api/v3/simple/price?ids=tether,usd-coin,first-digital-usd,dai,paypal-usd&vs_currencies=usd',
         { headers: DEFAULT_HEADERS, signal: AbortSignal.timeout(3000) }
       );
       if (isRecord(cgRes)) {
@@ -162,6 +174,12 @@ async function warmStablecoinRates(): Promise<void> {
           cgRes['first-digital-usd'].usd > 0
         ) {
           updateQuoteFxRate('FDUSD', cgRes['first-digital-usd'].usd, 'coingecko-warm');
+        }
+        if (isRecord(cgRes.dai) && typeof cgRes.dai.usd === 'number' && cgRes.dai.usd > 0) {
+          updateQuoteFxRate('DAI', cgRes.dai.usd, 'coingecko-warm');
+        }
+        if (isRecord(cgRes['paypal-usd']) && typeof cgRes['paypal-usd'].usd === 'number' && cgRes['paypal-usd'].usd > 0) {
+          updateQuoteFxRate('PYUSD', cgRes['paypal-usd'].usd, 'coingecko-warm');
         }
       }
     } catch {

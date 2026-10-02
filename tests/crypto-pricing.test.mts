@@ -23,7 +23,7 @@ import { CcxtVenueRuntime } from '../lib/market-engine/ccxt-runtime.ts';
 
 describe('formatVenuePair', () => {
   test('formats OKX product ids with hyphens', () => {
-    assert.deepEqual(formatVenuePair('okx', 'BTC-USD'), { productId: 'BTC-USDT', base: 'BTC', quote: 'USDT' });
+    assert.deepEqual(formatVenuePair('okx', 'BTC-USD'), { productId: 'BTC-USD', base: 'BTC', quote: 'USD' });
     assert.deepEqual(formatVenuePair('okx', 'ETHUSDT'), { productId: 'ETH-USDT', base: 'ETH', quote: 'USDT' });
     assert.deepEqual(formatVenuePair('okx', 'SOL/USDC'), { productId: 'SOL-USDC', base: 'SOL', quote: 'USDC' });
   });
@@ -33,7 +33,7 @@ describe('formatVenuePair', () => {
   });
 
   test('formats Bybit product ids without hyphens', () => {
-    assert.deepEqual(formatVenuePair('bybit', 'ETH-USD'), { productId: 'ETHUSDT', base: 'ETH', quote: 'USDT' });
+    assert.deepEqual(formatVenuePair('bybit', 'ETH-USD'), { productId: 'ETHUSD', base: 'ETH', quote: 'USD' });
   });
 
   test('formats Bitget product ids without hyphens', () => {
@@ -46,6 +46,8 @@ describe('formatVenuePair', () => {
     assert.equal(formatVenuePair('htx', 'BTCUSD').productId, 'BTCUSDT');
     assert.deepEqual(formatVenuePair('bitvavo', 'BTC-EUR'), { productId: 'BTC-EUR', base: 'BTC', quote: 'EUR' });
     assert.deepEqual(formatVenuePair('upbit', 'BTC-USDT'), { productId: 'USDT-BTC', base: 'BTC', quote: 'USDT' });
+    assert.equal(formatVenuePair('cryptocom', 'BTC-USD').productId, 'BTC_USD');
+    assert.equal(formatVenuePair('bitvavo', 'BTC-USD').productId, 'BTC-USD');
   });
 });
 
@@ -77,6 +79,104 @@ describe('Limit Order Slippage Guard (Invariant #5)', () => {
 });
 
 describe('Execution Quote Integrity (Invariants #1, #2, #4)', () => {
+  test('coalesces simultaneous fresh requests for the same venue and pair', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCount = 0;
+    globalThis.fetch = async () => {
+      fetchCount += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(JSON.stringify({
+        data: [{ bids: [['100', '2']], asks: [['101', '2']], ts: Date.now().toString() }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    try {
+      const [first, second] = await Promise.all([
+        getCryptoExecutionQuote({ symbol: 'COALESCE-USDT', venue: 'okx', side: 'buy', quantity: 1, fresh: true }),
+        getCryptoExecutionQuote({ symbol: 'COALESCE-USDT', venue: 'okx', side: 'buy', quantity: 1, fresh: true }),
+      ]);
+      assert.equal(fetchCount, 1);
+      assert.equal(first?.executionPrice, 101);
+      assert.equal(second?.executionPrice, 101);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('rejects a fill larger than observed top-of-book liquidity', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: [{ bids: [['100', '2']], asks: [['101', '1']], ts: Date.now().toString() }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+    try {
+      const tooLarge = await getCryptoExecutionQuote({
+        symbol: 'BTC-USDT', venue: 'okx', side: 'buy', quantity: 1.01, fresh: true,
+      });
+      const covered = await getCryptoExecutionQuote({
+        symbol: 'BTC-USDT', venue: 'okx', side: 'buy', quantity: 1, fresh: true,
+      });
+      assert.equal(tooLarge, null);
+      assert.equal(covered?.askSize, 1);
+      assert.equal(covered?.executionPrice, 101);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('walks observed book depth and returns quantity-weighted execution price', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: [{
+        bids: [['100', '3']],
+        asks: [['101', '1'], ['102', '2']],
+        ts: Date.now().toString(),
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+    try {
+      const quote = await getCryptoExecutionQuote({
+        symbol: 'DEPTH-USDT', venue: 'okx', side: 'buy', quantity: 1.5, fresh: true,
+      });
+      assert.ok(quote);
+      assert.equal(quote.ask, 101);
+      assert.ok(Math.abs(quote.executionPrice - (101 + 0.5 * 102) / 1.5) < 1e-10);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('retains depth inside the valuation cache for quantity-aware reads', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCount = 0;
+    globalThis.fetch = async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({
+        data: [{
+          bids: [['100', '3']],
+          asks: [['101', '1'], ['102', '2']],
+          ts: Date.now().toString(),
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    try {
+      const first = await getCryptoExecutionQuote({
+        symbol: 'CACHEDEPTH-USDT', venue: 'okx', side: 'buy', quantity: 1.5,
+      });
+      const cached = await getCryptoExecutionQuote({
+        symbol: 'CACHEDEPTH-USDT', venue: 'okx', side: 'buy', quantity: 2.5,
+      });
+      assert.ok(first);
+      assert.ok(cached);
+      assert.equal(fetchCount, 1);
+      assert.ok(Math.abs(cached.executionPrice - (101 + 1.5 * 102) / 2.5) < 1e-10);
+      assert.equal('askLevels' in cached, false, 'internal depth must not leak through the public contract');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test('getCryptoExecutionQuote returns positive non-crossed BBO on real OKX endpoint', async () => {
     const quote = await getCryptoExecutionQuote({
       symbol: 'BTC-USDT',

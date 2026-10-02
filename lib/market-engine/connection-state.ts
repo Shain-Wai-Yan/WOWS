@@ -18,23 +18,48 @@ export interface ConnectionStateOptions {
 
 type ClockListener = (now: number, resumed: boolean) => void;
 
+export const VISIBILITY_RECONNECT_THRESHOLD_MS = 15_000;
+
+export function shouldReconnectAfterVisibilityResume(
+  hiddenSince: number | null,
+  now: number,
+): boolean {
+  return hiddenSince !== null && now - hiddenSince >= VISIBILITY_RECONNECT_THRESHOLD_MS;
+}
+
 class SharedConnectionClock {
   private listeners = new Set<ClockListener>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTickAt = Date.now();
+  private hiddenSince: number | null = null;
 
   subscribe(listener: ClockListener): () => void {
     this.listeners.add(listener);
     if (!this.timer) {
       this.lastTickAt = Date.now();
+      this.hiddenSince = globalThis.document?.visibilityState === 'hidden'
+        ? this.lastTickAt
+        : null;
       this.timer = setInterval(() => {
         const now = Date.now();
-        const resumed = now - this.lastTickAt > 20_000;
+        const pageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        // Background tabs throttle timers. Do not treat that expected browser
+        // behavior as a dead exchange socket or repeatedly reconnect while hidden.
+        if (pageHidden) {
+          this.lastTickAt = now;
+          this.hiddenSince ??= now;
+          return;
+        }
+        const resumed =
+          now - this.lastTickAt > 20_000 ||
+          shouldReconnectAfterVisibilityResume(this.hiddenSince, now);
         this.lastTickAt = now;
+        this.hiddenSince = null;
         for (const current of [...this.listeners]) current(now, resumed);
       }, 1_000);
       this.timer?.unref?.();
       globalThis.addEventListener?.('online', this.handleOnline);
+      globalThis.document?.addEventListener?.('visibilitychange', this.handleVisibilityChange);
     }
     return () => {
       this.listeners.delete(listener);
@@ -44,13 +69,34 @@ class SharedConnectionClock {
 
   private handleOnline = (): void => {
     const now = Date.now();
+    if (globalThis.document?.visibilityState === 'hidden') {
+      this.lastTickAt = now;
+      this.hiddenSince ??= now;
+      return;
+    }
+    this.hiddenSince = null;
     for (const current of [...this.listeners]) current(now, true);
+  };
+
+  private handleVisibilityChange = (): void => {
+    const now = Date.now();
+    this.lastTickAt = now;
+    if (globalThis.document?.visibilityState === 'hidden') {
+      this.hiddenSince ??= now;
+      return;
+    }
+
+    const resumed = shouldReconnectAfterVisibilityResume(this.hiddenSince, now);
+    this.hiddenSince = null;
+    for (const current of [...this.listeners]) current(now, resumed);
   };
 
   private stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.hiddenSince = null;
     globalThis.removeEventListener?.('online', this.handleOnline);
+    globalThis.document?.removeEventListener?.('visibilitychange', this.handleVisibilityChange);
   }
 }
 

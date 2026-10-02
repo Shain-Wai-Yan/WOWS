@@ -143,7 +143,15 @@ export async function fetchBitgetTickers(): Promise<VenueTickerItem[]> {
 
         const last = finiteNumber(item.lastPr);
         const ch = finiteNumber(item.change24h);
+        const bid = finiteNumber(item.bidPr);
+        const ask = finiteNumber(item.askPr);
+        const ts = finiteNumber(item.ts);
         if (last === null || last <= 0 || ch === null) continue;
+
+        // Skip dead/delisted/halted markets where orderbook has no bids or asks,
+        // or the ticker has not traded in over 48 hours.
+        if ((bid === null || bid <= 0) && (ask === null || ask <= 0)) continue;
+        if (ts !== null && now - ts > 86400000 * 2) continue;
 
         // Bitget change24h is a decimal ratio (e.g. -0.0214 for -2.14%)
         const change = ch * 100;

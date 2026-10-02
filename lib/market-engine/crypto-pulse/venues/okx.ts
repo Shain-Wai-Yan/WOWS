@@ -33,7 +33,16 @@ export async function fetchOkxTickers(): Promise<VenueTickerItem[]> {
         const vol = finiteNumber(item.vol24h);
         const high = finiteNumber(item.high24h);
         const low = finiteNumber(item.low24h);
+        const bid = finiteNumber(item.bidPx);
+        const ask = finiteNumber(item.askPx);
+        const ts = finiteNumber(item.ts);
         if (last === null || last <= 0) continue;
+
+        // Skip dead/delisted/halted markets where orderbook has no bids or asks,
+        // or the ticker has not traded in over 48 hours.
+        if ((bid === null || bid <= 0) && (ask === null || ask <= 0)) continue;
+        if (ts !== null && now - ts > 86400000 * 2) continue;
+
         const change = (open24 !== null && open24 > 0) ? ((last - open24) / open24) * 100 : null;
         if (change === null) continue;
 

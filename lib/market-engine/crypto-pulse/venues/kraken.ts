@@ -57,7 +57,12 @@ export async function fetchKrakenTickers(): Promise<VenueTickerItem[]> {
         if (quote !== 'USDT' && quote !== 'USDC' && quote !== 'USD' && quote !== 'EUR') continue;
 
         const o = finiteNumber(val.o);
+        const ask = Array.isArray(val.a) ? finiteNumber(val.a[0]) : null;
+        const bid = Array.isArray(val.b) ? finiteNumber(val.b[0]) : null;
         if (c === null || c <= 0 || o === null || o <= 0) continue;
+
+        // Skip dead/delisted/halted markets where orderbook has no bids or asks
+        if ((bid === null || bid <= 0) && (ask === null || ask <= 0)) continue;
 
         const change = ((c - o) / o) * 100;
         const hArr = Array.isArray(val.h) ? val.h : [];

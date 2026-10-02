@@ -296,6 +296,16 @@ async function fetchFromBinance(
       volume: parseFloat(k[5]),
     }));
 
+    // If the caller requested a range reaching up to recent times (within 3 days of now),
+    // but Binance's latest bar is older than 5 days, Binance has halted/delisted this pair.
+    // Return empty so the waterfall falls through to active venues (e.g. OKX).
+    const latestBarTime = bars[bars.length - 1]?.time ?? 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (to > nowSec - 86400 * 3 && latestBarTime < nowSec - 86400 * 5) {
+      console.log(`[History] ⚠️ Binance market appears halted/delisted (last bar ${new Date(latestBarTime * 1000).toISOString()}), falling through`);
+      return [];
+    }
+
     console.log(`[History] ✅ Binance: ${bars.length} bars`);
     return normalizeBars(bars);
   } catch (e) {
@@ -328,8 +338,10 @@ async function fetchFromOkx(
     } else if (!instId.includes('-')) {
       if (instId.length > 4 && instId.endsWith('USDT')) instId = `${instId.slice(0, -4)}-USDT`;
       else if (instId.length > 4 && instId.endsWith('USDC')) instId = `${instId.slice(0, -4)}-USDC`;
-      else if (instId.length > 3 && instId.endsWith('USD')) instId = `${instId.slice(0, -3)}-USD`;
+      else if (instId.length > 3 && instId.endsWith('USD')) instId = `${instId.slice(0, -3)}-USDT`;
       else instId = `${instId}-USDT`;
+    } else if (instId.endsWith('-USD')) {
+      instId = `${instId.slice(0, -4)}-USDT`;
     }
     const bar = mapToOkxBar(mapped.binance);
     const after = to * 1000;
@@ -357,7 +369,16 @@ async function fetchFromOkx(
       close: parseFloat(k[4]),
       volume: parseFloat(k[5]),
     }));
-    return normalizeBars(bars);
+
+    const normalized = normalizeBars(bars);
+    const latestBarTime = normalized[normalized.length - 1]?.time ?? 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (to > nowSec - 86400 * 3 && latestBarTime < nowSec - 86400 * 5) {
+      console.log(`[History] ⚠️ OKX market appears halted/delisted (last bar ${new Date(latestBarTime * 1000).toISOString()}), falling through`);
+      return [];
+    }
+
+    return normalized;
   } catch (e) {
     console.error(`[History] ❌ OKX failed: ${e}`);
     return [];
@@ -414,9 +435,82 @@ async function fetchFromCoinbase(
       close: k[4],
       volume: k[5] || 0,
     }));
-    return normalizeBars(bars);
+
+    const normalized = normalizeBars(bars);
+    const latestBarTime = normalized[normalized.length - 1]?.time ?? 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (to > nowSec - 86400 * 3 && latestBarTime < nowSec - 86400 * 5) {
+      console.log(`[History] ⚠️ Coinbase market appears halted/delisted (last bar ${new Date(latestBarTime * 1000).toISOString()}), falling through`);
+      return [];
+    }
+
+    return normalized;
   } catch (e) {
     console.error(`[History] ❌ Coinbase failed: ${e}`);
+    return [];
+  }
+}
+
+function mapToBitgetGranularity(binanceInterval: string): string {
+  if (binanceInterval === '1m') return '1min';
+  if (binanceInterval === '5m') return '5min';
+  if (binanceInterval === '15m') return '15min';
+  if (binanceInterval === '30m') return '30min';
+  if (binanceInterval === '1h') return '1h';
+  if (binanceInterval === '4h') return '4h';
+  if (binanceInterval === '6h') return '6h';
+  if (binanceInterval === '12h') return '12h';
+  if (binanceInterval === '1d') return '1day';
+  if (binanceInterval === '1w') return '1week';
+  if (binanceInterval === '1M') return '1M';
+  return '1day';
+}
+
+async function fetchFromBitget(
+  ticker: string,
+  mapped: ResolutionMaps,
+  from: number,
+  to: number
+): Promise<BarData[]> {
+  try {
+    let sym = ticker;
+    if (sym.includes('-')) sym = sym.replace('-', '');
+    if (sym.length > 3 && sym.endsWith('USD') && !sym.endsWith('USDT') && !sym.endsWith('USDC')) {
+      sym = `${sym.slice(0, -3)}USDT`;
+    }
+    const gran = mapToBitgetGranularity(mapped.binance);
+    const startMs = from * 1000;
+    const endMs = to * 1000;
+    const url = `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(sym)}&granularity=${gran}&startTime=${startMs}&endTime=${endMs}&limit=1000`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'WOWS/1.0' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    if (!Array.isArray(json?.data) || json.data.length === 0) return [];
+
+    // Bitget candle format: [ts, open, high, low, close, baseVolume, quoteVolume, usdtVolume]
+    const bars: BarData[] = json.data.map((k: string[]) => ({
+      time: Math.floor(parseInt(k[0], 10) / 1000),
+      open: parseFloat(k[1]),
+      high: parseFloat(k[2]),
+      low: parseFloat(k[3]),
+      close: parseFloat(k[4]),
+      volume: parseFloat(k[5]),
+    }));
+
+    const normalized = normalizeBars(bars);
+    const latestBarTime = normalized[normalized.length - 1]?.time ?? 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (to > nowSec - 86400 * 3 && latestBarTime < nowSec - 86400 * 5) {
+      console.log(`[History] ⚠️ Bitget market appears halted/delisted (last bar ${new Date(latestBarTime * 1000).toISOString()}), falling through`);
+      return [];
+    }
+
+    return normalized;
+  } catch (e) {
+    console.error(`[History] ❌ Bitget failed: ${e}`);
     return [];
   }
 }
@@ -593,7 +687,7 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   if (symbol.includes(':')) {
     [exchangePrefix, ticker] = symbol.split(':');
     const upperPrefix = exchangePrefix.toUpperCase();
-    isCrypto = upperPrefix === 'BINANCE' || upperPrefix === 'OKX' || upperPrefix === 'COINBASE' || upperPrefix === 'INDEX';
+    isCrypto = upperPrefix === 'BINANCE' || upperPrefix === 'OKX' || upperPrefix === 'COINBASE' || upperPrefix === 'INDEX' || upperPrefix === 'BYBIT' || upperPrefix === 'BITGET' || upperPrefix === 'HTX';
   }
 
   // If no prefix, check if ticker looks like crypto (USDT, BTC, ETH suffixes or catalog match)
@@ -650,17 +744,25 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   if (isCrypto) {
     const venue = exchangePrefix.toUpperCase();
-    if (venue === 'OKX') {
+    if (venue === 'BITGET') {
+      bars = await fetchFromBitget(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromOkx(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
+      if (bars.length === 0) bars = await fetchFromCoinbase(ticker, resolution, from, to);
+    } else if (venue === 'OKX') {
       bars = await fetchFromOkx(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromBitget(ticker, mapped, from, to);
       if (bars.length === 0) bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
       if (bars.length === 0) bars = await fetchFromCoinbase(ticker, resolution, from, to);
     } else if (venue === 'COINBASE') {
       bars = await fetchFromCoinbase(ticker, resolution, from, to);
       if (bars.length === 0) bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
       if (bars.length === 0) bars = await fetchFromOkx(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromBitget(ticker, mapped, from, to);
     } else {
       bars = await fetchFromBinance(ticker, mapped, from, to, BINANCE);
       if (bars.length === 0) bars = await fetchFromOkx(ticker, mapped, from, to);
+      if (bars.length === 0) bars = await fetchFromBitget(ticker, mapped, from, to);
       if (bars.length === 0) bars = await fetchFromCoinbase(ticker, resolution, from, to);
     }
     if (bars.length === 0) {
@@ -704,18 +806,27 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
     } else {
       let older: BarData[] = [];
       if (isCrypto) {
-        if (exchangePrefix.toUpperCase() === 'COINBASE') {
-          older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
-        } else if (exchangePrefix.toUpperCase() === 'OKX') {
+        const venue = exchangePrefix.toUpperCase();
+        if (venue === 'BITGET') {
+          older = await fetchFromBitget(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromOkx(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE);
+          if (older.length === 0) older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
+        } else if (venue === 'OKX') {
           older = await fetchFromOkx(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromBitget(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE);
+          if (older.length === 0) older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
+        } else if (venue === 'COINBASE') {
+          older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
+          if (older.length === 0) older = await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE);
+          if (older.length === 0) older = await fetchFromOkx(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromBitget(ticker, mapped, probeFrom, from);
         } else {
           older = await fetchFromBinance(ticker, mapped, probeFrom, from, BINANCE);
-        }
-        if (older.length === 0) {
-          older = await fetchFromOkx(ticker, mapped, probeFrom, from);
-        }
-        if (older.length === 0) {
-          older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
+          if (older.length === 0) older = await fetchFromOkx(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromBitget(ticker, mapped, probeFrom, from);
+          if (older.length === 0) older = await fetchFromCoinbase(ticker, resolution, probeFrom, from);
         }
       } else {
         older = await fetchFromYahoo(yahooTicker, mapped, probeFrom, from);

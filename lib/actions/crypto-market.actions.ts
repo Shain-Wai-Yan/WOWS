@@ -136,14 +136,19 @@ export const resolveCoinId = cache(async (symbol: string): Promise<string | null
 
   // 2. Fallback: check if the asset is active on our native exchange mirror (Binance Vision / OKX)
   try {
-    const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(baseAsset)}USDT`, {
+    const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${encodeURIComponent(baseAsset)}USDT`, {
       headers: { 'User-Agent': 'WOWS/1.0' },
       next: { revalidate: 3600 },
       signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
       const data = await res.json();
-      if (data && data.price) {
+      const price = Number(data?.lastPrice ?? data?.price);
+      const bid = Number(data?.bidPrice);
+      const ask = Number(data?.askPrice);
+      const hasOrderbook = Number.isFinite(bid) && Number.isFinite(ask);
+      const isDead = hasOrderbook && bid <= 0 && ask <= 0;
+      if (price > 0 && !isDead) {
         return baseAsset.toLowerCase();
       }
     }
@@ -158,7 +163,10 @@ export const resolveCoinId = cache(async (symbol: string): Promise<string | null
     });
     if (res.ok) {
       const json = await res.json();
-      if (json?.data?.[0]?.last) {
+      const item = json?.data?.[0];
+      const bid = Number(item?.bidPx);
+      const ask = Number(item?.askPx);
+      if (item?.last && (bid > 0 || ask > 0)) {
         return baseAsset.toLowerCase();
       }
     }
@@ -192,7 +200,7 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
 
   // 1. Query Binance Vision public mirror for real-time exchange price
   try {
-    const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(baseAsset)}USDT`, {
+    const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${encodeURIComponent(baseAsset)}USDT`, {
       headers: { 'User-Agent': 'WOWS/1.0' },
       next: { revalidate: 300 }, // 5 minutes cache
       signal: AbortSignal.timeout(4000),
@@ -200,8 +208,15 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
 
     if (res.ok) {
       const item = await res.json();
-      const price = Number(item?.price);
-      if (Number.isFinite(price) && price > 0) {
+      const price = Number(item?.lastPrice ?? item?.price);
+      const bid = Number(item?.bidPrice);
+      const ask = Number(item?.askPrice);
+      const closeTime = Number(item?.closeTime);
+      const now = Date.now();
+      const hasOrderbook = Number.isFinite(bid) && Number.isFinite(ask);
+      const isDead = (hasOrderbook && bid <= 0 && ask <= 0) || (Number.isFinite(closeTime) && closeTime > 0 && now - closeTime > 86400000 * 2);
+
+      if (!isDead && Number.isFinite(price) && price > 0) {
         void recordProviderRequest({ provider: 'binance', outcome: 'success' });
         return {
           marketCap: price * knownSupply,
@@ -221,8 +236,12 @@ export async function getCryptoMarketCap(symbol: string): Promise<CryptoMarketDa
 
     if (okxRes.ok) {
       const json = await okxRes.json();
-      const last = Number(json?.data?.[0]?.last);
-      if (Number.isFinite(last) && last > 0) {
+      const item = json?.data?.[0];
+      const last = Number(item?.last);
+      const bid = Number(item?.bidPx);
+      const ask = Number(item?.askPx);
+      const isDead = (!Number.isFinite(bid) || bid <= 0) && (!Number.isFinite(ask) || ask <= 0);
+      if (!isDead && Number.isFinite(last) && last > 0) {
         void recordProviderRequest({ provider: 'okx', outcome: 'success' });
         return {
           marketCap: last * knownSupply,

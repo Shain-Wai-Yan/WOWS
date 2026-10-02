@@ -158,7 +158,12 @@ export async function fetchBybitTickers(): Promise<VenueTickerItem[]> {
 
         const last = finiteNumber(item.lastPrice);
         const pcnt = finiteNumber(item.price24hPcnt);
+        const bid = finiteNumber(item.bid1Price ?? item.bidPrice);
+        const ask = finiteNumber(item.ask1Price ?? item.askPrice);
         if (last === null || last <= 0 || pcnt === null) continue;
+
+        // Skip dead/delisted/halted markets where orderbook has no bids or asks
+        if ((bid === null || bid <= 0) && (ask === null || ask <= 0)) continue;
 
         // Bybit price24hPcnt is a decimal ratio (e.g. 0.0214 for +2.14%)
         const change = pcnt * 100;

@@ -31,7 +31,15 @@ export async function fetchBinanceTickers(): Promise<VenueTickerItem[]> {
         const baseVol = finiteNumber(item.volume);
         const high = finiteNumber(item.highPrice);
         const low = finiteNumber(item.lowPrice);
+        const bid = finiteNumber(item.bidPrice);
+        const ask = finiteNumber(item.askPrice);
+        const closeTime = finiteNumber(item.closeTime);
         if (price === null || price <= 0 || change === null) continue;
+
+        // Skip dead/delisted/halted markets where orderbook has no bids or asks,
+        // or the 24hr window has not traded in over 48 hours.
+        if (bid !== null && bid <= 0 && ask !== null && ask <= 0) continue;
+        if (closeTime !== null && now - closeTime > 86400000 * 2) continue;
 
         let quote = '';
         if (sym.endsWith('USDT')) quote = 'USDT';

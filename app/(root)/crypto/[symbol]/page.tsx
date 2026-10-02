@@ -108,7 +108,7 @@ export async function generateMetadata({ params }: StockDetailsPageProps): Promi
 
   const effectivePrice = quote?.price ?? pulseAsset?.price;
   const effectiveChange = quote?.changePercent ?? pulseAsset?.change24h;
-  const effectiveExchange = pulseAsset?.primaryVenue ?? exchangeDisplayName(exchangeCodeFor(symbol));
+  const effectiveExchange = pulseAsset?.primaryVenue ?? quote?.fullExchangeName ?? exchangeDisplayName(exchangeCodeFor(symbol));
 
   const title = `${base}/${quoteAsset} Crypto Price, Chart & News`;
 
@@ -221,27 +221,32 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
     quoteAsset = "USD";
   }
 
-  const pulseAsset = await findCryptoAsset(base).catch(() => null);
+  const querySymbol = `${base}-${quoteAsset}`;
+
+  const [pulseAsset, { quote: rawQuote, cryptoMarketData: rawMarketData }] = await Promise.all([
+    findCryptoAsset(base).catch(() => null),
+    loadSymbolData(querySymbol),
+  ]);
 
   const exchangeCode =
     requestedExchange ||
     pulseAsset?.primaryVenue?.toUpperCase() ||
+    (rawQuote?.fullExchangeName ? rawQuote.fullExchangeName.toUpperCase() : null) ||
     "BINANCE";
 
   const pulseVenue = pulseAsset?.primaryVenue?.toLowerCase() ?? '';
-  const requestedVenue = exchangeCode.toLowerCase();
-  const primaryVenue: CryptoVenue = isCryptoVenue(pulseVenue)
-    ? pulseVenue
-    : isCryptoVenue(requestedVenue)
-      ? requestedVenue
-      : 'binance';
+  const resolvedVenue = exchangeCode.toLowerCase();
+  const primaryVenue: CryptoVenue = isCryptoVenue(requestedExchange?.toLowerCase() ?? '')
+    ? (requestedExchange!.toLowerCase() as CryptoVenue)
+    : isCryptoVenue(pulseVenue)
+      ? pulseVenue
+      : isCryptoVenue(resolvedVenue)
+        ? resolvedVenue
+        : 'binance';
 
-  const querySymbol = `${base}-${quoteAsset}`;
   const widgetSymbol = `${exchangeCode}:${base}${quoteAsset}`;
   const displayTitle = `${base}/${quoteAsset}`;
   const ticker = apiSymbol;
-
-  const { quote: rawQuote, cryptoMarketData: rawMarketData } = await loadSymbolData(querySymbol);
 
   // Synthesize quote from Market Pulse if Yahoo/Finnhub fails (as is typical for altcoins/meme coins)
   const quote = rawQuote ?? (pulseAsset ? {

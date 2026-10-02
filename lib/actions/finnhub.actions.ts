@@ -8,7 +8,7 @@ import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
 import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
 import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
-import { parseCryptoSymbol, isCryptoAsset } from '../instruments/crypto-symbol.ts';
+import { isCryptoAsset } from '../instruments/crypto-symbol.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -416,7 +416,7 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
  * Direct quote fetcher from native crypto venues (OKX, Binance Mirror, Coinbase)
  * Eliminates reliance on Yahoo Finance for cryptocurrency pairs.
  */
-async function fetchCryptoQuote(symbol: string): Promise<any> {
+export async function fetchCryptoQuote(symbol: string): Promise<any> {
   const parts = symbol.split(':');
   const venue = parts.length > 1 ? parts[0].toUpperCase() : null;
   const rawSymbol = (parts.length > 1 ? parts[1] : symbol).toUpperCase();
@@ -469,7 +469,8 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
   // Helper fetchers
   const tryOkx = async () => {
     try {
-      const okxInstId = `${base}-${quote}`;
+      const okxQuote = quote === 'USD' ? 'USDT' : quote;
+      const okxInstId = `${base}-${okxQuote}`;
       const url = `https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(okxInstId)}`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'WOWS/1.0' },
@@ -482,6 +483,15 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
         if (item) {
           const last = Number(item.last);
           const open24h = Number(item.open24h);
+          const bid = Number(item.bidPx);
+          const ask = Number(item.askPx);
+          const ts = Number(item.ts);
+          const now = Date.now();
+
+          // Reject halted/delisted tickers with 0 bid and 0 ask, or stale timestamp > 48h
+          if ((!Number.isFinite(bid) || bid <= 0) && (!Number.isFinite(ask) || ask <= 0)) return null;
+          if (Number.isFinite(ts) && ts > 0 && now - ts > 86400000 * 2) return null;
+
           if (Number.isFinite(last) && last > 0) {
             const change = Number.isFinite(open24h) && open24h > 0 ? last - open24h : 0;
             const changePercent = Number.isFinite(open24h) && open24h > 0 ? (change / open24h) * 100 : 0;
@@ -516,6 +526,11 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
         const stats = await res.json();
         const last = Number(stats.last);
         const open = Number(stats.open);
+        const volume = Number(stats.volume);
+
+        // Reject halted or inactive markets with 0 volume
+        if (!Number.isFinite(volume) || volume <= 0) return null;
+
         if (Number.isFinite(last) && last > 0) {
           const change = Number.isFinite(open) && open > 0 ? last - open : 0;
           const changePercent = Number.isFinite(open) && open > 0 ? (change / open) * 100 : 0;
@@ -524,12 +539,57 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
             price: last,
             change,
             changePercent,
-            volume: Number(stats.volume) || 0,
+            volume,
             currency: quote,
             dayHigh: Number(stats.high) || undefined,
             dayLow: Number(stats.low) || undefined,
             fullExchangeName: 'Coinbase',
           };
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  const tryBitget = async () => {
+    try {
+      const bitgetSymbol = `${base}${quote === 'USD' ? 'USDT' : quote}`;
+      const url = `https://api.bitget.com/api/v2/spot/market/tickers?symbol=${encodeURIComponent(bitgetSymbol)}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'WOWS/1.0' },
+        signal: AbortSignal.timeout(4_000),
+        next: { revalidate: 30 }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const item = json?.data?.[0];
+        if (item) {
+          const last = Number(item.lastPr);
+          const bid = Number(item.bidPr);
+          const ask = Number(item.askPr);
+          const ts = Number(item.ts);
+          const now = Date.now();
+
+          // Reject halted/delisted tickers with 0 bid and 0 ask, or stale timestamp > 48h
+          if ((!Number.isFinite(bid) || bid <= 0) && (!Number.isFinite(ask) || ask <= 0)) return null;
+          if (Number.isFinite(ts) && ts > 0 && now - ts > 86400000 * 2) return null;
+
+          if (Number.isFinite(last) && last > 0) {
+            const open = Number(item.open);
+            const changePercent = Number(item.change24h) * 100 || 0;
+            const change = Number.isFinite(open) && open > 0 ? last - open : (last * changePercent) / 100;
+            return {
+              symbol,
+              price: last,
+              change,
+              changePercent,
+              volume: Number(item.baseVolume) || 0,
+              currency: quote,
+              dayHigh: Number(item.high24h) || undefined,
+              dayLow: Number(item.low24h) || undefined,
+              fullExchangeName: 'Bitget',
+            };
+          }
         }
       }
     } catch {}
@@ -549,6 +609,15 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
         const item = await res.json();
         if (item && !item.code) {
           const last = Number(item.lastPrice);
+          const bid = Number(item.bidPrice);
+          const ask = Number(item.askPrice);
+          const closeTime = Number(item.closeTime);
+          const now = Date.now();
+
+          // Reject halted/delisted tickers with 0 bid and 0 ask, or stale closeTime
+          if ((!Number.isFinite(bid) || bid <= 0) && (!Number.isFinite(ask) || ask <= 0)) return null;
+          if (Number.isFinite(closeTime) && closeTime > 0 && now - closeTime > 86400000 * 2) return null;
+
           const change = Number(item.priceChange) || 0;
           const changePercent = Number(item.priceChangePercent) || 0;
           if (Number.isFinite(last) && last > 0) {
@@ -571,21 +640,24 @@ async function fetchCryptoQuote(symbol: string): Promise<any> {
   };
 
   // Route according to specified venue or sensible default
+  if (venue === 'BITGET') {
+    return (await tryBitget()) ?? (await tryOkx()) ?? (await tryBinance()) ?? (await tryCoinbase());
+  }
   if (venue === 'COINBASE') {
-    return (await tryCoinbase()) ?? (await tryOkx()) ?? (await tryBinance());
+    return (await tryCoinbase()) ?? (await tryOkx()) ?? (await tryBitget()) ?? (await tryBinance());
   }
   if (venue === 'BINANCE') {
-    return (await tryBinance()) ?? (await tryOkx()) ?? (await tryCoinbase());
+    return (await tryBinance()) ?? (await tryOkx()) ?? (await tryBitget()) ?? (await tryCoinbase());
   }
   if (venue === 'OKX') {
-    return (await tryOkx()) ?? (await tryBinance()) ?? (await tryCoinbase());
+    return (await tryOkx()) ?? (await tryBitget()) ?? (await tryBinance()) ?? (await tryCoinbase());
   }
 
   // Auto fallback order
   if (quote === 'USD') {
-    return (await tryCoinbase()) ?? (await tryOkx()) ?? (await tryBinance());
+    return (await tryCoinbase()) ?? (await tryOkx()) ?? (await tryBitget()) ?? (await tryBinance());
   }
-  return (await tryOkx()) ?? (await tryBinance()) ?? (await tryCoinbase());
+  return (await tryOkx()) ?? (await tryBitget()) ?? (await tryBinance()) ?? (await tryCoinbase());
 }
 
 /**

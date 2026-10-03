@@ -22,6 +22,12 @@ export function getRedis(): Redis | null {
 
   if (!url || !token) return null;
 
+  // Upstash Redis uses no-store fetch under the hood. During Next.js static site generation
+  // (phase-production-build), calling no-store fetch triggers DYNAMIC_SERVER_USAGE errors.
+  if (process.env.NEXT_PHASE === 'phase-production-build') {
+    return null;
+  }
+
   if (!_redis) {
     _redis = new Redis({ url, token });
   }

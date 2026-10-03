@@ -43,8 +43,8 @@ function priceMoveTone(change: number | null | undefined): PriceMoveTone {
 }
 
 function formatPriceChange(change: number): string {
-  const precision = Math.abs(change) < 1 ? 2 : 1;
-  return `${change > 0 ? '+' : ''}${change.toFixed(precision)}%`;
+  const rounded = Number(change.toFixed(2));
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(2)}%`;
 }
 
 export default function CryptoNewsFeed({

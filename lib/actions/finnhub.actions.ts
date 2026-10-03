@@ -257,7 +257,8 @@ export async function getNews(symbols?: string[]): Promise<any[]> {
         }
 
         // Step C: Fallback to Finnhub company-news if still needed and API key is configured
-        if (collectedStories.length < 5 && API_KEY) {
+        // Skip during static production builds so 599 curated pages do not exhaust Finnhub API rate limits
+        if (collectedStories.length < 5 && API_KEY && process.env.NEXT_PHASE !== 'phase-production-build') {
           try {
             const range = getDateRange(5);
             const querySymbol = FUTURES_ETF_MAP[symbolQuery] || symbolQuery;
@@ -271,8 +272,12 @@ export async function getNews(symbols?: string[]): Promise<any[]> {
                 existingHeadlines.add(art.headline.toLowerCase().trim());
               }
             }
-          } catch (e) {
-            console.error('Error fetching Finnhub company news for', symbolQuery, e);
+          } catch (e: any) {
+            if (e?.message?.includes('429')) {
+              console.warn(`[getNews] Finnhub rate limit (429) for ${symbolQuery}`);
+            } else {
+              console.error('Error fetching Finnhub company news for', symbolQuery, e);
+            }
           }
         }
 

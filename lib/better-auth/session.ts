@@ -35,7 +35,16 @@ export async function getSessionUserId(): Promise<string | null> {
     try {
         const session = await getCurrentSession();
         return session?.user?.id ?? null;
-    } catch (error) {
+    } catch (error: any) {
+        // Rethrow Next.js dynamic bail-out so Next.js handles route dynamic de-opt cleanly without false-positive error noise
+        if (
+            error &&
+            typeof error === 'object' &&
+            (error.digest === 'DYNAMIC_SERVER_USAGE' ||
+             (typeof error.message === 'string' && error.message.includes('Dynamic server usage')))
+        ) {
+            throw error;
+        }
         // A database blip must read as "not signed in" rather than throwing an
         // error page: the caller's next move is a redirect to /sign-in, which
         // is the right destination either way.

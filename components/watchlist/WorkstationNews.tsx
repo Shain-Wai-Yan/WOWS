@@ -47,8 +47,8 @@ function timeAgo(timestamp: number): string {
 
 function formatChange(change: number | null | undefined): string | null {
   if (change == null || !Number.isFinite(change)) return null;
-  const val = change > 1 ? change : change * 100;
-  return `${val > 0 ? "+" : ""}${val.toFixed(1)}%`;
+  const rounded = Number(change.toFixed(2));
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}%`;
 }
 
 export default function WorkstationNews({

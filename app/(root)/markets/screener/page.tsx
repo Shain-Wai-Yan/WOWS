@@ -6,6 +6,8 @@ import { buildMetadata } from "@/lib/seo";
 import { getMyWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import { getMyPaperPositionSymbols } from "@/lib/actions/paperTrading.actions";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = buildMetadata({
   title: "Stock Screener",
   description: "Screen stocks by market cap, P/E, EPS, technical indicators, and sector performance.",

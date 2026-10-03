@@ -38,7 +38,9 @@ async function runDeduplicatedAggregation(): Promise<MarketStory[]> {
         return fresh;
       }
       // If collection returned empty, fallback to durable Turso storage
-      console.warn('[NewsService] Fresh aggregation returned 0 stories, falling back to Turso store');
+      if (process.env.NEXT_PHASE !== 'phase-production-build') {
+        console.warn('[NewsService] Fresh aggregation returned 0 stories, falling back to Turso store');
+      }
       return inMemoryStories || (await getStoriesDurable(1000));
     } catch (err) {
       console.error('[NewsService] Failed to collect stories, falling back to Turso store:', err);
@@ -80,7 +82,15 @@ export async function getMarketStories(options: GetStoriesOptions = {}): Promise
 
   // 3. Fresh aggregation cycle (or durable fallback if aggregation fails)
   if (!stories || forceRefresh || stories.length === 0) {
-    stories = await runDeduplicatedAggregation();
+    if (process.env.NEXT_PHASE === 'phase-production-build') {
+      stories = inMemoryStories || (await getStoriesDurable(1000).catch(() => []));
+      if (stories && stories.length > 0) {
+        inMemoryStories = stories;
+        lastInMemoryFetch = now;
+      }
+    } else {
+      stories = await runDeduplicatedAggregation();
+    }
   }
 
   let result = stories || [];
@@ -162,7 +172,7 @@ export async function getMarketStories(options: GetStoriesOptions = {}): Promise
  */
 async function fetchFallbackCompanyStories(symbol: string): Promise<MarketStory[]> {
   const token = process.env.FINNHUB_API_KEY;
-  if (!token) return [];
+  if (!token || process.env.NEXT_PHASE === 'phase-production-build') return [];
 
   const today = new Date();
   const lastWeek = new Date(today);

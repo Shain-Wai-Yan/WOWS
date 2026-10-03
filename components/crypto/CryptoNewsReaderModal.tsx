@@ -260,7 +260,7 @@ const ReaderSlide = memo(function ReaderSlide({
                     </span>
                     {isPrimary && article.primaryAssetChange != null && (
                       <span className="ml-0.5 text-[10px] font-semibold opacity-95">
-                        ({article.primaryAssetChange > 0 ? '+' : ''}{article.primaryAssetChange.toFixed(1)}%)
+                        ({article.primaryAssetChange > 0 ? '+' : ''}{article.primaryAssetChange.toFixed(2)}%)
                       </span>
                     )}
                   </Link>

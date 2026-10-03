@@ -7,6 +7,7 @@ import {
 } from "@/lib/markets/world-map";
 import InflationMapFrame from "@/components/markets/InflationMapFrame";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 /**
  * World choropleth of consumer-price inflation, from the IMF's World Economic
@@ -28,8 +29,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 const format = (value: number) => value.toFixed(1);
 
 /** Reserves the map's real height so the page doesn't jump when it streams in. */
-export const InflationMapSkeleton = () => (
-    <div className="panel overflow-hidden">
+export const InflationMapSkeleton = ({ className }: { className?: string } = {}) => (
+    <div className={cn("panel overflow-hidden", className)}>
         <div className="panel-head">
             <div className="min-w-0 space-y-2">
                 <Skeleton className="h-4 w-40" />
@@ -52,7 +53,13 @@ export const InflationMapSkeleton = () => (
  * titles are `h2`. Hardcoding either one gives the other page an outline that
  * says this panel belongs to whatever came before it.
  */
-const InflationMap = async ({ as: Heading = "h3" }: { as?: "h2" | "h3" }) => {
+const InflationMap = async ({
+    as: Heading = "h3",
+    className,
+}: {
+    as?: "h2" | "h3";
+    className?: string;
+} = {}) => {
     let snapshot: Awaited<ReturnType<typeof getGlobalInflation>> = null;
 
     try {
@@ -81,7 +88,7 @@ const InflationMap = async ({ as: Heading = "h3" }: { as?: "h2" | "h3" }) => {
     }, null);
 
     return (
-        <div className="panel overflow-hidden">
+        <div className={cn("panel overflow-hidden", className)}>
             <div className="panel-head">
                 <div className="min-w-0">
                     <Heading className="panel-title">Global inflation map</Heading>

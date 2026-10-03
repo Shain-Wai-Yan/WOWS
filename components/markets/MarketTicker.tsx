@@ -41,7 +41,7 @@ const MarketTicker = () => {
     if (compact === null) {
         return (
             <div
-                className="h-[184px] rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:h-[76px] sm:rounded-2xl"
+                className="h-[180px] rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:h-[76px] sm:rounded-2xl"
                 aria-hidden
             />
         );
@@ -49,7 +49,7 @@ const MarketTicker = () => {
 
     if (compact) {
         return (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
                 {STATIC_TICKER_CONFIG.symbols.map((symbol) => (
                     <div
                         key={symbol.proName}

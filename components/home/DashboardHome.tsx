@@ -9,10 +9,11 @@ import {
   HEATMAP_WIDGET_CONFIG,
   MARKET_DATA_WIDGET_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
-  TOP_STORIES_WIDGET_CONFIG,
 } from "@/lib/constants";
+import DashboardTopStories from "@/components/home/DashboardTopStories";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
 import WOWSDashboardStation from "@/components/home/WOWSDashboardStation";
+import MobileSectionNav, { type MobileNavSection } from "@/components/MobileSectionNav";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 
@@ -45,11 +46,59 @@ type DashboardHomeProps = {
   chartSymbols?: string[];
 };
 
+const DASHBOARD_SECTIONS: MobileNavSection[] = [
+  {
+    id: "market-ticker",
+    label: "Market Ticker",
+    shortLabel: "Ticker",
+    iconName: "activity",
+    description: "S&P 500, Nasdaq, Bitcoin & Gold",
+  },
+  {
+    id: "market-workstation",
+    label: "Trading Workstation",
+    shortLabel: "Charts",
+    iconName: "trending-up",
+    badge: "Live",
+    description: "Multi-pane chart & docked order desk",
+  },
+  {
+    id: "market-heatmap",
+    label: "Stock Heatmap",
+    shortLabel: "Heatmap",
+    iconName: "layout-grid",
+    description: "S&P 500 sectors & commodities overview",
+  },
+  {
+    id: "market-quotes",
+    label: "Top Stories & Quotes",
+    shortLabel: "Quotes",
+    iconName: "newspaper",
+    description: "Headlines & financial market quotes",
+  },
+  {
+    id: "market-inflation",
+    label: "Global Inflation Map",
+    shortLabel: "Inflation",
+    iconName: "globe",
+    badge: "IMF",
+    description: "World consumer price choropleth",
+  },
+  {
+    id: "market-wire",
+    label: "Market Wire Feed",
+    shortLabel: "Wire",
+    iconName: "zap",
+    badge: "Terminal",
+    description: "Real-time institutional newswire stream",
+  },
+];
+
 const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbols }: DashboardHomeProps) => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
-    <div className="flex w-full flex-col gap-5 pb-16 sm:gap-7 lg:gap-8">
+    <div className="flex w-full flex-col gap-4 pb-16 sm:gap-7 lg:gap-8">
 
       {/* Sits here, next to the AdvancedChart that needs it, rather than in the
           `(root)` layout where it used to live. From the layout it warmed 2.1MB
@@ -67,109 +116,97 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
           furniture that tells a returning user nothing they don't know. */}
       <h1 className="sr-only">Market dashboard</h1>
 
-      {/* Ticker tape. Scrolls away with the page — deliberately NOT sticky, so it
-          doesn't sit pinned under the nav bar.
-          Inset in `container` rather than full-bleed: its corners are rounded, and
-          at full width they'd sit right on the viewport edge where the rounding
-          reads as a clipping artefact instead of a card.
-          Shared with the landing page, which is the point — this used to be the
-          raw TradingView strip, which on a phone showed S&P 500 and dropped the
-          other three. `MarketTicker` breaks it into a 2×2 there. */}
-      <section className="container">
+      {/* Ticker tape. Fits mobile viewport neatly with px-2; retains standard container on desktop. */}
+      <section id="market-ticker" className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 lg:px-8">
         <MarketTicker />
       </section>
 
       {/* TradingView Workstation: Advanced Chart + Docked Watchlist Side Panel */}
-      <MotionSection className="container">
-        <div className="-mx-4 sm:mx-0">
+      <div id="market-workstation">
+        <MotionSection className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8">
           <WOWSDashboardStation
             watchlistItems={watchlistItems}
             chartSymbols={chartSymbols}
             previewMovers={previewMovers}
           />
-        </div>
-      </MotionSection>
+        </MotionSection>
+      </div>
 
-      <StaggerContainer className="container flex flex-col gap-5 sm:gap-7 lg:gap-8">
+      <StaggerContainer className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 flex flex-col gap-4 sm:gap-7 lg:gap-8">
 
         {/* Market overview + heatmap */}
-        <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-          <Panel className="widget-frame md:col-span-1">
-            <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
-            <PanelBody height="lg">
-              <TradingViewWidget
-                scriptUrl={`${scriptUrl}market-overview.js`}
-                config={MARKET_OVERVIEW_WIDGET_CONFIG}
-                className="h-full w-full"
-                hideAttribution
-              />
-            </PanelBody>
-          </Panel>
+        <div id="market-heatmap">
+          <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
+            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-1">
+              <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
+              <PanelBody height="lg">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}market-overview.js`}
+                  config={MARKET_OVERVIEW_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </PanelBody>
+            </Panel>
 
-          <Panel className="widget-frame md:col-span-2">
-            <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
-            <PanelBody height="lg">
-              <TradingViewWidget
-                scriptUrl={`${scriptUrl}stock-heatmap.js`}
-                config={HEATMAP_WIDGET_CONFIG}
-                className="h-full w-full"
-                hideAttribution
-              />
-            </PanelBody>
-          </Panel>
-        </MotionSection>
+            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-2">
+              <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
+              <PanelBody height="lg">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}stock-heatmap.js`}
+                  config={HEATMAP_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </PanelBody>
+            </Panel>
+          </MotionSection>
+        </div>
 
         {/* Top stories + market quotes */}
-        <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-          <Panel className="widget-frame md:col-span-1">
-            <PanelHeader title="Top Stories" subtitle="Latest market headlines" />
-            <PanelBody height="lg">
-              <TradingViewWidget
-                scriptUrl={`${scriptUrl}timeline.js`}
-                config={TOP_STORIES_WIDGET_CONFIG}
-                className="h-full w-full"
-                hideAttribution
-              />
-            </PanelBody>
-          </Panel>
+        <div id="market-quotes">
+          <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
+            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-1">
+              <PanelHeader title="Top Stories" subtitle="Latest market headlines" />
+              <PanelBody height="lg" className="overflow-hidden p-0">
+                <DashboardTopStories articles={newsArticles} />
+              </PanelBody>
+            </Panel>
 
-          <Panel className="widget-frame md:col-span-2">
-            <PanelHeader title="Market Quotes" subtitle="Stocks, commodities & financials" />
-            <PanelBody height="lg">
-              <TradingViewWidget
-                scriptUrl={`${scriptUrl}market-quotes.js`}
-                config={MARKET_DATA_WIDGET_CONFIG}
-                className="h-full w-full"
-                hideAttribution
-              />
-            </PanelBody>
-          </Panel>
-        </MotionSection>
+            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-2">
+              <PanelHeader title="Market Quotes" subtitle="Stocks, commodities & financials" />
+              <PanelBody height="lg">
+                <TradingViewWidget
+                  scriptUrl={`${scriptUrl}market-quotes.js`}
+                  config={MARKET_DATA_WIDGET_CONFIG}
+                  className="h-full w-full"
+                  hideAttribution
+                />
+              </PanelBody>
+            </Panel>
+          </MotionSection>
+        </div>
 
-        {/* Global inflation — full width, under the quotes.
-            Placed here on purpose: the two panels above are prices, and this is
-            the number those prices are measured against. It is also the only
-            panel on the dashboard that is not a TradingView embed, so it gets
-            its own row rather than sharing one.
-
-            Its own Suspense boundary because it is the one section fed by a
-            free third-party API (the IMF) rather than by our own datafeed. The
-            boundary means a slow or dead upstream delays this panel alone —
-            everything above it has already streamed — and `InflationMap`
-            returns null rather than throwing if the fetch fails, so the
-            dashboard degrades to its previous layout instead of erroring. */}
-        <MotionSection className="w-full">
-          <Suspense fallback={<InflationMapSkeleton />}>
-            <InflationMap as="h2" />
-          </Suspense>
-        </MotionSection>
+        {/* Global inflation — full width, under the quotes. */}
+        <div id="market-inflation">
+          <MotionSection className="w-full">
+            <Suspense fallback={<InflationMapSkeleton className="rounded-none border-x-0 sm:rounded-2xl sm:border shadow-none sm:shadow-elev-1" />}>
+              <InflationMap as="h2" className="rounded-none border-x-0 sm:rounded-2xl sm:border shadow-none sm:shadow-elev-1" />
+            </Suspense>
+          </MotionSection>
+        </div>
 
         {/* Finnhub news — full width, last */}
-        <MotionSection className="w-full">
-          <NewsSection articles={newsArticles} />
-        </MotionSection>
+        <div id="market-wire">
+          <MotionSection className="w-full">
+            <NewsSection articles={newsArticles} className="rounded-none border-x-0 sm:rounded-2xl sm:border shadow-none sm:shadow-sm" />
+          </MotionSection>
+        </div>
 
       </StaggerContainer>
+
+      {/* Mobile Floating Quick Navigator (Right Edge Thumb Control) */}
+      <MobileSectionNav sections={DASHBOARD_SECTIONS} />
     </div>
   );
 };

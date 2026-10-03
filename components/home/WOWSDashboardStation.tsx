@@ -230,11 +230,14 @@ export default function WOWSDashboardStation({
                 />
               </div>
             ) : activeToolTab === "news" ? (
-              <WorkstationNews
-                symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
-                activeSymbol={activeSymbol}
-                onClose={() => setActiveToolTab("watchlist")}
-              />
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-1">
+                <WorkstationNews
+                  symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
+                  activeSymbol={activeSymbol}
+                  onClose={() => setActiveToolTab("watchlist")}
+                  className="h-full w-full"
+                />
+              </div>
             ) : activeToolTab === "schema" ? (
               <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-1">
                 <AIAnalyst chatOnly activeSymbol={activeSymbol} onClose={() => setActiveToolTab("watchlist")} />

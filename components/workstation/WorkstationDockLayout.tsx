@@ -291,7 +291,7 @@ export default function WorkstationDockLayout({
       defaultSize={`${layout.sizes.tools}%`}
       minSize={`${DOCK_SIZE_LIMITS.tools.minimum}%`}
       maxSize={`${DOCK_SIZE_LIMITS.tools.maximum}%`}
-      className="min-h-0 min-w-0"
+      className="min-h-0 min-w-0 h-full overflow-hidden"
     >
       {toolsPane}
     </Panel>
@@ -462,7 +462,7 @@ function DockPanelShell({
           <RotateCcw className="h-3 w-3" />
         </button>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
     </section>
   );
 }

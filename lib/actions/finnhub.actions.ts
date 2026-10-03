@@ -7,8 +7,11 @@ import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
 import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
+import { XMLParser } from 'fast-xml-parser';
 import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
 import { isCryptoAsset } from '../instruments/crypto-symbol.ts';
+import { getMarketStories } from '../news/service.ts';
+import type { MarketStory } from '../news/types.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
 const API_KEY = process.env.FINNHUB_API_KEY ?? '';
@@ -25,7 +28,96 @@ async function fetchJSON<T>(url: string, revalidateSeconds?: number): Promise<T>
   return res.json() as T;
 }
 
-const MAX_NEWS_ARTICLES = 9;
+const MAX_NEWS_ARTICLES = 1000;
+
+function cleanRssTitle(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/<!\[CDATA\[(.*?)\]\]>/gis, '$1')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#039;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const rssXmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  textNodeName: '#text',
+});
+
+/**
+ * Fetches real-time institutional equity news for a specific stock ticker using Google News ticker search.
+ * Aggregates coverage from Bloomberg, Reuters, WSJ, CNBC, Yahoo Finance, and Benzinga.
+ */
+async function fetchSymbolRssNews(symbol: string): Promise<any[]> {
+  try {
+    const querySymbol = FUTURES_ETF_MAP[symbol] || symbol;
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(querySymbol + ' stock')}+when:7d&hl=en-US&gl=US&ceid=US:en`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 WOWS/1.0',
+        Accept: 'application/rss+xml, application/xml, text/xml',
+      },
+      signal: AbortSignal.timeout(6000),
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const parsed = rssXmlParser.parse(xml);
+    const items = parsed?.rss?.channel?.item;
+    const rawList = Array.isArray(items) ? items : (items ? [items] : []);
+
+    return rawList.slice(0, 30).map((item: any, idx: number) => {
+      const fullTitle = cleanRssTitle(String(item.title?.['#text'] || item.title || ''));
+      let headline = fullTitle;
+      let sourceName = cleanRssTitle(String(item.source?.['#text'] || item.source || ''));
+
+      if (!sourceName && fullTitle.includes(' - ')) {
+        const parts = fullTitle.split(' - ');
+        sourceName = parts.pop() || '';
+        headline = parts.join(' - ');
+      } else if (sourceName && headline.endsWith(` - ${sourceName}`)) {
+        headline = headline.slice(0, -(sourceName.length + 3)).trim();
+      }
+
+      const link = String(item.link?.['#text'] || item.link || item.guid?.['#text'] || item.guid || '').trim();
+      const rawParsedTime = item.pubDate ? Date.parse(item.pubDate) : NaN;
+      const pubDate = Number.isFinite(rawParsedTime) ? Math.floor(rawParsedTime / 1000) : Math.floor(Date.now() / 1000);
+
+      return {
+        id: `rss:${symbol}:${idx}:${pubDate}`,
+        category: 'company',
+        datetime: pubDate,
+        headline,
+        image: '',
+        related: symbol,
+        source: String(sourceName || 'Market Wire').trim(),
+        summary: headline,
+        url: link,
+        importance: 'MEDIUM',
+        direction: 'NEUTRAL',
+        status: 'STABLE',
+        tickers: [symbol],
+        macroAssets: [],
+        sources: [{ name: String(sourceName || 'Market Wire').trim(), url: link, tier: 'media', reportedAt: pubDate * 1000 }],
+        sourceCount: 1,
+        primaryAuthority: String(sourceName || 'Market Wire').trim(),
+        isAiEnriched: false,
+      };
+    });
+  } catch (err) {
+    console.warn(`[fetchSymbolRssNews] Error fetching RSS news for ${symbol}:`, err);
+    return [];
+  }
+}
 
 export async function getCorporateEvents(symbol: string, from: string, to: string): Promise<CorporateEventsResponse> {
   const fetchedAt = new Date().toISOString();
@@ -90,49 +182,136 @@ function dedupeArticles(articles: any[], limit: number): any[] {
   return [...byKey.values()];
 }
 
+function formatStoryAsNewsArticle(story: MarketStory, idx: number): any {
+  const primarySource = story.sources[0]?.name || story.primaryAuthority || 'Financial Wire';
+  const primaryUrl = story.url || story.sources[0]?.url || '#';
+  const relatedTickers = story.tickers.length > 0
+    ? story.tickers.join(', ')
+    : (story.macroAssets.length > 0 ? story.macroAssets.join(', ') : '');
+
+  return {
+    id: story.id || idx,
+    category: story.category ? story.category.toLowerCase() : 'general',
+    datetime: Math.floor(story.lastUpdatedAt / 1000),
+    headline: story.headline,
+    image: story.imageUrl || '',
+    related: relatedTickers,
+    source: primarySource,
+    summary: story.summary,
+    url: primaryUrl,
+    // Institutional Clustered fields:
+    importance: story.importance,
+    direction: story.direction,
+    impactSummary: story.impactSummary,
+    status: story.status,
+    tickers: story.tickers,
+    macroAssets: story.macroAssets,
+    sources: story.sources,
+    sourceCount: story.sourceCount,
+    primaryAuthority: story.primaryAuthority,
+    isAiEnriched: story.isAiEnriched,
+  };
+}
+
 export async function getNews(symbols?: string[]): Promise<any[]> {
+  const cleanSymbols = (symbols ?? [])
+    .map((s) => s?.trim().toUpperCase())
+    .filter((s): s is string => Boolean(s));
+
+  // 1. Specific Ticker News Resolution (e.g. /stocks/NVDA, /stocks/TSLA)
+  if (cleanSymbols.length > 0) {
+    const bySymbol = new Map<string, any[]>();
+
+    await Promise.all(
+      cleanSymbols.map(async (symbolQuery) => {
+        const collectedStories: any[] = [];
+
+        // Step A: Check local clustered news store for verified filings & macro developments
+        try {
+          const stories = await getMarketStories({ symbol: symbolQuery });
+          if (stories && stories.length > 0) {
+            for (const [idx, s] of stories.entries()) {
+              collectedStories.push(formatStoryAsNewsArticle(s, idx));
+            }
+          }
+        } catch (err) {
+          console.warn(`[getNews] Clustered news lookup failed for ${symbolQuery}:`, err);
+        }
+
+        // Step B: Pull real-time institutional ticker RSS if fewer than 10 stories exist
+        if (collectedStories.length < 10) {
+          try {
+            const liveTickerNews = await fetchSymbolRssNews(symbolQuery);
+            if (liveTickerNews.length > 0) {
+              const existingHeadlines = new Set(collectedStories.map((s) => s.headline.toLowerCase().trim()));
+              for (const item of liveTickerNews) {
+                if (!existingHeadlines.has(item.headline.toLowerCase().trim())) {
+                  collectedStories.push(item);
+                  existingHeadlines.add(item.headline.toLowerCase().trim());
+                }
+              }
+            }
+          } catch (err) {
+            console.warn(`[getNews] Live ticker RSS news failed for ${symbolQuery}:`, err);
+          }
+        }
+
+        // Step C: Fallback to Finnhub company-news if still needed and API key is configured
+        if (collectedStories.length < 5 && API_KEY) {
+          try {
+            const range = getDateRange(5);
+            const querySymbol = FUTURES_ETF_MAP[symbolQuery] || symbolQuery;
+            const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(querySymbol)}&from=${range.from}&to=${range.to}&token=${API_KEY}`;
+            const articles = await fetchJSON<any[]>(url, 300);
+            const valid = (articles ?? []).filter(validateArticle);
+            const existingHeadlines = new Set(collectedStories.map((s) => s.headline.toLowerCase().trim()));
+            for (const [idx, art] of valid.entries()) {
+              if (!existingHeadlines.has(art.headline.toLowerCase().trim())) {
+                collectedStories.push(formatArticle(art, true, symbolQuery, collectedStories.length + idx));
+                existingHeadlines.add(art.headline.toLowerCase().trim());
+              }
+            }
+          } catch (e) {
+            console.error('Error fetching Finnhub company news for', symbolQuery, e);
+          }
+        }
+
+        collectedStories.sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
+        bySymbol.set(symbolQuery, collectedStories);
+      })
+    );
+
+    const picked = interleaveBySymbol(bySymbol, MAX_NEWS_ARTICLES);
+    if (picked.length > 0) {
+      const collected = picked.map(({ article }) => article);
+      collected.sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
+      return collected;
+    }
+  }
+
+  // 2. Global Market Wire Feed (General market terminal view)
+  try {
+    const stories = await getMarketStories({});
+    if (stories && stories.length > 0) {
+      return stories.slice(0, MAX_NEWS_ARTICLES).map((story, idx) => formatStoryAsNewsArticle(story, idx));
+    }
+  } catch (err) {
+    console.warn('[getNews] Global market stories lookup fallback:', err);
+  }
+
+  // 3. Fallback to Finnhub general wire if token is available
   const token = API_KEY;
-  if (!token) throw new Error('FINNHUB API key is not configured');
+  if (!token) return [];
 
   try {
-    const cleanSymbols = (symbols ?? [])
-      .map((s) => s?.trim().toUpperCase())
-      .filter((s): s is string => Boolean(s));
-
-    if (cleanSymbols.length > 0) {
-      const range = getDateRange(5);
-      const bySymbol = new Map<string, any[]>();
-
-      await Promise.all(
-        cleanSymbols.map(async (sym) => {
-          try {
-            const querySymbol = FUTURES_ETF_MAP[sym] || sym;
-            const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(querySymbol)}&from=${range.from}&to=${range.to}&token=${token}`;
-            const articles = await fetchJSON<any[]>(url, 300);
-            bySymbol.set(sym, (articles ?? []).filter(validateArticle));
-          } catch (e) {
-            console.error('Error fetching company news for', sym, e);
-            bySymbol.set(sym, []);
-          }
-        }),
-      );
-
-      const picked = interleaveBySymbol(bySymbol, MAX_NEWS_ARTICLES);
-      if (picked.length > 0) {
-        const collected = picked.map(({ symbol, article }, idx) => formatArticle(article, true, symbol, idx));
-        collected.sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
-        return collected;
-      }
-    }
-
     const generalUrl = `${FINNHUB_BASE_URL}/news?category=general&token=${token}`;
     const general = await fetchJSON<any[]>(generalUrl, 300);
     const unique = dedupeArticles(general ?? [], 20);
 
     return unique.slice(0, MAX_NEWS_ARTICLES).map((article, idx) => formatArticle(article, false, undefined, idx));
   } catch (err) {
-    console.error('getNews error:', err);
-    throw new Error('Failed to fetch news');
+    console.error('getNews general wire error:', err);
+    return [];
   }
 }
 

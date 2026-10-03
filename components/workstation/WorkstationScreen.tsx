@@ -86,6 +86,7 @@ export default function WorkstationScreen({
   const hasUserExitedFullscreenRef = useRef(false);
   const isMobileLandscape = useIsMobileLandscape();
   const isDesktop = useIsDesktopViewport();
+  const workstationRootRef = useRef<HTMLDivElement>(null);
   const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
 
   const openAddSymbol = useCallback(() => {
@@ -281,7 +282,7 @@ export default function WorkstationScreen({
       }
     } else {
       hasUserExitedFullscreenRef.current = false;
-      const el = document.documentElement as WebkitHTMLElement;
+      const el = (workstationRootRef.current ?? document.documentElement) as WebkitHTMLElement;
       if (el.requestFullscreen) {
         el.requestFullscreen({ navigationUI: "hide" } as FullscreenOptions).catch(() => {
           el.requestFullscreen?.().catch(() => {});
@@ -469,11 +470,12 @@ export default function WorkstationScreen({
       tapeOpen={tapeOpen}
       onTapeOpenChange={setTapeOpen}
       renderInternalTape={isDesktop !== true}
+      fullscreenTargetRef={workstationRootRef}
     />
   );
 
   const toolsPanel = (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-none">
+    <div className="relative flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden rounded-none">
       {((mobileView === "watchlist" && activeToolTab === "watchlist") || (mobileView !== "alerts" && mobileView !== "news" && mobileView !== "schema" && activeToolTab === "watchlist")) && (
         !isAuthenticated && previewMovers && previewMovers.length > 0 ? (
           <WatchlistPreview
@@ -515,7 +517,7 @@ export default function WorkstationScreen({
       )}
 
       {(mobileView === "alerts" || (mobileView !== "watchlist" && mobileView !== "news" && mobileView !== "schema" && activeToolTab === "alerts")) && (
-        <div className="relative flex min-h-0 h-full flex-1 flex-col rounded-none bg-surface-1">
+        <div className="relative flex min-h-0 h-full flex-1 flex-col overflow-hidden rounded-none bg-surface-1">
           <AlertDialog
             inline={true}
             open={true}
@@ -533,7 +535,7 @@ export default function WorkstationScreen({
       )}
 
       {(mobileView === "news" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "schema" && activeToolTab === "news")) && (
-        <div className="relative flex min-h-0 h-full flex-1 flex-col rounded-none bg-surface-1">
+        <div className="relative flex min-h-0 h-full flex-1 flex-col overflow-hidden rounded-none bg-surface-1">
           <WorkstationNews
             symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
             activeSymbol={activeSymbol}
@@ -541,12 +543,13 @@ export default function WorkstationScreen({
               setActiveToolTab("watchlist");
               if (mobileView === "news") setMobileView("chart");
             }}
+            className="h-full w-full"
           />
         </div>
       )}
 
       {(mobileView === "schema" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "news" && mobileView !== "market" && activeToolTab === "schema")) && (
-        <div className="relative flex min-h-0 h-full flex-1 flex-col rounded-none bg-surface-1">
+        <div className="relative flex min-h-0 h-full flex-1 flex-col overflow-hidden rounded-none bg-surface-1">
           <AIAnalyst
             chatOnly={true}
             activeSymbol={activeSymbol}
@@ -559,7 +562,7 @@ export default function WorkstationScreen({
       )}
 
       {(mobileView === "market" || (mobileView !== "watchlist" && mobileView !== "alerts" && mobileView !== "news" && mobileView !== "schema" && mobileView !== "portfolio" && activeToolTab === "market")) && (
-        <div className="relative flex min-h-0 h-full flex-1 flex-col rounded-none bg-surface-1">
+        <div className="relative flex min-h-0 h-full flex-1 flex-col overflow-hidden rounded-none bg-surface-1">
           <MarketToolPanel
             symbol={activeSymbol}
             primaryVenue={primaryVenue}
@@ -693,9 +696,12 @@ export default function WorkstationScreen({
   ]);
 
   return (
-    <div className={`relative flex h-full min-h-0 w-full flex-col workstation-landscape-row gap-0 bg-surface-0 overflow-hidden ${
-      isMobileLandscape ? 'flex-row' : ''
-    }`}>
+    <div
+      ref={workstationRootRef}
+      className={`relative flex h-full min-h-0 w-full flex-col workstation-landscape-row gap-0 bg-surface-0 overflow-hidden ${
+        isMobileLandscape ? 'flex-row' : ''
+      }`}
+    >
 
       {/* Main workstation area (chart + desktop panels) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 items-stretch gap-0 overflow-hidden lg:flex">
@@ -706,7 +712,7 @@ export default function WorkstationScreen({
           }`}
           tools={toolsPanel}
           toolsOpen={panelOpen}
-          toolsClassName={`min-h-0 min-w-0 w-full shrink-0 flex-col h-full rounded-none ${
+          toolsClassName={`min-h-0 min-w-0 w-full shrink-0 flex-col h-full overflow-hidden rounded-none ${
             mobileView === "watchlist" || mobileView === "portfolio" || mobileView === "alerts" || mobileView === "news" || mobileView === "schema" || mobileView === "market"
               ? "flex"
               : "hidden lg:flex"
@@ -740,7 +746,7 @@ export default function WorkstationScreen({
       {Object.keys(visitedDrawers).length > 0 && (
         <div
           aria-label={`Mobile landscape ${landscapeDrawer ?? 'tool'} tool`}
-          className={`flex-col h-full w-[min(280px,calc(100vw-200px))] shrink-0 border-l border-hairline bg-surface-1 z-20 ${
+          className={`flex-col h-full min-h-0 overflow-hidden w-[min(280px,calc(100vw-200px))] shrink-0 border-l border-hairline bg-surface-1 z-20 ${
             landscapeDrawer
               ? (isMobileLandscape ? 'flex' : 'hidden workstation-landscape-flex')
               : 'hidden'
@@ -815,11 +821,12 @@ export default function WorkstationScreen({
           )}
 
           {visitedDrawers["news"] && (
-            <div className={landscapeDrawer === "news" ? "flex h-full min-h-0 flex-col" : "hidden"}>
+            <div className={landscapeDrawer === "news" ? "flex h-full min-h-0 flex-col overflow-hidden" : "hidden"}>
               <WorkstationNews
                 symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
                 activeSymbol={activeSymbol}
                 onClose={() => toggleLandscapeDrawer(null)}
+                className="h-full w-full"
               />
             </div>
           )}

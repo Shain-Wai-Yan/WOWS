@@ -62,10 +62,14 @@ export default function CryptoNewsFeed({
   const [articles, setArticles] = useState<NormalizedCryptoNews[]>([]);
   const [counts, setCounts] = useState({ all: 0, macro: 0, yourAssets: 0 });
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [latestPublishedAt, setLatestPublishedAt] = useState<number | null>(null);
   const [selectedArticleIndex, setSelectedArticleIndex] = useState<number | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const [, setTick] = useState(0);
   const requestRef = useRef<AbortController | null>(null);
   const requestGenerationRef = useRef(0);
@@ -120,6 +124,7 @@ export default function CryptoNewsFeed({
 
       if (data.s === 'ok' && generation === requestGenerationRef.current) {
         setArticles(data.articles);
+        setHasMore(data.articles.length < data.total);
         setCounts({
           all: data.allCount,
           macro: data.macroCount,
@@ -145,6 +150,62 @@ export default function CryptoNewsFeed({
       }
     }
   }, [tab, symbol, debouncedSearch, watchlistKey]);
+
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+
+    try {
+      const params = new URLSearchParams();
+      params.set('tab', tab);
+      if (symbol) params.set('symbol', symbol);
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (watchlistKey) params.set('watchlist', watchlistKey);
+      params.set('offset', String(articles.length));
+      params.set('limit', '30');
+
+      const res = await fetch(`/api/crypto/news?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error('Network error loading more crypto news');
+      const data: NewsQueryResponse = await res.json();
+      if (data.s === 'ok' && data.articles.length > 0) {
+        setArticles((prev) => {
+          const existingIds = new Set(prev.map((a) => a.id));
+          const newItems = data.articles.filter((a) => !existingIds.has(a.id));
+          return [...prev, ...newItems];
+        });
+        setHasMore(articles.length + data.articles.length < data.total);
+      } else {
+        setHasMore(false);
+      }
+    } catch (err) {
+      console.error('[CryptoNewsFeed] Error loading more news:', err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, hasMore, tab, symbol, debouncedSearch, watchlistKey, articles.length]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const container = scrollContainerRef.current;
+    if (!sentinel || !container) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
+          void loadMore();
+        }
+      },
+      {
+        root: container,
+        rootMargin: '250px',
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadingMore, loadMore]);
 
   useEffect(() => {
     void loadNews(false);
@@ -327,9 +388,10 @@ export default function CryptoNewsFeed({
         </div>
       )}
 
-      {/* ── 2. Scrollable News Feed List ── */}
+      {/* ── 2. Scrollable News Feed List (Smooth scroll, unconfined overscroll) ── */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto divide-y divide-hairline bg-surface-1 overscroll-contain scroll-smooth focus:scroll-auto ${
+        ref={scrollContainerRef}
+        className={`flex-1 min-h-0 overflow-y-auto divide-y divide-hairline bg-surface-1 scroll-smooth focus:scroll-auto ${
           maxHeight ? maxHeight : ''
         }`}
         tabIndex={0}
@@ -502,7 +564,21 @@ export default function CryptoNewsFeed({
               </article>
             );
           })
-        ) : (
+        ) : null}
+
+        {/* Sentinel loader for infinite scrolling */}
+        {articles.length > 0 && (
+          <div ref={sentinelRef} className="py-2.5 flex items-center justify-center text-xs text-text-muted">
+            {loadingMore && (
+              <div className="flex items-center gap-1.5 font-mono text-[10px] text-text-muted py-1">
+                <RefreshCw className="h-3 w-3 animate-spin text-text-muted" />
+                <span>Loading more stories...</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {articles.length === 0 && !loading && (
           <div className="p-8 text-center text-text-muted text-xs flex flex-col items-center justify-center gap-3">
             <Globe2 className="h-8 w-8 text-text-muted opacity-40" />
             <div className="space-y-1">

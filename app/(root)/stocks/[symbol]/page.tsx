@@ -30,9 +30,10 @@ import {
   getMarketStatus,
   normalizeExchange,
 } from "@/lib/exchange-metadata";
-import { getStockQuote, getCompanyProfile, getKeyMetrics } from "@/lib/actions/finnhub.actions";
+import { getStockQuote, getCompanyProfile, getKeyMetrics, getNews } from "@/lib/actions/finnhub.actions";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
+import StockNews from "@/components/StockNews";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import SymbolLogo from "@/components/SymbolLogo";
 import WatchlistButton from "@/components/WatchlistButton";
@@ -222,8 +223,11 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   const widgetSymbol = formatForTVWidgets(apiSymbol);
   const ticker = tickerFor(apiSymbol);
   const exchangeCode = exchangeCodeFor(apiSymbol);
-
-  const { quote, profile, metrics } = await loadSymbolData(apiSymbol);
+  const [symbolData, stockNews] = await Promise.all([
+    loadSymbolData(apiSymbol),
+    getNews([ticker]).catch(() => []),
+  ]);
+  const { quote, profile, metrics } = symbolData;
   // Finnhub first for US listings (it carries the fuller legal name), Yahoo
   // otherwise — see `loadSymbolData` for why Finnhub is not consulted at all
   // for suffixed symbols.
@@ -494,7 +498,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
       {/* ── Main grid: charts left, analysis right ── */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-5">
 
-        {/* Left: charts — full width on mobile, 3/5 on xl */}
+        {/* Left: charts & profile — full width on mobile, 3/5 on xl */}
         <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-3">
           <Panel>
             <PanelHeader title="Candlestick Chart" />
@@ -519,23 +523,8 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               />
             </PanelBody>
           </Panel>
-        </div>
 
-        {/* Right: analysis widgets — full width on mobile, 2/5 on xl */}
-        <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-2">
-          <Panel className="widget-frame">
-            <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
-            <PanelBody className="h-[440px]">
-              <TradingViewWidget
-                scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
-                config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)}
-                className="h-full w-full"
-                hideAttribution
-                fallbackLabel="Technical analysis"
-              />
-            </PanelBody>
-          </Panel>
-
+          {/* Company Profile moved below the second chart */}
           <Panel className="widget-frame">
             <PanelHeader title="Company Profile" />
             <PanelBody className="h-[460px]">
@@ -545,6 +534,26 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
                 className="h-full w-full"
                 hideAttribution
                 fallbackLabel="Company profile"
+              />
+            </PanelBody>
+          </Panel>
+        </div>
+
+        {/* Right: market coverage & analysis widgets — full width on mobile, 2/5 on xl */}
+        <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-2">
+          {/* Market Coverage in small container beside charts */}
+          <StockNews articles={stockNews} symbol={ticker} />
+
+          {/* Technical Analysis moved down below Market Coverage */}
+          <Panel className="widget-frame">
+            <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
+            <PanelBody className="h-[440px]">
+              <TradingViewWidget
+                scriptUrl="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js"
+                config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(widgetSymbol)}
+                className="h-full w-full"
+                hideAttribution
+                fallbackLabel="Technical analysis"
               />
             </PanelBody>
           </Panel>

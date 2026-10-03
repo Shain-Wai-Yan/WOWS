@@ -155,7 +155,7 @@ declare global {
     };
 
     type MarketNewsArticle = {
-        id: number;
+        id: number | string;
         headline: string;
         summary: string;
         source: string;
@@ -164,6 +164,22 @@ declare global {
         category: string;
         related: string;
         image?: string;
+        importance?: string;
+        direction?: string;
+        impactSummary?: string;
+        status?: string;
+        tickers?: string[];
+        macroAssets?: string[];
+        sources?: Array<{
+            sourceId: string;
+            name: string;
+            url: string;
+            tier: string;
+            reportedAt: number;
+        }>;
+        sourceCount?: number;
+        primaryAuthority?: string;
+        isAiEnriched?: boolean;
     };
 
     type WatchlistNewsProps = {

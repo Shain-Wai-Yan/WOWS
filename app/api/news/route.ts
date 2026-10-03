@@ -1,94 +1,140 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub news JSON */
 import { NextRequest, NextResponse } from 'next/server';
-import { parseSymbol } from '@/lib/alerts/engine';
+import { getMarketStories } from '../../../lib/news/service.ts';
+import { getAllSourcesHealth } from '../../../lib/news/source-health.ts';
+import { decodeHtmlEntities } from '../../../lib/news/html-decode.ts';
+import { isValidTickerSymbol } from '../../../lib/news/entity-resolver.ts';
 
-const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
-const NEWS_CATEGORIES = new Set(['general', 'forex', 'crypto', 'merger']);
+const TAB_DEFINITIONS: Record<
+  string,
+  { categories: string[]; keywords?: string[] }
+> = {
+  policy: {
+    categories: ['MONETARY_POLICY', 'REGULATORY', 'REGULATORY_LEGAL', 'GEOPOLITICS_TRADE', 'POLICY'],
+    keywords: ['fed', 'federal reserve', 'powell', 'fomc', 'sec', 'central bank', 'rate cut', 'rate hike', 'treasury', 'tariff', 'sanction', 'white house', 'biden', 'trump', 'congress', 'ecb'],
+  },
+  macro: {
+    categories: ['MACRO_ECONOMY', 'MACRO_DATA', 'MACRO', 'ECONOMIC'],
+    keywords: ['inflation', 'cpi', 'gdp', 'jobs', 'unemployment', 'recession', 'economy', 'yield', 'bonds', 'dollar', 'dxy'],
+  },
+  earnings: {
+    categories: ['EARNINGS', 'CORPORATE_ACTION', 'MARKET_ACTION', 'BUSINESS', 'COMPANY'],
+    keywords: ['earnings', 'revenue', 'profit', 'quarterly', 'guidance', 'q1', 'q2', 'q3', 'q4', 'acquisition', 'merger', 'dividend', 'ceo', 'shares', 'stock', 'investors'],
+  },
+  commodities: {
+    categories: ['ENERGY_COMMODITIES', 'COMMODITIES', 'ENERGY', 'OIL'],
+    keywords: ['oil', 'crude', 'brent', 'wti', 'gas', 'gold', 'silver', 'copper', 'opec', 'energy', 'metals'],
+  },
+  crypto: {
+    categories: ['CRYPTO_MARKETS', 'CRYPTO', 'BLOCKCHAIN', 'WEB3'],
+    keywords: ['bitcoin', 'btc', 'crypto', 'ethereum', 'eth', 'solana', 'binance', 'coinbase', 'token', 'blockchain', 'etf'],
+  },
+};
 
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const requestedCategory = searchParams.get('category') || 'general';
-    const category = requestedCategory.trim().toLowerCase();
-    const rawSymbol = searchParams.get('symbol');
-    const parsedSymbol = rawSymbol ? parseSymbol(rawSymbol) : null;
+    const category = searchParams.get('category') || undefined;
+    const tab = searchParams.get('tab') || undefined;
+    const symbol = searchParams.get('symbol') || undefined;
+    const importance = searchParams.get('importance') || undefined;
+    const search = searchParams.get('search') || undefined;
+    const forceRefresh = searchParams.get('refresh') === 'true';
+    const MAX_OFFSET = 10_000;
+    const rawOffset = parseInt(searchParams.get('offset') || '0', 10);
+    const offset = Number.isFinite(rawOffset)
+      ? Math.min(Math.max(0, rawOffset), MAX_OFFSET)
+      : 0;
 
-    if (!NEWS_CATEGORIES.has(category) || (parsedSymbol && 'error' in parsedSymbol)) {
-      return NextResponse.json({ error: 'Invalid news query' }, { status: 400 });
-    }
-    const symbol = parsedSymbol && 'value' in parsedSymbol ? parsedSymbol.value : null;
-    
-    // Never fall back to a NEXT_PUBLIC variable here: anything with that
-    // prefix is bundled into browser code and would expose the Finnhub key.
-    const token = process.env.FINNHUB_API_KEY;
-    
-    if (!token) {
-      return NextResponse.json(
-        { error: 'API key not configured' },
-        { status: 500 }
-      );
-    }
+    const rawLimit = parseInt(searchParams.get('limit') || '50', 10);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(Math.max(1, rawLimit), 100)
+      : 50;
 
-    let url: string;
-    
-    // If symbol is provided, fetch company-specific news
-    if (symbol) {
-      const today = new Date();
-      const lastWeek = new Date(today);
-      lastWeek.setDate(today.getDate() - 7);
-      
-      const toDate = today.toISOString().split('T')[0];
-      const fromDate = lastWeek.toISOString().split('T')[0];
-      
-      url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(symbol)}&from=${fromDate}&to=${toDate}&token=${token}`;
-    } else {
-      // Fetch category news
-      url = `${FINNHUB_BASE_URL}/news?category=${encodeURIComponent(category)}&token=${token}`;
-    }
+    console.log(
+      `[API /api/news] Fetching: category=${category || 'all'} tab=${tab || 'none'} offset=${offset} limit=${limit} refresh=${forceRefresh}`
+    );
 
-    const response = await fetch(url, {
-      next: { revalidate: 300 }, // Cache for 5 minutes
+    // If explicit category is provided, pass it to service; otherwise retrieve all and filter
+    const rawStories = await getMarketStories({
+      category: category && category !== 'all' ? category : undefined,
+      symbol,
+      importance,
+      search,
+      forceRefresh,
     });
 
-    if (!response.ok) {
-      throw new Error(`Finnhub API error: ${response.status}`);
+    let filteredStories = rawStories;
+
+    // Filter by tab if specified
+    if (tab && tab !== 'all' && TAB_DEFINITIONS[tab]) {
+      const def = TAB_DEFINITIONS[tab];
+      filteredStories = rawStories.filter((s) => {
+        const cat = (s.category || '').toUpperCase();
+        if (def.categories.some((c) => cat.includes(c))) return true;
+        const full = `${s.headline} ${s.summary} ${s.primaryAuthority}`.toLowerCase();
+        return Boolean(def.keywords?.some((k) => full.includes(k)));
+      });
     }
 
-    const data = await response.json();
-    
-    // Validate and format articles
-    const articles = (Array.isArray(data) ? data : [])
-      .filter((article: any) => 
-        article.headline && 
-        article.summary && 
-        article.url && 
-        article.datetime
-      )
-      .map((article: any, index: number) => ({
-        id: article.id || Date.now() + index,
-        headline: article.headline.trim(),
-        summary: article.summary.trim(),
-        source: article.source || 'Market News',
-        url: article.url,
-        datetime: article.datetime,
-        image: article.image || '',
-        category: article.category || category,
-        related: article.related || symbol || '',
-      }))
-      .slice(0, 50); // Limit to 50 articles
+    // Sanitize stories so both modern stories and legacy articles are guaranteed free of numeric amounts / dollar figures
+    const sanitizedStories = filteredStories.map((s) => {
+      const cleanTickers = (s.tickers || []).filter(isValidTickerSymbol).slice(0, 8);
+      return {
+        ...s,
+        tickers: cleanTickers,
+      };
+    });
+
+    // Provide both modern 'stories' and legacy 'articles' for seamless backward compatibility
+    const allArticles = sanitizedStories.map((s) => ({
+      id: s.id,
+      headline: decodeHtmlEntities(s.headline),
+      summary: decodeHtmlEntities(s.summary),
+      source: s.primaryAuthority,
+      url: s.sources[0]?.url || '#',
+      datetime: Math.floor(s.lastUpdatedAt / 1000),
+      category: s.category.toLowerCase(),
+      related: s.tickers.join(',') || symbol || '',
+      tickers: s.tickers,
+      macroAssets: s.macroAssets,
+      importance: s.importance,
+      direction: s.direction,
+      sourceCount: s.sourceCount,
+      sources: s.sources,
+      isAiEnriched: s.isAiEnriched,
+      impactSummary: s.impactSummary,
+      tradingImplication: s.tradingImplication,
+      confidence: s.confidence,
+    }));
+
+    const paginatedArticles = allArticles.slice(offset, offset + limit);
+    const paginatedStories = sanitizedStories.slice(offset, offset + limit);
+    const sourcesHealth = getAllSourcesHealth();
+
+    console.log(
+      `[API /api/news] Returned ${paginatedArticles.length} articles (total available: ${allArticles.length}) for tab=${tab || 'all'}`
+    );
 
     return NextResponse.json(
-      { articles, count: articles.length },
+      {
+        stories: paginatedStories,
+        articles: paginatedArticles,
+        total: allArticles.length,
+        offset,
+        limit,
+        hasMore: offset + paginatedArticles.length < allArticles.length,
+        sourcesHealth,
+      },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=180',
         },
       }
     );
   } catch (error) {
-    console.error('[v0] News API Error:', error);
+    console.error('[API News Error]:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch news', articles: [] },
+      { error: 'Failed to fetch news stories', stories: [], articles: [], total: 0, hasMore: false },
       { status: 500 }
     );
   }

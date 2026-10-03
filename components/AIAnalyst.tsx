@@ -7,7 +7,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
-import { getNews } from '@/lib/actions/finnhub.actions';
 import {
   listConversations,
   loadConversation,
@@ -288,13 +287,24 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
   useEffect(() => {
     const loadContext = async () => {
       try {
+        const fetchClientNews = async (): Promise<NewsArticle[]> => {
+          try {
+            const res = await fetch('/api/news');
+            if (!res.ok) return [];
+            const data = await res.json();
+            return (data.articles || []).slice(0, 8);
+          } catch {
+            return [];
+          }
+        };
+
         const [wl, nd, convos] = await Promise.all([
           getWatchlistItems(),
-          getNews([]).catch(() => []),
+          fetchClientNews(),
           listConversations().catch(() => [] as ConversationSummary[]),
         ]);
         setWatchlist(wl as WatchlistItem[]);
-        setNews((nd || []).slice(0, 8) as NewsArticle[]);
+        setNews((nd || []) as NewsArticle[]);
         setConversations(convos);
       } catch (e) { console.error(e); }
       finally { setContextLoading(false); }

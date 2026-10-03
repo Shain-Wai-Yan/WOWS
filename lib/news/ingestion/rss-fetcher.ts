@@ -1,0 +1,216 @@
+import { XMLParser } from 'fast-xml-parser';
+import type { NewsArticle, NewsSourceConfig } from '../types.ts';
+import { normalizeUrl, generateArticleId } from '../dedup.ts';
+import { recordSourceSuccess, recordSourceFailure, shouldSkipSource } from '../source-health.ts';
+
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  textNodeName: '#text',
+  trimValues: true,
+  parseTagValue: false,
+});
+
+import { decodeHtmlEntities, isMeaningfulHeadline } from '../html-decode.ts';
+
+/**
+ * Strips HTML tags, CDATA artifacts, decodes all HTML entities, and normalizes excess whitespace.
+ */
+function cleanText(raw?: string): string {
+  if (!raw) return '';
+  const withoutTags = raw
+    .replace(/<!\[CDATA\[(.*?)\]\]>/gis, '$1')
+    .replace(/<[^>]*>/g, ' ');
+  return decodeHtmlEntities(withoutTags)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Strict English filter to prevent foreign language spam from polluting the feed.
+ */
+function isEnglishArticle(headline: string, summary: string, item: any): boolean {
+  const lang = (item.language || item['dc:language'] || '').toLowerCase();
+  if (lang && !lang.startsWith('en')) {
+    return false;
+  }
+
+  const combined = `${headline} ${summary}`.toLowerCase();
+  if (!combined.trim()) return false;
+
+  // Reject articles containing non-English patterns
+  const foreignStopWords = /\b(und|der|die|das|im|von|mit|für|nicht|einer|eine|ein|marca|un|una|con|para|por|dans|avec|pour|sur|les|des|del|della|degli|delle)\b/i;
+  const words = combined.split(/\s+/);
+  const foreignCount = words.filter((w) => foreignStopWords.test(w)).length;
+  if (foreignCount >= 2) {
+    return false;
+  }
+
+  const asciiCount = (combined.match(/[\x20-\x7E]/g) || []).length;
+  return asciiCount / combined.length >= 0.85;
+}
+
+/**
+ * Parses publication date from various RSS/Atom formats into Unix epoch ms.
+ */
+function parsePublishedAt(raw?: string): number {
+  if (!raw) return Date.now();
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+/**
+ * Extracts enclosure or media image from an XML item.
+ */
+function extractImage(item: any): string | undefined {
+  if (item.enclosure) {
+    const encUrl = item.enclosure['@_url'];
+    const encType = item.enclosure['@_type'];
+    if (encUrl && (!encType || encType.startsWith('image/'))) {
+      return encUrl;
+    }
+  }
+
+  const mediaContent = Array.isArray(item['media:content']) ? item['media:content'][0] : item['media:content'];
+  if (mediaContent && mediaContent['@_url']) {
+    return mediaContent['@_url'];
+  }
+
+  const mediaThumbnail = Array.isArray(item['media:thumbnail']) ? item['media:thumbnail'][0] : item['media:thumbnail'];
+  if (mediaThumbnail && mediaThumbnail['@_url']) {
+    return mediaThumbnail['@_url'];
+  }
+
+  // Fallback: check for <img src="..." in description or content:encoded
+  const rawHtml = String(
+    item['content:encoded']?.['#text'] ||
+    item['content:encoded'] ||
+    item.description?.['#text'] ||
+    item.description ||
+    item.summary?.['#text'] ||
+    item.summary ||
+    ''
+  );
+  const match = rawHtml.match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+  if (match && match[1]) {
+    return match[1];
+  }
+
+  return undefined;
+}
+
+/**
+ * Fetches and parses a single RSS or Atom news feed.
+ */
+export async function fetchRssFeed(source: NewsSourceConfig): Promise<NewsArticle[]> {
+  if (shouldSkipSource(source.id)) {
+    return [];
+  }
+
+  const startTime = Date.now();
+  try {
+    const isSecSource = source.url.includes('sec.gov');
+    const defaultUserAgent = 'Mozilla/5.0 (compatible; WOWSTerminal/1.0; +https://wows.finance)';
+    const secUserAgent = process.env.SEC_USER_AGENT || 'WOWSTerminal/1.0 (regulatory-ingest@wows.finance)';
+    const userAgent = isSecSource ? secUserAgent : defaultUserAgent;
+
+    const res = await fetch(source.url, {
+      headers: {
+        'User-Agent': userAgent,
+        Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, */*',
+      },
+      signal: AbortSignal.timeout(source.timeoutMs || 8000),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    }
+
+    const xmlText = await res.text();
+    const parsed = parser.parse(xmlText);
+    const latency = Date.now() - startTime;
+    recordSourceSuccess(source.id, latency);
+
+    const articles: NewsArticle[] = [];
+
+    // Support standard RSS 2.0 (<rss><channel><item>...)
+    const rssItems = parsed?.rss?.channel?.item;
+    // Support Atom (<feed><entry>...)
+    const atomEntries = parsed?.feed?.entry;
+
+    const rawList = Array.isArray(rssItems)
+      ? rssItems
+      : rssItems
+      ? [rssItems]
+      : Array.isArray(atomEntries)
+      ? atomEntries
+      : atomEntries
+      ? [atomEntries]
+      : [];
+
+    const now = Date.now();
+
+    for (const item of rawList) {
+      const rawHeadline = item.title?.['#text'] || item.title || '';
+      const headline = cleanText(rawHeadline);
+      if (!isMeaningfulHeadline(headline)) {
+        continue;
+      }
+
+      let rawLink = '';
+      if (Array.isArray(item.link)) {
+        const alt = item.link.find((l: any) => l?.['@_rel'] === 'alternate' || !l?.['@_rel']);
+        rawLink = alt?.['@_href'] || item.link[0]?.['@_href'] || '';
+      } else if (item.link && typeof item.link === 'object') {
+        rawLink = item.link['@_href'] || item.link['#text'] || '';
+      } else if (typeof item.link === 'string') {
+        rawLink = item.link;
+      } else {
+        rawLink = item.guid?.['#text'] || item.guid || '';
+      }
+      const link = typeof rawLink === 'string' ? rawLink.trim() : '';
+      const canonicalUrl = normalizeUrl(link);
+      const id = generateArticleId(canonicalUrl, headline);
+
+      const rawSummary =
+        item.description?.['#text'] ||
+        item.description ||
+        item.summary?.['#text'] ||
+        item.summary ||
+        item['content:encoded']?.['#text'] ||
+        item['content:encoded'] ||
+        '';
+      const summary = cleanText(rawSummary).slice(0, 450);
+
+      const publishedAt = parsePublishedAt(item.pubDate || item.published || item.updated);
+      const imageUrl = extractImage(item);
+
+      if (!isEnglishArticle(headline, summary, item)) {
+        continue;
+      }
+
+      articles.push({
+        id,
+        headline,
+        summary: summary || headline,
+        sourceId: source.id,
+        sourceName: source.name,
+        sourceTier: source.tier,
+        url: link || canonicalUrl,
+        canonicalUrl,
+        publishedAt,
+        fetchedAt: now,
+        imageUrl,
+        tickers: [],
+        entities: [],
+        rawCategory: source.category,
+      });
+    }
+
+    return articles;
+  } catch (err) {
+    recordSourceFailure(source.id, err);
+    return [];
+  }
+}

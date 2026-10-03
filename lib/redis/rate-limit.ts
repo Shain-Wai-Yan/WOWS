@@ -114,3 +114,20 @@ export async function isVerificationEmailRateLimited(email: string): Promise<boo
     return false;
   }
 }
+
+/**
+ * Limits ad-hoc AI news enrichment requests to prevent token drain and quota abuse.
+ */
+export async function isNewsEnrichRateLimited(clientKey: string): Promise<boolean> {
+  const redis = getRedis();
+  const identity = createHash('sha256').update(clientKey || 'unknown').digest('hex').slice(0, 24);
+  const key = `rl:news-enrich:${identity}`;
+  if (!redis) return localLimit(key, AI_RATE_LIMIT);
+
+  try {
+    const count = await increment(redis, key);
+    return count > AI_RATE_LIMIT;
+  } catch {
+    return localLimit(key, AI_RATE_LIMIT);
+  }
+}

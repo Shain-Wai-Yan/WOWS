@@ -242,17 +242,6 @@ export const CRYPTO_TECH_ANALYSIS_WIDGET_CONFIG = {
   colorTheme: "dark"
 };
 
-export const TOP_STORIES_WIDGET_CONFIG = {
-  displayMode: "regular",
-  feedMode: "market",
-  colorTheme: "dark",
-  isTransparent: true,
-  locale: "en",
-  market: "stock",
-  width: "100%",
-  height: "100%",
-};
-
 /**
  * Economic calendar for `/calendar`.
  *
@@ -606,17 +595,6 @@ export const POPULAR_COINS_MARKET_CONFIG = {
     },
   ],
 };
-
-export const SYMBOL_TIMELINE_WIDGET_CONFIG = (symbol: string) => ({
-  feedMode: "symbol",
-  symbol: symbol,
-  colorTheme: "dark",
-  isTransparent: true,
-  displayMode: "regular",
-  width: "100%",
-  height: "100%",
-  locale: "en",
-});
 
 // lib/constants.ts
 export const BTC_ADVANCED_CONFIG = (range: string, interval: string) => ({

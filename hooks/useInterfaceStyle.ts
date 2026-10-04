@@ -14,6 +14,11 @@ function getSnapshot(): InterfaceStyle {
   try {
     const val = localStorage.getItem(INTERFACE_STYLE_STORAGE_KEY) as InterfaceStyle;
     if (val === "tactical" || val === "standard" || val === "tactile") return val;
+    const cookieMatch = document.cookie.match(new RegExp(`(?:^|; )${INTERFACE_STYLE_STORAGE_KEY}=([^;]*)`));
+    if (cookieMatch) {
+      const cookieVal = decodeURIComponent(cookieMatch[1]) as InterfaceStyle;
+      if (cookieVal === "tactical" || cookieVal === "standard" || cookieVal === "tactile") return cookieVal;
+    }
   } catch {}
   return "tactile";
 }
@@ -57,6 +62,7 @@ export function useInterfaceStyle() {
   const setStyle = useCallback((nextStyle: InterfaceStyle) => {
     try {
       localStorage.setItem(INTERFACE_STYLE_STORAGE_KEY, nextStyle);
+      document.cookie = `${INTERFACE_STYLE_STORAGE_KEY}=${nextStyle}; path=/; max-age=31536000; SameSite=Lax`;
     } catch {}
     document.documentElement.setAttribute("data-style", nextStyle);
     window.dispatchEvent(new Event(INTERFACE_STYLE_EVENT));

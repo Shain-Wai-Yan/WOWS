@@ -344,6 +344,37 @@ body.workstation-panel-dragging * {
   --neu-shadow-light-soft: rgba(255, 255, 255, 0.025);
   --neu-rim: rgba(255, 255, 255, 0.08);
   --neu-rim-dark: rgba(0, 0, 0, 0.6);
+
+  /* --- Semantic Interface Tokens (Tactile Mode - Dark) ----------------- */
+  --panel-surface: var(--neu-surface);
+  --panel-border: 1px solid var(--neu-rim);
+  --panel-shadow: 8px 8px 24px var(--neu-shadow-dark), -2px -2px 10px var(--neu-shadow-light);
+  --panel-radius: 1.5rem;
+  --panel-sm-shadow: 4px 4px 14px var(--neu-shadow-dark), -1px -1px 6px var(--neu-shadow-light);
+  --panel-sm-radius: 1rem;
+  --panel-head-surface: linear-gradient(180deg, var(--neu-surface-raised) 0%, var(--neu-surface) 100%);
+  --panel-head-border: 1px solid var(--neu-rim-dark);
+  --panel-head-shadow: 0 1px 0 0 var(--neu-rim);
+
+  --well-surface: var(--neu-surface-sunken);
+  --well-border: 1px solid var(--neu-rim-dark);
+  --well-shadow: inset 4px 4px 12px var(--neu-shadow-dark), inset -1px -1px 4px var(--neu-shadow-light);
+  --well-radius: 1.125rem;
+  --inset-shadow: inset 4px 4px 10px var(--neu-shadow-dark), inset -1px -1px 4px var(--neu-shadow-light);
+  --inset-sm-shadow: inset 2px 2px 6px var(--neu-shadow-dark), inset -1px -1px 3px var(--neu-shadow-light);
+
+  --btn-surface: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
+  --btn-border: 1px solid var(--neu-rim);
+  --btn-shadow: 4px 4px 12px var(--neu-shadow-dark), -1px -1px 5px var(--neu-shadow-light);
+  --btn-hover-shadow: 6px 6px 16px var(--neu-shadow-dark), -1px -1px 6px var(--neu-shadow-light);
+  --btn-active-shadow: inset 3px 3px 6px var(--neu-shadow-dark), inset -1px -1px 3px var(--neu-shadow-light);
+  --btn-radius: 0.75rem;
+
+  --pill-surface: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
+  --pill-border: 1px solid var(--neu-rim);
+  --pill-shadow: 3px 3px 8px var(--neu-shadow-dark), -1px -1px 4px var(--neu-shadow-light);
+  --convex-surface: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
+  --concave-surface: linear-gradient(145deg, var(--neu-surface), var(--neu-surface-raised));
 }
 
 /* ============================================================================
@@ -366,20 +397,22 @@ html[data-style="tactical"] {
   --neu-shadow-light: transparent;
   --neu-shadow-light-soft: transparent;
 
-  /* Tactical mode line tokens: 1px black in light theme */
-  --tactical-border: #000000;
+  /* Tactical mode line tokens: crisp 1px border */
+  --tactical-border: rgba(0, 0, 0, 0.85);
   --tactical-ring: rgba(0, 0, 0, 0.12);
   --tactical-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.08);
 
   --neu-rim: var(--tactical-border);
   --neu-rim-dark: var(--tactical-border);
+  --hairline: var(--tactical-border);
+  --line: var(--tactical-border);
 
   /* Semantic Panel Tokens */
   --panel-surface: var(--surface-1);
   --panel-border: 1px solid var(--tactical-border);
-  --panel-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  --panel-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow);
   --panel-radius: var(--radius-lg);
-  --panel-sm-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  --panel-sm-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow);
   --panel-sm-radius: var(--radius-md);
   --panel-head-surface: var(--surface-2);
   --panel-head-border: 1px solid var(--tactical-border);
@@ -414,20 +447,29 @@ html.dark[data-style="tactical"],
   --tactical-border: rgba(255, 255, 255, 0.18);
   --tactical-ring: #000000;
   --tactical-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.65);
+  --hairline: var(--tactical-border);
+  --line: var(--tactical-border);
 }
 
 html[data-style="tactical"] .neu-card,
 html[data-style="tactical"] .wows-card {
   border-radius: var(--radius-lg);
-  border: 1px solid var(--tactical-border);
-  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow);
+  border: 1px solid var(--tactical-border) !important;
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow) !important;
 }
 
 html[data-style="tactical"] .panel {
   position: relative;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--tactical-border);
-  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow);
+  border: 1px solid var(--tactical-border) !important;
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow) !important;
+}
+
+/* Reticles are strictly enabled ONLY in tactical mode */
+html:not([data-style="tactical"]) .panel::before,
+html:not([data-style="tactical"]) .panel::after {
+  display: none !important;
+  content: none !important;
 }
 
 /* Corner visibility reticles strictly on tactical terminal .panel modules */
@@ -487,22 +529,22 @@ html[data-style="tactical"] .neu-btn::after {
 html[data-style="tactical"] .neu-card-sm,
 html[data-style="tactical"] .wows-card-sm {
   border-radius: var(--radius-md);
-  border: 1px solid var(--tactical-border);
-  box-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  border: 1px solid var(--tactical-border) !important;
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow) !important;
 }
 
 html[data-style="tactical"] .neu-card-interactive,
 html[data-style="tactical"] .wows-card-interactive {
   border-radius: var(--radius-lg);
-  border: 1px solid var(--tactical-border);
-  box-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  border: 1px solid var(--tactical-border) !important;
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow) !important;
   transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 html[data-style="tactical"] .neu-card-interactive:hover,
 html[data-style="tactical"] .wows-card-interactive:hover {
   transform: translateY(-2px);
-  border-color: var(--brand-400);
-  box-shadow: 0 0 0 1px var(--brand-400), 0 8px 20px -3px rgba(0, 0, 0, 0.5);
+  border-color: var(--brand-400) !important;
+  box-shadow: 0 0 0 1px var(--brand-400), var(--tactical-shadow) !important;
 }
 
 /* Data wells & recessed slots: 1px border with inner ring */
@@ -573,10 +615,10 @@ html[data-style="standard"] {
   --neu-shadow-light: transparent;
   --neu-shadow-light-soft: transparent;
 
-  /* Standard mode line tokens: subtle hairline border, no bulky ring */
+  /* Standard mode line tokens: subtle hairline border, zero shadows */
   --standard-border: var(--hairline);
   --standard-ring: transparent;
-  --standard-shadow: var(--shadow-elev-1);
+  --standard-shadow: none;
 
   --neu-rim: var(--hairline);
   --neu-rim-dark: var(--hairline);
@@ -584,7 +626,7 @@ html[data-style="standard"] {
   /* Semantic Panel Tokens (Clean flat surfaces with hairline border) */
   --panel-surface: var(--surface-1);
   --panel-border: 1px solid var(--hairline);
-  --panel-shadow: var(--shadow-elev-1);
+  --panel-shadow: none;
   --panel-radius: var(--radius-lg);
   --panel-sm-shadow: none;
   --panel-sm-radius: var(--radius-md);
@@ -619,37 +661,39 @@ html.dark[data-style="standard"],
 .dark html[data-style="standard"] {
   --standard-border: rgba(255, 255, 255, 0.08);
   --standard-ring: transparent;
-  --standard-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --standard-shadow: none;
 }
 
 html[data-style="standard"] .neu-card,
 html[data-style="standard"] .panel,
 html[data-style="standard"] .wows-card {
   border-radius: var(--radius-lg);
-  border: 1px solid var(--standard-border);
-  box-shadow: var(--standard-shadow);
-  background-color: var(--surface-1);
+  border: 1px solid var(--standard-border) !important;
+  box-shadow: none !important;
+  background-color: var(--surface-1) !important;
 }
 
 html[data-style="standard"] .neu-card-sm,
 html[data-style="standard"] .wows-card-sm {
   border-radius: var(--radius-md);
-  border: 1px solid var(--standard-border);
-  box-shadow: none;
-  background-color: var(--surface-1);
+  border: 1px solid var(--standard-border) !important;
+  box-shadow: none !important;
+  background-color: var(--surface-1) !important;
 }
 
 html[data-style="standard"] .neu-card-interactive,
 html[data-style="standard"] .wows-card-interactive {
   border-radius: var(--radius-lg);
-  border: 1px solid var(--standard-border);
-  box-shadow: var(--standard-shadow);
+  border: 1px solid var(--standard-border) !important;
+  box-shadow: none !important;
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 html[data-style="standard"] .neu-card-interactive:hover,
 html[data-style="standard"] .wows-card-interactive:hover {
-  border-color: var(--hairline-strong);
-  background-color: var(--surface-2);
+  border-color: var(--hairline-strong) !important;
+  background-color: var(--surface-2) !important;
+  transform: none !important;
+  box-shadow: none !important;
 }
 
 /* Data wells & recessed slots: flat sunken areas without debossed shadows */
@@ -659,47 +703,55 @@ html[data-style="standard"] .neu-inset,
 html[data-style="standard"] .neu-inset-sm,
 html[data-style="standard"] .neu-pressed {
   border-radius: var(--radius-md);
-  border: 1px solid var(--standard-border);
-  box-shadow: none;
-  background-color: var(--surface-0);
+  border: 1px solid var(--standard-border) !important;
+  box-shadow: none !important;
+  background-color: var(--surface-0) !important;
 }
 
 /* Convex & Concave elements in standard mode */
 html[data-style="standard"] .neu-convex,
 html[data-style="standard"] .neu-concave {
-  box-shadow: none;
-  background: var(--surface-2);
-  border: 1px solid var(--standard-border);
+  box-shadow: none !important;
+  background: var(--surface-2) !important;
+  border: 1px solid var(--standard-border) !important;
 }
 
 /* Standard flat buttons */
 html[data-style="standard"] .neu-btn,
 html[data-style="standard"] .wows-btn {
-  box-shadow: none;
-  border: 1px solid var(--standard-border);
-  background: var(--surface-2);
+  box-shadow: none !important;
+  border: 1px solid var(--standard-border) !important;
+  background: var(--surface-2) !important;
+  transform: none !important;
 }
 html[data-style="standard"] .neu-btn:hover,
 html[data-style="standard"] .wows-btn:hover {
-  transform: none;
-  box-shadow: none;
+  transform: none !important;
+  box-shadow: none !important;
 }
 html[data-style="standard"] .neu-btn:hover:not([class*="hover:border-"]):not([class*="hover:bg-"]):not([class*="bg-gradient-"]),
 html[data-style="standard"] .wows-btn:hover:not([class*="hover:border-"]):not([class*="hover:bg-"]):not([class*="bg-gradient-"]) {
-  border-color: var(--hairline-strong);
-  background-color: var(--surface-3);
+  border-color: var(--hairline-strong) !important;
+  background-color: var(--surface-3) !important;
 }
 
 html[data-style="standard"] .neu-btn-active {
-  border-color: var(--brand-400);
-  box-shadow: 0 0 0 1px var(--brand-400);
-  background: var(--surface-3);
+  border-color: var(--brand-400) !important;
+  box-shadow: 0 0 0 1px var(--brand-400) !important;
+  background: var(--surface-3) !important;
 }
 
 html[data-style="standard"] .neu-pill,
 html[data-style="standard"] .wows-pill {
-  box-shadow: none;
-  border: 1px solid var(--standard-border);
+  box-shadow: none !important;
+  border: 1px solid var(--standard-border) !important;
+}
+
+/* Watchlist in all modes: clean white background in light mode, no inset shadows */
+.wows-watchlist-root,
+.workstation-dock-panel {
+  background-color: var(--surface-1) !important;
+  box-shadow: none !important;
 }
 
 /* ============================================================================

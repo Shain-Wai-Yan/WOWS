@@ -12,7 +12,7 @@ const Header = async () => {
     const initialStocks = await searchStocks();
 
     return (
-        <header className="sticky top-0 z-50 w-full neu-surface border-b border-[var(--neu-rim)] shadow-[0_4px_16px_var(--neu-shadow-dark-soft)] backdrop-blur-2xl pt-safe transition-all">
+        <header className="sticky top-0 z-50 w-full neu-surface border-b border-[var(--neu-rim)] shadow-[0_4px_16px_var(--neu-shadow-dark)] backdrop-blur-2xl pt-safe transition-all">
             {/* h-14 / h-16 is assumed by the `h-below-header` utility used by
                 full-height views (Schema). Keep them in sync. */}
             <div className="container flex h-14 items-center gap-2 sm:h-16 sm:gap-4">

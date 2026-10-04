@@ -119,7 +119,7 @@ export default function RootLayout({
     // smooth` in globals.css is deliberate. Without it, Next 16 warns on every
     // page load, and its router restores scroll position through the smooth
     // animation rather than jumping — so a back navigation visibly scrolls.
-    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang="en" data-style="tactile" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         {/* TradingView's embed widgets are requested from a third origin the
             preload scanner cannot discover until a widget component mounts.
@@ -128,15 +128,13 @@ export default function RootLayout({
         <link rel="preconnect" href="https://s3.tradingview.com" />
         <link rel="dns-prefetch" href="https://s3.tradingview.com" />
         <StructuredData />
-        {/* Anti-Flicker Boot Script for Interface Style (Tactile vs Standard):
-            Reads localStorage and stamps `data-style` onto <html> prior to first paint.
-            Security Note: This inline script relies on WOWS's current CSP configuration
-            (no strict script-src nonce requirement). If a strict CSP policy with nonce/hash
-            is introduced in the future, a nonce or sha256 hash must be added to this tag. */}
+        {/* Anti-Flicker Boot Script for Interface Style (Tactile vs Tactical vs Standard):
+            Reads cookie / localStorage and stamps `data-style` onto <html> prior to first paint.
+            Follows Next.js preventing-flash-before-hydration documentation. */}
         <script
           id="wows-interface-style-boot"
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('wows-interface-style');var style=(s==='tactical'||s==='standard'||s==='tactile')?s:'tactile';document.documentElement.setAttribute('data-style',style);}catch(e){document.documentElement.setAttribute('data-style','tactile');}})();`,
+            __html: `(function(){try{var m=document.cookie.match(/(?:^|; )wows-interface-style=([^;]*)/);var s=m?decodeURIComponent(m[1]):localStorage.getItem('wows-interface-style');var style=(s==='tactical'||s==='standard'||s==='tactile')?s:'tactile';document.documentElement.setAttribute('data-style',style);}catch(e){document.documentElement.setAttribute('data-style','tactile');}})();`,
           }}
         />
       </head>

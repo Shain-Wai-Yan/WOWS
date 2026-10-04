@@ -223,9 +223,9 @@ export default function WOWSDashboardStation({
         )}
 
         {/* Watchlist / portfolio side panel. Both use the same dock dimensions
-            so switching tools never changes the chart width. */}
+            so switching tools never changes the chart width. Clean white background without inset shadow. */}
         {panelOpen ? (
-          <div className={`flex h-[min(70dvh,520px)] min-h-[360px] w-full shrink-0 flex-col neu-well rounded-xl sm:rounded-2xl overflow-hidden lg:h-[0px] lg:min-h-full lg:w-full ${mobileView === "watchlist" || mobileView === "portfolio" ? "flex" : "hidden lg:flex"}`}>
+          <div className={`flex h-[min(70dvh,520px)] min-h-[360px] w-full shrink-0 flex-col bg-surface-1 border border-hairline rounded-xl sm:rounded-2xl overflow-hidden shadow-none lg:h-[0px] lg:min-h-full lg:w-full ${mobileView === "watchlist" || mobileView === "portfolio" ? "flex" : "hidden lg:flex"}`}>
             {activeToolTab === "portfolio" ? (
               <WorkstationPortfolio
                 activeSymbol={activeSymbol}

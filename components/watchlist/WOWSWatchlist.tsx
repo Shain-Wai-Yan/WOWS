@@ -319,7 +319,7 @@ export default function WOWSWatchlist({
 
   return (
     <div
-      className={`relative flex h-full flex-row overflow-hidden bg-surface-1 shadow-sm select-none ${
+      className={`relative flex h-full flex-row overflow-hidden bg-surface-1 shadow-none wows-watchlist-root select-none ${
         mobileFullBleed ? "rounded-none border-0" : "rounded-none border border-hairline"
       } ${className}`}
     >
@@ -478,7 +478,7 @@ export default function WOWSWatchlist({
         </div>
 
         {/* Watchlist Table Rows */}
-        <div className="flex-1 overflow-y-auto min-h-0 divide-y divide-hairline/40 scrollbar-thin">
+        <div className="flex-1 overflow-y-auto min-h-0 divide-y divide-hairline/40 bg-surface-1 scrollbar-thin">
           {visible.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-8 text-center">
               <p className="text-xs text-zinc-400 mb-3">Your watchlist is empty</p>

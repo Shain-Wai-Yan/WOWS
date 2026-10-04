@@ -177,10 +177,20 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
   if (!rawSymbol || rawSymbol === "undefined") {
     return (
       <div className="page-shell flex flex-col items-center justify-center gap-3 py-24 text-center">
-        <h2 className="text-xl font-semibold text-gray-100">Invalid crypto symbol</h2>
-        <p className="text-sm text-gray-500">
-          Please try searching for a different ticker.
-        </p>
+        <div className="neu-card p-8 rounded-3xl max-w-md w-full border border-[var(--neu-rim)] shadow-lg">
+          <h2 className="text-xl font-bold font-mono text-text-primary">Invalid crypto symbol</h2>
+          <p className="mt-2 text-xs sm:text-sm font-mono text-text-muted">
+            Please check the crypto ticker symbol and try again.
+          </p>
+          <div className="mt-5">
+            <Link
+              href="/crypto-dashboard"
+              className="inline-flex items-center gap-2 rounded-xl neu-btn px-4 py-2 text-xs font-mono font-bold text-amber-500"
+            >
+              Explore Crypto Markets
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -330,75 +340,79 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
           rather than in the `(root)` layout. */}
       <ChartingLibraryPreload />
 
-      {/* ── Breadcrumb, matching the BreadcrumbList above ── */}
-      <nav aria-label="Breadcrumb" className="mb-2 sm:mb-3 px-3 sm:px-0 text-sm text-text-muted">
-        <ol className="flex flex-wrap items-center gap-1.5">
-          <li><Link href="/" className="transition-colors hover:text-text-primary">Home</Link></li>
-          <li aria-hidden>/</li>
-          <li><Link href="/crypto-dashboard" className="transition-colors hover:text-text-primary">Crypto Markets</Link></li>
-          <li aria-hidden>/</li>
-          <li className="truncate text-text-secondary" aria-current="page">{displayTitle}</li>
+      {/* ── Breadcrumb ── */}
+      <nav aria-label="Breadcrumb" className="mb-4">
+        <ol className="inline-flex flex-wrap items-center gap-2 rounded-2xl neu-inset-sm px-3.5 py-1.5 text-xs font-mono">
+          <li>
+            <Link href="/" className="text-text-muted hover:text-amber-500 transition-colors">
+              Home
+            </Link>
+          </li>
+          <li className="text-text-muted/40" aria-hidden>/</li>
+          <li>
+            <Link href="/crypto-dashboard" className="text-text-muted hover:text-amber-500 transition-colors">
+              Crypto Markets
+            </Link>
+          </li>
+          <li className="text-text-muted/40" aria-hidden>/</li>
+          <li className="font-bold text-amber-500" aria-current="page">
+            {displayTitle}
+          </li>
         </ol>
       </nav>
 
-      {/* ── Symbol overview panel ── */}
-      <Panel className="mb-3 sm:mb-6 rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
-        <div className="panel-head flex-col items-stretch gap-3 xs:flex-row xs:items-center xs:justify-between">
+      {/* ── Symbol overview panel (Compact Neumorphic) ── */}
+      <Panel className="mb-4 sm:mb-6 neu-card">
+        <div className="panel-head flex-col items-stretch gap-3 xs:flex-row xs:items-center xs:justify-between p-3.5 sm:p-5">
           <div className="flex min-w-0 items-center gap-3">
-            {/* The FULL symbol, not `ticker`. The logo CDN keys on the
-                exchange-suffixed form — `BMW.DE.png` and `2454.TW.png` are
-                real logos there — so stripping the suffix first turned every
-                international listing into a 404 and a monogram plate. */}
-            <SymbolLogo
-              symbol={querySymbol}
-              type="crypto"
-              size="lg"
-              circular
-              logoUrl={pulseAsset?.logoUrl || `https://static.okx.com/cdn/oksupport/asset/currency/icon/${encodeURIComponent(base.toLowerCase())}.png`}
-              className="shrink-0"
-            />
+            <div className="neu-card-sm p-1 rounded-xl border border-[var(--neu-rim)]/80 shrink-0">
+              <SymbolLogo
+                symbol={querySymbol}
+                type="crypto"
+                size="lg"
+                circular
+                logoUrl={pulseAsset?.logoUrl || `https://static.okx.com/cdn/oksupport/asset/currency/icon/${encodeURIComponent(base.toLowerCase())}.png`}
+                className="shrink-0 rounded-lg"
+              />
+            </div>
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold tracking-tight text-text-primary sm:text-xl">
-                {displayTitle}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-lg sm:text-xl font-bold tracking-tight text-text-primary">
+                  {displayTitle}
+                </h1>
+              </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className="truncate text-xs text-text-muted">
+                <p className="truncate text-xs font-mono text-text-muted">
                   {exchangeDisplayName(exchangeCode)} · {widgetSymbol}
                 </p>
                 {pulseAsset?.venues && pulseAsset.venues.length > 1 ? (
                   <span
-                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-blue-500/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/25"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-500 border border-amber-500/25"
                     title={`Traded across ${pulseAsset.venues.join(', ')}`}
                   >
                     Traded across {pulseAsset.venues.join(', ')}
                   </span>
                 ) : pulseAsset?.primaryVenue ? (
                   <span
-                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-surface-2 text-text-muted border border-hairline"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[var(--neu-surface-sunken)] text-text-muted border border-[var(--neu-rim)]"
                     title={`Primary venue ${pulseAsset.primaryVenue}`}
                   >
                     Traded on {pulseAsset.primaryVenue}
                   </span>
                 ) : null}
-                {/* Market-hours badge. Reuses the pulsing-dot language from
-                    the "Live" chip on /markets — open gets the same animated
-                    green dot, closed gets a plain static one, so "this number
-                    is moving right now" reads the same way everywhere in the
-                    app rather than inventing a second visual vocabulary for
-                    it here. */}
                 {marketStatus && (
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold tracking-wide uppercase ${
                       marketStatus.isOpen
-                        ? "border-green-500/20 bg-green-500/10 text-green-400"
-                        : "border-hairline bg-surface-2 text-gray-500"
+                        ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                        : "border-[var(--neu-rim)] bg-[var(--neu-surface-sunken)] text-text-muted"
                     }`}
                     title={marketStatus.detail}
                   >
                     {marketStatus.isOpen ? (
                       <span className="relative flex h-1.5 w-1.5">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-60" />
-                        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
                       </span>
                     ) : (
                       <Clock className="h-2.5 w-2.5" aria-hidden />
@@ -416,98 +430,89 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
           </div>
         </div>
 
-        {/* A faint tint of the day's colour behind the price — the one purely
-            decorative touch in the panel, and a cheap one: no image, no extra
-            request, just a gradient that quietly agrees with the up/down
-            badge instead of sitting on a flat surface like everything else. */}
+        {/* Price & metrics body */}
         <div
-          className={`p-3 sm:p-6 ${
+          className={`p-3.5 sm:p-5 ${
             quote
               ? up
-                ? "bg-gradient-to-b from-green-500/[0.06] to-transparent"
-                : "bg-gradient-to-b from-red-500/[0.06] to-transparent"
+                ? "bg-gradient-to-b from-emerald-500/[0.04] to-transparent"
+                : "bg-gradient-to-b from-rose-500/[0.04] to-transparent"
               : ""
           }`}
         >
           {quote && (
             <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-3">
-              <span className="tnum text-3xl font-bold leading-none text-text-primary sm:text-5xl">
+              <span className="tnum text-3xl font-extrabold leading-none text-text-primary sm:text-4xl font-mono tracking-tight">
                 {formatCoinPrice(quote.price)}
               </span>
-              <span className="text-sm font-medium text-text-muted">{quote.currency}</span>
+              <span className="text-xs sm:text-sm font-mono font-bold text-text-muted uppercase tracking-wider">{quote.currency}</span>
               <span
-                className={`tnum inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold ${
-                  up ? "bg-green-500/10 text-green-400" : "bg-red-500/10 text-red-400"
+                className={`tnum inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs sm:text-sm font-bold font-mono border shadow-2xs ${
+                  up
+                    ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                    : "border-rose-500/30 bg-rose-500/15 text-rose-400"
                 }`}
               >
-                {up ? <ArrowUpRight className="h-4 w-4" aria-hidden /> : <ArrowDownRight className="h-4 w-4" aria-hidden />}
+                {up ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5" aria-hidden />}
                 {up ? "+" : ""}
                 {quote.price >= 1 ? quote.change.toFixed(2) : quote.change.toFixed(6)} ({up ? "+" : ""}
                 {quote.changePercent.toFixed(2)}%)
               </span>
               {marketStatus && (
-                <span className="text-xs text-text-muted">{marketStatus.detail}</span>
+                <span className="text-xs font-mono text-text-muted">{marketStatus.detail}</span>
               )}
             </div>
           )}
 
-          {/* Mobile: a `<details>` disclosure rather than an always-open
-              paragraph — the full write-up plus a six-stat grid was pushing
-              the chart (the reason anyone opened this page) two, three
-              scrolls down on a phone. Collapsed content in a native
-              `<details>` is not hidden from Google — it's been indexed since
-              2018 — so this loses none of the crawlable text, only the
-              default screen space on a small viewport. From `sm:` up there's
-              room to just show it. */}
+          {/* Description */}
           <details className="mt-3 sm:hidden">
-            <summary className="cursor-pointer text-xs font-medium text-text-muted select-none">
+            <summary className="cursor-pointer text-xs font-mono font-medium text-text-muted select-none">
               About {ticker}
             </summary>
-            <p className="mt-2 text-sm leading-relaxed text-text-secondary">{summary}</p>
+            <p className="mt-2 text-xs leading-relaxed text-text-secondary">{summary}</p>
           </details>
-          <p className="mt-4 hidden max-w-3xl text-sm leading-relaxed text-text-secondary sm:block">{summary}</p>
+          <p className="mt-3 hidden max-w-4xl text-xs sm:text-sm leading-relaxed text-text-secondary sm:block">{summary}</p>
 
           {stats.length > 0 && (
             <>
-              {/* Mobile: one dense, swipeable row instead of a stacked grid —
-                  every stat is still in the HTML, just laid out horizontally
-                  rather than costing a row of vertical space each. */}
+              {/* Mobile: horizontal scrollable strip */}
               <dl className="scroll-x scroll-x-fade mt-3 gap-2 sm:hidden">
                 {stats.map(({ label, value, icon: Icon }) => (
                   <div
                     key={label}
-                    className="flex shrink-0 items-center gap-2 rounded-lg border border-hairline bg-surface-2 px-2.5 py-1.5"
+                    className="neu-card-sm flex shrink-0 items-center gap-2 rounded-xl border border-[var(--neu-rim)]/80 px-2.5 py-1.5"
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
+                    <div className="neu-inset-sm flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-text-muted">
+                      <Icon className="h-3 w-3" aria-hidden />
+                    </div>
                     <div>
-                      <dt className="whitespace-nowrap text-[10px] text-text-muted">{label}</dt>
-                      <dd className="tnum whitespace-nowrap text-xs font-semibold text-text-primary">{value}</dd>
+                      <dt className="whitespace-nowrap text-[9px] font-mono uppercase tracking-wider text-text-muted">{label}</dt>
+                      <dd className="tnum whitespace-nowrap text-xs font-bold font-mono text-text-primary">{value}</dd>
                     </div>
                   </div>
                 ))}
               </dl>
 
-              <dl className="mt-5 hidden grid-cols-3 gap-3 sm:grid lg:grid-cols-6">
+              {/* Tablet & Desktop: Compact 4-col grid */}
+              <dl className="mt-4 hidden grid-cols-2 gap-2.5 sm:grid sm:grid-cols-4 lg:grid-cols-4">
                 {stats.map(({ label, value, icon: Icon, glossarySlug }) => (
                   <div
                     key={label}
-                    className="group rounded-lg border border-hairline bg-surface-2 px-3 py-2.5 transition-colors hover:border-hairline-strong"
+                    className="neu-card-sm group rounded-xl border border-[var(--neu-rim)]/70 px-3 py-2 transition-all hover:border-amber-500/35"
                   >
-                    <dt className="flex items-center gap-1.5 text-[11px] text-text-muted">
-                      <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted transition-colors group-hover:text-accent-ink" aria-hidden />
-                      {/* Linked to the glossary where a term has one — "P/E
-                          (TTM)" means nothing to a first-time visitor without
-                          it, and this is the one place on the page that
-                          number is defined rather than just displayed. */}
+                    <dt className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-text-muted truncate">
+                      <Icon className="h-3 w-3 shrink-0 text-text-muted transition-colors group-hover:text-amber-500" aria-hidden />
                       {glossarySlug ? (
-                        <Link href={`/glossary/${glossarySlug}`} className="truncate underline decoration-dotted underline-offset-2 hover:text-text-primary">
+                        <Link href={`/glossary/${glossarySlug}`} className="truncate underline decoration-dotted underline-offset-2 hover:text-amber-500 transition-colors">
                           {label}
                         </Link>
                       ) : (
                         <span className="truncate">{label}</span>
                       )}
                     </dt>
-                    <dd className="tnum mt-1 truncate text-sm font-semibold text-text-primary">{value}</dd>
+                    <dd className="tnum mt-1 truncate text-xs sm:text-sm font-bold font-mono text-text-primary">
+                      {value}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -516,74 +521,93 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
         </div>
       </Panel>
 
-      {/* ── Main grid: charts left, analysis right ── */}
-      <div className="grid grid-cols-1 gap-3 sm:gap-6 xl:grid-cols-5">
+      {/* ── Main grid: charts & technical analysis (left), news & trading panels (right) ── */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-5 items-start">
 
-        {/* Left: charts & technical analysis — full width on mobile, 3/5 on xl */}
-        <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-3">
-          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
-            <PanelHeader title="Candlestick Chart" />
-            <PanelBody height="lg">
-              <AdvancedStockChart
-                symbol={widgetSymbol}
-                style={1}
-                containerId="tv_candle_chart"
-                className="h-full"
-              />
+        {/* Left column: Candlestick Chart, Baseline Chart, Technical Analysis sitting below */}
+        <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-3">
+          {/* Chart 1: Candlestick */}
+          <Panel className="neu-card p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border flex flex-col overflow-hidden h-[460px] sm:h-[540px] xl:h-[700px] xl:max-h-[700px]">
+            <PanelHeader
+              title="Candlestick Chart"
+              subtitle="Primary interactive technical chart with indicators"
+            />
+            <PanelBody className="pt-1.5 sm:pt-2 flex-1 min-h-0">
+              <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                <AdvancedStockChart
+                  symbol={widgetSymbol}
+                  style={1}
+                  containerId="tv_candle_chart"
+                  className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                />
+              </div>
             </PanelBody>
           </Panel>
 
-          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
-            <PanelHeader title="Baseline Chart" />
-            <PanelBody height="md">
-              <AdvancedStockChart
-                symbol={widgetSymbol}
-                style={10}
-                containerId="tv_baseline_chart"
-                className="h-full"
-              />
+          {/* Chart 2: Baseline */}
+          <Panel className="neu-card p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border flex flex-col overflow-hidden h-[380px] sm:h-[460px] xl:h-[550px] xl:max-h-[550px]">
+            <PanelHeader
+              title="Baseline Chart"
+              subtitle="Momentum baseline relative to reference price"
+            />
+            <PanelBody className="pt-1.5 sm:pt-2 flex-1 min-h-0">
+              <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                <AdvancedStockChart
+                  symbol={widgetSymbol}
+                  style={10}
+                  containerId="tv_baseline_chart"
+                  className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                />
+              </div>
             </PanelBody>
           </Panel>
 
-          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
-            <PanelHeader title="Technical Analysis" subtitle="Oscillators, moving averages & summary" />
-            <PanelBody className="h-[440px]">
-              <CryptoTechnicalAnalysis
-                base={base}
-                quote={quoteAsset}
-                venue={primaryVenue}
-              />
+          {/* Technical Analysis: sitting below the two charts */}
+          <Panel className="neu-card p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border flex flex-col overflow-hidden h-auto min-h-[440px] xl:h-[520px] xl:max-h-[520px]">
+            <PanelHeader
+              title="Technical Analysis"
+              subtitle="Oscillators, moving averages & summary"
+            />
+            <PanelBody className="pt-1.5 sm:pt-2 flex-1 min-h-0 overflow-hidden">
+              <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                <CryptoTechnicalAnalysis
+                  base={base}
+                  quote={quoteAsset}
+                  venue={primaryVenue}
+                />
+              </div>
             </PanelBody>
           </Panel>
         </div>
 
-        {/* Right: trading panels & news — full width on mobile, 2/5 on xl */}
-        <div className="flex flex-col gap-3 sm:gap-6 xl:col-span-2">
-          {/* Synchronized Multi-CEX Trading Panels (Venue Ladder + Live Tape) */}
-          <CryptoTradingPanels
-            symbol={querySymbol}
-            initialVenue={primaryVenue}
-          />
-
+        {/* Right column: news with height cap, then venues ladder, then live tape */}
+        <div className="flex flex-col gap-4 sm:gap-6 xl:col-span-2">
+          {/* News section with 5 news items height limit cap */}
           <CryptoNewsFeed
             symbol={base}
             initialTab="all"
-            maxHeight="max-h-[640px] sm:max-h-[800px]"
+            className="h-[580px] sm:h-[620px] xl:h-[700px] xl:max-h-[700px] overflow-hidden"
+          />
+
+          {/* Venues Ladder and Live Tape underneath */}
+          <CryptoTradingPanels
+            symbol={querySymbol}
+            initialVenue={primaryVenue}
           />
         </div>
       </div>
 
       {/* ── Internal links ── */}
-      <div className="mt-6 px-3 sm:px-0 flex flex-wrap gap-2 border-t border-hairline pt-6 sm:mt-8">
+      <div className="mt-8 flex flex-wrap gap-2.5 border-t border-[var(--neu-rim-dark)]/25 pt-6">
         <Link
           href={`/compare?symbols=${base},${base === "BTC" ? "ETH" : "BTC"}`}
-          className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary"
+          className="rounded-xl border border-[var(--neu-rim)] bg-[var(--neu-surface-raised)]/70 px-4 py-2 text-xs font-mono font-medium text-text-secondary transition-all hover:border-amber-500/40 hover:text-amber-500 shadow-xs cursor-pointer"
         >
           Compare {base} with {base === "BTC" ? "ETH" : "BTC"}
         </Link>
         <Link
           href="/crypto-dashboard"
-          className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary"
+          className="rounded-xl border border-[var(--neu-rim)] bg-[var(--neu-surface-raised)]/70 px-4 py-2 text-xs font-mono font-medium text-text-secondary transition-all hover:border-amber-500/40 hover:text-amber-500 shadow-xs cursor-pointer"
         >
           Crypto Market Overview & Pulse
         </Link>

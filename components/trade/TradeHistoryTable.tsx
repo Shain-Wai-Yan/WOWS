@@ -336,38 +336,46 @@ export default function TradeHistoryTable({ trades: initialTrades }: { trades: T
   const sortedTrades = [...trades].sort((a, b) => Date.parse(b.executedAt) - Date.parse(a.executedAt));
 
   return (
-    <section className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-2xs">
-      <header className="flex flex-col gap-3 border-b border-hairline px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+    <section className="overflow-hidden rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] shadow-sm neu-card">
+      <header className="flex flex-col gap-3 border-b border-[var(--neu-rim-dark)] px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400">
-              <BookOpen className="h-4 w-4" />
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl neu-inset-sm text-amber-500">
+              <BookOpen className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h2 className="text-xs font-bold text-text-primary">Trade journal</h2>
-              <p className="mt-0.5 text-[10px] text-text-muted">Review complete positions or inspect every execution.</p>
+              <h2 className="text-sm font-bold text-text-primary">Trade Journal & Ledger</h2>
+              <p className="mt-0.5 text-xs text-text-muted">Review closed positions or inspect individual order fills.</p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 rounded-lg border border-hairline bg-surface-2/70 p-0.5">
+        <div className="grid grid-cols-2 rounded-xl neu-inset-sm p-1 gap-1">
           <button
             type="button"
             aria-pressed={mode === "episodes"}
             onClick={() => setMode("episodes")}
-            className={`flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[10px] font-semibold transition-all ${mode === "episodes" ? "bg-surface-1 text-text-primary shadow-sm" : "text-text-muted hover:text-text-primary"}`}
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all ${
+              mode === "episodes" 
+                ? "neu-convex text-text-primary shadow-xs font-bold" 
+                : "text-text-muted hover:text-text-primary"
+            }`}
           >
             <Share2 className="h-3.5 w-3.5" />Episodes
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[9px]">{episodes.length}</span>
+            <span className="rounded-md neu-inset-sm px-1.5 py-0.5 font-mono text-[9px]">{episodes.length}</span>
           </button>
           <button
             type="button"
             aria-pressed={mode === "fills"}
             onClick={() => setMode("fills")}
-            className={`flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[10px] font-semibold transition-all ${mode === "fills" ? "bg-surface-1 text-text-primary shadow-sm" : "text-text-muted hover:text-text-primary"}`}
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all ${
+              mode === "fills" 
+                ? "neu-convex text-text-primary shadow-xs font-bold" 
+                : "text-text-muted hover:text-text-primary"
+            }`}
           >
             <List className="h-3.5 w-3.5" />Fills
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[9px]">{trades.length}</span>
+            <span className="rounded-md neu-inset-sm px-1.5 py-0.5 font-mono text-[9px]">{trades.length}</span>
           </button>
         </div>
       </header>

@@ -172,39 +172,41 @@ export default function CryptoTechnicalAnalysis({
           </p>
         </div>
 
-        <div className="relative mt-3 flex min-h-10 items-center justify-center gap-1 sm:gap-2">
-          {WINDOWS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setWindowName(value)}
-              className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm ${
-                windowName === value ? 'bg-surface-2 text-text-primary' : 'text-text-muted hover:bg-surface-2/60 hover:text-text-primary'
-              }`}
-              aria-pressed={windowName === value}
-            >
-              {WINDOW_LABELS[value]}
-            </button>
-          ))}
+        <div className="relative mt-3 flex min-h-10 items-center justify-center gap-1.5">
+          <div className="inline-flex items-center rounded-xl neu-inset-sm p-1 gap-1">
+            {WINDOWS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setWindowName(value)}
+                className={`rounded-lg px-3 py-1 text-xs font-mono font-bold transition-all cursor-pointer ${
+                  windowName === value ? 'neu-btn-active text-amber-500' : 'neu-btn text-text-muted hover:text-text-primary'
+                }`}
+                aria-pressed={windowName === value}
+              >
+                {WINDOW_LABELS[value]}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => void load(true)}
             disabled={refreshing}
-            className="absolute right-0 flex size-8 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-50"
+            className="absolute right-0 flex size-7.5 items-center justify-center rounded-xl neu-btn text-text-muted transition-all hover:text-text-primary disabled:opacity-50 cursor-pointer"
             aria-label="Refresh technical analysis"
           >
-            <RefreshCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
         {status === 'loading' ? (
           <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 md:items-center animate-pulse" aria-label="Loading exchange technical analysis">
-            <div className="order-2 md:order-1 h-64 rounded bg-surface-2/70" />
+            <div className="order-2 md:order-1 h-64 rounded-xl bg-[var(--neu-surface-sunken)]" />
             <div className="order-1 md:order-2 space-y-4">
-              <div className="mx-auto h-32 w-60 rounded-full bg-surface-2/70" />
+              <div className="mx-auto h-32 w-60 rounded-full bg-[var(--neu-surface-sunken)]" />
               <div className="mx-auto grid max-w-xs grid-cols-3 gap-8">
                 {[1, 2, 3].map((key) => (
-                  <div key={key} className="h-12 rounded bg-surface-2" />
+                  <div key={key} className="h-12 rounded-xl bg-[var(--neu-surface-sunken)]" />
                 ))}
               </div>
             </div>
@@ -213,13 +215,13 @@ export default function CryptoTechnicalAnalysis({
           <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2 md:items-center">
             {/* Calculation / Indicator breakdown: Left on desktop, bottom on mobile */}
             <div className="order-2 md:order-1">
-              <div className="overflow-hidden border border-hairline bg-surface-1">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 border-b border-hairline bg-surface-2/70 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+              <div className="overflow-hidden rounded-xl border border-[var(--neu-rim)]/80 bg-[var(--neu-surface-raised)]/60">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 border-b border-[var(--neu-rim)]/80 bg-[var(--neu-surface-sunken)] px-3 py-2 text-[9px] font-mono font-bold uppercase tracking-wider text-text-muted">
                   <span>Indicator</span>
                   <span className="text-right">Value</span>
                   <span className="text-right">Signal</span>
                 </div>
-                <div className="divide-y divide-hairline">
+                <div className="divide-y divide-[var(--neu-rim-dark)]/30">
                   {summary.indicators.map((indicator, index) => {
                     const signalTone = indicator.signal === 'buy'
                       ? 'text-emerald-600 dark:text-emerald-400'
@@ -235,13 +237,13 @@ export default function CryptoTechnicalAnalysis({
                     return (
                       <div
                         key={indicator.name}
-                        className={`grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 px-3 py-2 text-xs transition-colors hover:bg-surface-2/70 ${
-                          index % 2 === 1 ? 'bg-surface-2/25' : ''
+                        className={`grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-3 px-3 py-2 text-xs font-mono transition-colors hover:bg-[var(--neu-surface-raised)] ${
+                          index % 2 === 1 ? 'bg-[var(--neu-surface-sunken)]/40' : ''
                         }`}
                       >
                         <span className="truncate font-medium text-text-primary">{indicator.name}</span>
                         <span className="font-mono tabular-nums text-text-secondary">{indicator.displayValue}</span>
-                        <span className={`inline-flex items-center justify-end gap-1.5 font-semibold uppercase ${signalTone}`}>
+                        <span className={`inline-flex items-center justify-end gap-1.5 font-bold uppercase ${signalTone}`}>
                           <span className={`size-1.5 rounded-full ${dotTone}`} aria-hidden />
                           {indicator.signal}
                         </span>

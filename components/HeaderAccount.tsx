@@ -52,12 +52,12 @@ export default function HeaderAccount() {
   if (!hydrated || sessionPending || (session?.user && (profilePending || !profileLoaded))) {
     return (
       <div
-        className="flex h-9 w-9 items-center rounded-xl border border-hairline bg-surface-2/50 px-1.5 sm:w-[7.25rem] sm:gap-2 sm:px-2"
+        className="flex h-9 w-9 items-center rounded-xl neu-inset-sm px-1.5 sm:w-[7.25rem] sm:gap-2 sm:px-2"
         role="status"
         aria-label="Loading account"
       >
-        <span className="h-7 w-7 shrink-0 animate-pulse rounded-full bg-tint-strong" />
-        <span className="hidden h-3 w-14 animate-pulse rounded bg-tint-strong sm:block" />
+        <span className="h-6 w-6 shrink-0 animate-pulse rounded-full bg-zinc-600/30" />
+        <span className="hidden h-3 w-14 animate-pulse rounded bg-zinc-600/30 sm:block" />
       </div>
     );
   }
@@ -65,11 +65,11 @@ export default function HeaderAccount() {
   if (user) return <UserDropdown user={user} />;
 
   return (
-    <div className="flex items-center gap-1 sm:gap-2">
-      <Button variant="ghost" asChild className="hidden h-9 px-2.5 text-sm text-gray-400 hover:bg-tint-strong hover:text-accent-ink sm:inline-flex sm:px-3">
+    <div className="flex items-center gap-1.5 sm:gap-2">
+      <Button variant="ghost" asChild className="hidden h-9 px-3 text-sm text-gray-300 hover:text-accent-ink hover:bg-surface-2/60 sm:inline-flex rounded-xl transition-all">
         <Link href="/sign-in">Sign in</Link>
       </Button>
-      <Button asChild className="h-9 rounded-lg bg-gradient-to-b from-brand-300 to-brand-500 px-2.5 text-sm font-bold text-ink shadow-elev-1 hover:from-brand-400 hover:to-brand-600 sm:px-3">
+      <Button asChild className="h-9 rounded-xl neu-btn bg-gradient-to-b from-brand-300 to-brand-500 px-3.5 text-sm font-bold text-ink hover:from-brand-400 hover:to-brand-600 sm:px-4 transition-all">
         <Link href="/sign-up">
           <span className="sm:hidden">Join</span>
           <span className="hidden sm:inline">Sign up</span>

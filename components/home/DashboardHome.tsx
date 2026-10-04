@@ -98,25 +98,15 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
-    <div className="flex w-full flex-col gap-4 pb-16 sm:gap-7 lg:gap-8">
+    <div className="flex w-full flex-col gap-4 pb-16 sm:gap-7 lg:gap-8 pt-2">
 
-      {/* Sits here, next to the AdvancedChart that needs it, rather than in the
-          `(root)` layout where it used to live. From the layout it warmed 2.1MB
-          of charting library on every route in the app — /terms, /privacy,
-          /blogs, /settings, the signed-out landing page — none of which render
-          a chart at all. Only this view and /stocks/[symbol] load the library. */}
+      {/* Sits here, next to the AdvancedChart that needs it */}
       <ChartingLibraryPreload />
 
-      {/* The page's only h1, and deliberately invisible.
-          Every panel below carries an h2, so without this the document starts
-          at heading level two — a screen reader gets a list of sections with
-          nothing naming the page, and `/dashboard` is public and indexed. A
-          visible title was the other option and was rejected: this screen opens
-          on a ticker and a chart, and a heading bar above them is a row of
-          furniture that tells a returning user nothing they don't know. */}
+      {/* The page's only h1, and deliberately invisible for screen readers. */}
       <h1 className="sr-only">Market dashboard</h1>
 
-      {/* Ticker tape. Fits mobile viewport neatly with px-2; retains standard container on desktop. */}
+      {/* Ticker tape in Neumorphic frame */}
       <section id="market-ticker" className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 lg:px-8">
         <MarketTicker />
       </section>
@@ -132,32 +122,36 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
         </MotionSection>
       </div>
 
-      <StaggerContainer className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 flex flex-col gap-4 sm:gap-7 lg:gap-8">
+      <StaggerContainer className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 flex flex-col gap-5 sm:gap-7 lg:gap-8">
 
         {/* Market overview + heatmap */}
         <div id="market-heatmap">
-          <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-1">
+          <MotionSection className="grid w-full grid-cols-1 gap-5 md:grid-cols-3 md:gap-6">
+            <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
-              <PanelBody height="lg">
-                <TradingViewWidget
-                  scriptUrl={`${scriptUrl}market-overview.js`}
-                  config={MARKET_OVERVIEW_WIDGET_CONFIG}
-                  className="h-full w-full"
-                  hideAttribution
-                />
+              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                  <TradingViewWidget
+                    scriptUrl={`${scriptUrl}market-overview.js`}
+                    config={MARKET_OVERVIEW_WIDGET_CONFIG}
+                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                    hideAttribution
+                  />
+                </div>
               </PanelBody>
             </Panel>
 
-            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-2">
+            <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
-              <PanelBody height="lg">
-                <TradingViewWidget
-                  scriptUrl={`${scriptUrl}stock-heatmap.js`}
-                  config={HEATMAP_WIDGET_CONFIG}
-                  className="h-full w-full"
-                  hideAttribution
-                />
+              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                  <TradingViewWidget
+                    scriptUrl={`${scriptUrl}stock-heatmap.js`}
+                    config={HEATMAP_WIDGET_CONFIG}
+                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                    hideAttribution
+                  />
+                </div>
               </PanelBody>
             </Panel>
           </MotionSection>
@@ -165,23 +159,25 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
 
         {/* Top stories + market quotes */}
         <div id="market-quotes">
-          <MotionSection className="grid w-full grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-1">
+          <MotionSection className="grid w-full grid-cols-1 gap-5 md:grid-cols-3 md:gap-6">
+            <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Top Stories" subtitle="Latest market headlines" />
-              <PanelBody height="lg" className="overflow-hidden p-0">
+              <PanelBody height="lg" className="overflow-hidden p-1 sm:p-1.5 pt-1.5 sm:pt-2">
                 <DashboardTopStories articles={newsArticles} />
               </PanelBody>
             </Panel>
 
-            <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1 widget-frame md:col-span-2">
+            <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Market Quotes" subtitle="Stocks, commodities & financials" />
-              <PanelBody height="lg">
-                <TradingViewWidget
-                  scriptUrl={`${scriptUrl}market-quotes.js`}
-                  config={MARKET_DATA_WIDGET_CONFIG}
-                  className="h-full w-full"
-                  hideAttribution
-                />
+              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                  <TradingViewWidget
+                    scriptUrl={`${scriptUrl}market-quotes.js`}
+                    config={MARKET_DATA_WIDGET_CONFIG}
+                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                    hideAttribution
+                  />
+                </div>
               </PanelBody>
             </Panel>
           </MotionSection>
@@ -190,8 +186,8 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
         {/* Global inflation — full width, under the quotes. */}
         <div id="market-inflation">
           <MotionSection className="w-full">
-            <Suspense fallback={<InflationMapSkeleton className="rounded-none border-x-0 sm:rounded-2xl sm:border shadow-none sm:shadow-elev-1" />}>
-              <InflationMap as="h2" className="rounded-none border-x-0 sm:rounded-2xl sm:border shadow-none sm:shadow-elev-1" />
+            <Suspense fallback={<InflationMapSkeleton className="neu-card p-1 sm:p-2 rounded-none sm:rounded-3xl border-x-0 sm:border" />}>
+              <InflationMap as="h2" className="p-1 sm:p-2 rounded-none sm:rounded-3xl border-x-0 sm:border" />
             </Suspense>
           </MotionSection>
         </div>
@@ -199,7 +195,7 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
         {/* Finnhub news — full width, last */}
         <div id="market-wire">
           <MotionSection className="w-full">
-            <NewsSection articles={newsArticles} className="rounded-none border-x-0 sm:rounded-2xl sm:border shadow-none sm:shadow-sm" />
+            <NewsSection articles={newsArticles} className="p-1 sm:p-2 rounded-none sm:rounded-3xl border-x-0 sm:border" />
           </MotionSection>
         </div>
 

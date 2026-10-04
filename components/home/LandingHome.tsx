@@ -330,27 +330,31 @@ const LandingHome = () => {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-            <Panel className="widget-frame md:col-span-1">
+            <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-2xl sm:rounded-3xl overflow-hidden">
               <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
-              <PanelBody height="lg">
-                <TradingViewWidget
-                  scriptUrl={`${scriptUrl}market-overview.js`}
-                  config={MARKET_OVERVIEW_WIDGET_CONFIG}
-                  className="h-full w-full"
-                  hideAttribution
-                />
+              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                  <TradingViewWidget
+                    scriptUrl={`${scriptUrl}market-overview.js`}
+                    config={MARKET_OVERVIEW_WIDGET_CONFIG}
+                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                    hideAttribution
+                  />
+                </div>
               </PanelBody>
             </Panel>
 
-            <Panel className="widget-frame md:col-span-2">
+            <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-2xl sm:rounded-3xl overflow-hidden">
               <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
-              <PanelBody height="lg">
-                <TradingViewWidget
-                  scriptUrl={`${scriptUrl}stock-heatmap.js`}
-                  config={HEATMAP_WIDGET_CONFIG}
-                  className="h-full w-full"
-                  hideAttribution
-                />
+              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                  <TradingViewWidget
+                    scriptUrl={`${scriptUrl}stock-heatmap.js`}
+                    config={HEATMAP_WIDGET_CONFIG}
+                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
+                    hideAttribution
+                  />
+                </div>
               </PanelBody>
             </Panel>
           </div>

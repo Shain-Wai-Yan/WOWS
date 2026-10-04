@@ -132,12 +132,12 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
           role="dialog"
           aria-label="Choose a chart layout"
           style={{ position: 'fixed', top: pos.top, left: pos.left }}
-          className="z-[60] max-h-[min(72vh,580px)] w-[min(44rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-hairline bg-surface-1 p-2 shadow-elev-2 backdrop-blur-md"
+          className="z-[60] max-h-[min(72vh,580px)] w-[min(44rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] p-3 neu-card backdrop-blur-md"
         >
           {counts.map((count, i) => (
             <div
               key={count}
-              className={`flex items-start gap-2 px-1 py-2 ${i > 0 ? 'border-t border-hairline' : ''}`}
+              className={`flex items-start gap-2 px-1 py-2 ${i > 0 ? 'border-t border-[var(--neu-rim-dark)]' : ''}`}
             >
               <span className="mt-2 w-4 shrink-0 text-right font-mono text-xs text-text-muted">{count}</span>
               <div className="flex min-w-0 flex-wrap gap-1" role="group" aria-label={`${count} chart layouts`}>
@@ -153,10 +153,10 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
                     aria-pressed={value === layout.id}
                     aria-label={layout.label}
                     title={layout.label}
-                    className={`rounded-md border p-2 transition-colors ${
+                    className={`rounded-lg border p-2 transition-all cursor-pointer ${
                       value === layout.id
-                        ? 'border-[#2962ff] bg-[#2962ff] text-white shadow-xs'
-                        : 'border-transparent text-text-secondary hover:border-hairline hover:bg-surface-3 hover:text-text-primary'
+                        ? 'border-amber-500/40 neu-btn-active text-accent-ink font-bold'
+                        : 'border-transparent text-text-secondary neu-btn hover:text-text-primary'
                     }`}
                   >
                     <LayoutGlyph layout={layout} />
@@ -171,7 +171,7 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
     : null;
 
   return (
-    <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+    <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
       isMobileLandscape ? '!h-5' : ''
     }`}>
       <button
@@ -181,15 +181,15 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Chart layout"
-        className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
+        className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all cursor-pointer ${
           isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
         } ${
           open
-            ? 'bg-surface-1 text-text-primary shadow-xs border border-hairline'
-            : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
+            ? 'neu-btn-active text-accent-ink font-bold'
+            : 'neu-btn text-text-secondary hover:text-text-primary'
         }`}
       >
-        <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+        <LayoutGrid className={`h-3.5 w-3.5 shrink-0 ${open ? 'text-accent-ink' : 'text-text-muted'}`} aria-hidden="true" />
         <span className="hidden sm:inline">Layout</span>
       </button>
       {panel}

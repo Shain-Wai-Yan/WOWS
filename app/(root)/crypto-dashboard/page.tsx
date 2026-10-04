@@ -55,35 +55,37 @@ const CRYPTO_SECTIONS: MobileNavSection[] = [
 
 const CryptoDashboard = async () => {
   return (
-    <div className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 pt-0 sm:pt-3 pb-16">
+    <div className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 pt-0 sm:pt-4 pb-16 flex flex-col gap-4 sm:gap-6">
 
       {/* ── Row 1: Market Pulse & Movers (Left 2 cols) + News & Intelligence (Right 1 col) ── */}
-      <div className="mb-3 sm:mb-4 grid grid-cols-1 gap-3 sm:gap-6 lg:grid-cols-3 items-stretch">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3 items-start">
 
         {/* Left: Combined Market Pulse + Movers */}
         <section id="crypto-pulse" className="min-w-0 lg:col-span-2">
           <CryptoMarketOverview />
         </section>
 
-        {/* Right: Live Crypto & Macro News Wire (Matches left box height exactly: 670px) */}
-        <div id="crypto-news" className="min-w-0 flex flex-col h-[670px] max-h-[670px] overflow-hidden">
-          <CryptoNewsFeed className="h-full max-h-[670px] min-h-0" />
+        {/* Right: Live Crypto & Macro News Wire (Matches left 10-movers box height exactly at 732px) */}
+        <div id="crypto-news" className="min-w-0 flex flex-col h-[560px] sm:h-[640px] lg:h-[732px] lg:max-h-[732px] overflow-hidden">
+          <CryptoNewsFeed className="h-full max-h-full flex-1 min-h-0" />
         </div>
 
       </div>
 
       {/* ── Row 2: Heatmap + Top Cryptocurrencies ── */}
-      <div className="grid grid-cols-1 gap-3 sm:gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3 items-start">
 
         <div id="crypto-heatmap" className="min-w-0 lg:col-span-2">
           <CryptoHeatmap />
         </div>
 
         <div id="crypto-coins" className="min-w-0">
-          <Panel className="rounded-none border-x-0 sm:rounded-2xl sm:border border-hairline shadow-none sm:shadow-elev-1">
-            <PanelHeader title="Top Cryptocurrencies" subtitle="Popular crypto assets by market cap" />
-            <PanelBody height="lg" className="overflow-hidden">
-              <TopCryptoOverview />
+          <Panel className="neu-card p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col">
+            <PanelHeader title="Top Cryptocurrencies" subtitle="Popular crypto assets · Top 10" />
+            <PanelBody className="overflow-hidden pt-1.5 sm:pt-2 flex-1 min-h-0">
+              <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
+                <TopCryptoOverview />
+              </div>
             </PanelBody>
           </Panel>
         </div>
@@ -91,7 +93,7 @@ const CryptoDashboard = async () => {
       </div>
 
       {/* ── Row 3: Screener (Full Width) ── */}
-      <div id="crypto-screener" className="mt-3 sm:mt-6">
+      <div id="crypto-screener" className="w-full">
         <CryptoScreener />
       </div>
 

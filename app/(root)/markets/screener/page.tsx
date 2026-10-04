@@ -22,15 +22,31 @@ export default async function ScreenerPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1600px] px-0 pb-16 pt-4 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      <header className="mb-4 px-4 sm:mb-5 sm:px-0">
-        <div className="mb-2 text-xs text-text-muted">
-          <Link href="/markets" className="hover:text-text-primary transition-colors">Markets</Link> / Screener
+      <header className="mb-5 px-4 sm:mb-6 sm:px-0">
+        <div className="mb-2.5 flex items-center gap-2 text-xs text-text-muted">
+          <Link href="/markets" className="hover:text-text-primary transition-colors font-medium">
+            Markets
+          </Link>
+          <span className="text-text-muted/60">/</span>
+          <span className="text-text-primary font-semibold">Screener</span>
         </div>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-2xl font-bold text-text-primary sm:text-3xl">Stock Screener</h1>
-          <span className="text-[9px] text-text-muted sm:text-xs">Real-time technical & fundamental scanning</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="neu-inset-sm h-6 w-1.5 rounded-full bg-brand-400 shrink-0 block" aria-hidden="true" />
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">Stock Screener</h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full neu-pill-inset px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-500 dark:text-emerald-400 border border-[var(--neu-rim-dark)]">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
+              </span>
+              Live Scanner
+            </span>
+          </div>
+          <span className="neu-inset-sm inline-flex items-center rounded-xl px-2.5 py-1 text-[10px] font-mono text-text-muted border border-[var(--neu-rim-dark)]">
+            Real-time technical & fundamental scanning
+          </span>
         </div>
-        <p className="mt-1.5 text-[10px] leading-[1.45] text-text-secondary sm:text-sm sm:leading-normal">
+        <p className="mt-2 text-xs leading-relaxed text-text-muted sm:text-sm">
           Scan and filter global stocks across valuation, dividends, profitability, performance, and key technical indicators. Click any ticker to view its individual analysis page.
         </p>
       </header>

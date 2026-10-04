@@ -26,6 +26,14 @@ import { TrendingUp, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchBarsCached } from "@/lib/analytics/cache";
 import { buildBenchmarkSeries, type BenchmarkSeries } from "@/lib/analytics/benchmark";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const RANGES = [
   { key: "1D", label: "1D", ms: 24 * 3600 * 1000 },
@@ -558,7 +566,7 @@ export default function EquityCurve({
   const displayReturnPct = hoverState ? hoverState.returnPct : currentReturnPct;
 
   return (
-    <div className="rounded-xl border border-hairline bg-surface-1 p-2.5 shadow-sm sm:p-4">
+    <div className="rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-3 sm:p-5 shadow-sm neu-card">
       {/* 
         This style block completely hides the TradingView watermark <a> tag 
         that lightweight-charts automatically injects into the container.
@@ -574,24 +582,25 @@ export default function EquityCurve({
         }
       `}</style>
       
-      <div className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3 sm:pb-3">
+      <div className="mb-3 flex flex-col gap-3 border-b border-[var(--neu-rim-dark)] pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-text-muted">
               Account Equity
             </span>
             {hoverState ? (
-              <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+              <span className="rounded-lg neu-inset-sm px-2 py-0.5 font-mono text-[10px] text-text-secondary">
                 {hoverState.time}
               </span>
             ) : (
-              <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 rounded-lg neu-inset-sm px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-500">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 LIVE
               </span>
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-            <span className="font-mono text-xl font-bold tracking-tight text-gray-100 sm:text-3xl">
+            <span className="font-mono text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
               {fmtUSD(displayEquity)}
             </span>
             <div
@@ -603,9 +612,9 @@ export default function EquityCurve({
               <span>({fmtPct(displayReturnPct)})</span>
             </div>
             {hoverState?.matchingTrades && hoverState.matchingTrades.length > 0 && (
-              <div className="ml-2 flex items-center gap-2 border-l border-hairline pl-3">
+              <div className="ml-2 flex items-center gap-2 border-l border-[var(--neu-rim-dark)] pl-3">
                 {hoverState.matchingTrades.map((t, i) => (
-                  <span key={i} className={`text-[11px] font-bold ${t.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  <span key={i} className={`text-[11px] font-bold ${t.side === 'buy' ? 'text-emerald-500' : 'text-rose-500'}`}>
                     {t.side.toUpperCase()} {t.symbol} 
                     {t.realizedPnl != null ? ` (${t.realizedPnl >= 0 ? '+' : ''}${fmtUSD(t.realizedPnl)})` : ''}
                   </span>
@@ -615,39 +624,61 @@ export default function EquityCurve({
           </div>
         </div>
 
-        <div className="flex w-full min-w-0 items-center gap-1 sm:w-auto sm:gap-3">
-          <select
-            aria-label="Compare portfolio performance"
-            value={benchmark}
-            onChange={(event) => setBenchmark(event.target.value as typeof benchmark)}
-            className="h-8 w-[30%] min-w-0 rounded border border-hairline-strong bg-surface-2 px-1.5 py-1 text-[9px] font-semibold text-zinc-300 sm:h-auto sm:w-auto sm:px-2 sm:text-xs"
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2.5">
+          {/* Benchmark Compare */}
+          <Select
+            value={benchmark || "NONE"}
+            onValueChange={(val) => setBenchmark(val === "NONE" ? "" : (val as typeof benchmark))}
           >
-            <option value="">No benchmark</option>
-            <option value="SPY">vs SPY</option>
-            <option value="QQQ">vs QQQ</option>
-            <option value="BTCUSDT">vs BTC</option>
-          </select>
+            <SelectTrigger
+              className="h-8 w-auto min-w-[95px] inline-flex items-center justify-between gap-1.5 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 text-[10px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 [&>svg]:text-text-muted shrink-0"
+              aria-label="Compare portfolio performance"
+            >
+              <SelectValue placeholder="No benchmark" />
+            </SelectTrigger>
+            <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[9.5rem] z-[100]">
+              <SelectGroup>
+                <SelectItem value="NONE" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-all">
+                  No benchmark
+                </SelectItem>
+                <SelectItem value="SPY" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-all">
+                  vs SPY (S&P 500)
+                </SelectItem>
+                <SelectItem value="QQQ" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-all">
+                  vs QQQ (Nasdaq)
+                </SelectItem>
+                <SelectItem value="BTCUSDT" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-all">
+                  vs BTC (Bitcoin)
+                </SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+
+          {/* Trade Markers Toggle */}
           <button
+            type="button"
             onClick={() => setShowTradeMarkers(!showTradeMarkers)}
-            className={`h-8 shrink-0 rounded border px-1.5 py-1 text-[9px] font-semibold transition-all sm:h-auto sm:px-2.5 sm:text-xs ${
+            className={`h-8 shrink-0 rounded-xl px-2.5 py-1 text-[10px] sm:text-xs font-semibold transition-all ${
               showTradeMarkers
-                ? "bg-surface-3 text-gray-100 border-hairline-strong shadow-sm"
-                : "text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-surface-2/50"
+                ? "neu-convex text-amber-500 dark:text-amber-400 border border-amber-500/50 shadow-xs font-bold"
+                : "neu-btn text-text-muted hover:text-text-primary"
             }`}
           >
             <span className="sm:hidden">{showTradeMarkers ? "Markers on" : "Markers off"}</span>
             <span className="hidden sm:inline">{showTradeMarkers ? "Hide Markers" : "Show Markers"}</span>
           </button>
 
-          <div className="flex min-w-0 flex-1 items-center rounded-lg border border-hairline-strong bg-surface-2 p-0.5">
+          {/* Timeframe Range Selector */}
+          <div className="flex min-w-0 items-center rounded-xl neu-inset-sm p-1 gap-0.5">
             {RANGES.map((r) => (
               <button
                 key={r.key}
+                type="button"
                 onClick={() => setRange(r.key)}
-                className={`min-w-0 flex-1 rounded px-1 py-1 text-[9px] font-semibold transition-all sm:flex-none sm:px-2.5 sm:text-xs ${
+                className={`min-w-0 px-2 sm:px-2.5 py-1 text-[10px] sm:text-xs font-bold transition-all rounded-lg ${
                   range === r.key
-                    ? "bg-surface-3 text-gray-100 shadow-sm"
-                    : "text-zinc-400 hover:text-zinc-200"
+                    ? "neu-convex text-text-primary shadow-xs"
+                    : "text-text-muted hover:text-text-primary"
                 }`}
               >
                 {r.label}
@@ -658,35 +689,35 @@ export default function EquityCurve({
       </div>
 
       {benchmark && (
-        <div className="mb-3 flex flex-wrap gap-4 rounded-md border border-hairline bg-surface-2/50 px-3 py-2 text-[11px]">
-          {benchmarkLoading ? <span className="text-zinc-400">Loading benchmark…</span> : benchmarkData ? (
+        <div className="mb-3 flex flex-wrap gap-4 rounded-xl neu-inset-sm px-3.5 py-2 text-xs text-text-secondary">
+          {benchmarkLoading ? <span className="text-text-muted">Loading benchmark…</span> : benchmarkData ? (
             <>
               <span>Portfolio <strong className={pnlColor(benchmarkData.portfolioReturn)}>{fmtPct(benchmarkData.portfolioReturn)}</strong></span>
               <span>{benchmark === 'BTCUSDT' ? 'BTC' : benchmark} <strong className={pnlColor(benchmarkData.benchmarkReturn)}>{fmtPct(benchmarkData.benchmarkReturn)}</strong></span>
               <span>Excess <strong className={pnlColor(benchmarkData.excessReturn)}>{fmtPct(benchmarkData.excessReturn)}</strong></span>
-              <span className="text-zinc-500">{benchmarkData.portfolio.length} shared daily observations</span>
+              <span className="text-text-muted">{benchmarkData.portfolio.length} shared daily observations</span>
             </>
-          ) : <span className="text-amber-400">Not enough shared daily history for this comparison.</span>}
+          ) : <span className="text-amber-500 font-medium">Not enough shared daily history for this comparison.</span>}
         </div>
       )}
 
       {allFormattedPoints.length < 2 ? (
-        <div className="flex h-[260px] flex-col items-center justify-center rounded-lg border border-dashed border-hairline bg-surface-2/40 px-4 text-center sm:h-[400px]">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-surface-3 text-zinc-400">
-            <TrendingUp className="h-5 w-5 text-accent-ink" />
+        <div className="flex h-[260px] flex-col items-center justify-center rounded-2xl neu-well px-4 text-center sm:h-[400px]">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl neu-btn text-amber-500">
+            <TrendingUp className="h-6 w-6 text-accent-ink" />
           </div>
-          <h4 className="text-sm font-semibold text-gray-200">No Performance Data Yet</h4>
-          <p className="mt-1 max-w-xs text-xs text-zinc-400">
+          <h4 className="text-sm font-bold text-text-primary">No Performance Data Yet</h4>
+          <p className="mt-1 max-w-xs text-xs text-text-muted leading-relaxed">
             Your simulated $100,000 portfolio is ready. Place your first paper trade to start plotting your performance curve.
           </p>
           {onOpenTicket && (
-            <Button
+            <button
+              type="button"
               onClick={onOpenTicket}
-              size="sm"
-              className="mt-3 h-8 bg-yellow-500 text-xs font-bold text-ink hover:bg-yellow-400"
+              className="mt-4 h-8.5 px-3.5 rounded-xl neu-btn bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-xs font-bold text-stone-950 shadow-md flex items-center gap-1.5 transition-all active:scale-[0.98]"
             >
-              <Plus className="mr-1 h-3.5 w-3.5" /> Place First Trade
-            </Button>
+              <Plus className="h-3.5 w-3.5" /> Place First Trade
+            </button>
           )}
         </div>
       ) : (

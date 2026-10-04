@@ -170,23 +170,23 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
   return (
     <div
       className={cn(
-        "flex flex-col bg-surface-1 text-text-primary select-none",
-        !hideHeader && "border border-hairline overflow-hidden shadow-2xl",
+        "flex flex-col bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none h-full max-h-full min-h-0 overflow-hidden",
+        !hideHeader && "border border-[var(--neu-rim-dark)] shadow-2xl rounded-2xl",
         className
       )}
     >
       {/* ── Standalone Compact Header Toolbar (Only shown when not docked inside BottomTerminalDock) ── */}
       {!hideHeader && (
-        <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-hairline bg-surface-2/60 shrink-0">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--neu-rim-dark)] bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)] shrink-0">
           {/* Left: Tab strip */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 p-1 rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)]">
             <button
               type="button"
               onClick={() => setActiveTab('trades')}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold tracking-wide transition-all cursor-pointer ${
                 activeTab === 'trades'
-                  ? 'bg-surface-3 text-text-primary font-bold shadow-xs border border-hairline'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                  ? 'neu-btn-active text-amber-400 font-bold shadow-xs'
+                  : 'neu-btn text-text-secondary hover:text-text-primary'
               }`}
             >
               Trades
@@ -194,21 +194,21 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('depth')}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold tracking-wide transition-all cursor-pointer ${
                 activeTab === 'depth'
-                  ? 'bg-surface-3 text-text-primary font-bold shadow-xs border border-hairline'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                  ? 'neu-btn-active text-amber-400 font-bold shadow-xs'
+                  : 'neu-btn text-text-secondary hover:text-text-primary'
               }`}
             >
               Market Depth
             </button>
 
-            <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold bg-surface-3 text-text-primary border border-hairline ml-1">
+            <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-lg font-mono font-semibold neu-inset-sm text-accent-ink border border-[var(--neu-rim-dark)] ml-1">
               {displaySymbol}
             </span>
 
             <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[10px] font-medium border ${activeStatus.color} ml-1`}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10px] font-medium border ${activeStatus.color} ml-1`}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -227,10 +227,10 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                 value={selectedVenue}
                 onChange={(e) => handleSelectVenue(e.target.value as CryptoVenue)}
                 aria-label="Select exchange venue"
-                className="h-7 appearance-none bg-surface-2 border border-hairline rounded-md pl-7 pr-5 text-[11px] font-semibold text-text-primary focus:outline-none focus:border-hairline-strong cursor-pointer transition-colors hover:bg-surface-3"
+                className="neu-btn h-8 appearance-none bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] rounded-lg pl-7 pr-6 text-[11px] font-semibold text-text-primary focus:outline-none cursor-pointer transition-all hover:bg-[var(--neu-surface-raised)]"
               >
                 {SUPPORTED_CRYPTO_VENUES.map((v) => (
-                  <option key={v} value={v}>
+                  <option key={v} value={v} className="bg-[var(--neu-surface)] text-text-primary">
                     {CRYPTO_VENUES[v].name}
                   </option>
                 ))}
@@ -239,10 +239,10 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
               <img
                 src={VENUE_LOGO_MAP[selectedVenue] ?? ''}
                 alt={CRYPTO_VENUES[selectedVenue]?.name ?? ''}
-                className="absolute left-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full object-cover pointer-events-none"
+                className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full object-cover pointer-events-none"
                 onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
               />
-              <svg className="absolute right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 text-text-secondary pointer-events-none" fill="none" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              <svg className="absolute right-2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 text-text-muted pointer-events-none" fill="none" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </div>
 
             {/* Compact Notional Filter */}
@@ -250,12 +250,12 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
               value={minNotionalFilter}
               onChange={(e) => setInternalFilter(Number(e.target.value))}
               aria-label="Filter trade size"
-              className="h-7 bg-surface-2 border border-hairline rounded-md px-2 text-[11px] font-mono text-text-primary focus:outline-none cursor-pointer font-medium transition-colors hover:bg-surface-3"
+              className="neu-btn h-8 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] rounded-lg px-2 text-[11px] font-mono text-text-primary focus:outline-none cursor-pointer font-medium transition-all"
             >
-              <option value={0}>All sizes</option>
-              <option value={1000}>&gt;$1K</option>
-              <option value={10000}>&gt;$10K</option>
-              <option value={50000}>&gt;$50K</option>
+              <option value={0} className="bg-[var(--neu-surface)] text-text-primary">All sizes</option>
+              <option value={1000} className="bg-[var(--neu-surface)] text-text-primary">&gt;$1K</option>
+              <option value={10000} className="bg-[var(--neu-surface)] text-text-primary">&gt;$10K</option>
+              <option value={50000} className="bg-[var(--neu-surface)] text-text-primary">&gt;$50K</option>
             </select>
 
             {/* Optional height toggle or close buttons */}
@@ -263,17 +263,17 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
               <button
                 type="button"
                 onClick={onToggleHeight}
-                className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-3 transition-colors hidden sm:flex"
+                className="neu-btn p-1.5 rounded-lg border border-[var(--neu-rim-dark)] text-text-secondary hover:text-text-primary transition-all hidden sm:flex cursor-pointer"
                 title={isExpanded ? 'Collapse' : 'Expand'}
               >
-                {isExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
             )}
             {onClose && (
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-3 transition-colors"
+                className="neu-btn p-1.5 rounded-lg border border-[var(--neu-rim-dark)] text-text-secondary hover:text-text-primary transition-all cursor-pointer"
                 title="Close panel"
               >
                 <X className="w-3.5 h-3.5" />
@@ -290,8 +290,8 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
       ) : (
         <>
           {/* ── Pressure Ratio Bar ── */}
-          <div className="flex flex-col border-b border-hairline bg-surface-2/30 px-3 py-1 text-[10px] shrink-0">
-            <div className="flex items-center justify-between text-text-secondary mb-0.5 font-mono">
+          <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] px-3 py-1.5 text-[10px] shrink-0">
+            <div className="flex items-center justify-between text-text-secondary mb-1 font-mono">
               <span className="text-positive flex items-center gap-0.5 font-bold">
                 <ArrowUp className="w-2.5 h-2.5 stroke-[2.5]" />
                 Buy {metrics.buyPercent.toFixed(1)}%
@@ -304,20 +304,20 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                 <ArrowDown className="w-2.5 h-2.5 stroke-[2.5]" />
               </span>
             </div>
-            <div className="w-full h-1 bg-surface-3 rounded-full overflow-hidden flex">
+            <div className="w-full h-1.5 neu-inset-sm rounded-full overflow-hidden p-[1px] flex">
               <div
-                className="h-full bg-emerald-500 transition-all duration-300"
+                className="h-full bg-emerald-500 rounded-l-full transition-all duration-300"
                 style={{ width: `${metrics.buyPercent}%` }}
               />
               <div
-                className="h-full bg-rose-500 transition-all duration-300"
+                className="h-full bg-rose-500 rounded-r-full transition-all duration-300"
                 style={{ width: `${100 - metrics.buyPercent}%` }}
               />
             </div>
           </div>
 
           {/* ── Table Header (Price close to Side, Size/Value/Time with equal 1fr spacing) ── */}
-          <div className="grid grid-cols-[2.6rem_5.2rem_1fr_1fr] min-[520px]:grid-cols-[2.8rem_5.6rem_1fr_1fr_1fr] items-center px-3 py-1 text-[9px] sm:text-[10px] font-bold text-text-secondary uppercase tracking-wider border-b border-hairline bg-surface-2/60 shrink-0">
+          <div className="grid grid-cols-[2.6rem_5.2rem_1fr_1fr] min-[520px]:grid-cols-[2.8rem_5.6rem_1fr_1fr_1fr] items-center px-3 py-1.5 text-[9px] sm:text-[10px] font-bold text-zinc-500 uppercase tracking-wider border-b border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] shrink-0">
             <div>Side</div>
             <div className="text-right">Price</div>
             <div className="text-right">Size</div>
@@ -326,7 +326,7 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
           </div>
 
           {/* ── Virtual / Scrollable Full-Width Tinted Trade Rows ── */}
-          <div className="flex-1 overflow-y-auto font-mono text-[10px] sm:text-[11px] scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent divide-y divide-surface-2/40">
+          <div className="flex-1 min-h-0 overflow-y-auto font-mono text-[10px] sm:text-[11px] scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent divide-y divide-[var(--neu-rim-dark)]/30 bg-white dark:bg-transparent">
             {status === 'platform_restricted' ? (
               <div className="flex flex-col items-center justify-center h-44 px-4 text-center text-text-secondary gap-2 text-xs">
                 <div className="p-2 rounded-full bg-surface-3 text-zinc-400">
@@ -375,15 +375,15 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                 const isSell = trade.side === 'sell';
 
                 const rowBg = isBuy
-                  ? 'bg-emerald-500/8 dark:bg-emerald-500/12 hover:bg-emerald-500/15'
+                  ? 'bg-[#22c55e]/12 dark:bg-[#22c55e]/15 hover:bg-[#22c55e]/20'
                   : isSell
-                  ? 'bg-rose-500/8 dark:bg-rose-500/12 hover:bg-rose-500/18'
-                  : 'hover:bg-surface-3/30';
+                  ? 'bg-[#ef4444]/10 dark:bg-[#ef4444]/15 hover:bg-[#ef4444]/20'
+                  : 'bg-white dark:bg-transparent hover:bg-zinc-50 dark:hover:bg-surface-3/30';
 
                 const priceColor = isBuy
-                  ? 'text-positive font-bold'
+                  ? 'text-[#16a34a] dark:text-[#4ade80] font-bold'
                   : isSell
-                  ? 'text-negative font-bold'
+                  ? 'text-[#dc2626] dark:text-[#f87171] font-bold'
                   : 'text-text-primary font-bold';
 
                 return (
@@ -394,12 +394,12 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                     {/* Side with clean arrow */}
                     <div className="flex items-center gap-0.5 font-bold text-[10px]">
                       {isBuy ? (
-                        <span className="flex items-center text-positive gap-0.5">
+                        <span className="flex items-center text-[#16a34a] dark:text-[#4ade80] gap-0.5">
                           <ArrowUp className="w-2.5 h-2.5 stroke-[3]" />
                           <span>Buy</span>
                         </span>
                       ) : isSell ? (
-                        <span className="flex items-center text-negative gap-0.5">
+                        <span className="flex items-center text-[#dc2626] dark:text-[#f87171] gap-0.5">
                           <ArrowDown className="w-2.5 h-2.5 stroke-[3]" />
                           <span>Sell</span>
                         </span>

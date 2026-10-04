@@ -17,7 +17,11 @@ import { GeminiNewsAIProvider } from './gemini-provider.ts';
  * providers if the primary returns an error, times out, or fails to extract enrichments.
  */
 export class ResilientNewsAIProvider implements NewsAIProvider {
-  constructor(private readonly providers: { name: string; provider: NewsAIProvider }[]) {}
+  private readonly providers: { name: string; provider: NewsAIProvider }[];
+
+  constructor(providers: { name: string; provider: NewsAIProvider }[]) {
+    this.providers = providers;
+  }
 
   async enrichStories(inputs: NewsEnrichmentInput[], signal?: AbortSignal): Promise<Map<string, NewsAiEnrichment>> {
     for (const { name, provider } of this.providers) {

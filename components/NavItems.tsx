@@ -201,13 +201,13 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                 {NAV_ITEMS.map((entry) => {
                     if (entry.type === 'search') {
                         return (
-                            <NavigationMenuItem key="search-trigger" className="ml-1 border-l border-hairline pl-1">
+                            <NavigationMenuItem key="search-trigger" className="ml-1 pl-1">
                                 <SearchCommand
                                     renderAs="text"
                                     label="Search markets"
                                     showShortcut
                                     initialStocks={initialStocks}
-                                    className="flex h-9 min-w-[8.5rem] items-center rounded-lg px-3 text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100 xl:min-w-[11rem]"
+                                    className="flex h-8.5 min-w-[8.5rem] items-center rounded-xl px-3 neu-inset-sm text-zinc-400 transition-colors hover:text-gray-100 xl:min-w-[11rem]"
                                 />
                             </NavigationMenuItem>
                         );
@@ -223,13 +223,13 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                                     href={entry.href}
                                     aria-current={active ? 'page' : undefined}
                                     className={cn(
-                                        "relative flex h-9 items-center gap-2 whitespace-nowrap rounded-lg px-3 transition-colors",
+                                        "relative flex h-8.5 items-center gap-2 whitespace-nowrap rounded-xl px-3 transition-all",
                                         active
-                                            ? "bg-surface-1 text-gray-100 shadow-elev-1"
-                                            : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
+                                            ? "neu-convex text-gray-100 shadow-xs font-semibold"
+                                            : "text-zinc-400 hover:text-gray-100",
                                     )}
                                 >
-                                    <Icon className={cn("h-3.5 w-3.5", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
+                                    <Icon className={cn("h-3.5 w-3.5", active ? "text-accent-ink" : "text-zinc-500")} aria-hidden="true" />
                                     {entry.label}
                                     {active && <ActiveUnderline />}
                                 </Link>
@@ -250,18 +250,18 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                         <NavigationMenuItem key={entry.label}>
                             <NavigationMenuTrigger
                                 className={cn(
-                                    "relative h-9 rounded-lg bg-transparent px-3 text-sm font-medium transition-colors",
-                                    "hover:bg-tint-strong focus:bg-tint-strong data-[state=open]:bg-surface-1 data-[state=open]:shadow-elev-1",
+                                    "relative h-8.5 rounded-xl bg-transparent px-3 text-sm font-medium transition-all",
+                                    "hover:text-gray-100 focus:text-gray-100 data-[state=open]:neu-convex data-[state=open]:text-gray-100",
                                     active
-                                        ? "text-gray-100"
-                                        : "text-gray-400 hover:text-gray-100 focus:text-gray-100 data-[state=open]:text-gray-100",
+                                        ? "neu-convex text-gray-100 shadow-xs font-semibold"
+                                        : "text-zinc-400 hover:text-gray-100 focus:text-gray-100",
                                 )}
                             >
-                                <GroupIcon className={cn("mr-2 h-3.5 w-3.5", active ? "text-accent-ink" : "text-gray-500")} aria-hidden="true" />
+                                <GroupIcon className={cn("mr-2 h-3.5 w-3.5", active ? "text-accent-ink" : "text-zinc-500")} aria-hidden="true" />
                                 {activeLabel}
                                 {active && <ActiveUnderline />}
                             </NavigationMenuTrigger>
-                            <NavigationMenuContent className="rounded-xl border-hairline bg-surface-1/95 p-1.5 shadow-elev-overlay backdrop-blur-xl">
+                            <NavigationMenuContent className="rounded-2xl neu-card p-2 z-[100] !absolute">
                                 <ul className="w-72">
                                     {entry.items.map((item) => {
                                         const itemActive = isActive(item.href);

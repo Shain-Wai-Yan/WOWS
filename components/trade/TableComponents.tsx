@@ -17,10 +17,10 @@ export function Table({
   containerClassName?: string;
 }) {
   return (
-    <div className={`overflow-x-auto rounded-xl border border-hairline bg-surface-1 shadow-sm ${containerClassName}`}>
+    <div className={`overflow-x-auto bg-transparent ${containerClassName}`}>
       <table className={`w-full min-w-[36rem] text-sm ${className}`}>
         <thead className="sticky top-0 z-10">
-          <tr className="border-b border-hairline text-left text-xs uppercase tracking-wider text-zinc-500 bg-surface-2/95 backdrop-blur-md">
+          <tr className="border-b border-[var(--neu-rim-dark)]/30 text-left text-xs uppercase tracking-wider text-text-muted bg-transparent">
             {headers.map((h, i) => (
               <th key={i} scope="col" className={`px-3.5 py-3 font-semibold ${i >= 3 ? "text-right" : ""}`}>
                 {h}
@@ -28,7 +28,7 @@ export function Table({
             ))}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        <tbody className="divide-y divide-[var(--neu-rim-dark)]/25">{children}</tbody>
       </table>
     </div>
   );
@@ -37,7 +37,7 @@ export function Table({
 export function Td({ children, mono, className = "" }: { children: React.ReactNode; mono?: boolean; className?: string }) {
   return (
     <td
-      className={`px-3.5 py-3 text-foreground text-right ${
+      className={`px-3.5 py-3 text-text-primary text-right ${
         mono ? "font-mono" : ""
       } ${className} first:text-left`}
     >
@@ -70,7 +70,7 @@ export function PriceFlashCell({ value, className = "" }: { value: number; class
           ? "bg-emerald-500/20 text-emerald-400 shadow-[inset_0_0_8px_rgba(16,185,129,0.2)]" 
           : flash === "down" 
           ? "bg-rose-500/20 text-rose-400 shadow-[inset_0_0_8px_rgba(244,63,94,0.2)]" 
-          : "text-foreground bg-transparent"
+          : "text-text-primary bg-transparent"
       } ${className}`}
     >
       {fmtUSD(value)}
@@ -90,18 +90,18 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-hairline bg-surface-1 py-12 px-4 text-center shadow-sm">
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs text-muted-foreground leading-relaxed">{description}</p>
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--neu-rim-dark)]/60 bg-[var(--neu-surface)] py-12 px-4 text-center neu-well shadow-xs">
+      <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+      <p className="mt-1 max-w-sm text-xs text-text-muted leading-relaxed">{description}</p>
       {actionLabel && onAction && (
-        <Button
+        <button
+          type="button"
           onClick={onAction}
-          size="sm"
-          className="mt-4 h-8 bg-yellow-500 text-xs font-bold text-ink hover:bg-yellow-400 shadow-sm"
+          className="mt-4 h-8 px-3.5 rounded-xl neu-btn bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-xs font-bold text-stone-950 shadow-md flex items-center gap-1.5 transition-all active:scale-[0.98]"
         >
-          <Plus className="mr-1.5 h-3.5 w-3.5" />
+          <Plus className="h-3.5 w-3.5" />
           {actionLabel}
-        </Button>
+        </button>
       )}
     </div>
   );

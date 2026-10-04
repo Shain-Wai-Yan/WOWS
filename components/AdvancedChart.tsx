@@ -171,7 +171,7 @@ const AdvancedChart = ({
   isWorkstationRoute = false,
   activeSymbol: controlledActiveSymbol,
   onActiveSymbolChange,
-  primaryVenue = 'okx',
+  primaryVenue: controlledPrimaryVenue = 'okx',
   onPrimaryVenueChange,
   headerCenterSlot,
   onTerminalShortcut,
@@ -193,6 +193,18 @@ const AdvancedChart = ({
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
   const [internalTapeOpen, setInternalTapeOpen] = useState(false);
   const [tapeHeight, setTapeHeight] = useState<'compact' | 'standard' | 'tall'>('standard');
+  const [internalPrimaryVenue, setInternalPrimaryVenue] = useState<CryptoVenue>(controlledPrimaryVenue);
+
+  useEffect(() => {
+    setInternalPrimaryVenue(controlledPrimaryVenue);
+  }, [controlledPrimaryVenue]);
+
+  const effectivePrimaryVenue = onPrimaryVenueChange ? controlledPrimaryVenue : internalPrimaryVenue;
+
+  const handlePrimaryVenueChange = (newVenue: CryptoVenue) => {
+    setInternalPrimaryVenue(newVenue);
+    onPrimaryVenueChange?.(newVenue);
+  };
   const [workspaceChangeVersion, setWorkspaceChangeVersion] = useState(0);
   const restoringWorkspaceRef = useRef(false);
   const restoreGenerationRef = useRef(0);
@@ -645,22 +657,22 @@ const AdvancedChart = ({
       ? ''
       : 'h-[420px] sm:h-[520px] md:h-[600px] xl:h-[680px]';
 
-  const btn = (on: boolean, accent: string) =>
-    `h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center justify-center transition-all ${
+  const btn = (on: boolean, accent?: string) =>
+    `h-6 sm:h-[26px] px-2.5 rounded-lg text-[11px] font-semibold leading-none flex items-center justify-center transition-all cursor-pointer ${
       isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
-    } ${on ? accent : 'text-text-secondary hover:bg-surface-3/80 hover:text-text-primary'}`;
+    } ${
+      on
+        ? `neu-btn-active font-bold ${accent || 'text-accent-ink'}`
+        : 'neu-btn text-text-secondary hover:text-text-primary'
+    }`;
 
   const isSquare = isFullscreen || isWorkstationRoute;
   const shellRadius = isSquare
     ? 'rounded-none'
-    : connectedToWatchlist
-      ? 'sm:rounded-l-2xl sm:rounded-r-none'
-      : 'sm:rounded-2xl';
+    : 'rounded-xl sm:rounded-2xl';
   const glowRadius = isSquare
     ? 'rounded-none'
-    : connectedToWatchlist
-      ? 'sm:rounded-l-2xl sm:rounded-r-none'
-      : 'sm:rounded-2xl';
+    : 'rounded-xl sm:rounded-2xl';
 
   return (
     <div className={`advanced-chart-root relative w-full ${isFullscreen || isWorkstationRoute ? 'flex h-full min-h-0 flex-col' : ''}`}>
@@ -674,18 +686,18 @@ const AdvancedChart = ({
 
       <div
         ref={rootRef}
-        className={`relative overflow-hidden border-y border-hairline bg-surface-1 shadow-elev-2 ${shellRadius} sm:border ${
+        className={`relative overflow-hidden border-y border-[var(--neu-rim-dark)] bg-[var(--neu-bg)] shadow-elev-2 ${shellRadius} sm:border ${
           isFullscreen || isWorkstationRoute ? 'flex h-full min-h-0 flex-col border-0 rounded-none sm:rounded-none shadow-none' : ''
         }`}
       >
         {/* Header — compact single-row HUD optimized for mobile and desktop */}
-        <div className={`h-10 sm:h-11 min-h-[40px] flex flex-row items-center justify-between gap-2 sm:gap-3 border-b border-hairline bg-surface-1/95 px-2.5 sm:px-4 py-0 backdrop-blur-md shrink-0 workstation-landscape-header ${
+        <div className={`h-10 sm:h-11 min-h-[40px] flex flex-row items-center justify-between gap-2 sm:gap-3 border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-2.5 sm:px-4 py-0 backdrop-blur-md shrink-0 workstation-landscape-header ${
           isMobileLandscape ? '!h-[30px] !min-h-[30px] !py-0 !px-2 !border-b-0' : ''
         }`}>
 
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 shrink-0">
             <div
-              className={`h-7 sm:h-7.5 flex items-center gap-1.5 px-2 rounded-lg bg-surface-2/70 border border-hairline shadow-xs ${
+              className={`h-7 sm:h-7.5 flex items-center gap-1.5 px-2.5 rounded-lg neu-inset-sm border border-[var(--neu-rim-dark)] ${
                 isMobileLandscape ? '!h-5 !px-1.5' : ''
               }`}
               title={live.detail}
@@ -717,8 +729,8 @@ const AdvancedChart = ({
 
             {isMultiChart ? (
               /* Timeframe Selector — active when multiple charts are open, synchronizing all panes */
-              <div role="group" aria-label="Timeframe" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
-                isMobileLandscape ? '!h-5' : ''
+              <div role="group" aria-label="Timeframe" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
+                isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
               }`}>
                 {TIMEFRAMES.map((tf) => {
                   const isActive = timeframe.label.toLowerCase() === tf.label.toLowerCase();
@@ -728,7 +740,7 @@ const AdvancedChart = ({
                       key={tf.label}
                       onClick={() => handleTimeframeChange(tf)}
                       aria-pressed={isActive}
-                      className={btn(isActive, 'bg-brand-500 text-ink shadow-xs font-bold')}
+                      className={btn(isActive)}
                     >
                       {tf.label}
                     </button>
@@ -737,8 +749,8 @@ const AdvancedChart = ({
               </div>
             ) : (
               /* Quick Symbols — desktop xl+ only to prevent mobile crowding in single-chart mode */
-              <div role="group" aria-label="Symbol" className={`h-7 sm:h-7.5 hidden xl:flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
-                isMobileLandscape ? '!h-5' : ''
+              <div role="group" aria-label="Symbol" className={`h-7 sm:h-7.5 hidden xl:flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
+                isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
               }`}>
                 {quickSymbols.map((s) => {
                   const isActive = activeSymbol?.toUpperCase() === s.toUpperCase();
@@ -752,7 +764,13 @@ const AdvancedChart = ({
                         onActiveSymbolChange?.(s);
                       }}
                       aria-pressed={isActive}
-                      className={btn(isActive, 'bg-brand-500 text-ink shadow-xs font-bold')}
+                      className={`h-6 sm:h-[26px] px-2.5 rounded-lg text-[11px] leading-none flex items-center justify-center transition-all cursor-pointer select-none ${
+                        isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                      } ${
+                        isActive
+                          ? 'neu-convex text-text-primary shadow-xs font-bold'
+                          : 'text-text-muted hover:text-text-primary font-medium'
+                      }`}
                     >
                       {s}
                     </button>
@@ -762,46 +780,54 @@ const AdvancedChart = ({
             )}
 
             {/* Chart style */}
-            <div role="group" aria-label="Chart style" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
-              isMobileLandscape ? '!h-5' : ''
+            <div role="group" aria-label="Chart style" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
+              isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
             }`}>
-              {CHART_STYLES.map((cs) => (
-                <button
-                  type="button"
-                  key={cs.value}
-                  onClick={() => { setChartStyle(cs.value); markWorkspaceChanged(); }}
-                  aria-pressed={chartStyle === cs.value}
-                  title={cs.label}
-                  className={`h-6 sm:h-[26px] px-2 rounded-md transition-all flex items-center justify-center gap-1.5 text-[11px] font-semibold leading-none ${
-                    isMobileLandscape ? '!h-5 !px-1.5' : ''
-                  } ${
-                    chartStyle === cs.value
-                      ? 'bg-surface-1 text-text-primary shadow-xs border border-hairline font-semibold'
-                      : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
-                  }`}
-                >
-                  <cs.icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="hidden 2xl:inline">{cs.label}</span>
-                </button>
-              ))}
+              {CHART_STYLES.map((cs) => {
+                const isActive = chartStyle === cs.value;
+                return (
+                  <button
+                    type="button"
+                    key={cs.value}
+                    onClick={() => { setChartStyle(cs.value); markWorkspaceChanged(); }}
+                    aria-pressed={isActive}
+                    title={cs.label}
+                    className={`h-6 sm:h-[26px] px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 text-[11px] leading-none cursor-pointer select-none ${
+                      isMobileLandscape ? '!h-5 !px-1.5' : ''
+                    } ${
+                      isActive
+                        ? 'neu-convex text-text-primary shadow-xs font-bold'
+                        : 'text-text-muted hover:text-text-primary font-medium'
+                    }`}
+                  >
+                    <cs.icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-text-primary' : ''}`} aria-hidden="true" />
+                    <span className="hidden 2xl:inline">{cs.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Analysis & Replay tools */}
-            <div role="group" aria-label="Analysis tools" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
-              isMobileLandscape ? '!h-5' : ''
+            <div role="group" aria-label="Analysis tools" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
+              isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
             }`}>
               <button
                 type="button"
                 onClick={() => setIndicatorModalOpen(true)}
                 title="Indicators & Presets"
-                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-3/80 transition-all ${
+                aria-pressed={indicatorModalOpen}
+                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all cursor-pointer ${
                   isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
+                } ${
+                  indicatorModalOpen
+                    ? 'neu-btn-active text-accent-ink font-bold'
+                    : 'neu-btn text-text-secondary hover:text-text-primary'
                 }`}
               >
-                <Layers className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                <Layers className={`h-3.5 w-3.5 shrink-0 ${indicatorModalOpen ? 'text-accent-ink' : 'text-blue-500 dark:text-blue-400'}`} aria-hidden="true" />
                 <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Indicators</span>
               </button>
-              <div className="h-3.5 w-px bg-hairline shrink-0 my-auto" />
+              <div className="h-3.5 w-px bg-[var(--neu-rim-dark)] shrink-0 my-auto" />
               <button
                 type="button"
                 onClick={() => {
@@ -811,28 +837,28 @@ const AdvancedChart = ({
                   }
                 }}
                 title="Bar Replay"
-                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-3/80 transition-all ${
+                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 neu-btn text-text-secondary hover:text-text-primary transition-all cursor-pointer ${
                   isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
                 }`}
               >
                 <RotateCcw className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                 <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Replay</span>
               </button>
-              <div className="h-3.5 w-px bg-hairline shrink-0 my-auto" />
+              <div className="h-3.5 w-px bg-[var(--neu-rim-dark)] shrink-0 my-auto" />
               <button
                 type="button"
                 onClick={() => setTapeOpen(!showTape)}
                 aria-pressed={showTape}
                 title="Time & Sales (Live Trade Tape)"
-                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
+                className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all cursor-pointer ${
                   isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
                 } ${
                   showTape
-                    ? 'bg-indigo-600 text-white shadow-xs font-bold'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
+                    ? 'neu-btn-active text-accent-ink font-bold'
+                    : 'neu-btn text-text-secondary hover:text-text-primary'
                 }`}
               >
-                <Activity className={`h-3.5 w-3.5 ${showTape ? 'text-white' : 'text-indigo-400'} shrink-0`} aria-hidden="true" />
+                <Activity className={`h-3.5 w-3.5 ${showTape ? 'text-accent-ink' : 'text-indigo-400'} shrink-0`} aria-hidden="true" />
                 <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Tape</span>
                 {isCryptoActive && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -860,7 +886,7 @@ const AdvancedChart = ({
 
             {/* Split view controls */}
             {isSplit && (
-              <div role="group" aria-label="View" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+              <div role="group" aria-label="View" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
                 isMobileLandscape ? '!h-5' : ''
               }`}>
                 <button
@@ -868,7 +894,7 @@ const AdvancedChart = ({
                   onClick={() => { setSyncRanges((v) => !v); markWorkspaceChanged(); }}
                   aria-pressed={syncRanges}
                   title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
-                  className={btn(syncRanges, 'bg-surface-1 text-amber-500 shadow-xs border border-hairline')}
+                  className={btn(syncRanges)}
                 >
                   {syncRanges
                     ? <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -879,7 +905,7 @@ const AdvancedChart = ({
                   onClick={() => setMaximized((v) => !v)}
                   aria-pressed={maximized}
                   title={maximized ? 'Show all charts' : 'Focus selected chart'}
-                  className={btn(maximized, 'bg-surface-1 text-emerald-500 shadow-xs border border-hairline')}
+                  className={btn(maximized)}
                 >
                   {maximized
                     ? <Minimize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -890,13 +916,13 @@ const AdvancedChart = ({
 
             {/* Native Fullscreen Toggle on Workstation, or Open Workstation Link on Dashboard */}
             {!isWorkstationRoute ? (
-              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
                 isMobileLandscape ? '!h-5' : ''
               }`}>
                 <Link
                   href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
                   title="Open Workstation"
-                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-3/80 transition-all ${
+                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 neu-btn text-text-secondary hover:text-text-primary transition-all cursor-pointer ${
                     isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
                   }`}
                 >
@@ -905,7 +931,7 @@ const AdvancedChart = ({
                 </Link>
               </div>
             ) : (
-              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg bg-surface-2/70 p-0.5 border border-hairline shadow-xs ${
+              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
                 isMobileLandscape ? '!h-5' : ''
               }`}>
                 <button
@@ -913,16 +939,16 @@ const AdvancedChart = ({
                   onClick={toggleFullscreen}
                   aria-pressed={isFullscreen}
                   title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all ${
+                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all cursor-pointer ${
                     isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
                   } ${
                     isFullscreen
-                      ? 'bg-surface-1 text-text-primary shadow-xs border border-hairline'
-                      : 'text-text-secondary hover:text-text-primary hover:bg-surface-3/80'
+                      ? 'neu-btn-active text-accent-ink font-bold'
+                      : 'neu-btn text-text-secondary hover:text-text-primary'
                   }`}
                 >
                   {isFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                    <Minimize2 className="h-3.5 w-3.5 shrink-0 text-accent-ink" />
                   ) : (
                     <Maximize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
                   )}
@@ -1034,8 +1060,8 @@ const AdvancedChart = ({
             >
               <BottomTerminalDock
                 symbol={activeSymbol || 'BTC/USDT'}
-                venue={primaryVenue}
-                onVenueChange={onPrimaryVenueChange}
+                venue={effectivePrimaryVenue}
+                onVenueChange={handlePrimaryVenueChange}
                 compact={true}
                 className="h-full rounded-none border-0"
                 onClose={() => setTapeOpen(false)}

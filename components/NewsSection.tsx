@@ -352,19 +352,22 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
   }
 
   return (
-    <section id="market-wire" className={cn("relative w-full rounded-2xl border border-hairline bg-surface-1 shadow-sm overflow-hidden", className)}>
+    <section id="market-wire" className={cn("relative w-full rounded-2xl neu-card overflow-hidden", className)}>
       {/* Refined Minimalist Header */}
-      <header className="border-b border-hairline px-4 sm:px-6 py-3.5 sm:py-4.5 bg-surface-1/90 backdrop-blur-sm">
+      <header className="border-b border-[var(--neu-rim-dark)] px-4 sm:px-6 py-3.5 sm:py-4.5 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           
           {/* Title & Live Status */}
           <div className="flex items-center gap-3">
+            <span className="neu-inset-sm h-5 w-1.5 rounded-full bg-brand-400/80 shrink-0 block" aria-hidden="true" />
             <h2 className="text-xs font-mono font-semibold tracking-[0.2em] uppercase text-text-primary">
               Market Wire
             </h2>
             <span className="h-3 w-px bg-hairline-strong" aria-hidden="true" />
             <div className="flex items-center gap-1.5 text-[11px] font-mono text-text-muted">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="neu-led-pulse text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 block" />
+              </span>
               <span>Live Terminal</span>
               <span className="tabular-nums opacity-60">
                 ({tabCounts[activeTab] ?? filteredArticles.length})
@@ -382,7 +385,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search wire..."
-                className="w-full rounded-lg border border-hairline bg-surface-2/60 pl-8.5 pr-7 py-1.5 text-xs text-text-primary placeholder:text-text-muted/70 focus:border-blue-500 focus:outline-none focus:bg-surface-2 transition-all font-sans"
+                className="w-full rounded-xl neu-inset-sm pl-8.5 pr-7 py-1.5 text-xs text-text-primary placeholder:text-text-muted/70 focus:outline-none transition-all font-sans"
               />
               {searchQuery && (
                 <button
@@ -396,16 +399,16 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
             </div>
 
             {/* Layout Mode Switcher */}
-            <div className="flex items-center rounded-lg border border-hairline bg-surface-2/50 p-0.5 shrink-0">
+            <div className="flex items-center rounded-xl neu-inset-sm p-1 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   userOverrodeViewRef.current = true;
                   setViewMode('cards');
                 }}
-                className={`p-1.5 rounded-md transition-colors ${
+                className={`p-1.5 rounded-lg transition-all ${
                   viewMode === 'cards'
-                    ? 'bg-surface-1 text-text-primary shadow-xs'
+                    ? 'neu-convex text-text-primary shadow-xs font-bold'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
                 title="Grid View"
@@ -418,9 +421,9 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                   userOverrodeViewRef.current = true;
                   setViewMode('stream');
                 }}
-                className={`p-1.5 rounded-md transition-colors ${
+                className={`p-1.5 rounded-lg transition-all ${
                   viewMode === 'stream'
-                    ? 'bg-surface-1 text-text-primary shadow-xs'
+                    ? 'neu-convex text-text-primary shadow-xs font-bold'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
                 title="Stream View"
@@ -432,35 +435,34 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
 
         </div>
 
-        {/* Minimal Typographic Tab Bar */}
-        <nav className="flex items-center gap-6 overflow-x-auto pt-4 scrollbar-none text-xs">
-          {CATEGORY_TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            const count = tabCounts[tab.id] ?? 0;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative pb-2.5 transition-colors whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? 'text-text-primary font-medium'
-                    : 'text-text-muted hover:text-text-secondary'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {count > 0 && (
-                  <span className="ml-1.5 font-mono text-[10px] tabular-nums text-text-muted/80">
-                    {count}
-                  </span>
-                )}
-                {/* Active Indicator Line */}
-                {isActive && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-500 rounded-full" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Minimal Tactile Tab Bar inside a Grey Long Pill */}
+        <div className="pt-4 pb-1 overflow-x-auto scrollbar-none">
+          <nav className="inline-flex items-center rounded-2xl neu-inset-sm p-1 gap-1 text-xs">
+            {CATEGORY_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const count = tabCounts[tab.id] ?? 0;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 select-none ${
+                    isActive
+                      ? 'neu-convex text-text-primary shadow-xs font-bold'
+                      : 'text-text-muted hover:text-text-primary font-medium'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {count > 0 && (
+                    <span className={`font-mono text-[10px] tabular-nums ${isActive ? 'opacity-90 font-bold' : 'opacity-60'}`}>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </header>
 
       {/* Main Scrollable Feed Container (Fixed 820px Height) */}
@@ -608,7 +610,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                   role="button"
                   tabIndex={0}
                   onClick={() => setSelectedStoryIndex(index)}
-                  className={`group relative flex flex-col justify-between rounded-lg border border-hairline/80 bg-surface-2/30 hover:bg-surface-2/70 hover:border-hairline-strong transition-all duration-150 cursor-pointer shadow-none overflow-hidden ${
+                  className={`group relative flex flex-col justify-between rounded-2xl neu-card-interactive transition-all duration-150 cursor-pointer overflow-hidden ${
                     hasRail ? 'pl-4.5 pr-3.5 py-3 sm:pl-5 sm:pr-4 sm:py-3.5' : 'p-3.5 sm:p-4'
                   }`}
                 >

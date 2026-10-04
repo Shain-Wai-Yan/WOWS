@@ -222,21 +222,22 @@ export default function CryptoNewsFeed({
 
   return (
     <section
-      className={`rounded-none sm:rounded-2xl border-x-0 sm:border-x border-y sm:border border-hairline bg-surface-1 shadow-none sm:shadow-sm overflow-hidden flex flex-col w-full ${className}`}
+      className={`neu-card bg-white dark:bg-[var(--neu-surface)] rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full ${className}`}
       aria-label="Cryptocurrency and macro market news wire"
     >
       {/* ── 1. Premium Terminal Header (Fixed Height, Zero Shift) ── */}
       {showHeader && (
-        <div className="border-b border-hairline bg-surface-1/90 backdrop-blur-xs px-3.5 py-2.5 sm:px-4 sm:py-2.5 flex flex-col gap-2 shrink-0">
+        <div className="border-b border-[var(--neu-rim-dark)]/40 bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)] px-3.5 py-2 sm:px-4 sm:py-2.5 flex flex-col gap-2 shrink-0">
           {/* Top Bar: Title + Status + Action Controls */}
-          <div className="flex items-center justify-between gap-2 h-7 relative">
-            <div className={`flex items-center gap-1.5 sm:gap-2 min-w-0 transition-opacity duration-200 ${showSearchInput ? 'opacity-20 sm:opacity-100' : 'opacity-100'}`}>
+          <div className="flex items-center justify-between gap-2 h-7.5 relative">
+            <div className={`flex items-center gap-2 min-w-0 transition-opacity duration-200 ${showSearchInput ? 'opacity-20 sm:opacity-100' : 'opacity-100'}`}>
+              <span className="neu-inset-sm h-5 w-1.5 rounded-full bg-blue-500/80 shrink-0 block" aria-hidden="true" />
               <h2 className="text-xs sm:text-sm font-bold tracking-tight text-text-primary whitespace-nowrap shrink-0">
                 Crypto News & Wire
               </h2>
 
               {symbol && (
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/25 shrink-0">
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-lg bg-blue-500/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/25 shrink-0">
                   {symbol.toUpperCase()}
                 </span>
               )}
@@ -252,7 +253,7 @@ export default function CryptoNewsFeed({
             </div>
 
             {/* Quick Actions (Animated Slide-out Search Input + Toggle + Refresh) */}
-            <div className="flex items-center gap-1 shrink-0 relative">
+            <div className="flex items-center gap-1.5 shrink-0 relative">
               {/* Expanding Search Bar sliding out from magnifying button to the left */}
               <div
                 className={`overflow-hidden transition-all duration-300 ease-out flex items-center ${
@@ -274,13 +275,13 @@ export default function CryptoNewsFeed({
                       }
                     }}
                     placeholder="Search wire..."
-                    className="h-7 w-full rounded-md border border-hairline bg-surface-2 pl-2.5 pr-6 text-xs text-text-primary outline-none placeholder:text-text-muted focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 shadow-xs"
+                    className="h-7.5 w-full rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 pl-2.5 pr-6 text-xs text-slate-900 dark:text-zinc-100 outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-all"
                   />
                   {search ? (
                     <button
                       type="button"
                       onClick={() => setSearch('')}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-0.5 transition-colors"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 p-0.5 transition-colors cursor-pointer"
                       title="Clear search"
                     >
                       <X className="h-3 w-3" />
@@ -295,10 +296,10 @@ export default function CryptoNewsFeed({
                 onClick={() => {
                   setShowSearchInput((prev) => !prev);
                 }}
-                className={`flex h-7 w-7 items-center justify-center rounded-md border border-hairline transition-colors ${
+                className={`flex h-7.5 w-7.5 items-center justify-center rounded-xl border transition-all cursor-pointer ${
                   showSearchInput || search
-                    ? 'bg-surface-3 text-blue-600 dark:text-blue-400 border-blue-500/30'
-                    : 'bg-surface-2/70 text-text-muted hover:text-text-primary hover:bg-surface-3'
+                    ? 'bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-500/40 shadow-xs'
+                    : 'bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-700 border-slate-200/80 dark:border-zinc-700'
                 }`}
                 title={showSearchInput ? "Close search" : "Search news wire"}
                 aria-label="Toggle search input"
@@ -315,35 +316,31 @@ export default function CryptoNewsFeed({
                 type="button"
                 onClick={() => void loadNews(true)}
                 disabled={refreshing}
-                className={`flex h-7 w-7 items-center justify-center rounded-md border transition-colors disabled:cursor-wait ${
-                  refreshing
-                    ? 'border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400 shadow-xs'
-                    : 'border-hairline bg-surface-2/70 text-text-muted hover:bg-surface-3 hover:text-text-primary'
-                }`}
+                className="flex h-7.5 w-7.5 items-center justify-center rounded-xl border bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-700 border-slate-200/80 dark:border-zinc-700 transition-all cursor-pointer disabled:cursor-wait"
                 title="Refresh news wire"
                 aria-label="Refresh news"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin [animation-duration:700ms]' : ''}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin [animation-duration:700ms] text-blue-500' : ''}`} />
               </button>
             </div>
           </div>
 
           {/* Lower Bar: Pairlens 3-Filter Segmented Tabs */}
           <div className="flex items-center justify-between gap-1 overflow-x-auto scrollbar-none pt-0.5">
-            <div className="flex w-full items-center rounded-lg border border-hairline bg-surface-2/70 p-0.5 text-[11px] font-medium shadow-inner sm:w-auto">
+            <div className="flex w-full items-center rounded-xl bg-slate-100 dark:bg-zinc-800/80 p-0.5 text-[11px] font-medium sm:w-auto gap-0.5 border border-slate-200/80 dark:border-zinc-700/60">
               {!symbol && (
                 <button
                   type="button"
                   onClick={() => setTab('your_assets')}
-                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 transition-all ${
+                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 transition-all cursor-pointer ${
                     tab === 'your_assets'
-                      ? 'border border-hairline-strong bg-surface-1 font-semibold text-text-primary shadow-sm'
-                      : 'border border-transparent text-text-muted hover:bg-surface-1/60 hover:text-text-primary'
+                      ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs border border-slate-200/80 dark:border-zinc-600'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   <span>Your assets</span>
                   {counts.yourAssets > 0 && (
-                    <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-surface-1/80 border border-hairline text-blue-600 dark:text-blue-400 font-semibold">
+                    <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 font-semibold">
                       {counts.yourAssets}
                     </span>
                   )}
@@ -353,15 +350,15 @@ export default function CryptoNewsFeed({
               <button
                 type="button"
                 onClick={() => setTab('macro')}
-                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 transition-all ${
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 transition-all cursor-pointer ${
                   tab === 'macro'
-                    ? 'border border-hairline-strong bg-surface-1 font-semibold text-text-primary shadow-sm'
-                    : 'border border-transparent text-text-muted hover:bg-surface-1/60 hover:text-text-primary'
+                    ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs border border-slate-200/80 dark:border-zinc-600'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
                 }`}
               >
                 <span>Macro</span>
                 {counts.macro > 0 && (
-                  <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-surface-1/80 border border-hairline text-amber-500 dark:text-amber-400 font-semibold">
+                  <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-semibold">
                     {counts.macro}
                   </span>
                 )}
@@ -370,15 +367,15 @@ export default function CryptoNewsFeed({
               <button
                 type="button"
                 onClick={() => setTab('all')}
-                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 transition-all ${
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 transition-all cursor-pointer ${
                   tab === 'all'
-                    ? 'border border-hairline-strong bg-surface-1 font-semibold text-text-primary shadow-sm'
-                    : 'border border-transparent text-text-muted hover:bg-surface-1/60 hover:text-text-primary'
+                    ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs border border-slate-200/80 dark:border-zinc-600'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
                 }`}
               >
                 <span>All</span>
                 {counts.all > 0 && (
-                  <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-surface-1/80 border border-hairline text-text-secondary font-semibold">
+                  <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-slate-200 text-slate-700 dark:bg-zinc-600 dark:text-zinc-200 font-semibold">
                     {counts.all}
                   </span>
                 )}
@@ -388,15 +385,17 @@ export default function CryptoNewsFeed({
         </div>
       )}
 
-      {/* ── 2. Scrollable News Feed List (Smooth scroll, unconfined overscroll) ── */}
-      <div
-        ref={scrollContainerRef}
-        className={`flex-1 min-h-0 overflow-y-auto divide-y divide-hairline bg-surface-1 scroll-smooth focus:scroll-auto ${
-          maxHeight ? maxHeight : ''
-        }`}
-        tabIndex={0}
-        aria-label="News articles wire"
-      >
+      {/* ── 2. Scrollable News Feed List ── */}
+      <div className="pt-1.5 sm:pt-2 flex-1 min-h-0 flex flex-col p-1.5 sm:p-2">
+        <div className="h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 bg-white dark:bg-[var(--neu-surface)] border border-slate-200/80 dark:border-[var(--neu-rim-dark)]/50 shadow-xs flex flex-col">
+          <div
+            ref={scrollContainerRef}
+            className={`flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-[var(--neu-rim-dark)]/30 bg-white dark:bg-[var(--neu-surface)] scroll-smooth outline-none focus:outline-none ${
+              maxHeight ? maxHeight : ''
+            }`}
+            tabIndex={0}
+            aria-label="News articles wire"
+          >
         {loading && articles.length === 0 ? (
           // Sleek Shimmer Skeleton
           <div className="divide-y divide-hairline">
@@ -451,7 +450,7 @@ export default function CryptoNewsFeed({
                     setSelectedArticleIndex(idx);
                   }
                 }}
-                className="group relative flex cursor-pointer flex-col gap-1.5 py-3 pl-6 pr-3.5 transition-colors hover:bg-surface-2/65 sm:py-3.5 sm:pl-7 sm:pr-4"
+                className="group relative flex cursor-pointer flex-col gap-1 py-2.5 pl-6 pr-3.5 transition-colors bg-white dark:bg-transparent hover:bg-slate-50 dark:hover:bg-surface-2/65 sm:py-2.5 sm:pl-7 sm:pr-4 outline-none focus:outline-none"
               >
                 <span
                   className={`absolute bottom-3 left-3 top-3 w-1 rounded-full ${railTone}`}
@@ -476,28 +475,28 @@ export default function CryptoNewsFeed({
                       )}
                     </Link>
                   ) : item.categories.includes('MACRO') ? (
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-500 dark:text-amber-300">
+                    <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
                       MACRO
                     </span>
                   ) : item.categories.includes('CRYPTO_POLICY') ? (
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-300">
+                    <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200 dark:border-blue-500/25">
                       POLICY
                     </span>
                   ) : (
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                    <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700">
                       CRYPTO
                     </span>
                   )}
 
                   {/* Relative Timestamp */}
-                  <span className="font-mono text-[11px] text-text-muted">
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">
                     · {formatTimeAgo(item.publishedAt)}
                   </span>
 
                   {/* Syndicated Cluster Counter */}
                   {item.clusterSize > 1 && (
                     <span
-                      className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-text-muted"
+                      className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-slate-500 dark:text-zinc-400"
                       title={`Syndicated across ${item.sources.map((s) => s.source).join(', ')}`}
                     >
                       <Layers className="h-2.5 w-2.5 opacity-70" />
@@ -507,7 +506,7 @@ export default function CryptoNewsFeed({
                 </div>
 
                 {/* ── Strip 2: Headline ── */}
-                <h3 className="text-[13px] font-semibold leading-snug text-text-primary transition-colors group-hover:text-blue-600 dark:group-hover:text-blue-400 sm:text-sm">
+                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 dark:text-zinc-100 transition-colors group-hover:text-blue-600 dark:group-hover:text-blue-400 sm:text-sm min-h-[2.25rem]">
                   <span className="inline-flex items-start gap-1">
                     <span className="line-clamp-2">{item.title}</span>
                     <button
@@ -516,7 +515,7 @@ export default function CryptoNewsFeed({
                         e.stopPropagation();
                         window.open(item.url, '_blank', 'noopener,noreferrer');
                       }}
-                      className="mt-0.5 p-0.5 rounded text-text-muted opacity-0 transition-opacity hover:text-text-primary group-hover:opacity-100"
+                      className="mt-0.5 p-0.5 rounded text-slate-400 hover:text-slate-800 dark:text-zinc-500 dark:hover:text-zinc-200 opacity-0 transition-opacity group-hover:opacity-100"
                       title="Open article in new tab"
                       aria-label="Open article in new tab"
                     >
@@ -526,27 +525,31 @@ export default function CryptoNewsFeed({
                 </h3>
 
                 {/* ── Strip 3: Summary Snippet ── */}
-                {item.summary && (
-                  <p className="line-clamp-1 text-[11px] font-normal leading-relaxed text-text-muted sm:text-xs">
+                {item.summary ? (
+                  <p className="line-clamp-1 text-[11px] font-normal leading-relaxed text-slate-600 dark:text-zinc-400 sm:text-xs">
                     {item.summary}
+                  </p>
+                ) : (
+                  <p className="line-clamp-1 text-[11px] font-normal leading-relaxed text-slate-500 dark:text-zinc-400/80 sm:text-xs">
+                    Real-time market wire update for {item.primaryAsset || symbol || 'digital assets'}
                   </p>
                 )}
 
                 {/* ── Strip 4: Publisher + Pair Mentions + Category Badge ── */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-text-muted">
-                  <span className="font-medium text-text-secondary">
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span className="font-medium text-slate-700 dark:text-zinc-300">
                     {item.source}
                   </span>
 
                   {/* Watchlist Mentions Badge (Pairlens signature feature) */}
                   {item.mentionsCount && item.mentionsCount > 0 ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-text-muted">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-zinc-400">
                       <span aria-hidden>·</span>
                       <Sparkles className="h-2.5 w-2.5 text-amber-500 dark:text-amber-400" />
                       <span>mentions {item.mentionsCount} of your pairs</span>
                     </span>
                   ) : item.relatedAssets.length > 1 ? (
-                    <span className="text-[10px] text-text-muted font-mono">
+                    <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono">
                       · mentions {item.relatedAssets.slice(0, 3).join(', ')}
                     </span>
                   ) : null}
@@ -556,7 +559,7 @@ export default function CryptoNewsFeed({
                     item.categories[0] !== 'GENERAL' &&
                     item.categories[0] !== 'MACRO' &&
                     item.categories[0] !== 'CRYPTO_POLICY' && (
-                      <span className="ml-auto font-mono text-[9px] uppercase tracking-wide text-text-muted">
+                      <span className="ml-auto font-mono text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200/80 dark:border-zinc-700/60">
                         {item.categories[0].replace('_', ' ')}
                       </span>
                     )}
@@ -613,6 +616,8 @@ export default function CryptoNewsFeed({
             )}
           </div>
         )}
+      </div>
+        </div>
       </div>
 
       {/* ── Immersive PairLens-style News Reader Modal ── */}

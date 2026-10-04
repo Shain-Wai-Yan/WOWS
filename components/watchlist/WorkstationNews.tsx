@@ -317,20 +317,20 @@ export default function WorkstationNews({
   );
 
   return (
-    <div className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-surface-1 ${className?.includes("absolute") ? "" : "relative"} ${className || ""}`}>
+    <div className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-white dark:bg-[var(--neu-bg)] text-text-primary ${className?.includes("absolute") ? "" : "relative"} ${className || ""}`}>
       {/* ── 1. Top Header & Primary Section Switcher ── */}
-      <div className="flex shrink-0 flex-col border-b border-hairline bg-surface-1/95 backdrop-blur-xs">
+      <div className="flex shrink-0 flex-col border-b border-[var(--neu-rim-dark)] bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)]">
         {/* Main Bar */}
         <div className="flex items-center justify-between px-3 py-2 sm:py-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <Newspaper className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl neu-inset-sm text-blue-500 border border-[var(--neu-rim-dark)]">
+              <Newspaper className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-xs sm:text-[13px] font-bold text-gray-100">
+              <h2 className="truncate text-xs sm:text-[13px] font-bold text-text-primary">
                 News Wire
               </h2>
-              <p className="truncate text-[9.5px] text-zinc-400">
+              <p className="truncate text-[9.5px] text-text-muted">
                 {activeTab === "charts"
                   ? `${cleanSymbols.length} active chart symbols`
                   : activeTab === "broad"
@@ -340,7 +340,7 @@ export default function WorkstationNews({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
             {/* Search Toggle */}
             <button
               type="button"
@@ -348,8 +348,8 @@ export default function WorkstationNews({
                 setShowSearch((prev) => !prev);
                 if (showSearch) setSearchQuery("");
               }}
-              className={`tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-surface-2 hover:text-gray-100 ${
-                showSearch || searchQuery ? "bg-surface-2 text-blue-400" : ""
+              className={`neu-btn flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--neu-rim-dark)] text-text-secondary hover:text-text-primary transition-all cursor-pointer ${
+                showSearch || searchQuery ? "neu-btn-active !text-blue-500" : ""
               }`}
               title="Search news"
               aria-label="Search news"
@@ -364,7 +364,7 @@ export default function WorkstationNews({
               disabled={refreshing || loading}
               title="Refresh news"
               aria-label="Refresh news"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-surface-2 hover:text-gray-100 disabled:opacity-50"
+              className="neu-btn flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--neu-rim-dark)] text-text-secondary hover:text-text-primary transition-all cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing || loading ? "animate-spin" : ""}`}
@@ -377,7 +377,7 @@ export default function WorkstationNews({
               onClick={onClose}
               title="Close news"
               aria-label="Close news"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-surface-2 hover:text-gray-100"
+              className="neu-btn flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--neu-rim-dark)] text-text-secondary hover:text-text-primary transition-all cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -394,13 +394,13 @@ export default function WorkstationNews({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter stories by keyword or ticker…"
-                className="h-7 w-full rounded border border-hairline bg-surface-2/80 pl-2.5 pr-7 text-xs text-text-primary outline-none placeholder:text-text-muted focus:border-blue-500"
+                className="neu-inset-sm h-7 w-full rounded-lg border border-[var(--neu-rim-dark)] bg-transparent pl-2.5 pr-7 text-xs text-text-primary outline-none placeholder:text-text-muted focus:ring-1 focus:ring-blue-500/50"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -410,69 +410,75 @@ export default function WorkstationNews({
         )}
 
         {/* ── Section Mode Switcher: [Active Charts] | [Broad Wire] | [Crypto Wire] ── */}
-        <div className="flex border-t border-hairline/60 bg-surface-2/30 px-3 py-1.5 gap-1 overflow-x-auto scrollbar-none">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("charts");
-              isCustomFilterRef.current = false;
-              setSelectedSymbolFilter("all");
-            }}
-            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap ${
-              activeTab === "charts"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "bg-surface-2/70 text-zinc-400 hover:bg-surface-2 hover:text-zinc-200"
-            }`}
-          >
-            <Activity className="h-3 w-3" />
-            <span>Open Charts</span>
-            {chartArticles.length > 0 && (
-              <span className="rounded-full bg-black/20 px-1.5 py-0.2 text-[9px]">
-                {chartArticles.length}
-              </span>
-            )}
-          </button>
+        <div className="flex border-t border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface)] px-3 py-1.5 overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1 p-1 rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)] bg-surface-2/60 dark:bg-transparent">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("charts");
+                isCustomFilterRef.current = false;
+                setSelectedSymbolFilter("all");
+              }}
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === "charts"
+                  ? "!bg-blue-600 !text-white font-bold shadow-md shadow-blue-500/25 border border-blue-600"
+                  : "text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/5 font-medium"
+              }`}
+            >
+              <Activity className="h-3 w-3" />
+              <span>Open Charts</span>
+              {chartArticles.length > 0 && (
+                <span className={`rounded-full px-1.5 py-0.2 text-[9px] font-mono ${
+                  activeTab === "charts"
+                    ? "bg-white/25 text-white font-bold"
+                    : "neu-inset-sm text-text-muted"
+                }`}>
+                  {chartArticles.length}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("broad")}
-            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap ${
-              activeTab === "broad"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "bg-surface-2/70 text-zinc-400 hover:bg-surface-2 hover:text-zinc-200"
-            }`}
-          >
-            <Globe2 className="h-3 w-3" />
-            <span>Broad Wire</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("broad")}
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === "broad"
+                  ? "!bg-blue-600 !text-white font-bold shadow-md shadow-blue-500/25 border border-blue-600"
+                  : "text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/5 font-medium"
+              }`}
+            >
+              <Globe2 className="h-3 w-3" />
+              <span>Broad Wire</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("crypto")}
-            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap ${
-              activeTab === "crypto"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "bg-surface-2/70 text-zinc-400 hover:bg-surface-2 hover:text-zinc-200"
-            }`}
-          >
-            <Bitcoin className="h-3 w-3" />
-            <span>Crypto Wire</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("crypto")}
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === "crypto"
+                  ? "!bg-blue-600 !text-white font-bold shadow-md shadow-blue-500/25 border border-blue-600"
+                  : "text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/5 font-medium"
+              }`}
+            >
+              <Bitcoin className="h-3 w-3" />
+              <span>Crypto Wire</span>
+            </button>
+          </div>
         </div>
 
         {/* ── Sub-bar: Chart Symbol Pills or Category Filters ── */}
         {activeTab === "charts" && symbolsInfo.length > 0 && (
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none border-t border-hairline/40 bg-surface-2/15 px-3 py-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none border-t border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] px-3 py-1.5">
             <button
               type="button"
               onClick={() => {
                 isCustomFilterRef.current = false;
                 setSelectedSymbolFilter("all");
               }}
-              className={`rounded px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors ${
+              className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 selectedSymbolFilter === "all"
-                  ? "bg-accent-ink text-ink font-bold"
-                  : "bg-surface-2 text-zinc-400 hover:text-gray-100"
+                  ? "!bg-blue-500/15 !border-blue-500 !text-blue-600 dark:!text-blue-400 font-extrabold outline outline-1 outline-blue-500/50 shadow-xs"
+                  : "neu-btn text-text-secondary hover:text-text-primary border border-[var(--neu-rim-dark)]"
               }`}
             >
               All ({chartArticles.length})
@@ -498,23 +504,23 @@ export default function WorkstationNews({
                       setSelectedSymbolFilter(info.symbol);
                     }
                   }}
-                  className={`flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all border ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                     isSelected
-                      ? "border-blue-500 bg-blue-500/20 text-white shadow-xs"
-                      : "border-hairline bg-surface-2/80 text-zinc-300 hover:text-white hover:bg-surface-2"
+                      ? "!bg-blue-500/15 !border-blue-500 !text-blue-600 dark:!text-blue-400 font-extrabold outline outline-1 outline-blue-500/50 shadow-xs"
+                      : "neu-btn text-text-secondary hover:text-text-primary border border-[var(--neu-rim-dark)]"
                   }`}
                 >
                   <span className="font-mono">{info.label}</span>
                   {isCrypto && changeStr ? (
                     <span
-                      className={`text-[9px] font-mono ${
-                        isUp ? "text-emerald-400" : isDown ? "text-rose-400" : "text-zinc-400"
+                      className={`text-[9px] font-mono font-bold ${
+                        isUp ? "text-emerald-500 dark:text-emerald-400" : isDown ? "text-rose-500 dark:text-rose-400" : "text-text-muted"
                       }`}
                     >
                       {changeStr}
                     </span>
                   ) : info.articleCount > 0 ? (
-                    <span className="text-[9px] text-zinc-400">
+                    <span className="text-[9px] text-text-muted">
                       ({info.articleCount})
                     </span>
                   ) : null}
@@ -526,7 +532,7 @@ export default function WorkstationNews({
 
         {/* Broad Wire Categories */}
         {activeTab === "broad" && (
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none border-t border-hairline/40 bg-surface-2/15 px-3 py-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none border-t border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] px-3 py-1.5">
             {[
               { id: "all", label: "All" },
               { id: "macro", label: "Macro" },
@@ -538,10 +544,10 @@ export default function WorkstationNews({
                 key={cat.id}
                 type="button"
                 onClick={() => setBroadCategoryFilter(cat.id)}
-                className={`rounded px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors ${
+                className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   broadCategoryFilter === cat.id
-                    ? "bg-accent-ink text-ink font-bold"
-                    : "bg-surface-2 text-zinc-400 hover:text-gray-100"
+                    ? "!bg-blue-500/15 !border-blue-500 !text-blue-600 dark:!text-blue-400 font-extrabold outline outline-1 outline-blue-500/50 shadow-xs"
+                    : "neu-btn text-text-secondary hover:text-text-primary border border-[var(--neu-rim-dark)]"
                 }`}
               >
                 {cat.label}
@@ -552,7 +558,7 @@ export default function WorkstationNews({
 
         {/* Crypto Wire Sub-filters */}
         {activeTab === "crypto" && (
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none border-t border-hairline/40 bg-surface-2/15 px-3 py-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none border-t border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] px-3 py-1.5">
             {[
               { id: "all", label: "All Crypto" },
               { id: "assets", label: "Coin Updates" },
@@ -562,10 +568,10 @@ export default function WorkstationNews({
                 key={sub.id}
                 type="button"
                 onClick={() => setCryptoSubFilter(sub.id)}
-                className={`rounded px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors ${
+                className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   cryptoSubFilter === sub.id
-                    ? "bg-accent-ink text-ink font-bold"
-                    : "bg-surface-2 text-zinc-400 hover:text-gray-100"
+                    ? "!bg-blue-500/15 !border-blue-500 !text-blue-600 dark:!text-blue-400 font-extrabold outline outline-1 outline-blue-500/50 shadow-xs"
+                    : "neu-btn text-text-secondary hover:text-text-primary border border-[var(--neu-rim-dark)]"
                 }`}
               >
                 {sub.label}
@@ -577,18 +583,18 @@ export default function WorkstationNews({
 
       {/* ── 2. Scrollable News Feed ── */}
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin pb-8 outline-none touch-pan-y"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin pb-8 outline-none touch-pan-y bg-white dark:bg-transparent"
         style={{ WebkitOverflowScrolling: "touch" }}
         tabIndex={0}
         aria-label="News articles feed"
       >
         {loading && displayedArticles.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center text-xs text-zinc-500">
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center text-xs text-text-muted">
             <Loader2 className="h-5 w-5 animate-spin text-accent-ink" />
             Loading real-time news wire…
           </div>
         ) : displayedArticles.length > 0 ? (
-          <div className="divide-y divide-hairline/50">
+          <div className="divide-y divide-[var(--neu-rim-dark)]/40">
             {displayedArticles.map((article) => {
               const isCrypto = article.articleType === "crypto";
 
@@ -609,7 +615,7 @@ export default function WorkstationNews({
                 ? "border-l-[3px] border-l-emerald-500"
                 : isDown
                 ? "border-l-[3px] border-l-rose-500"
-                : "border-l-[3px] border-l-surface-3";
+                : "border-l-[3px] border-l-transparent";
 
               const changeBadge = formatChange(cryptoChange);
 
@@ -617,12 +623,12 @@ export default function WorkstationNews({
                 <div
                   key={article.id}
                   onClick={() => handleArticleClick(article)}
-                  className={`group relative cursor-pointer px-3 py-2.5 transition-colors hover:bg-surface-2/60 ${
+                  className={`group relative cursor-pointer px-3 py-2.5 transition-all hover:bg-surface-2 dark:hover:bg-surface-2/60 ${
                     isCrypto ? cryptoRailClass : broadRailClass
                   }`}
                 >
                   {/* Top Meta Header */}
-                  <div className="mb-1 flex items-center justify-between gap-1.5 text-[9px] text-zinc-500">
+                  <div className="mb-1 flex items-center justify-between gap-1.5 text-[9px] text-text-muted">
                     <div className="flex min-w-0 items-center gap-1.5">
                       {/* Broad News: Media Logo circular badge */}
                       {!isCrypto && (
@@ -631,7 +637,7 @@ export default function WorkstationNews({
                             sourceName={article.source}
                             url={article.url}
                             size="xs"
-                            className="rounded-full shrink-0"
+                            className="rounded-full shrink-0 neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)]"
                           />
                         </div>
                       )}
@@ -639,12 +645,12 @@ export default function WorkstationNews({
                       {/* Crypto News: Pair Performance Badge */}
                       {isCrypto && (
                         <span
-                          className={`rounded px-1.5 py-0.2 text-[9px] font-mono font-bold border ${
+                          className={`rounded-md px-1.5 py-0.5 text-[9px] font-mono font-bold border ${
                             isUp
-                              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
                               : isDown
-                              ? "bg-rose-500/10 text-rose-400 border-rose-500/25"
-                              : "bg-surface-2 text-zinc-300 border-hairline"
+                              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                              : "neu-inset-sm text-text-secondary border-[var(--neu-rim-dark)]"
                           }`}
                         >
                           {article.primaryAsset || newsSymbolLabel(article.symbol)}
@@ -653,20 +659,20 @@ export default function WorkstationNews({
                       )}
 
                       {/* Source Name */}
-                      <span className="truncate font-medium text-zinc-400">
+                      <span className="truncate font-semibold text-text-secondary">
                         {article.source}
                       </span>
 
                       {/* Stock Symbol Tag for broad news */}
                       {!isCrypto && article.symbol && article.symbol !== "MARKET" && (
-                        <span className="rounded bg-surface-2 px-1 py-0.2 text-[8.5px] font-mono font-semibold text-accent-ink">
+                        <span className="rounded-md neu-inset-sm px-1.5 py-0.5 text-[8.5px] font-mono font-bold text-accent-ink border border-[var(--neu-rim-dark)]">
                           {newsSymbolLabel(article.symbol)}
                         </span>
                       )}
 
                       {/* Cluster size for syndicated crypto stories */}
                       {isCrypto && article.clusterSize && article.clusterSize > 1 && (
-                        <span className="rounded bg-surface-2 px-1 py-0.2 text-[8px] text-zinc-400">
+                        <span className="rounded-md neu-inset-sm px-1.5 py-0.5 text-[8px] font-mono text-text-muted border border-[var(--neu-rim-dark)]">
                           {article.clusterSize} sources
                         </span>
                       )}
@@ -683,7 +689,7 @@ export default function WorkstationNews({
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         title="Open external article"
-                        className="text-zinc-500 hover:text-zinc-200 p-0.5 transition-colors"
+                        className="neu-btn p-1 rounded-md text-text-muted hover:text-text-primary transition-all"
                       >
                         <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                       </a>
@@ -692,8 +698,8 @@ export default function WorkstationNews({
 
                   {/* Headline */}
                   <h3
-                    className={`line-clamp-2 text-xs font-semibold leading-snug text-gray-200 transition-colors ${
-                      isCrypto ? "group-hover:text-emerald-400" : "group-hover:text-blue-400"
+                    className={`line-clamp-2 text-xs font-semibold leading-snug text-text-primary transition-colors ${
+                      isCrypto ? "group-hover:text-emerald-600 dark:group-hover:text-emerald-400" : "group-hover:text-blue-600 dark:group-hover:text-blue-400"
                     }`}
                   >
                     {article.headline}
@@ -701,7 +707,7 @@ export default function WorkstationNews({
 
                   {/* Snippet / Summary */}
                   {article.summary && (
-                    <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-zinc-400">
+                    <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-text-muted">
                       {article.summary}
                     </p>
                   )}

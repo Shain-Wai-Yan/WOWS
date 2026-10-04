@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
-import TradingViewWidget from "@/components/TradingViewWidget";
-import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
-import {
-  ECONOMIC_CALENDAR_WIDGET_CONFIG,
-  SYMBOL_EVENTS_WIDGET_CONFIG,
-} from "@/lib/constants";
+import Link from "next/link";
+import CalendarView from "@/components/calendar/CalendarView";
+import MarketContext from "@/components/markets/MarketContext";
 import { buildMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = buildMetadata({
@@ -17,70 +14,50 @@ export const metadata: Metadata = buildMetadata({
 /**
  * Scheduled market events.
  *
- * Built on TradingView's embed widgets and the existing `TradingViewWidget` +
- * `Panel` harness, so this page costs a config object rather than a data
- * pipeline — there was no calendar anywhere in the app before it.
+ * Displays economic releases and quarterly corporate earnings inside
+ * tactile neumorphic console containers with interactive view controls.
  */
-const CalendarPage = () => {
-  const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
-
+export default function CalendarPage() {
   return (
-    <div className="page-shell pb-16">
-      <header className="mb-5 sm:mb-7">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-          Market calendar
-        </h1>
-        <p className="mt-1.5 text-sm text-gray-400">
-          What&apos;s scheduled: economic releases, rate decisions and company earnings.
+    <div className="mx-auto w-full max-w-[1600px] px-0 pb-16 pt-4 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
+      <header className="mb-5 px-4 sm:mb-6 sm:px-0">
+        <div className="mb-2.5 flex items-center gap-2 text-xs text-text-muted">
+          <Link href="/markets" className="hover:text-text-primary transition-colors font-medium">
+            Markets
+          </Link>
+          <span className="text-text-muted/60">/</span>
+          <span className="text-text-primary font-semibold">Calendar</span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="neu-inset-sm h-6 w-1.5 rounded-full bg-brand-400 shrink-0 block" aria-hidden="true" />
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">Market Calendar</h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full neu-pill-inset px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-500 dark:text-emerald-400 border border-[var(--neu-rim-dark)]">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
+              </span>
+              Live Schedule
+            </span>
+          </div>
+          <span className="neu-inset-sm inline-flex items-center rounded-xl px-2.5 py-1 text-[10px] font-mono text-text-muted border border-[var(--neu-rim-dark)]">
+            Macro Releases &amp; Earnings Reports
+          </span>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-text-muted sm:text-sm">
+          Track high-impact macroeconomic releases, interest rate decisions, central bank statements, and quarterly corporate earnings across major global economies.
         </p>
       </header>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-6">
-        <Panel className="widget-frame lg:col-span-2">
-          <PanelHeader
-            title="Economic Calendar"
-            subtitle="Releases and central-bank decisions across major economies"
-          />
-          <PanelBody height="xl">
-            <TradingViewWidget
-              scriptUrl={`${scriptUrl}events.js`}
-              config={ECONOMIC_CALENDAR_WIDGET_CONFIG}
-              className="h-full w-full"
-              hideAttribution
-              fallbackLabel="Economic calendar"
-            />
-          </PanelBody>
-        </Panel>
-
-        <Panel className="widget-frame lg:col-span-1">
-          <PanelHeader
-            title="Upcoming Earnings"
-            subtitle="Reports due from the largest US listings"
-          />
-          <PanelBody height="xl">
-            <TradingViewWidget
-              scriptUrl={`${scriptUrl}events.js`}
-              config={{
-                ...SYMBOL_EVENTS_WIDGET_CONFIG,
-                // Restricting to the US surfaces earnings rather than the
-                // macro releases that dominate the unfiltered feed.
-                countryFilter: "us",
-                importanceFilter: "1",
-              }}
-              className="h-full w-full"
-              hideAttribution
-              fallbackLabel="Upcoming earnings"
-            />
-          </PanelBody>
-        </Panel>
+      {/* Real-time Market Benchmark Strip */}
+      <div className="px-4 sm:px-0">
+        <MarketContext />
       </div>
 
-      <p className="mt-6 text-xs leading-relaxed text-gray-500">
-        Times are shown in your local timezone. Scheduled events move and estimates are
-        revised — treat everything here as indicative, not confirmed.
-      </p>
+      {/* Neumorphic Calendar Console Containers */}
+      <div className="mt-3 px-2 sm:mt-4 sm:px-0">
+        <CalendarView />
+      </div>
     </div>
   );
-};
-
-export default CalendarPage;
+}

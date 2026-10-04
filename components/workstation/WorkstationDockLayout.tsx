@@ -58,6 +58,7 @@ interface WorkstationDockLayoutProps {
   rail?: React.ReactNode | ((position: ToolsDockPosition) => React.ReactNode);
   orderTicket?: React.ReactNode;
   onToolsPositionChange?: (position: ToolsDockPosition) => void;
+  tapeHeaderExtra?: React.ReactNode;
 }
 
 const POSITION_LABELS: Record<DockPosition, string> = {
@@ -116,6 +117,7 @@ export default function WorkstationDockLayout({
   rail,
   orderTicket,
   onToolsPositionChange,
+  tapeHeaderExtra,
 }: WorkstationDockLayoutProps) {
   const [layout, setLayout] = useState<DockLayoutState>(cloneDefaultWorkstationDockLayout);
   const [activePanel, setActivePanel] = useState<DockPanelId | null>(null);
@@ -248,6 +250,7 @@ export default function WorkstationDockLayout({
         className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface-1"
         onMove={movePanel}
         onReset={resetLayout}
+        headerExtra={tapeHeaderExtra}
       >
         {typeof tape === "function" ? tape(layout.positions.tape) : tape}
       </DockPanelShell>
@@ -267,20 +270,26 @@ export default function WorkstationDockLayout({
 
   const mainPane = (
     <Panel id="workspace-main" key="workspace-main" minSize={320} className="min-h-0 min-w-0">
-      <Group
-        key={`workstation-tape-split:${layout.positions.tape}`}
-        id={`workstation-tape-split:${layout.positions.tape}`}
-        groupRef={tapeGroupRef}
-        orientation={tapeSplitOrientation}
-        className="h-full min-h-0 w-full"
-        onLayoutChanged={saveTapeSize}
-      >
-        {tapeOpen && tapeComesFirst && tapePane}
-        {tapeOpen && tapeComesFirst && <DockSeparator orientation={tapeSeparatorOrientation} />}
-        {chartResizablePane}
-        {tapeOpen && !tapeComesFirst && <DockSeparator orientation={tapeSeparatorOrientation} />}
-        {tapeOpen && !tapeComesFirst && tapePane}
-      </Group>
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+        {layout.positions.tools === "left" && orderTicket}
+        <div className="relative h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+          <Group
+            key={`workstation-tape-split:${layout.positions.tape}`}
+            id={`workstation-tape-split:${layout.positions.tape}`}
+            groupRef={tapeGroupRef}
+            orientation={tapeSplitOrientation}
+            className="h-full min-h-0 w-full"
+            onLayoutChanged={saveTapeSize}
+          >
+            {tapeOpen && tapeComesFirst && tapePane}
+            {tapeOpen && tapeComesFirst && <DockSeparator orientation={tapeSeparatorOrientation} />}
+            {chartResizablePane}
+            {tapeOpen && !tapeComesFirst && <DockSeparator orientation={tapeSeparatorOrientation} />}
+            {tapeOpen && !tapeComesFirst && tapePane}
+          </Group>
+        </div>
+        {layout.positions.tools === "right" && orderTicket}
+      </div>
     </Panel>
   );
 
@@ -319,12 +328,12 @@ export default function WorkstationDockLayout({
         // Keep WOWS' existing portrait/landscape navigation below 1024px.
         <>
           {chartPane}
-          {toolsPane}
           {orderTicket}
+          {toolsPane}
           {renderedRail}
         </>
       ) : (
-        <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-0">
+        <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--neu-bg)]">
           {layout.positions.tools === "left" && renderedRail}
           <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="relative h-full min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -349,7 +358,6 @@ export default function WorkstationDockLayout({
                 />
               )}
             </div>
-            {orderTicket}
           </div>
           {layout.positions.tools === "right" && renderedRail}
         </div>
@@ -361,7 +369,7 @@ export default function WorkstationDockLayout({
         className="pointer-events-none !w-auto !h-auto"
       >
         {activePanel && (
-          <div className="inline-flex w-max items-center gap-2 rounded-lg border border-accent-ink/40 bg-surface-1/95 px-3 py-1.5 text-xs font-semibold text-text-primary shadow-2xl ring-1 ring-accent-ink/20 backdrop-blur pointer-events-none select-none">
+          <div className="inline-flex w-max items-center gap-2 rounded-xl neu-card px-3 py-1.5 text-xs font-semibold text-text-primary shadow-2xl pointer-events-none select-none">
             <GripVertical className="h-4 w-4 shrink-0 text-accent-ink" />
             <span>{PANEL_LABELS[activePanel]}</span>
           </div>
@@ -374,11 +382,11 @@ export default function WorkstationDockLayout({
 function DockSeparator({ orientation }: { orientation: "horizontal" | "vertical" }) {
   return (
     <Separator
-      className={`group relative z-30 shrink-0 touch-none bg-surface-0 outline-none focus-visible:ring-1 focus-visible:ring-accent-ink ${
+      className={`group relative z-30 shrink-0 touch-none bg-[var(--neu-bg)] outline-none ${
         orientation === "vertical"
-          ? "w-2 cursor-col-resize before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2"
-          : "h-2 cursor-row-resize before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2"
-      } before:bg-hairline before:transition-colors hover:before:bg-accent-ink active:before:bg-accent-ink`}
+          ? "w-2.5 cursor-col-resize before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2"
+          : "h-2.5 cursor-row-resize before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2"
+      } before:bg-[var(--neu-rim-dark)] before:transition-colors hover:before:bg-brand-400 active:before:bg-brand-400`}
     />
   );
 }
@@ -391,6 +399,7 @@ interface DockPanelShellProps {
   children: React.ReactNode;
   onMove: (panel: DockPanelId, position: DockPosition) => void;
   onReset: () => void;
+  headerExtra?: React.ReactNode;
 }
 
 function DockPanelShell({
@@ -401,6 +410,7 @@ function DockPanelShell({
   children,
   onMove,
   onReset,
+  headerExtra,
 }: DockPanelShellProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: `workstation-dock:${panel}`,
@@ -414,22 +424,29 @@ function DockPanelShell({
       className={`${className} relative`}
       style={{ opacity: isDragging ? 0.35 : 1 }}
     >
-      <div className="hidden h-8 shrink-0 items-center gap-1.5 border-b border-hairline bg-surface-2/80 px-2 shadow-[0_1px_0_rgba(255,255,255,0.02)] lg:flex">
+      <div className={`hidden h-9 shrink-0 items-center gap-1.5 border-b border-[var(--neu-rim-dark)] ${
+        panel === 'tape'
+          ? 'bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)]'
+          : 'bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]'
+      } px-2.5 lg:flex`}>
         <button
           ref={setActivatorNodeRef}
           type="button"
           aria-label={`Move ${PANEL_LABELS[panel]}`}
           title={`Drag ${PANEL_LABELS[panel]} to another edge`}
-          className="group flex h-6 min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md px-1.5 text-left text-[11px] font-semibold text-text-secondary outline-none transition-colors hover:bg-surface-3 hover:text-text-primary focus-visible:ring-1 focus-visible:ring-accent-ink active:cursor-grabbing"
+          className="group flex h-6.5 shrink-0 cursor-grab items-center gap-1.5 rounded-lg px-1.5 text-left text-[11px] font-semibold text-text-secondary outline-none transition-colors hover:text-text-primary active:cursor-grabbing"
           suppressHydrationWarning
           {...attributes}
           {...listeners}
         >
           <GripVertical className="h-3.5 w-3.5 shrink-0 text-text-muted transition-colors group-hover:text-accent-ink" />
           <span className="truncate">{PANEL_LABELS[panel]}</span>
-          <span className="ml-auto hidden text-[9px] font-medium text-text-muted 2xl:inline">Drag to dock</span>
         </button>
-        <div className="flex items-center rounded-md border border-hairline bg-surface-1 p-0.5" role="group" aria-label={`Dock ${PANEL_LABELS[panel]}`}>
+
+        {headerExtra}
+
+        <span className="ml-auto hidden text-[9px] font-medium text-text-muted 2xl:inline">Drag to dock</span>
+        <div className="flex items-center rounded-xl neu-inset-sm p-0.5 ml-auto 2xl:ml-0" role="group" aria-label={`Dock ${PANEL_LABELS[panel]}`}>
           {allowedPositions.map((candidate) => {
             const Icon = POSITION_ICONS[candidate];
             const selected = candidate === position;
@@ -441,10 +458,10 @@ function DockPanelShell({
                 aria-pressed={selected}
                 title={selected ? `Docked ${POSITION_LABELS[candidate]}` : `Dock ${POSITION_LABELS[candidate]}`}
                 onClick={() => onMove(panel, candidate)}
-                className={`flex h-5 w-5 items-center justify-center rounded outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent-ink ${
+                className={`flex h-5 w-5 items-center justify-center rounded-lg outline-none transition-all cursor-pointer ${
                   selected
-                    ? "bg-accent-ink/15 text-accent-ink"
-                    : "text-text-muted hover:bg-surface-3 hover:text-text-primary"
+                    ? "neu-convex text-accent-ink font-bold shadow-xs"
+                    : "text-text-muted hover:text-text-primary"
                 }`}
               >
                 <Icon className="h-3 w-3" />
@@ -457,7 +474,7 @@ function DockPanelShell({
           onClick={onReset}
           aria-label="Reset workstation panel layout"
           title="Reset panel layout"
-          className="flex h-5 w-5 items-center justify-center rounded text-text-muted outline-none hover:bg-surface-3 hover:text-text-primary focus-visible:ring-1 focus-visible:ring-accent-ink"
+          className="neu-btn flex h-6 w-6 items-center justify-center rounded-lg text-text-muted outline-none hover:text-text-primary cursor-pointer transition-all"
         >
           <RotateCcw className="h-3 w-3" />
         </button>

@@ -265,7 +265,7 @@ export default function CryptoHeatmap() {
   return (
     <section
       ref={containerRef}
-      className={`rounded-none sm:rounded-2xl border-x-0 sm:border-x border-y sm:border border-hairline bg-surface-1 shadow-none sm:shadow-xs overflow-hidden flex flex-col w-full transition-colors duration-200 ${
+      className={`neu-card rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full transition-colors duration-200 ${
         isFullscreen
           ? 'fixed inset-0 z-50 rounded-none bg-surface-0 p-3 sm:p-4 overflow-hidden'
           : 'h-full min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]'
@@ -275,7 +275,7 @@ export default function CryptoHeatmap() {
       {/* ─────────────────────────────────────────────────────────────
           1. HEADER WITH METRIC SUMMARY & SEGMENTED CONTROLS (TV standard)
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-2.5 border-b border-hairline px-3 py-2.5 sm:px-4 bg-surface-1">
+      <div className="flex flex-col gap-2.5 border-b border-[var(--neu-rim-dark)] px-3 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Title, Live Indicator, & Breadcrumb */}
           <div className="flex items-center gap-2 min-w-0">
@@ -285,22 +285,22 @@ export default function CryptoHeatmap() {
             </h2>
 
             {/* Asset count badge */}
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold text-text-secondary">
+            <span className="neu-pill-inset text-[9px] sm:text-[10px] font-mono px-2 py-0.5 text-text-muted font-semibold">
               {activeRows.length} assets
             </span>
 
             {/* Metric pill */}
-            <span className="rounded bg-primary-500/10 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold text-primary-600 dark:text-primary-400">
+            <span className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[9px] sm:text-[10px] font-semibold text-amber-500 dark:text-amber-400">
               {timeframeLabel}
             </span>
 
             {/* Breadcrumb when zoomed into a sector */}
             {selectedCategory && (
-              <div className="flex items-center gap-1 rounded-lg border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-text-secondary shadow-2xs">
+              <div className="flex items-center gap-1 rounded-xl neu-convex px-2.5 py-1 text-[10px] font-medium text-text-secondary shadow-xs">
                 <button
                   type="button"
                   onClick={() => setSelectedCategory(null)}
-                  className="flex items-center gap-1 hover:text-text-primary transition-colors"
+                  className="flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer"
                   title="Return to all sectors"
                 >
                   <ChevronLeft className="h-3 w-3" />
@@ -309,7 +309,7 @@ export default function CryptoHeatmap() {
                 <button
                   type="button"
                   onClick={() => setSelectedCategory(null)}
-                  className="ml-0.5 text-text-muted hover:text-text-primary"
+                  className="ml-0.5 text-text-muted hover:text-text-primary cursor-pointer"
                   title="Clear sector zoom"
                 >
                   <X className="h-3 w-3" />
@@ -322,19 +322,19 @@ export default function CryptoHeatmap() {
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
             {/* Quick Search / Coin Spotlight */}
             <div className="relative">
-              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-text-muted" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Find coin..."
-                className="h-6.5 w-24 sm:w-32 pl-6 pr-5 text-[11px] rounded-lg border border-hairline bg-surface-2 text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary-500 transition-all"
+                className="h-7.5 w-24 sm:w-32 pl-7.5 pr-6 text-[11px] rounded-xl neu-inset-sm text-text-primary placeholder:text-text-muted outline-none border-none transition-all"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
                   title="Clear search"
                 >
                   <X className="h-3 w-3" />
@@ -343,14 +343,14 @@ export default function CryptoHeatmap() {
             </div>
 
             {/* Timeframe Toggles */}
-            <div className="flex items-center rounded-lg border border-hairline bg-surface-2 p-0.5 text-[11px]">
+            <div className="flex items-center rounded-xl neu-inset-sm p-1 text-[11px]">
               {(['24h', '1h', '7d'] as HeatmapTimeframe[]).map((tf) => (
                 <button
                   key={tf}
                   onClick={() => setTimeframe(tf)}
-                  className={`rounded px-2 py-0.5 font-medium transition-all ${
+                  className={`rounded-lg px-2 py-0.5 font-semibold transition-all ${
                     timeframe === tf
-                      ? 'bg-surface-1 text-text-primary shadow-2xs font-semibold'
+                      ? 'neu-convex text-text-primary shadow-xs'
                       : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
@@ -360,12 +360,12 @@ export default function CryptoHeatmap() {
             </div>
 
             {/* Sizing Metric */}
-            <div className="flex items-center rounded-lg border border-hairline bg-surface-2 p-0.5 text-[11px]">
+            <div className="flex items-center rounded-xl neu-inset-sm p-1 text-[11px]">
               <button
                 onClick={() => setSizeBy('marketCap')}
-                className={`rounded px-2 py-0.5 font-medium transition-all ${
+                className={`rounded-lg px-2 py-0.5 font-semibold transition-all ${
                   sizeBy === 'marketCap'
-                    ? 'bg-surface-1 text-text-primary shadow-2xs font-semibold'
+                    ? 'neu-convex text-text-primary shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
                 title="Size blocks by market cap"
@@ -374,9 +374,9 @@ export default function CryptoHeatmap() {
               </button>
               <button
                 onClick={() => setSizeBy('tradedVolume')}
-                className={`rounded px-2 py-0.5 font-medium transition-all ${
+                className={`rounded-lg px-2 py-0.5 font-semibold transition-all ${
                   sizeBy === 'tradedVolume'
-                    ? 'bg-surface-1 text-text-primary shadow-2xs font-semibold'
+                    ? 'neu-convex text-text-primary shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
                 title="Size blocks by 24h traded volume"
@@ -388,26 +388,26 @@ export default function CryptoHeatmap() {
             {/* Grouping Toggle */}
             <button
               onClick={() => setGroupMode(groupMode === 'category' ? 'flat' : 'category')}
-              className={`flex items-center gap-1 h-6.5 px-2 rounded-lg border border-hairline text-[11px] font-medium transition-colors ${
+              className={`flex items-center gap-1.5 h-7.5 px-2.5 rounded-xl text-[11px] font-semibold transition-all neu-btn ${
                 groupMode === 'category'
-                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30'
-                  : 'bg-surface-2 text-text-muted hover:text-text-primary'
+                  ? 'text-amber-500 dark:text-amber-400 font-bold'
+                  : 'text-text-muted hover:text-text-primary'
               }`}
               title="Toggle sector grouping vs all coins view"
             >
-              <Layers className="h-3 w-3" />
+              <Layers className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{groupMode === 'category' ? 'Sectors' : 'All'}</span>
             </button>
 
             {/* Asset count toggle */}
-            <div className="hidden sm:flex items-center rounded-lg border border-hairline bg-surface-2 p-0.5 text-[11px]">
+            <div className="hidden sm:flex items-center rounded-xl neu-inset-sm p-1 text-[11px]">
               {([50, 100, 200] as HeatmapUniverseSize[]).map((count) => (
                 <button
                   key={count}
                   onClick={() => setUniverseSize(count)}
-                  className={`rounded px-1.5 py-0.5 font-medium transition-all ${
+                  className={`rounded-lg px-2 py-0.5 font-semibold transition-all ${
                     universeSize === count
-                      ? 'bg-surface-1 text-text-primary shadow-2xs font-semibold'
+                      ? 'neu-convex text-text-primary shadow-xs'
                       : 'text-text-muted hover:text-text-primary'
                   }`}
                   title={`Show top ${count} assets`}
@@ -421,19 +421,19 @@ export default function CryptoHeatmap() {
             <button
               onClick={() => void loadData(true)}
               disabled={refreshing}
-              className="flex h-6.5 w-6.5 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-text-muted hover:text-text-primary transition-colors disabled:opacity-50"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-xl neu-btn text-text-muted hover:text-text-primary transition-all disabled:opacity-50"
               title="Refresh heatmap data"
             >
-              <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin text-primary-500' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-amber-500' : ''}`} />
             </button>
 
             {/* Fullscreen */}
             <button
               onClick={toggleFullscreen}
-              className="flex h-6.5 w-6.5 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-text-muted hover:text-text-primary transition-colors"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-xl neu-btn text-text-muted hover:text-text-primary transition-all"
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             >
-              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
@@ -452,7 +452,7 @@ export default function CryptoHeatmap() {
           </div>
 
           {/* Segmented Color Filter Bands (Theme-Aware) */}
-          <div className="flex items-center gap-0.5 ml-auto" aria-label="Performance color filters">
+          <div className="flex items-center gap-0.5 ml-auto neu-inset-sm p-1 rounded-xl" aria-label="Performance color filters">
             {BANDS.map((band) => {
               const isSelected = selectedBand === band.id;
               const color = isLight ? band.colorLight : band.colorDark;
@@ -461,9 +461,9 @@ export default function CryptoHeatmap() {
                   key={band.id}
                   type="button"
                   onClick={() => setSelectedBand((curr) => (curr === band.id ? null : band.id))}
-                  className={`h-3 w-7 sm:w-8 border transition-[transform,opacity,box-shadow] duration-150 first:rounded-l-xs last:rounded-r-xs hover:-translate-y-0.5 ${
+                  className={`h-3 w-7 sm:w-8 border transition-[transform,opacity,box-shadow] duration-150 first:rounded-l-sm last:rounded-r-sm hover:-translate-y-0.5 ${
                     isSelected
-                      ? 'z-10 scale-110 border-text-primary shadow-md ring-1 ring-primary-500'
+                      ? 'z-10 scale-110 border-text-primary shadow-md ring-1 ring-amber-500'
                       : selectedBand
                         ? 'border-transparent opacity-30'
                         : 'border-transparent'
@@ -479,7 +479,7 @@ export default function CryptoHeatmap() {
               <button
                 type="button"
                 onClick={() => setSelectedBand(null)}
-                className="ml-1 text-[9px] font-medium text-text-secondary hover:text-text-primary"
+                className="ml-1 text-[9px] font-medium text-text-secondary hover:text-text-primary px-1"
                 title="Clear color filter"
               >
                 {selectedBandConfig.label} ×
@@ -796,14 +796,14 @@ export default function CryptoHeatmap() {
             ───────────────────────────────────────────────────────────── */}
         {hovered && (
           <div
-            className="pointer-events-none absolute z-50 min-w-[210px] rounded-xl border border-hairline bg-white/95 dark:bg-[#161a23]/95 p-3 text-text-primary shadow-2xl backdrop-blur-md animate-in fade-in duration-100"
+            className="pointer-events-none absolute z-50 min-w-[215px] rounded-2xl border border-[var(--neu-rim-light)] dark:border-[var(--neu-rim-dark)] bg-white/95 dark:bg-[#161a23]/95 p-3 text-text-primary shadow-2xl backdrop-blur-md neu-card-raised animate-in fade-in duration-100"
             style={{
               left: Math.min(Math.max(8, hovered.x + 14), Math.max(8, dimensions.width - 225)),
               top: Math.min(Math.max(8, hovered.y + 14), Math.max(8, dimensions.height - 180)),
             }}
           >
             {/* Header: Logo, Symbol, Category */}
-            <div className="flex items-center gap-2 border-b border-hairline pb-2">
+            <div className="flex items-center gap-2 border-b border-[var(--neu-rim-dark)]/40 pb-2">
               <SymbolLogo
                 symbol={hovered.row.symbol}
                 size="xs"
@@ -821,7 +821,7 @@ export default function CryptoHeatmap() {
                   {hovered.row.name}
                 </div>
               </div>
-              <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-surface-3 text-text-secondary font-medium shrink-0 border border-hairline">
+              <span className="ml-auto text-[9px] px-2 py-0.5 rounded-lg neu-inset-sm text-text-secondary font-medium shrink-0">
                 {hovered.row.category}
               </span>
             </div>

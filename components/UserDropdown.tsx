@@ -62,7 +62,7 @@ const UserDropdown = ({ user }: { user: DropdownUser | null }) => {
                 <Button
                     variant="ghost"
                     aria-label="Account menu"
-                    className="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-surface-2/50 px-1.5 hover:border-hairline hover:bg-tint-strong sm:px-2"
+                    className="flex h-9 items-center gap-2 rounded-xl neu-btn px-2 sm:px-2.5 transition-all text-gray-100"
                 >
                     {user.traderProfile?.insignia ? (
                         <div className="flex h-7 w-7 items-center justify-center shrink-0">
@@ -80,13 +80,13 @@ const UserDropdown = ({ user }: { user: DropdownUser | null }) => {
                             </AvatarFallback>
                         </Avatar>
                     )}
-                    <span className="hidden max-w-[10ch] truncate text-sm font-medium text-gray-400 md:block">
+                    <span className="hidden max-w-[10ch] truncate text-sm font-semibold text-gray-200 md:block">
                         {user.name}
                     </span>
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64 border-hairline bg-surface-1 p-1.5 text-gray-400 shadow-elev-overlay z-[100]">
-                <DropdownMenuLabel className="rounded-lg bg-surface-2/70 font-normal">
+            <DropdownMenuContent align="end" className="w-64 rounded-2xl neu-card p-2 text-gray-400 z-[100]">
+                <DropdownMenuLabel className="rounded-xl neu-inset-sm font-normal p-2 mb-1">
                     <div className="flex items-center gap-3 px-1 py-2">
                         {user.traderProfile?.insignia ? (
                             <div className="flex h-9 w-9 items-center justify-center shrink-0">

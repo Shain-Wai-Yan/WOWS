@@ -382,16 +382,15 @@ export function IndicatorModal({
         onClick={onClose}
         aria-hidden="true"
       />
-      {/* Modal Dialog */}
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="indicator-dialog-title"
         tabIndex={-1}
-        className={`relative pointer-events-auto flex flex-col w-full max-w-4xl border border-hairline bg-surface-1 shadow-elev-overlay ring-1 ring-black/10 dark:ring-white/10 overflow-hidden text-gray-100 ${
+        className={`relative pointer-events-auto flex flex-col w-full max-w-4xl border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card overflow-hidden text-gray-100 ${
         isMobileLandscape
-          ? '!h-[calc(100dvh-12px)] !max-h-[calc(100dvh-12px)] !max-w-[calc(100vw-24px)] !rounded-xl !border !border-hairline !shadow-2xl'
+          ? '!h-[calc(100dvh-12px)] !max-h-[calc(100dvh-12px)] !max-w-[calc(100vw-24px)] !rounded-xl !border !border-[var(--neu-rim-dark)]'
           : isFullMode
             ? 'h-[100dvh] max-h-[100dvh] rounded-none sm:rounded-2xl sm:h-[82vh] sm:max-h-[740px] border-0 sm:border'
             : 'h-[75dvh] sm:h-[82vh] max-h-[calc(100dvh-5.5rem)] sm:max-h-[740px] rounded-t-2xl sm:rounded-2xl border-t sm:border'
@@ -783,11 +782,11 @@ export function IndicatorModal({
             )}
 
             {/* Header Bar */}
-            <div className={`flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-hairline shrink-0 ${
+            <div className={`flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] shrink-0 ${
               isFullMode ? 'pt-safe sm:pt-3.5' : ''
             }`}>
               <div className="flex items-center gap-2 sm:gap-2.5">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-500/20 neu-inset-sm text-blue-400">
                   <TrendingUp className="h-4 w-4" />
                 </span>
                 <h2 id="indicator-dialog-title" className="text-sm sm:text-base font-bold text-gray-100">Indicators &amp; Strategies</h2>
@@ -795,7 +794,7 @@ export function IndicatorModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="tap-target flex h-8 w-8 items-center justify-center rounded-full bg-surface-2/60 text-gray-400 hover:bg-surface-2 hover:text-gray-100 transition-colors"
+                className="tap-target flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--neu-rim-dark)] neu-btn text-gray-300 hover:text-gray-100 transition-colors"
                 title="Close"
               >
                 <X className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -803,7 +802,7 @@ export function IndicatorModal({
             </div>
 
             {/* Search Input */}
-            <div className="px-3 sm:px-6 py-2 sm:py-2.5 border-b border-hairline shrink-0 bg-surface-1">
+            <div className="px-3 sm:px-6 py-2 sm:py-2.5 border-b border-[var(--neu-rim-dark)] shrink-0 bg-[var(--neu-bg)]">
               <div className="relative flex items-center">
                 <Search className="absolute left-3 h-4 w-4 text-gray-400" />
                 <input
@@ -811,7 +810,7 @@ export function IndicatorModal({
                   placeholder="Search technicals, multi-indicator suites, or tags..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 pl-9 pr-8 py-2 text-base sm:text-xs text-gray-100 placeholder:text-gray-400 outline-none focus:border-blue-500 transition-colors"
+                  className="w-full rounded-xl border border-[var(--neu-rim-dark)] neu-inset-sm pl-9 pr-8 py-2 text-base sm:text-xs text-gray-100 placeholder:text-gray-400 outline-none focus:border-blue-500/50 transition-colors"
                 />
                 {searchQuery && (
                   <button
@@ -826,7 +825,7 @@ export function IndicatorModal({
             </div>
 
             {/* 1-Tap Mobile Tab Switcher — 4 Columns Fitted Without Scrolling */}
-            <div className="grid grid-cols-4 gap-1 p-1.5 border-b border-hairline bg-surface-1 shrink-0 md:hidden">
+            <div className="grid grid-cols-4 gap-1 p-1.5 border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] shrink-0 md:hidden">
               {(
                 [
                   { id: 'technicals', label: 'Technicals', shortLabel: 'Tech', icon: TrendingUp },
@@ -848,10 +847,10 @@ export function IndicatorModal({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveSection(tab.id)}
-                    className={`w-full min-w-0 flex items-center justify-center gap-1 sm:gap-1.5 px-1 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
+                    className={`w-full min-w-0 flex items-center justify-center gap-1 sm:gap-1.5 px-1 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-all ${
                       isCurrent
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-gray-400 hover:bg-surface-2 hover:text-gray-100'
+                        ? 'neu-convex text-amber-400 font-bold border border-[var(--neu-rim-light)]'
+                        : 'neu-btn text-gray-400 hover:text-gray-100'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -861,7 +860,7 @@ export function IndicatorModal({
                       <span
                         className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] font-bold leading-tight ${
                           isCurrent
-                            ? 'bg-white/20 text-white'
+                            ? 'bg-amber-400/20 text-amber-300'
                             : 'bg-surface-3 text-gray-300'
                         }`}
                       >

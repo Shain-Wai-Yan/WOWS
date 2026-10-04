@@ -128,6 +128,17 @@ export default function RootLayout({
         <link rel="preconnect" href="https://s3.tradingview.com" />
         <link rel="dns-prefetch" href="https://s3.tradingview.com" />
         <StructuredData />
+        {/* Anti-Flicker Boot Script for Interface Style (Tactile vs Standard):
+            Reads localStorage and stamps `data-style` onto <html> prior to first paint.
+            Security Note: This inline script relies on WOWS's current CSP configuration
+            (no strict script-src nonce requirement). If a strict CSP policy with nonce/hash
+            is introduced in the future, a nonce or sha256 hash must be added to this tag. */}
+        <script
+          id="wows-interface-style-boot"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var s=localStorage.getItem('wows-interface-style');var style=(s==='tactical'||s==='standard'||s==='tactile')?s:'tactile';document.documentElement.setAttribute('data-style',style);}catch(e){document.documentElement.setAttribute('data-style','tactile');}})();`,
+          }}
+        />
       </head>
       <body
         className={`${geistSans.variable} min-h-dvh antialiased`}

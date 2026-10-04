@@ -41,7 +41,7 @@ const MarketTicker = () => {
     if (compact === null) {
         return (
             <div
-                className="h-[180px] rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:h-[76px] sm:rounded-2xl"
+                className="h-[180px] neu-card p-1 sm:h-[82px]"
                 aria-hidden
             />
         );
@@ -49,23 +49,20 @@ const MarketTicker = () => {
 
     if (compact) {
         return (
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 {STATIC_TICKER_CONFIG.symbols.map((symbol) => (
                     <div
                         key={symbol.proName}
-                        className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1"
+                        className="neu-card p-1 overflow-hidden"
                     >
-                        {/* One symbol per strip rather than the `single-quote`
-                            widget, which ignores a title and prints the raw
-                            contract instead — "NAS100 · US 100 CASH CFD" where
-                            the desktop says "Nasdaq 100". Same widget as the
-                            desktop strip means the same names on both. */}
-                        <TradingViewWidget
-                            scriptUrl={`${SCRIPT_BASE}tickers.js`}
-                            config={{ ...STATIC_TICKER_CONFIG, symbols: [symbol] }}
-                            height={CARD_HEIGHT}
-                            hideAttribution
-                        />
+                        <div className="neu-inset-sm rounded-xl overflow-hidden">
+                            <TradingViewWidget
+                                scriptUrl={`${SCRIPT_BASE}tickers.js`}
+                                config={{ ...STATIC_TICKER_CONFIG, symbols: [symbol] }}
+                                height={CARD_HEIGHT}
+                                hideAttribution
+                            />
+                        </div>
                     </div>
                 ))}
             </div>
@@ -73,12 +70,14 @@ const MarketTicker = () => {
     }
 
     return (
-        <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1 shadow-elev-1 sm:rounded-2xl">
-            <TradingViewWidget
-                scriptUrl={`${SCRIPT_BASE}tickers.js`}
-                config={STATIC_TICKER_CONFIG}
-                height={76}
-            />
+        <div className="neu-card p-1.5 sm:p-2 overflow-hidden">
+            <div className="neu-inset-sm rounded-xl sm:rounded-2xl overflow-hidden">
+                <TradingViewWidget
+                    scriptUrl={`${SCRIPT_BASE}tickers.js`}
+                    config={STATIC_TICKER_CONFIG}
+                    height={76}
+                />
+            </div>
         </div>
     );
 };

@@ -614,7 +614,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     } ${
                       side === 'sell'
                         ? 'bg-gradient-to-br from-rose-500 to-rose-600 dark:from-rose-600 dark:to-rose-700 text-white shadow-[0_2px_12px_rgba(244,63,94,0.4)] border border-rose-400/80 ring-1 ring-rose-400/40'
-                        : 'neu-btn border border-[var(--neu-rim-dark)] hover:border-rose-500/40'
+                        : 'neu-btn border border-[var(--neu-rim-dark)] hover:border-rose-500/60 hover:bg-rose-500/10'
                     }`}
                     onClick={() => setSide('sell')}
                   >
@@ -666,7 +666,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     } ${
                       side === 'buy'
                         ? 'bg-gradient-to-br from-blue-500 to-blue-600 dark:from-blue-600 dark:to-blue-700 text-white shadow-[0_2px_12px_rgba(59,130,246,0.4)] border border-blue-400/80 ring-1 ring-blue-400/40'
-                        : 'neu-btn border border-[var(--neu-rim-dark)] hover:border-blue-500/40'
+                        : 'neu-btn border border-[var(--neu-rim-dark)] hover:border-blue-500/60 hover:bg-blue-500/10'
                     }`}
                     onClick={() => setSide('buy')}
                   >
@@ -1055,7 +1055,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
     <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
       <DialogContent
         showCloseButton={false}
-        className={`max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card sm:rounded-2xl overflow-hidden font-sans shadow-elev-overlay ${
+        className={`!fixed max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card sm:rounded-2xl overflow-hidden font-sans shadow-elev-overlay ${
           isMobileLandscape ? "max-w-[320px] max-h-[calc(100dvh-0.5rem)]" : "max-w-[360px] sm:max-w-[440px]"
         }`}
       >

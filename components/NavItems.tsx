@@ -261,7 +261,7 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                                 {activeLabel}
                                 {active && <ActiveUnderline />}
                             </NavigationMenuTrigger>
-                            <NavigationMenuContent className="rounded-2xl neu-card p-2 z-[100]">
+                            <NavigationMenuContent className="rounded-2xl neu-card p-2 z-[100] !absolute">
                                 <ul className="w-72">
                                     {entry.items.map((item) => {
                                         const itemActive = isActive(item.href);

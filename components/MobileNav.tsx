@@ -7,6 +7,7 @@ import NavItems from "./NavItems";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
+import StyleToggle from "@/components/StyleToggle";
 
 export function MobileNav({ initialStocks }: { initialStocks: StockWithWatchlistStatus[] }) {
   // Controlled so tapping a destination closes the sheet — it used to stay
@@ -58,9 +59,15 @@ export function MobileNav({ initialStocks }: { initialStocks: StockWithWatchlist
 
         {/* Pinned to the bottom of the sheet: the header's compact toggle is
             hidden below sm, so this is the only theme control on a phone. */}
-        <div className="mt-auto border-t border-[var(--neu-rim-dark)] px-4 py-4 pb-safe-4">
-          <p className="mb-2 text-xs font-medium text-gray-500">Appearance</p>
-          <ThemeToggle variant="full" />
+        <div className="mt-auto border-t border-[var(--neu-rim-dark)] px-4 py-4 pb-safe-4 space-y-3">
+          <div>
+            <p className="mb-2 text-xs font-medium text-gray-500">Interface Style</p>
+            <StyleToggle variant="full" />
+          </div>
+          <div>
+            <p className="mb-2 text-xs font-medium text-gray-500">Appearance</p>
+            <ThemeToggle variant="full" />
+          </div>
         </div>
       </SheetContent>
     </Sheet>

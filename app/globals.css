@@ -239,6 +239,37 @@ body.workstation-panel-dragging * {
   --neu-shadow-light-soft: rgba(255, 255, 255, 0.65);
   --neu-rim: rgba(255, 255, 255, 0.85);
   --neu-rim-dark: rgba(166, 178, 199, 0.32);
+
+  /* --- Semantic Interface Tokens (Tactile Mode - Light) ----------------- */
+  --panel-surface: var(--neu-surface);
+  --panel-border: 1px solid var(--neu-rim);
+  --panel-shadow: 8px 8px 22px var(--neu-shadow-dark), -8px -8px 22px var(--neu-shadow-light);
+  --panel-radius: 1.5rem;
+  --panel-sm-shadow: 4px 4px 12px var(--neu-shadow-dark), -4px -4px 12px var(--neu-shadow-light);
+  --panel-sm-radius: 1rem;
+  --panel-head-surface: linear-gradient(180deg, var(--neu-surface-raised) 0%, var(--neu-surface) 100%);
+  --panel-head-border: 1px solid var(--neu-rim-dark);
+  --panel-head-shadow: 0 1px 0 0 var(--neu-rim);
+
+  --well-surface: var(--neu-surface-sunken);
+  --well-border: 1px solid var(--neu-rim-dark);
+  --well-shadow: inset 5px 5px 14px var(--neu-shadow-dark), inset -5px -5px 14px var(--neu-shadow-light);
+  --well-radius: 1.125rem;
+  --inset-shadow: inset 4px 4px 9px var(--neu-shadow-dark), inset -4px -4px 9px var(--neu-shadow-light);
+  --inset-sm-shadow: inset 2px 2px 5px var(--neu-shadow-dark), inset -2px -2px 5px var(--neu-shadow-light);
+
+  --btn-surface: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
+  --btn-border: 1px solid var(--neu-rim);
+  --btn-shadow: 4px 4px 10px var(--neu-shadow-dark), -4px -4px 10px var(--neu-shadow-light);
+  --btn-hover-shadow: 6px 6px 14px var(--neu-shadow-dark), -6px -6px 14px var(--neu-shadow-light);
+  --btn-active-shadow: inset 3px 3px 6px var(--neu-shadow-dark), inset -3px -3px 6px var(--neu-shadow-light);
+  --btn-radius: 0.75rem;
+
+  --pill-surface: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
+  --pill-border: 1px solid var(--neu-rim);
+  --pill-shadow: 3px 3px 8px var(--neu-shadow-dark), -3px -3px 8px var(--neu-shadow-light);
+  --convex-surface: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
+  --concave-surface: linear-gradient(145deg, var(--neu-surface), var(--neu-surface-raised));
 }
 
 .dark {
@@ -313,6 +344,398 @@ body.workstation-panel-dragging * {
   --neu-shadow-light-soft: rgba(255, 255, 255, 0.025);
   --neu-rim: rgba(255, 255, 255, 0.08);
   --neu-rim-dark: rgba(0, 0, 0, 0.6);
+}
+
+/* ============================================================================
+   TACTICAL INTERFACE MODE (Cyber HUD / High-Contrast Terminal)
+   - Renamed from standard to tactical
+   - 1px dimmed white border in dark mode, black in light mode
+   - Dimmed black highlight ring for high-contrast visibility
+   - Corner visibility reticles on panels
+   ========================================================================= */
+html[data-style="tactical"] {
+  /* Re-map palette to tactical flat surfaces */
+  --neu-bg: var(--surface-0);
+  --neu-surface: var(--surface-1);
+  --neu-surface-raised: var(--surface-2);
+  --neu-surface-sunken: var(--surface-0);
+
+  /* Flatten shadows & rims */
+  --neu-shadow-dark: transparent;
+  --neu-shadow-dark-strong: transparent;
+  --neu-shadow-light: transparent;
+  --neu-shadow-light-soft: transparent;
+
+  /* Tactical mode line tokens: 1px black in light theme */
+  --tactical-border: #000000;
+  --tactical-ring: rgba(0, 0, 0, 0.12);
+  --tactical-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.08);
+
+  --neu-rim: var(--tactical-border);
+  --neu-rim-dark: var(--tactical-border);
+
+  /* Semantic Panel Tokens */
+  --panel-surface: var(--surface-1);
+  --panel-border: 1px solid var(--tactical-border);
+  --panel-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  --panel-radius: var(--radius-lg);
+  --panel-sm-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  --panel-sm-radius: var(--radius-md);
+  --panel-head-surface: var(--surface-2);
+  --panel-head-border: 1px solid var(--tactical-border);
+  --panel-head-shadow: none;
+
+  /* Semantic Well & Inset Tokens */
+  --well-surface: var(--surface-0);
+  --well-border: 1px solid var(--tactical-border);
+  --well-shadow: inset 0 0 0 1px var(--tactical-ring);
+  --well-radius: var(--radius-md);
+  --inset-shadow: inset 0 0 0 1px var(--tactical-ring);
+  --inset-sm-shadow: inset 0 0 0 1px var(--tactical-ring);
+
+  /* Semantic Button & Pill Tokens */
+  --btn-surface: var(--surface-2);
+  --btn-border: 1px solid var(--tactical-border);
+  --btn-shadow: 0 0 0 1px var(--tactical-ring);
+  --btn-hover-shadow: none;
+  --btn-active-shadow: none;
+  --btn-radius: var(--radius-md);
+
+  --pill-surface: var(--surface-2);
+  --pill-border: 1px solid var(--tactical-border);
+  --pill-shadow: 0 0 0 1px var(--tactical-ring);
+  --convex-surface: var(--surface-2);
+  --concave-surface: var(--surface-2);
+}
+
+/* Dark mode tactical border: refined dimmed white border with black contrast ring */
+html.dark[data-style="tactical"],
+.dark html[data-style="tactical"] {
+  --tactical-border: rgba(255, 255, 255, 0.18);
+  --tactical-ring: #000000;
+  --tactical-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.65);
+}
+
+html[data-style="tactical"] .neu-card,
+html[data-style="tactical"] .wows-card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--tactical-border);
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow);
+}
+
+html[data-style="tactical"] .panel {
+  position: relative;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--tactical-border);
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--tactical-shadow);
+}
+
+/* Corner visibility reticles strictly on tactical terminal .panel modules */
+html[data-style="tactical"] .panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-top: 1.25px solid var(--brand-400);
+  border-left: 1.25px solid var(--brand-400);
+  border-top-left-radius: 4px;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.55;
+}
+
+html[data-style="tactical"] .panel::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  border-bottom: 1.25px solid var(--brand-400);
+  border-right: 1.25px solid var(--brand-400);
+  border-bottom-right-radius: 4px;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.55;
+}
+
+/* Explicitly disable pseudo-element reticles on all modals, popovers, dropdowns, and buttons */
+html[data-style="tactical"] [role="dialog"]::before,
+html[data-style="tactical"] [role="dialog"]::after,
+html[data-style="tactical"] [data-slot="dialog-content"]::before,
+html[data-style="tactical"] [data-slot="dialog-content"]::after,
+html[data-style="tactical"] [data-slot="sheet-content"]::before,
+html[data-style="tactical"] [data-slot="sheet-content"]::after,
+html[data-style="tactical"] [data-radix-popper-content-wrapper]::before,
+html[data-style="tactical"] [data-radix-popper-content-wrapper]::after,
+html[data-style="tactical"] [data-slot="navigation-menu-content"]::before,
+html[data-style="tactical"] [data-slot="navigation-menu-content"]::after,
+html[data-style="tactical"] [data-slot="dropdown-menu-content"]::before,
+html[data-style="tactical"] [data-slot="dropdown-menu-content"]::after,
+html[data-style="tactical"] [role="menu"]::before,
+html[data-style="tactical"] [role="menu"]::after,
+html[data-style="tactical"] .neu-card-sm::before,
+html[data-style="tactical"] .neu-card-sm::after,
+html[data-style="tactical"] .neu-btn::before,
+html[data-style="tactical"] .neu-btn::after {
+  display: none !important;
+  content: none !important;
+}
+
+html[data-style="tactical"] .neu-card-sm,
+html[data-style="tactical"] .wows-card-sm {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--tactical-border);
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+}
+
+html[data-style="tactical"] .neu-card-interactive,
+html[data-style="tactical"] .wows-card-interactive {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--tactical-border);
+  box-shadow: 0 0 0 1px var(--tactical-ring), var(--shadow-elev-1);
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+html[data-style="tactical"] .neu-card-interactive:hover,
+html[data-style="tactical"] .wows-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-400);
+  box-shadow: 0 0 0 1px var(--brand-400), 0 8px 20px -3px rgba(0, 0, 0, 0.5);
+}
+
+/* Data wells & recessed slots: 1px border with inner ring */
+html[data-style="tactical"] .neu-well,
+html[data-style="tactical"] .wows-well,
+html[data-style="tactical"] .neu-inset,
+html[data-style="tactical"] .neu-inset-sm,
+html[data-style="tactical"] .neu-pressed {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--tactical-border);
+  box-shadow: inset 0 0 0 1px var(--tactical-ring);
+  background-color: var(--surface-0);
+}
+
+/* Convex & Concave pill elements */
+html[data-style="tactical"] .neu-convex,
+html[data-style="tactical"] .neu-concave {
+  box-shadow: 0 0 0 1px var(--tactical-ring);
+  background: var(--surface-2);
+  border: 1px solid var(--tactical-border);
+}
+
+/* Tactical Buttons */
+html[data-style="tactical"] .neu-btn,
+html[data-style="tactical"] .wows-btn {
+  box-shadow: 0 0 0 1px var(--tactical-ring);
+}
+html[data-style="tactical"] .neu-btn:hover,
+html[data-style="tactical"] .wows-btn:hover {
+  transform: none;
+  box-shadow: 0 0 0 1px var(--tactical-ring);
+}
+html[data-style="tactical"] .neu-btn:hover:not([class*="hover:border-"]):not([class*="hover:bg-"]):not([class*="bg-gradient-"]),
+html[data-style="tactical"] .wows-btn:hover:not([class*="hover:border-"]):not([class*="hover:bg-"]):not([class*="bg-gradient-"]) {
+  border-color: var(--hairline-strong);
+  background-color: var(--surface-3);
+}
+
+html[data-style="tactical"] .neu-btn-active {
+  border-color: var(--brand-400);
+  box-shadow: 0 0 0 1px var(--brand-400), inset 0 0 0 1px var(--tactical-ring);
+  background: var(--surface-3);
+}
+
+html[data-style="tactical"] .neu-pill,
+html[data-style="tactical"] .wows-pill {
+  box-shadow: 0 0 0 1px var(--tactical-ring);
+  border: 1px solid var(--tactical-border);
+}
+
+/* ============================================================================
+   STANDARD INTERFACE MODE (Flat Pro Minimalist Financial Terminal)
+   - Flat, clean, ultra-digestible layout for financial data
+   - Hairline borders (0.08 opacity), no bulky black rings
+   - Zero corner reticles, no 3D bevels, zero visual clutter
+   - Optimized for fast reading of numbers, charts, and news
+   ========================================================================= */
+html[data-style="standard"] {
+  /* Re-map palette directly to clean flat surfaces */
+  --neu-bg: var(--surface-0);
+  --neu-surface: var(--surface-1);
+  --neu-surface-raised: var(--surface-2);
+  --neu-surface-sunken: var(--surface-0);
+
+  /* Flat shadows & rims */
+  --neu-shadow-dark: transparent;
+  --neu-shadow-dark-strong: transparent;
+  --neu-shadow-light: transparent;
+  --neu-shadow-light-soft: transparent;
+
+  /* Standard mode line tokens: subtle hairline border, no bulky ring */
+  --standard-border: var(--hairline);
+  --standard-ring: transparent;
+  --standard-shadow: var(--shadow-elev-1);
+
+  --neu-rim: var(--hairline);
+  --neu-rim-dark: var(--hairline);
+
+  /* Semantic Panel Tokens (Clean flat surfaces with hairline border) */
+  --panel-surface: var(--surface-1);
+  --panel-border: 1px solid var(--hairline);
+  --panel-shadow: var(--shadow-elev-1);
+  --panel-radius: var(--radius-lg);
+  --panel-sm-shadow: none;
+  --panel-sm-radius: var(--radius-md);
+  --panel-head-surface: var(--surface-1);
+  --panel-head-border: 1px solid var(--hairline);
+  --panel-head-shadow: none;
+
+  /* Semantic Well & Inset Tokens (Flat sunken background) */
+  --well-surface: var(--surface-0);
+  --well-border: 1px solid var(--hairline);
+  --well-shadow: none;
+  --well-radius: var(--radius-md);
+  --inset-shadow: none;
+  --inset-sm-shadow: none;
+
+  /* Semantic Button & Pill Tokens (Flat crisp buttons) */
+  --btn-surface: var(--surface-2);
+  --btn-border: 1px solid var(--hairline);
+  --btn-shadow: none;
+  --btn-hover-shadow: none;
+  --btn-active-shadow: none;
+  --btn-radius: var(--radius-md);
+
+  --pill-surface: var(--surface-2);
+  --pill-border: 1px solid var(--hairline);
+  --pill-shadow: none;
+  --convex-surface: var(--surface-2);
+  --concave-surface: var(--surface-2);
+}
+
+html.dark[data-style="standard"],
+.dark html[data-style="standard"] {
+  --standard-border: rgba(255, 255, 255, 0.08);
+  --standard-ring: transparent;
+  --standard-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+html[data-style="standard"] .neu-card,
+html[data-style="standard"] .panel,
+html[data-style="standard"] .wows-card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--standard-border);
+  box-shadow: var(--standard-shadow);
+  background-color: var(--surface-1);
+}
+
+html[data-style="standard"] .neu-card-sm,
+html[data-style="standard"] .wows-card-sm {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--standard-border);
+  box-shadow: none;
+  background-color: var(--surface-1);
+}
+
+html[data-style="standard"] .neu-card-interactive,
+html[data-style="standard"] .wows-card-interactive {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--standard-border);
+  box-shadow: var(--standard-shadow);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+html[data-style="standard"] .neu-card-interactive:hover,
+html[data-style="standard"] .wows-card-interactive:hover {
+  border-color: var(--hairline-strong);
+  background-color: var(--surface-2);
+}
+
+/* Data wells & recessed slots: flat sunken areas without debossed shadows */
+html[data-style="standard"] .neu-well,
+html[data-style="standard"] .wows-well,
+html[data-style="standard"] .neu-inset,
+html[data-style="standard"] .neu-inset-sm,
+html[data-style="standard"] .neu-pressed {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--standard-border);
+  box-shadow: none;
+  background-color: var(--surface-0);
+}
+
+/* Convex & Concave elements in standard mode */
+html[data-style="standard"] .neu-convex,
+html[data-style="standard"] .neu-concave {
+  box-shadow: none;
+  background: var(--surface-2);
+  border: 1px solid var(--standard-border);
+}
+
+/* Standard flat buttons */
+html[data-style="standard"] .neu-btn,
+html[data-style="standard"] .wows-btn {
+  box-shadow: none;
+  border: 1px solid var(--standard-border);
+  background: var(--surface-2);
+}
+html[data-style="standard"] .neu-btn:hover,
+html[data-style="standard"] .wows-btn:hover {
+  transform: none;
+  box-shadow: none;
+}
+html[data-style="standard"] .neu-btn:hover:not([class*="hover:border-"]):not([class*="hover:bg-"]):not([class*="bg-gradient-"]),
+html[data-style="standard"] .wows-btn:hover:not([class*="hover:border-"]):not([class*="hover:bg-"]):not([class*="bg-gradient-"]) {
+  border-color: var(--hairline-strong);
+  background-color: var(--surface-3);
+}
+
+html[data-style="standard"] .neu-btn-active {
+  border-color: var(--brand-400);
+  box-shadow: 0 0 0 1px var(--brand-400);
+  background: var(--surface-3);
+}
+
+html[data-style="standard"] .neu-pill,
+html[data-style="standard"] .wows-pill {
+  box-shadow: none;
+  border: 1px solid var(--standard-border);
+}
+
+/* ============================================================================
+   SHARED MODAL, POPOVER, AND MENU POSITIONING ENFORCEMENT
+   Guarantees that dialogs, sheets, dropdowns and popovers NEVER collapse
+   or shift out of position in either Tactical or Standard modes.
+   ========================================================================= */
+html[data-style="tactical"] [role="dialog"],
+html[data-style="tactical"] [data-slot="dialog-content"],
+html[data-style="standard"] [role="dialog"],
+html[data-style="standard"] [data-slot="dialog-content"] {
+  position: fixed !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75) !important;
+}
+
+html[data-style="tactical"] [data-slot="navigation-menu-content"],
+html[data-style="standard"] [data-slot="navigation-menu-content"] {
+  position: absolute !important;
+}
+
+html[data-style="tactical"] [data-slot="sheet-content"],
+html[data-style="standard"] [data-slot="sheet-content"] {
+  position: fixed !important;
+}
+
+html[data-style="tactical"] [data-slot="dropdown-menu-content"],
+html[data-style="tactical"] [data-slot="popover-content"],
+html[data-style="standard"] [data-slot="dropdown-menu-content"],
+html[data-style="standard"] [data-slot="popover-content"] {
+  position: absolute !important;
+}
+
+html[data-style="tactical"] .neu-led-pulse::after,
+html[data-style="standard"] .neu-led-pulse::after {
+  display: none !important;
 }
 
 @theme {
@@ -633,18 +1056,18 @@ body.workstation-panel-dragging * {
   }
   .search-panel {
     @apply fixed top-10 left-1/2 -translate-x-1/2 translate-y-10 rounded-2xl shadow-2xl lg:min-w-[800px];
-    border: 1px solid var(--neu-rim-dark);
-    background-color: var(--neu-surface);
-    box-shadow: 8px 8px 22px var(--neu-shadow-dark), -8px -8px 22px var(--neu-shadow-light);
+    border: var(--panel-border);
+    background-color: var(--panel-surface);
+    box-shadow: var(--panel-shadow);
   }
   .search-panel-field {
     @apply relative;
-    border-bottom: 1px solid var(--neu-rim-dark);
-    background: linear-gradient(to bottom, var(--neu-surface-raised), var(--neu-surface));
+    border-bottom: var(--panel-head-border);
+    background: var(--panel-head-surface);
   }
   .search-panel-list {
     @apply max-h-[400px];
-    background-color: var(--neu-surface);
+    background-color: var(--panel-surface);
   }
   .search-panel-empty {
     @apply px-5 py-6 text-center text-xs text-zinc-400 font-mono;
@@ -1089,16 +1512,16 @@ iframe[src*="tradingview"] {
    the single source of truth for that pattern. */
 @utility panel {
   @apply relative flex flex-col overflow-hidden rounded-xl sm:rounded-2xl;
-  background-color: var(--neu-surface);
-  border: 1px solid var(--neu-rim);
-  box-shadow: 8px 8px 22px var(--neu-shadow-dark), -8px -8px 22px var(--neu-shadow-light);
-  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+  background-color: var(--panel-surface);
+  border: var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  transition: box-shadow 180ms ease, border-color 180ms ease;
 }
 @utility panel-head {
   @apply flex shrink-0 items-start justify-between gap-3 px-4 py-3 sm:px-5;
-  background: linear-gradient(180deg, var(--neu-surface-raised) 0%, var(--neu-surface) 100%);
-  border-bottom: 1px solid var(--neu-rim-dark);
-  box-shadow: 0 1px 0 0 var(--neu-rim);
+  background: var(--panel-head-surface);
+  border-bottom: var(--panel-head-border);
+  box-shadow: var(--panel-head-shadow);
 }
 @utility panel-title {
   @apply text-sm font-semibold text-gray-100 sm:text-[0.9375rem];
@@ -1505,68 +1928,58 @@ iframe[src*="tradingview"] {
   background-color: var(--neu-surface);
 }
 
-/* Extruded cards & panels */
-.neu-card {
-  background-color: var(--neu-surface);
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    8px 8px 22px var(--neu-shadow-dark), 
-    -8px -8px 22px var(--neu-shadow-light);
-  border-radius: 1.5rem;
-  transition: box-shadow 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
+/* Extruded cards & panels (Tactile & Standard via Semantic Tokens) */
+.neu-card,
+.wows-card {
+  background-color: var(--panel-surface);
+  border: var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  border-radius: var(--panel-radius);
+  transition: box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.neu-card-sm {
-  background-color: var(--neu-surface);
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    4px 4px 12px var(--neu-shadow-dark), 
-    -4px -4px 12px var(--neu-shadow-light);
-  border-radius: 1rem;
+.neu-card-sm,
+.wows-card-sm {
+  background-color: var(--panel-surface);
+  border: var(--panel-border);
+  box-shadow: var(--panel-sm-shadow);
+  border-radius: var(--panel-sm-radius);
 }
 
-.neu-card-interactive {
-  background-color: var(--neu-surface);
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    6px 6px 18px var(--neu-shadow-dark), 
-    -6px -6px 18px var(--neu-shadow-light);
-  border-radius: 1.25rem;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+.neu-card-interactive,
+.wows-card-interactive {
+  background-color: var(--panel-surface);
+  border: var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  border-radius: var(--panel-radius);
+  transition: box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
-.neu-card-interactive:hover {
+.neu-card-interactive:hover,
+.wows-card-interactive:hover {
   transform: translateY(-2px);
-  box-shadow: 
-    10px 10px 26px var(--neu-shadow-dark), 
-    -10px -10px 26px var(--neu-shadow-light);
-  border-color: rgba(245, 190, 60, 0.3);
+  border-color: rgba(245, 190, 60, 0.35);
 }
 
 /* Debossed / Inset Sunken Wells */
 .neu-inset,
 .neu-pressed {
-  background-color: var(--neu-surface-sunken);
-  border: 1px solid var(--neu-rim-dark);
-  box-shadow: 
-    inset 4px 4px 9px var(--neu-shadow-dark), 
-    inset -4px -4px 9px var(--neu-shadow-light);
+  background-color: var(--well-surface);
+  border: var(--well-border);
+  box-shadow: var(--inset-shadow);
 }
 
 .neu-inset-sm {
-  background-color: var(--neu-surface-sunken);
-  border: 1px solid var(--neu-rim-dark);
-  box-shadow: 
-    inset 2px 2px 5px var(--neu-shadow-dark), 
-    inset -2px -2px 5px var(--neu-shadow-light);
+  background-color: var(--well-surface);
+  border: var(--well-border);
+  box-shadow: var(--inset-sm-shadow);
 }
 
-.neu-well {
-  background-color: var(--neu-surface-sunken);
-  border: 1px solid var(--neu-rim-dark);
-  box-shadow: 
-    inset 5px 5px 14px var(--neu-shadow-dark), 
-    inset -5px -5px 14px var(--neu-shadow-light);
-  border-radius: 1.125rem;
+.neu-well,
+.wows-well {
+  background-color: var(--well-surface);
+  border: var(--well-border);
+  box-shadow: var(--well-shadow);
+  border-radius: var(--well-radius);
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -1576,73 +1989,62 @@ iframe[src*="tradingview"] {
 
 /* Convex Pill & Tactile Plate */
 .neu-convex {
-  background: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    5px 5px 12px var(--neu-shadow-dark), 
-    -5px -5px 12px var(--neu-shadow-light);
+  background: var(--convex-surface);
+  border: var(--panel-border);
+  box-shadow: var(--panel-sm-shadow);
 }
 
 .neu-concave {
-  background: linear-gradient(145deg, var(--neu-surface), var(--neu-surface-raised));
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    5px 5px 12px var(--neu-shadow-dark), 
-    -5px -5px 12px var(--neu-shadow-light);
+  background: var(--concave-surface);
+  border: var(--panel-border);
+  box-shadow: var(--panel-sm-shadow);
 }
 
-/* Tactile Buttons */
-.neu-btn {
-  background: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    4px 4px 10px var(--neu-shadow-dark), 
-    -4px -4px 10px var(--neu-shadow-light);
-  border-radius: 0.75rem;
-  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+/* Tactile & Standard Buttons */
+.neu-btn,
+.wows-btn {
+  background: var(--btn-surface);
+  border: var(--btn-border);
+  box-shadow: var(--btn-shadow);
+  border-radius: var(--btn-radius);
+  transition: box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
   cursor: pointer;
   user-select: none;
 }
-.neu-btn:hover {
+.neu-btn:hover,
+.wows-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 
-    6px 6px 14px var(--neu-shadow-dark), 
-    -6px -6px 14px var(--neu-shadow-light);
+  box-shadow: var(--btn-hover-shadow);
 }
-.neu-btn:active {
+.neu-btn:active,
+.wows-btn:active {
   transform: translateY(1px);
-  box-shadow: 
-    inset 3px 3px 6px var(--neu-shadow-dark), 
-    inset -3px -3px 6px var(--neu-shadow-light);
+  box-shadow: var(--btn-active-shadow);
 }
 
 /* Pressed / Active Button State */
 .neu-btn-active {
-  background-color: var(--neu-surface-sunken) !important;
+  background-color: var(--well-surface) !important;
   border-color: rgba(245, 190, 60, 0.45) !important;
   box-shadow: 
-    inset 3px 3px 7px var(--neu-shadow-dark), 
-    inset -3px -3px 7px var(--neu-shadow-light),
+    var(--inset-sm-shadow),
     0 0 12px rgba(245, 190, 60, 0.12) !important;
   color: var(--accent-ink) !important;
 }
 
-/* Tactile Pills */
-.neu-pill {
-  background: linear-gradient(145deg, var(--neu-surface-raised), var(--neu-surface));
-  border: 1px solid var(--neu-rim);
-  box-shadow: 
-    3px 3px 8px var(--neu-shadow-dark), 
-    -3px -3px 8px var(--neu-shadow-light);
+/* Tactile & Standard Pills */
+.neu-pill,
+.wows-pill {
+  background: var(--pill-surface);
+  border: var(--pill-border);
+  box-shadow: var(--pill-shadow);
   border-radius: 9999px;
 }
 
 .neu-pill-inset {
-  background-color: var(--neu-surface-sunken);
-  border: 1px solid var(--neu-rim-dark);
-  box-shadow: 
-    inset 2px 2px 5px var(--neu-shadow-dark), 
-    inset -2px -2px 5px var(--neu-shadow-light);
+  background-color: var(--well-surface);
+  border: var(--well-border);
+  box-shadow: var(--inset-sm-shadow);
   border-radius: 9999px;
 }
 

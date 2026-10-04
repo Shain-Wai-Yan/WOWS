@@ -438,7 +438,7 @@ const ReaderSlide = memo(function ReaderSlide({
                 onAnalyzeInChat(article);
                 onClose();
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl neu-btn neu-convex px-3 py-2 text-xs sm:text-sm font-semibold text-amber-500 hover:text-amber-400 transition-all active:scale-[0.98] cursor-pointer border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-amber-500 hover:text-amber-400 transition-all active:scale-[0.98] cursor-pointer border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 hover:border-amber-500/50"
               title="Discuss with Schema AI"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
@@ -568,7 +568,7 @@ export default function MarketNewsReaderModal({
       <DialogContent
         showCloseButton={false}
         overlayClassName="bg-black/75 backdrop-blur-md"
-        className="flex h-[min(90vh,46rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl neu-card border-[var(--neu-rim-dark)] rounded-2xl shadow-[0_25px_70px_rgba(0,0,0,0.35)]"
+        className="!fixed flex h-[min(90vh,46rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl neu-card border-[var(--neu-rim-dark)] rounded-2xl shadow-[0_25px_70px_rgba(0,0,0,0.35)]"
         onKeyDown={handleKeyDown}
       >
         <DialogTitle className="sr-only">Market News Reader</DialogTitle>
@@ -605,7 +605,7 @@ export default function MarketNewsReaderModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-7 w-7 items-center justify-center rounded-lg neu-btn text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors cursor-pointer"
               aria-label="Close reader"
             >
               <X className="h-4 w-4" />
@@ -637,7 +637,7 @@ export default function MarketNewsReaderModal({
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="rounded-xl neu-btn px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                  className="rounded-xl border border-hairline bg-surface-2 px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-3 transition-colors cursor-pointer"
                 >
                   Clear search
                 </button>
@@ -650,7 +650,7 @@ export default function MarketNewsReaderModal({
             <div className="pointer-events-none absolute inset-y-0 right-3 z-20 flex flex-col items-center justify-center gap-2">
               <button
                 type="button"
-                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full neu-btn text-text-secondary transition-all hover:text-text-primary disabled:pointer-events-none disabled:opacity-30 cursor-pointer"
+                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-surface-2 text-text-secondary transition-all hover:text-text-primary hover:bg-surface-3 hover:border-hairline-strong disabled:pointer-events-none disabled:opacity-30 cursor-pointer shadow-elev-1"
                 disabled={activeIndex <= 0}
                 onClick={() => scrollToIndex(activeIndex - 1)}
                 aria-label="Previous article"
@@ -660,7 +660,7 @@ export default function MarketNewsReaderModal({
               </button>
               <button
                 type="button"
-                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full neu-btn text-text-secondary transition-all hover:text-text-primary disabled:pointer-events-none disabled:opacity-30 cursor-pointer"
+                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-surface-2 text-text-secondary transition-all hover:text-text-primary hover:bg-surface-3 hover:border-hairline-strong disabled:pointer-events-none disabled:opacity-30 cursor-pointer shadow-elev-1"
                 disabled={activeIndex >= visible.length - 1}
                 onClick={() => scrollToIndex(activeIndex + 1)}
                 aria-label="Next article"

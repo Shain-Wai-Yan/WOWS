@@ -5,6 +5,7 @@ import SearchCommand from "@/components/SearchCommand";
 import {searchStocks} from "@/lib/actions/finnhub.actions";
 import { MobileNav } from "./MobileNav";
 import ThemeToggle from "@/components/ThemeToggle";
+import StyleToggle from "@/components/StyleToggle";
 import HeaderAccount from "@/components/HeaderAccount";
 
 const Header = async () => {
@@ -21,7 +22,7 @@ const Header = async () => {
                     <MobileNav initialStocks={initialStocks} />
                     <Link
                         href="/"
-                        className="group neu-btn flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 transition-all"
+                        className="group neu-btn flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 transition-all hover:border-zinc-500/40 dark:hover:border-white/20"
                         aria-label="WOWS home"
                     >
                         <Logo priority className="h-6 sm:h-7" />
@@ -48,6 +49,9 @@ const Header = async () => {
                         initialStocks={initialStocks}
                         className="neu-btn h-9 w-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-gray-100 lg:hidden"
                     />
+
+                    {/* Interface style switcher (Tactile vs Standard) */}
+                    <StyleToggle className="hidden md:inline-flex" />
 
                     {/* Theme switcher */}
                     <ThemeToggle className="hidden sm:inline-flex" />

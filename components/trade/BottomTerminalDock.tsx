@@ -41,7 +41,7 @@ const STATUS_CONFIG: Partial<Record<string, { color: string; label: string }>> =
 
 export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
   symbol,
-  venue = 'okx',
+  venue: controlledVenue = 'okx',
   onVenueChange,
   onClose,
   onToggleHeight,
@@ -51,9 +51,22 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number | null>(null);
+  const [internalVenue, setInternalVenue] = useState<CryptoVenue>(controlledVenue);
+
+  React.useEffect(() => {
+    setInternalVenue(controlledVenue);
+  }, [controlledVenue]);
+
+  const activeVenue = onVenueChange ? controlledVenue : internalVenue;
+
+  const handleVenueChange = (newVenue: CryptoVenue) => {
+    setInternalVenue(newVenue);
+    onVenueChange?.(newVenue);
+  };
+
   const [activeTab, setActiveTab] = useState<BottomDockTab>('trades');
   const [tapeStatus, setTapeStatus] = useState<ConnectionState>(() => {
-    if (isBrowserMarketDataRestricted(venue) && typeof window !== 'undefined') return 'platform_restricted';
+    if (isBrowserMarketDataRestricted(activeVenue) && typeof window !== 'undefined') return 'platform_restricted';
     return 'connecting';
   });
   const [minNotionalFilter, setMinNotionalFilter] = useState<number>(0);
@@ -72,10 +85,10 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
   }, []);
 
   React.useEffect(() => {
-    if (isBrowserMarketDataRestricted(venue) && typeof window !== 'undefined') {
+    if (isBrowserMarketDataRestricted(activeVenue) && typeof window !== 'undefined') {
       setTapeStatus('platform_restricted');
     }
-  }, [venue]);
+  }, [activeVenue]);
 
   const isCompactMode =
     compact ||
@@ -88,10 +101,10 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
   const activeStatus = STATUS_CONFIG[tapeStatus] || { color: 'text-text-secondary bg-surface-3 border-hairline', label: tapeStatus };
 
   return (
-    <div ref={containerRef} className={`flex flex-col h-full bg-surface-1 text-text-primary select-none overflow-hidden ${className}`}>
+    <div ref={containerRef} className={`flex flex-col h-full bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none overflow-hidden ${className}`}>
       {/* ── Single Unified Top Navigation Bar (Zero duplicate toolbars) ── */}
       <div
-        className={`flex shrink-0 border-b border-hairline bg-surface-1 font-sans ${
+        className={`flex shrink-0 border-b border-[var(--neu-rim-dark)] bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)] font-sans ${
           isCompactMode
             ? 'flex-col items-stretch gap-1.5 px-2 py-1.5'
             : 'h-9 items-center justify-between px-3'
@@ -99,14 +112,14 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
       >
         {/* Row 1 (or Left side when wide): Tab strip + (if compact, controls pinned right) */}
         <div className={`flex min-w-0 items-center ${isCompactMode ? 'w-full justify-between gap-1' : 'gap-1 sm:gap-2'}`}>
-          <div className="flex min-w-0 items-center gap-1 sm:gap-2 overflow-x-auto scrollbar-none pb-0.5">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none bg-zinc-100/70 dark:bg-transparent neu-inset-sm rounded-xl p-1 border border-[var(--neu-rim-dark)]">
             <button
               type="button"
               onClick={() => setActiveTab('trades')}
-              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'trades'
-                  ? 'text-text-primary bg-surface-3 shadow-xs font-bold border border-hairline'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                  ? 'neu-btn-active text-amber-400 font-bold shadow-xs'
+                  : 'neu-btn text-text-secondary hover:text-text-primary'
               }`}
             >
               Trades
@@ -115,10 +128,10 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('datalog')}
-              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'datalog'
-                  ? 'text-text-primary bg-surface-3 shadow-xs font-bold border border-hairline'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                  ? 'neu-btn-active text-amber-400 font-bold shadow-xs'
+                  : 'neu-btn text-text-secondary hover:text-text-primary'
               }`}
             >
               Data Log
@@ -127,10 +140,10 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('depth')}
-              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'depth'
-                  ? 'text-text-primary bg-surface-3 shadow-xs font-bold border border-hairline'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                  ? 'neu-btn-active text-amber-400 font-bold shadow-xs'
+                  : 'neu-btn text-text-secondary hover:text-text-primary'
               }`}
             >
               Market Depth
@@ -139,41 +152,24 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('pairinfo')}
-              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+              className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'pairinfo'
-                  ? 'text-text-primary bg-surface-3 shadow-xs font-bold border border-hairline'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                  ? 'neu-btn-active text-amber-400 font-bold shadow-xs'
+                  : 'neu-btn text-text-secondary hover:text-text-primary'
               }`}
             >
               Pair Info
             </button>
-
-            <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-surface-3 text-text-primary border border-hairline ml-1 shrink-0">
-              {formatNormalizedSymbol(symbol)}
-            </span>
-
-            {activeTab === 'trades' && (
-              <span
-                className={`inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${activeStatus.color} ml-1`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    tapeStatus === 'connected' ? 'bg-emerald-500 animate-ping' : 'bg-current'
-                  }`}
-                />
-                <span className="hidden xs:inline">{activeStatus.label}</span>
-              </span>
-            )}
           </div>
 
           {/* When compact, pin Height toggle & Close button in Row 1 on the far right */}
           {isCompactMode && (
-            <div className="flex shrink-0 items-center gap-1 text-text-secondary">
+            <div className="flex shrink-0 items-center gap-1 text-text-secondary ml-auto">
               {onToggleHeight && (
                 <button
                   type="button"
                   onClick={onToggleHeight}
-                  className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
+                  className="p-1 rounded-md text-text-secondary hover:text-text-primary neu-btn transition-colors"
                   title={isExpanded ? 'Restore Height' : 'Expand Height'}
                 >
                   {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -183,7 +179,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
+                  className="p-1 rounded-md text-text-secondary hover:text-text-primary neu-btn transition-colors"
                   title="Close Dock"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -197,21 +193,30 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
         {(!isCompactMode || activeTab === 'trades' || activeTab === 'datalog' || activeTab === 'depth') && (
           <div className={`flex min-w-0 items-center text-text-secondary ${isCompactMode ? 'w-full gap-1.5 justify-between' : 'gap-2'}`}>
             {(activeTab === 'trades' || activeTab === 'datalog' || activeTab === 'depth') && (
-              <div className={`flex shrink min-w-0 items-center overflow-x-auto scrollbar-none bg-surface-3/80 border border-hairline rounded p-0.5 ${isCompactMode ? 'flex-1' : 'shrink-0'}`}>
+              <div className={`flex shrink min-w-0 items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none bg-zinc-100/70 dark:bg-transparent neu-inset-sm border border-[var(--neu-rim-dark)] rounded-xl p-1 ${isCompactMode ? 'flex-1' : 'shrink-0'}`}>
                 {SUPPORTED_CRYPTO_VENUES.map((v) => {
-                  const isActive = venue === v;
+                  const isActive = activeVenue === v;
                   return (
                     <button
                       key={v}
                       type="button"
-                      onClick={() => onVenueChange?.(v)}
-                      className={`shrink-0 px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded transition-all uppercase ${
+                      onClick={() => handleVenueChange(v)}
+                      title={CRYPTO_VENUES[v].name}
+                      aria-label={CRYPTO_VENUES[v].name}
+                      aria-pressed={isActive}
+                      className={`shrink-0 flex items-center gap-1.5 px-2 py-0.5 sm:py-1 rounded-lg transition-all cursor-pointer ${
                         isActive
-                          ? 'bg-surface-1 text-text-primary shadow-xs font-bold border border-hairline'
-                          : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
+                          ? '!bg-blue-500/15 !border-blue-500 !text-blue-600 dark:!text-blue-400 font-extrabold outline outline-2 outline-blue-500 dark:outline-blue-400 outline-offset-1 shadow-sm'
+                          : 'neu-btn text-text-secondary hover:text-text-primary'
                       }`}
                     >
-                      {CRYPTO_VENUES[v].shortName}
+                      <img
+                        src={`/venues/${v}.png`}
+                        alt=""
+                        className="w-3.5 h-3.5 object-contain rounded-full shrink-0"
+                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                      />
+                      <span className="text-[10px] sm:text-[11px] font-semibold uppercase">{CRYPTO_VENUES[v].shortName}</span>
                     </button>
                   );
                 })}
@@ -224,7 +229,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
                   value={minNotionalFilter}
                   onChange={(e) => setMinNotionalFilter(Number(e.target.value))}
                   aria-label="Filter trade size"
-                  className="bg-surface-2 border border-hairline rounded px-2 py-0.5 text-[10px] sm:text-[11px] font-mono text-text-primary font-medium focus:outline-none cursor-pointer"
+                  className="neu-btn border border-[var(--neu-rim-dark)] rounded-lg px-2 py-0.5 text-[10px] sm:text-[11px] font-mono text-text-primary font-medium focus:outline-none cursor-pointer"
                 >
                   <option value={0}>All</option>
                   <option value={1000}>&gt;$1K</option>
@@ -241,7 +246,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
                   <button
                     type="button"
                     onClick={onToggleHeight}
-                    className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors shrink-0"
+                    className="p-1 rounded-md text-text-secondary hover:text-text-primary neu-btn transition-colors shrink-0"
                     title={isExpanded ? 'Restore Height' : 'Expand Height'}
                   >
                     {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -251,7 +256,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors shrink-0"
+                    className="p-1 rounded-md text-text-secondary hover:text-text-primary neu-btn transition-colors shrink-0"
                     title="Close Dock"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -264,12 +269,12 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
       </div>
 
       {/* ── Active Tab Panel View ── */}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden bg-white dark:bg-[var(--neu-bg)]">
         {activeTab === 'trades' && (
           <TradeTape
             symbol={symbol}
-            initialVenue={venue}
-            onVenueChange={onVenueChange}
+            initialVenue={activeVenue}
+            onVenueChange={handleVenueChange}
             hideHeader={true}
             minNotionalFilter={minNotionalFilter}
             onStatusChange={setTapeStatus}
@@ -283,7 +288,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
         {activeTab === 'datalog' && (
           <MarketDataLog
             symbol={symbol}
-            venue={venue}
+            venue={activeVenue}
             className="h-full"
           />
         )}
@@ -291,7 +296,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
         {activeTab === 'depth' && (
           <MarketDepthVisualizer
             symbol={symbol}
-            venue={venue}
+            venue={activeVenue}
             className="h-full"
           />
         )}
@@ -299,7 +304,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
         {activeTab === 'pairinfo' && (
           <PairInfoView
             symbol={symbol}
-            venue={venue}
+            venue={activeVenue}
             className="h-full"
           />
         )}

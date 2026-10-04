@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Sparkles, ArrowRightLeft } from "lucide-react";
 import CompareView from "@/components/compare/CompareView";
 import { breadcrumbJsonLd, buildMetadata, jsonLdGraph } from "@/lib/seo";
 import { CURATED_PAIRS, parseSymbolsParam } from "@/lib/seo/compare-pairs";
@@ -66,22 +67,41 @@ export default async function ComparePage({
       />
       <CompareView symbols={symbols} />
 
-      {/* ── Popular comparisons hub ──
-          Links into the curated, indexed /compare/[pair] pages — without
-          this, those pages have almost no inbound links pointing at them
-          from anywhere in the app. */}
-      <div className="page-shell pb-16">
-        <h2 className="mb-3 text-sm font-semibold text-gray-400">Popular comparisons</h2>
-        <div className="flex flex-wrap gap-2">
-          {CURATED_PAIRS.map((slug) => (
-            <Link
-              key={slug}
-              href={`/compare/${slug}`}
-              className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-medium text-gray-400 transition-colors hover:border-hairline-strong hover:text-gray-100"
-            >
-              {slug.replace(/-vs-/, " vs ").toUpperCase()}
-            </Link>
-          ))}
+      {/* ── Popular comparisons hub ── */}
+      <div className="page-shell pb-12 sm:pb-16">
+        <div className="neu-card rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 border border-[var(--neu-rim)]">
+          <div className="flex items-center gap-2.5 sm:gap-3 mb-3.5 sm:mb-4">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl neu-btn flex items-center justify-center text-amber-500 shrink-0">
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-lg font-bold text-[var(--neu-text-primary)]">
+                Popular Head-to-Head Comparisons
+              </h2>
+              <p className="text-xs text-[var(--neu-text-secondary)]">
+                Direct benchmark matchups between industry leaders and rival tickers
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 sm:gap-2.5 pt-1.5 sm:pt-2">
+            {CURATED_PAIRS.map((slug) => {
+              const [first, second] = slug.split("-vs-");
+              return (
+                <Link
+                  key={slug}
+                  href={`/compare/${slug}`}
+                  className="neu-btn rounded-xl px-3 sm:px-3.5 py-2 min-h-[38px] font-mono text-xs font-semibold text-[var(--neu-text-secondary)] hover:text-amber-500 transition-all flex items-center gap-1.5 group touch-manipulation cursor-pointer"
+                >
+                  <span className="text-[var(--neu-text-primary)] group-hover:text-amber-500 uppercase">{first}</span>
+                  <span className="neu-pill-inset text-[9px] px-1.5 py-0.5 text-amber-500 font-bold uppercase tracking-wider">
+                    vs
+                  </span>
+                  <span className="text-[var(--neu-text-primary)] group-hover:text-amber-500 uppercase">{second}</span>
+                </Link>
+              );
+            })}
+          </div>
         </div>
       </div>
     </>

@@ -22,6 +22,6 @@ export function createPublicTraderId(bytes: () => Buffer = () => randomBytes(10)
 
 export function normalizePublicTraderId(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const normalized = value.trim().toLowerCase();
+  const normalized = value.trim().toLowerCase().replace(/^trd-/, 'trd_');
   return PUBLIC_TRADER_ID_PATTERN.test(normalized) ? normalized : null;
 }

@@ -42,7 +42,7 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
 
   return (
     <>
-      <div className="h-full w-full overflow-y-auto divide-y divide-hairline/40 scrollbar-thin">
+      <div className="h-full w-full neu-inset p-2 sm:p-2.5 overflow-y-auto space-y-2 rounded-xl scrollbar-thin">
         {topArticles.map((article, idx) => {
           const isCritical = article.importance === 'CRITICAL';
           const isHigh = article.importance === 'HIGH';
@@ -67,12 +67,12 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
                   setSelectedArticleIndex(idx);
                 }
               }}
-              className={`group relative flex flex-col gap-1.5 p-3 sm:p-3.5 transition-colors cursor-pointer hover:bg-surface-2/60 border-l-[3px] ${
+              className={`group relative flex flex-col gap-1.5 p-3 rounded-xl neu-card-interactive cursor-pointer border-l-4 ${
                 isCritical
-                  ? 'border-l-rose-500 bg-rose-500/[0.02]'
+                  ? 'border-l-rose-500'
                   : isHigh
-                  ? 'border-l-amber-500/80 bg-amber-500/[0.015]'
-                  : 'border-l-transparent'
+                  ? 'border-l-amber-400'
+                  : 'border-l-brand-400/30'
               }`}
             >
               {/* Meta row */}
@@ -89,24 +89,24 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
                   </span>
 
                   {isCritical && (
-                    <span className="rounded bg-rose-500/15 px-1 py-0.2 text-[8.5px] font-bold uppercase tracking-wider text-rose-300 border border-rose-500/30 shrink-0">
+                    <span className="neu-pill-inset px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider text-rose-400 shrink-0">
                       Critical
                     </span>
                   )}
                   {isHigh && (
-                    <span className="rounded bg-amber-500/15 px-1 py-0.2 text-[8.5px] font-bold uppercase tracking-wider text-amber-300 border border-amber-500/30 shrink-0">
+                    <span className="neu-pill-inset px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 shrink-0">
                       High
                     </span>
                   )}
 
                   {article.direction && article.direction !== 'NEUTRAL' && (
                     <span
-                      className={`inline-flex items-center gap-0.5 rounded px-1 py-0.2 text-[8.5px] font-semibold border shrink-0 ${
+                      className={`inline-flex items-center gap-0.5 neu-pill-inset px-1.5 py-0.5 text-[8.5px] font-semibold shrink-0 ${
                         isBullish
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                          ? 'text-emerald-400'
                           : isBearish
-                          ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
-                          : 'bg-purple-500/10 text-purple-400 border-purple-500/30'
+                          ? 'text-rose-400'
+                          : 'text-purple-400'
                       }`}
                     >
                       {isBullish && <TrendingUp className="h-2 w-2" />}
@@ -119,7 +119,7 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
 
                 <div className="flex shrink-0 items-center gap-1.5 text-zinc-500 text-[10px]">
                   <span className="flex items-center gap-1">
-                    <Clock className="h-2.5 w-2.5" />
+                    <Clock className="h-2.5 w-2.5 text-zinc-500" />
                     {formatTimeAgo(article.datetime)}
                   </span>
                   <a
@@ -127,7 +127,7 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    className="p-0.5 text-zinc-500 hover:text-blue-400 transition-colors"
+                    className="p-1 neu-btn rounded-md text-zinc-400 hover:text-brand-400 transition-colors"
                     title="Open article in new tab"
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
@@ -136,7 +136,7 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
               </div>
 
               {/* Headline */}
-              <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+              <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-gray-100 group-hover:text-brand-400 transition-colors">
                 {decodeHtmlEntities(article.headline)}
               </h3>
 
@@ -148,7 +148,7 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
                       key={t}
                       href={`/stocks/${t}`}
                       onClick={(e) => e.stopPropagation()}
-                      className="rounded bg-blue-500/10 px-1.2 py-0.2 font-mono text-[9px] font-semibold text-blue-400 hover:bg-blue-500/20 transition-colors"
+                      className="neu-inset-sm rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-text-primary hover:text-blue-600 dark:hover:text-blue-400 transition-colors border border-[var(--neu-rim-dark)]"
                     >
                       ${t}
                     </Link>

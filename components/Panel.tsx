@@ -37,10 +37,13 @@ export function PanelHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("panel-head", className)}>
-      <div className="min-w-0">
-        <Heading className="panel-title truncate">{title}</Heading>
-        {subtitle && <p className="panel-subtitle">{subtitle}</p>}
+    <div className={cn("panel-head rounded-t-none sm:rounded-t-2xl", className)}>
+      <div className="min-w-0 flex items-center gap-2.5">
+        <span className="neu-inset-sm h-5 w-1.5 rounded-full bg-brand-400/80 shrink-0 block" aria-hidden="true" />
+        <div className="min-w-0">
+          <Heading className="panel-title truncate">{title}</Heading>
+          {subtitle && <p className="panel-subtitle">{subtitle}</p>}
+        </div>
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>

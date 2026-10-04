@@ -6,7 +6,7 @@ import { fmtUSD, pnlColor } from "@/components/trade/format";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { HelpCircle } from "lucide-react";
 
-// ── FLAT METRIC COMPONENT ──
+// ── TACTILE METRIC COMPONENT ──
 
 interface FlatMetricProps {
   label: string;
@@ -17,21 +17,25 @@ interface FlatMetricProps {
 
 function FlatMetric({ label, value, secondary, hint }: FlatMetricProps) {
   return (
-    <div className="flex min-w-0 flex-col">
-      <div className="mb-1 flex items-center gap-1 text-[9px] font-medium leading-tight text-zinc-500 sm:gap-1.5 sm:text-[11px]">
-        {label}
+    <div className="flex min-w-0 flex-col justify-between rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)]/40 p-2.5 sm:p-3 transition-all hover:border-[var(--neu-rim)]">
+      <div className="mb-1.5 flex items-center justify-between text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-text-muted">
+        <span className="truncate">{label}</span>
         {hint && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <HelpCircle className="h-3 w-3 cursor-help text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors" />
+              <HelpCircle className="h-3 w-3 shrink-0 cursor-help text-text-muted hover:text-text-primary transition-colors" />
             </TooltipTrigger>
-            <TooltipContent className="max-w-[240px] text-xs font-normal bg-zinc-800 text-zinc-100 border-zinc-700">{hint}</TooltipContent>
+            <TooltipContent className="max-w-[240px] text-xs font-normal bg-surface-1 text-text-primary border border-line-soft shadow-xl p-2.5 rounded-xl">
+              {hint}
+            </TooltipContent>
           </Tooltip>
         )}
       </div>
-      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-2.5">
-        <span className="font-sans text-[13px] font-medium tracking-tight text-foreground sm:text-[17px]">{value}</span>
-        {secondary && <span className="font-sans text-[9px] text-zinc-500 sm:text-[13px]">{secondary}</span>}
+      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-2">
+        <div className="font-mono text-sm sm:text-base font-bold tracking-tight text-text-primary">
+          {value}
+        </div>
+        {secondary && <div className="font-mono text-[10px] sm:text-[11px] text-text-secondary">{secondary}</div>}
       </div>
     </div>
   );
@@ -60,56 +64,78 @@ export default function PerformanceStats({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="mb-3 grid grid-cols-2 gap-x-3 gap-y-4 rounded-xl border border-border/50 bg-surface-1 p-3 shadow-sm sm:mb-6 sm:gap-x-4 sm:gap-y-6 sm:p-5 md:grid-cols-3 lg:grid-cols-5">
-        
-        {/* Total P&L */}
-        <FlatMetric
-          label="Total P&L"
-          value={<span className={pnlTone}>{totalPnl >= 0 ? `+${fmtUSD(totalPnl)}` : fmtUSD(totalPnl)}</span>}
-          secondary={
-            unrealizedPnl !== 0 && (
-              <span className={pnlTone}>
-                {unrealizedPnl >= 0 ? `+${fmtUSD(unrealizedPnl)}` : `${fmtUSD(unrealizedPnl)}`}
+      <div className="mb-3 rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-2.5 sm:p-3.5 shadow-sm neu-card">
+        <div className="grid grid-cols-2 gap-2 sm:gap-2.5 md:grid-cols-3 lg:grid-cols-5">
+          {/* Total Realized P&L */}
+          <FlatMetric
+            label="Realized P&L"
+            value={<span className={pnlTone}>{totalPnl >= 0 ? `+${fmtUSD(totalPnl)}` : fmtUSD(totalPnl)}</span>}
+            secondary={
+              unrealizedPnl !== 0 ? (
+                <span className={`text-[10px] font-semibold ${pnlColor(unrealizedPnl)}`}>
+                  {unrealizedPnl >= 0 ? `+${fmtUSD(unrealizedPnl)}` : fmtUSD(unrealizedPnl)} open
+                </span>
+              ) : undefined
+            }
+            hint="Sum of realized profits and losses across all closed trades."
+          />
+
+          {/* Max equity drawdown */}
+          <FlatMetric
+            label="Max Drawdown"
+            value={<span className="text-rose-500">{fmtUSD(ddVal)}</span>}
+            secondary={<span className="text-rose-400 font-semibold">{ddPct > 0 ? `-${ddPct.toFixed(2)}%` : "0.00%"}</span>}
+            hint="The largest drop from a historical equity peak to a trough."
+          />
+
+          {/* Total trades */}
+          <FlatMetric
+            label="Trades Closed"
+            value={<span>{closed}</span>}
+            secondary={
+              closed > 0 ? (
+                <span className="text-text-muted text-[10px]">
+                  {s?.wins ?? 0}W / {s?.losses ?? 0}L
+                </span>
+              ) : undefined
+            }
+            hint="Number of completed round-trip trades."
+          />
+
+          {/* Profitable trades */}
+          <FlatMetric
+            label="Win Rate"
+            value={
+              <span className={winRate >= 50 ? "text-emerald-500" : "text-text-primary"}>
+                {winRate.toFixed(1)}%
               </span>
-            )
-          }
-          hint="Sum of realized profits and losses across all closed trades."
-        />
+            }
+            secondary={
+              closed > 0 ? (
+                <span className="text-text-muted text-[10px]">
+                  {s?.wins ?? 0} of {closed}
+                </span>
+              ) : undefined
+            }
+            hint="Percentage of trades that resulted in a positive net profit."
+          />
 
-        {/* Max equity drawdown */}
-        <FlatMetric
-          label="Max equity drawdown"
-          value={<span>{fmtUSD(ddVal)}</span>}
-          secondary={ddPct > 0 ? `${ddPct.toFixed(2)}%` : "0.00%"}
-          hint="The largest drop from a historical equity peak to a trough."
-        />
-
-        {/* Total trades */}
-        <FlatMetric
-          label="Total trades"
-          value={<span>{closed}</span>}
-          hint="Number of completed round-trip trades."
-        />
-
-        {/* Profitable trades */}
-        <FlatMetric
-          label="Profitable trades"
-          value={<span>{winRate.toFixed(2)}%</span>}
-          secondary={`${s?.wins ?? 0}/${closed}`}
-          hint="Percentage of trades that resulted in a positive net profit."
-        />
-
-        {/* Profit factor */}
-        <FlatMetric
-          label="Profit factor"
-          value={
-            <span>
-              {s?.profitFactor != null ? (s.profitFactor as number).toFixed(3) : s && s.grossProfit > 0 ? "∞" : "0.000"}
-            </span>
-          }
-          hint="Gross profit divided by gross loss. Above 1.0 means your winning trades outsize your losing trades."
-        />
-
+          {/* Profit factor */}
+          <FlatMetric
+            label="Profit Factor"
+            value={
+              <span className={(s?.profitFactor ?? 0) >= 1.5 ? "text-emerald-500" : (s?.profitFactor ?? 0) >= 1 ? "text-amber-500" : "text-text-primary"}>
+                {s?.profitFactor != null ? (s.profitFactor as number).toFixed(2) : s && s.grossProfit > 0 ? "∞" : "0.00"}
+              </span>
+            }
+            secondary={
+              <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">
+                {(s?.profitFactor ?? 0) >= 1 ? "Positive" : "Developing"}
+              </span>
+            }
+            hint="Gross profit divided by gross loss. Above 1.0 means your winning trades outsize your losing trades."
+          />
+        </div>
       </div>
     </TooltipProvider>
   );

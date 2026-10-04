@@ -102,31 +102,27 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
   }
 
   return (
-    <div className={`flex flex-col h-full bg-surface-1 text-text-primary select-none overflow-hidden font-mono text-[11px] ${className}`}>
-      {/* ── Section Title (Clean, without unneeded drag handle) ── */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-hairline bg-surface-2/30 shrink-0">
+    <div className={`flex flex-col h-full bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none overflow-hidden font-mono text-[11px] ${className}`}>
+      {/* ── Section Title (Clean, with Grouping Dropdown on right) ── */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] shrink-0">
         <span className="font-sans font-semibold text-xs text-text-primary tracking-tight">Order Book</span>
-      </div>
 
-      {/* ── Table Header (PRICE, SIZE, TOTAL, Pickable Grouping Dropdown) ── */}
-      <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] px-3 py-1 text-[9px] font-bold text-text-secondary uppercase tracking-wider border-b border-hairline bg-surface-2/60 shrink-0 relative">
-        <div>PRICE</div>
-        <div className="text-right">SIZE</div>
-        <div className="flex items-center justify-end gap-1 text-right relative" ref={dropdownRef}>
-          <span>TOTAL</span>
+        {/* Grouping Dropdown in Title Header */}
+        <div className="relative" ref={dropdownRef}>
           <button
             type="button"
             onClick={() => setIsDropdownOpen((prev) => !prev)}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 hover:bg-surface-3 text-text-primary font-bold border border-hairline text-[8px] font-mono transition-colors cursor-pointer shadow-2xs"
+            className="neu-btn flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-text-primary font-bold border border-[var(--neu-rim-dark)] text-[10px] font-mono transition-all cursor-pointer shadow-xs"
             title="Select tick size / price grouping"
           >
+            <span className="text-[9px] text-text-muted font-normal uppercase">Tick:</span>
             <span>{grouping}</span>
-            <ChevronDown className="w-2.5 h-2.5 text-text-secondary" />
+            <ChevronDown className="w-2.5 h-2.5 text-text-muted" />
           </button>
 
-          {/* Grouping Dropdown (matching Pairlens Image 1) */}
+          {/* Grouping Dropdown */}
           {isDropdownOpen && (
-            <div className="absolute right-0 top-full mt-1 z-50 w-24 max-h-56 overflow-y-auto bg-surface-1 border border-hairline-strong rounded-md shadow-elev-2 py-1 text-left font-mono">
+            <div className="absolute right-0 top-full mt-1.5 z-50 w-28 max-h-56 overflow-y-auto bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card rounded-xl shadow-elev-2 py-1 text-left font-mono">
               {GROUPING_OPTIONS.map((opt) => {
                 const isSelected = grouping === opt;
                 return (
@@ -137,10 +133,10 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
                       setGrouping(opt);
                       setIsDropdownOpen(false);
                     }}
-                    className={`w-full px-3 py-1 text-left text-[11px] flex items-center justify-between transition-colors cursor-pointer ${
+                    className={`w-full px-3 py-1.5 text-left text-[11px] flex items-center justify-between transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-surface-3 text-text-primary font-bold'
-                        : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary font-medium'
+                        ? 'bg-[var(--neu-surface-raised)] text-accent-ink font-bold'
+                        : 'text-text-secondary hover:bg-[var(--neu-surface-raised)] hover:text-text-primary font-medium'
                     }`}
                   >
                     <span>{opt}</span>
@@ -153,10 +149,17 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
         </div>
       </div>
 
+      {/* ── Table Header (PRICE, SIZE, TOTAL) ── */}
+      <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] px-3 py-1.5 text-[9px] font-bold text-zinc-500 uppercase tracking-wider border-b border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] shrink-0">
+        <div>PRICE</div>
+        <div className="text-right">SIZE</div>
+        <div className="text-right">TOTAL</div>
+      </div>
+
       {/* ── Book Rows Container (Asks + Spread + Bids stuck together, space only at the bottom) ── */}
-      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col bg-white dark:bg-transparent">
         {/* Asks (Red, highest price at top, lowest ask touching spread) */}
-        <div className="flex flex-col shrink-0 divide-y divide-surface-2/10">
+        <div className="flex flex-col shrink-0 divide-y divide-[var(--neu-rim-dark)]/20">
           {snapshot.asks.map((ask) => (
             <div
               key={`ask-${ask.price}`}
@@ -180,20 +183,20 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
           ))}
         </div>
 
-        {/* ── Mid Spread Divider (Matching Image 4: SPREAD 50.0000 · 0.060%) ── */}
-        <div className="flex items-center justify-center gap-2 px-3 py-1 border-y border-hairline bg-surface-2/60 text-[10px] text-text-secondary shrink-0">
-          <span className="font-bold text-text-secondary tracking-wider">SPREAD</span>
+        {/* ── Mid Spread Divider ── */}
+        <div className="flex items-center justify-center gap-2 px-3 py-1 border-y border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] text-[10px] text-text-secondary shrink-0">
+          <span className="font-bold text-zinc-400 tracking-wider">SPREAD</span>
           <span className="tabular-nums font-bold text-text-primary">
             {formatBookPrice(snapshot.spread)}
           </span>
-          <span className="text-text-muted">·</span>
+          <span className="text-zinc-500">·</span>
           <span className="tabular-nums text-text-secondary font-medium">
             {snapshot.spreadPercent.toFixed(3)}%
           </span>
         </div>
 
         {/* ── Bids (Green, highest bid touching spread, lowest bid at bottom) ── */}
-        <div className="flex flex-col shrink-0 divide-y divide-surface-2/10">
+        <div className="flex flex-col shrink-0 divide-y divide-[var(--neu-rim-dark)]/20">
           {snapshot.bids.map((bid) => (
             <div
               key={`bid-${bid.price}`}
@@ -217,9 +220,9 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
           ))}
         </div>
 
-        {/* ── Depth Imbalance Bar (Matching Image 4: B 26.2% | 73.8% S stuck directly below bids) ── */}
-        <div className="flex flex-col px-3 py-1.5 border-t border-hairline bg-surface-2/40 text-[10px] shrink-0">
-          <div className="flex items-center justify-between font-mono mb-1 text-[10px]">
+        {/* ── Depth Imbalance Bar ── */}
+        <div className="flex flex-col px-3 py-2 border-t border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] text-[10px] shrink-0">
+          <div className="flex items-center justify-between font-mono mb-1.5 text-[10px]">
             <span className="text-positive font-bold">
               B {snapshot.imbalance.bidRatio.toFixed(1)}%
             </span>
@@ -227,13 +230,13 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
               {snapshot.imbalance.askRatio.toFixed(1)}% S
             </span>
           </div>
-          <div className="w-full h-1 bg-surface-3 rounded-full overflow-hidden flex">
+          <div className="w-full h-1.5 neu-inset-sm rounded-full overflow-hidden p-[1px] flex">
             <div
-              className="h-full bg-emerald-500 transition-all duration-200"
+              className="h-full bg-emerald-500 rounded-l-full transition-all duration-200"
               style={{ width: `${snapshot.imbalance.bidRatio}%` }}
             />
             <div
-              className="h-full bg-rose-500 transition-all duration-200"
+              className="h-full bg-rose-500 rounded-r-full transition-all duration-200"
               style={{ width: `${snapshot.imbalance.askRatio}%` }}
             />
           </div>

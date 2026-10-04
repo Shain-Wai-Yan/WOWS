@@ -142,49 +142,66 @@ export default function WOWSDashboardStation({
   };
 
   return (
-    <div className="relative flex flex-col gap-2">
-      {/* Top toggle bar on desktop if user wants full screen chart */}
-      <div className="hidden items-center justify-end gap-2 lg:flex">
-        <Link
-          href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs font-semibold text-accent-ink hover:bg-surface-2 transition-colors"
-          title="Open Dedicated Workstation"
-        >
-          Workstation Mode
-        </Link>
-        <button
-          type="button"
-          onClick={() => setPanelOpen(!panelOpen)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs text-zinc-400 hover:text-gray-100 hover:bg-surface-2 transition-colors"
-        >
-          {panelOpen ? (
-            <>
-              <PanelRightClose className="h-3.5 w-3.5" />
-              <span>Hide Tools</span>
-            </>
-          ) : (
-            <>
-              <PanelRightOpen className="h-3.5 w-3.5" />
-              <span>Show Tools</span>
-            </>
-          )}
-        </button>
+    <div className="neu-card p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border relative flex flex-col gap-2.5">
+      {/* Top console bar on desktop */}
+      <div className="hidden items-center justify-between gap-2 px-2 py-1 lg:flex">
+        {/* Active instrument plaque */}
+        <div className="flex items-center gap-2">
+          <div className="neu-inset-sm px-3 py-1 rounded-xl flex items-center gap-2 text-xs">
+            <span className="neu-led-pulse text-amber-400">
+              <span className="h-2 w-2 rounded-full bg-amber-400 block" />
+            </span>
+            <span className="font-bold text-gray-100 tracking-wide">{activeSymbol}</span>
+            {activeStock.company && (
+              <span className="text-[11px] text-zinc-400 max-w-[200px] truncate">
+                {activeStock.company}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Console action buttons */}
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
+            className="neu-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-accent-ink hover:text-brand-300 transition-all"
+            title="Open Dedicated Workstation"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span>Workstation Mode</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setPanelOpen(!panelOpen)}
+            className="neu-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-gray-100 transition-all"
+          >
+            {panelOpen ? (
+              <>
+                <PanelRightClose className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Hide Tools</span>
+              </>
+            ) : (
+              <>
+                <PanelRightOpen className="h-3.5 w-3.5 text-accent-ink" />
+                <span>Show Tools</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Side-by-side workstation layout. The order ticket becomes a genuine
-          third dock column, so opening it never floats over the chart or
-          squeezes the watchlist unpredictably. */}
-      <div className={`grid grid-cols-1 gap-0 items-stretch ${
+      {/* Side-by-side workstation layout */}
+      <div className={`grid grid-cols-1 gap-2 items-stretch ${
         orderDockOpen
           ? panelOpen
-            ? "lg:grid-cols-[minmax(320px,1fr)_300px_320px_40px] xl:grid-cols-[minmax(0,1fr)_320px_350px_40px]"
-            : "lg:grid-cols-[minmax(0,1fr)_320px_40px]"
+            ? "lg:grid-cols-[minmax(320px,1fr)_300px_320px_44px] xl:grid-cols-[minmax(0,1fr)_320px_350px_44px]"
+            : "lg:grid-cols-[minmax(0,1fr)_320px_44px]"
           : panelOpen
-            ? "lg:grid-cols-[minmax(0,1fr)_320px_40px] xl:grid-cols-[minmax(0,1fr)_350px_40px]"
-            : "lg:grid-cols-[minmax(0,1fr)_40px]"
+            ? "lg:grid-cols-[minmax(0,1fr)_320px_44px] xl:grid-cols-[minmax(0,1fr)_350px_44px]"
+            : "lg:grid-cols-[minmax(0,1fr)_44px]"
       }`}>
-        {/* Main Chart Area */}
-        <div className={`min-w-0 flex-1 ${mobileView === "chart" ? "block" : "hidden lg:block"}`}>
+        {/* Main Chart Area in Neumorphic Well */}
+        <div className={`min-w-0 flex-1 neu-well rounded-xl sm:rounded-2xl p-1 overflow-hidden ${mobileView === "chart" ? "block" : "hidden lg:block"}`}>
           <AdvancedChart
             symbols={effectiveChartSymbols}
             activeSymbol={activeSymbol}
@@ -193,7 +210,7 @@ export default function WOWSDashboardStation({
                 setActiveSymbol(sym);
               }
             }}
-            connectedToWatchlist={panelOpen}
+            connectedToWatchlist={false}
             onVisibleSymbolsChange={handleVisibleChartSymbolsChange}
             enableDockedTrading
           />
@@ -208,7 +225,7 @@ export default function WOWSDashboardStation({
         {/* Watchlist / portfolio side panel. Both use the same dock dimensions
             so switching tools never changes the chart width. */}
         {panelOpen ? (
-          <div className={`flex h-[min(70dvh,520px)] min-h-[360px] w-full shrink-0 flex-col bg-surface-1 lg:h-[0px] lg:min-h-full lg:w-full lg:border-y lg:border-hairline ${mobileView === "watchlist" || mobileView === "portfolio" ? "flex" : "hidden lg:flex"}`}>
+          <div className={`flex h-[min(70dvh,520px)] min-h-[360px] w-full shrink-0 flex-col neu-well rounded-xl sm:rounded-2xl overflow-hidden lg:h-[0px] lg:min-h-full lg:w-full ${mobileView === "watchlist" || mobileView === "portfolio" ? "flex" : "hidden lg:flex"}`}>
             {activeToolTab === "portfolio" ? (
               <WorkstationPortfolio
                 activeSymbol={activeSymbol}
@@ -219,7 +236,7 @@ export default function WOWSDashboardStation({
                 }}
               />
             ) : activeToolTab === "alerts" ? (
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-1">
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
                 <AlertDialog
                   inline
                   open
@@ -230,7 +247,7 @@ export default function WOWSDashboardStation({
                 />
               </div>
             ) : activeToolTab === "news" ? (
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-1">
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
                 <WorkstationNews
                   symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
                   activeSymbol={activeSymbol}
@@ -239,7 +256,7 @@ export default function WOWSDashboardStation({
                 />
               </div>
             ) : activeToolTab === "schema" ? (
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-1">
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
                 <AIAnalyst chatOnly activeSymbol={activeSymbol} onClose={() => setActiveToolTab("watchlist")} />
               </div>
             ) : previewMovers ? (
@@ -247,7 +264,7 @@ export default function WOWSDashboardStation({
                 movers={previewMovers}
                 activeSymbol={activeSymbol}
                 onSelectSymbol={handleSelectSymbol}
-                className="border-0 lg:rounded-l-none"
+                className="border-0"
               />
             ) : (
               <WOWSWatchlist
@@ -257,33 +274,81 @@ export default function WOWSDashboardStation({
                 newsSymbols={visibleChartSymbols}
                 mobileFullBleed
                 hideDockStrip
-                className="border-0 lg:rounded-l-none"
+                className="border-0"
               />
             )}
           </div>
         ) : null}
 
-        {/* One persistent rail owns panel navigation, exactly as it does in
-            the dedicated workstation. It remains present while the panel is
-            collapsed and while the order ticket is open. */}
+        {/* One persistent rail owns panel navigation with tactile neumorphic slots */}
         <div
           aria-label="Dashboard workstation tools rail"
-          className="hidden h-full w-10 shrink-0 flex-col items-center justify-between rounded-r-2xl border border-hairline bg-surface-2/40 py-2 shadow-sm lg:flex"
+          className="hidden h-full w-11 shrink-0 flex-col items-center justify-between rounded-2xl neu-inset-sm py-2.5 px-1 shadow-sm lg:flex"
         >
-          <div className="flex flex-col items-center gap-2">
-            <button type="button" onClick={() => switchDesktopTool("watchlist")} title="Watchlist" aria-label="Watchlist" className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "watchlist" ? "bg-surface-2 text-gray-100 ring-1 ring-hairline" : "text-zinc-400 hover:bg-surface-2 hover:text-gray-100"}`}>
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => switchDesktopTool("watchlist")}
+              title="Watchlist"
+              aria-label="Watchlist"
+              className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                panelOpen && activeToolTab === "watchlist"
+                  ? "neu-btn-active"
+                  : "neu-btn text-zinc-400 hover:text-gray-100"
+              }`}
+            >
               <Bookmark className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => switchDesktopTool("alerts")} title="Price Alerts" aria-label="Price Alerts" className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "alerts" ? "bg-yellow-500/10 text-yellow-400 ring-1 ring-yellow-500/20" : "text-zinc-400 hover:bg-surface-2 hover:text-yellow-400"}`}>
+            <button
+              type="button"
+              onClick={() => switchDesktopTool("alerts")}
+              title="Price Alerts"
+              aria-label="Price Alerts"
+              className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                panelOpen && activeToolTab === "alerts"
+                  ? "neu-btn-active text-yellow-400"
+                  : "neu-btn text-zinc-400 hover:text-yellow-400"
+              }`}
+            >
               <Bell className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => switchDesktopTool("portfolio")} title="Portfolio" aria-label="Portfolio" className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "portfolio" ? "bg-blue-500/10 text-blue-400 ring-1 ring-blue-500/20" : "text-zinc-400 hover:bg-surface-2 hover:text-blue-400"}`}>
+            <button
+              type="button"
+              onClick={() => switchDesktopTool("portfolio")}
+              title="Portfolio"
+              aria-label="Portfolio"
+              className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                panelOpen && activeToolTab === "portfolio"
+                  ? "neu-btn-active text-blue-400"
+                  : "neu-btn text-zinc-400 hover:text-blue-400"
+              }`}
+            >
               <BriefcaseBusiness className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => switchDesktopTool("news")} title="News" aria-label="News" className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "news" ? "bg-blue-500/10 text-blue-400 ring-1 ring-blue-500/20" : "text-zinc-400 hover:bg-surface-2 hover:text-blue-400"}`}>
+            <button
+              type="button"
+              onClick={() => switchDesktopTool("news")}
+              title="News"
+              aria-label="News"
+              className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                panelOpen && activeToolTab === "news"
+                  ? "neu-btn-active text-blue-400"
+                  : "neu-btn text-zinc-400 hover:text-blue-400"
+              }`}
+            >
               <Newspaper className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => switchDesktopTool("schema")} title="Schema AI" aria-label="Schema AI" className={`tap-target flex h-7 w-7 items-center justify-center rounded-md transition-colors ${panelOpen && activeToolTab === "schema" ? "bg-accent-ink/10 text-accent-ink ring-1 ring-accent-ink/20" : "text-zinc-400 hover:bg-surface-2 hover:text-accent-ink"}`}>
+            <button
+              type="button"
+              onClick={() => switchDesktopTool("schema")}
+              title="Schema AI"
+              aria-label="Schema AI"
+              className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                panelOpen && activeToolTab === "schema"
+                  ? "neu-btn-active text-accent-ink"
+                  : "neu-btn text-zinc-400 hover:text-accent-ink"
+              }`}
+            >
               <SchemaMark className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -293,7 +358,7 @@ export default function WOWSDashboardStation({
               onClick={openAddSymbol}
               title="Add symbol"
               aria-label="Add symbol to watchlist"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-surface-2 hover:text-accent-ink"
+              className="neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-all hover:text-accent-ink"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -301,12 +366,18 @@ export default function WOWSDashboardStation({
               href={`/workstation${activeSymbol ? `?symbol=${encodeURIComponent(activeSymbol)}` : ''}`}
               title="Open dedicated workstation"
               aria-label="Open dedicated workstation"
-              className="tap-target flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-surface-2 hover:text-gray-100"
+              className="neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-all hover:text-gray-100"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </Link>
-            <div className="h-px w-5 bg-hairline" />
-            <button type="button" onClick={() => setPanelOpen((open) => !open)} title={panelOpen ? "Collapse side panel" : "Expand side panel"} aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"} className="tap-target flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-surface-2 hover:text-gray-100">
+            <div className="neu-groove-h w-5 my-1" />
+            <button
+              type="button"
+              onClick={() => setPanelOpen((open) => !open)}
+              title={panelOpen ? "Collapse side panel" : "Expand side panel"}
+              aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"}
+              className="neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-all hover:text-gray-100"
+            >
               {panelOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
             </button>
           </div>
@@ -316,15 +387,15 @@ export default function WOWSDashboardStation({
       {/* Mobile portrait bottom nav bar — permanent 3-item navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="workstation-landscape-hidden z-30 flex min-h-[50px] shrink-0 items-center justify-around rounded-none border-t border-hairline bg-surface-1/95 px-2 py-1.5 pb-safe backdrop-blur-md lg:hidden"
+        className="workstation-landscape-hidden z-30 flex min-h-[52px] shrink-0 items-center justify-around rounded-2xl neu-card p-1 pb-safe lg:hidden"
       >
         <button
           type="button"
           onClick={() => switchMobileView("chart")}
           aria-pressed={mobileView === "chart"}
-          className={`flex flex-col items-center justify-center gap-1 w-20 h-11 rounded-lg transition-colors ${
+          className={`flex flex-col items-center justify-center gap-1 w-24 h-11 rounded-xl transition-all ${
             mobileView === "chart"
-              ? "text-accent-ink font-semibold"
+              ? "neu-btn-active font-semibold"
               : "text-zinc-500 hover:text-gray-200"
           }`}
         >
@@ -335,9 +406,9 @@ export default function WOWSDashboardStation({
           type="button"
           onClick={() => switchMobileView("watchlist", "watchlist")}
           aria-pressed={mobileView === "watchlist"}
-          className={`flex flex-col items-center justify-center gap-1 w-20 h-11 rounded-lg transition-colors ${
+          className={`flex flex-col items-center justify-center gap-1 w-24 h-11 rounded-xl transition-all ${
             mobileView === "watchlist"
-              ? "text-accent-ink font-semibold"
+              ? "neu-btn-active font-semibold"
               : "text-zinc-500 hover:text-gray-200"
           }`}
         >
@@ -348,9 +419,9 @@ export default function WOWSDashboardStation({
           type="button"
           onClick={() => switchMobileView("portfolio", "portfolio")}
           aria-pressed={mobileView === "portfolio"}
-          className={`flex flex-col items-center justify-center gap-1 w-20 h-11 rounded-lg transition-colors ${
+          className={`flex flex-col items-center justify-center gap-1 w-24 h-11 rounded-xl transition-all ${
             mobileView === "portfolio"
-              ? "text-blue-400 font-semibold"
+              ? "neu-btn-active font-semibold text-blue-400"
               : "text-zinc-500 hover:text-blue-400"
           }`}
         >

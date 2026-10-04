@@ -117,8 +117,8 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
       source: a.primaryAuthority || a.source || "Market Wire",
       summary: decodeHtmlEntities(a.summary || ""),
       url: a.url || "#",
-      importance: (a.importance as any) || "MEDIUM",
-      direction: (a.direction as any) || "NEUTRAL",
+      importance: a.importance || "MEDIUM",
+      direction: a.direction || "NEUTRAL",
       tickers: a.tickers && a.tickers.length > 0 ? a.tickers : (symbol ? [symbol] : []),
       primaryAuthority: a.primaryAuthority || a.source,
       sources: a.sources,
@@ -127,31 +127,32 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
   }, [displayedArticles, symbol]);
 
   return (
-    <Panel className={cn("widget-frame flex flex-col h-[520px] lg:h-[626px] overflow-hidden", className)}>
+    <Panel className={cn("neu-card bg-white dark:bg-[var(--neu-surface)] p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border flex flex-col overflow-hidden", className || "h-[540px] sm:h-[640px] xl:h-[695px] xl:max-h-[695px]")}>
       <PanelHeader
+        className="bg-white dark:bg-[var(--neu-surface)]"
         title={
           <div className="flex items-center gap-2">
-            <Newspaper className="h-3.5 w-3.5 text-blue-400" />
-            <span className="font-semibold">Market Coverage</span>
+            <Newspaper className="h-4 w-4 text-amber-500" />
+            <span className="font-bold text-slate-900 dark:text-zinc-100">Market Coverage</span>
             {symbol && (
-              <span className="font-mono text-[10px] text-blue-400 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.2 rounded font-bold">
+              <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 px-1.5 py-0.5 rounded-lg font-bold">
                 ${symbol}
               </span>
             )}
           </div>
         }
-        subtitle="Institutional wire & sentiment"
+        subtitle="Institutional wire & real-time sentiment"
         actions={
           articles && articles.length > 0 ? (
-            <div className="flex items-center gap-1">
+            <div className="flex items-center rounded-xl bg-slate-100 dark:bg-zinc-800/80 p-0.5 border border-slate-200/80 dark:border-zinc-700/60">
               <button
                 type="button"
                 onClick={() => setActiveFilter("all")}
                 className={cn(
-                  "px-2 py-0.5 rounded text-[10px] font-semibold transition-colors",
+                  "px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer",
                   activeFilter === "all"
-                    ? "bg-accent-ink text-ink font-bold"
-                    : "bg-surface-2 text-text-muted hover:text-text-primary"
+                    ? "bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 shadow-xs"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                 )}
               >
                 All ({articles.length})
@@ -161,13 +162,13 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                   type="button"
                   onClick={() => setActiveFilter("impact")}
                   className={cn(
-                    "flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold transition-colors",
+                    "flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer",
                     activeFilter === "impact"
-                      ? "bg-blue-600 text-white font-bold"
-                      : "bg-surface-2 text-text-muted hover:text-text-primary"
+                      ? "bg-amber-500 text-white dark:bg-amber-500/25 dark:text-amber-300 shadow-xs"
+                      : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                   )}
                 >
-                  <Sparkles className="h-2.5 w-2.5 text-amber-400" />
+                  <Sparkles className="h-2.5 w-2.5" />
                   <span>Impact ({impactCount})</span>
                 </button>
               )}
@@ -176,15 +177,17 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
         }
       />
 
-      <div
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin divide-y divide-hairline/60 outline-none touch-pan-y"
-        style={{ WebkitOverflowScrolling: "touch" }}
-        tabIndex={0}
-        aria-label="Stock market coverage feed"
-      >
+      <div className="pt-1.5 sm:pt-2 flex-1 min-h-0 flex flex-col">
+        <div className="h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 bg-white dark:bg-[var(--neu-surface)] border border-slate-200/80 dark:border-[var(--neu-rim-dark)]/50 shadow-xs flex flex-col">
+          <div
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin divide-y divide-slate-100 dark:divide-[var(--neu-rim-dark)]/30 outline-none focus:outline-none touch-pan-y bg-white dark:bg-[var(--neu-surface)]"
+            style={{ WebkitOverflowScrolling: "touch" }}
+            tabIndex={0}
+            aria-label="Stock market coverage feed"
+          >
         {!articles || articles.length === 0 ? (
           <div className="flex flex-col items-center justify-center flex-1 h-full py-16 px-4 text-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2 border border-hairline mb-3 shadow-inner text-text-muted">
+            <div className="neu-inset flex h-10 w-10 items-center justify-center rounded-xl mb-3 text-text-muted">
               <TrendingUp className="h-5 w-5" />
             </div>
             <div className="text-xs font-semibold text-text-primary">
@@ -201,7 +204,7 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
             <button
               type="button"
               onClick={() => setActiveFilter("all")}
-              className="mt-3 rounded bg-surface-2 px-3 py-1 text-xs font-medium text-text-primary hover:bg-surface-3 transition-colors border border-hairline"
+              className="mt-3 rounded-xl neu-btn px-3 py-1.5 text-xs font-medium text-text-primary transition-colors cursor-pointer"
             >
               Show all {articles.length} stories
             </button>
@@ -212,7 +215,6 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
             const isHigh = article.importance === "HIGH";
             const isBullish = article.direction === "BULLISH";
             const isBearish = article.direction === "BEARISH";
-            const isVolatile = article.direction === "MIXED_VOLATILE";
             const hasValidSummary = shouldShowSummary(article.headline, article.summary);
 
             // Left edge indicator rail: Rose for Critical/Bearish, Emerald for Bullish, Amber for High
@@ -239,7 +241,7 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                   }
                 }}
                 className={cn(
-                  "group relative flex flex-col justify-center px-3.5 py-2.5 transition-colors cursor-pointer border-l-[3px] hover:bg-surface-2/60",
+                  "group relative flex flex-col justify-center px-3.5 py-1.5 sm:py-2 transition-colors cursor-pointer border-l-[3px] bg-white dark:bg-transparent hover:bg-slate-50 dark:hover:bg-[var(--neu-surface-raised)]/70 outline-none focus:outline-none",
                   railClass
                 )}
               >
@@ -277,29 +279,29 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                   <div className="flex shrink-0 items-center gap-1.5">
                     {/* Direction / Sentiment tag */}
                     {isBullish && (
-                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[9px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
                         <TrendingUp className="h-2.5 w-2.5" />
                         Bullish
                       </span>
                     )}
                     {isBearish && (
-                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[9px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400 border border-rose-200 dark:border-rose-500/25">
                         <TrendingDown className="h-2.5 w-2.5" />
                         Bearish
                       </span>
                     )}
                     {isCritical && (
-                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[8.5px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
                         Critical
                       </span>
                     )}
                     {isHigh && !isCritical && !isBullish && !isBearish && (
-                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[8.5px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                         High
                       </span>
                     )}
                     {article.category && !isCritical && !isHigh && !isBullish && !isBearish && (
-                      <span className="rounded bg-surface-2 px-1 py-0.2 text-[8.5px] font-mono font-medium text-text-muted border border-hairline/40 uppercase">
+                      <span className="rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700/60 px-1.5 py-0.5 text-[8.5px] font-mono font-medium uppercase tracking-wider">
                         {article.category.replace("_", " ")}
                       </span>
                     )}
@@ -310,7 +312,7 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                       onClick={(e) => e.stopPropagation()}
                       title="Open external article in new tab"
                       aria-label="Open external article in new tab"
-                      className="text-text-muted hover:text-text-primary p-0.5 opacity-60 group-hover:opacity-100 transition-all"
+                      className="text-slate-400 hover:text-slate-800 dark:text-zinc-500 dark:hover:text-zinc-200 p-0.5 transition-all"
                     >
                       <ExternalLink className="h-2.5 w-2.5" />
                     </a>
@@ -318,20 +320,26 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                 </div>
 
                 {/* Headline */}
-                <h3 className="line-clamp-2 text-[12px] sm:text-[12.5px] font-semibold leading-snug text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                <h3 className="line-clamp-2 min-h-[2rem] text-[12px] sm:text-[12.5px] font-semibold leading-snug text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                   {decodeHtmlEntities(article.headline)}
                 </h3>
 
-                {/* Optional non-duplicate summary snippet */}
-                {hasValidSummary && (
+                {/* Summary snippet */}
+                {hasValidSummary && article.summary ? (
                   <p className="mt-0.5 line-clamp-1 text-[11px] leading-relaxed text-text-muted">
                     {decodeHtmlEntities(article.summary)}
+                  </p>
+                ) : (
+                  <p className="mt-0.5 line-clamp-1 text-[11px] leading-relaxed text-text-muted/65">
+                    Real-time market wire coverage for {symbol ? `$${symbol}` : "equities"}
                   </p>
                 )}
               </div>
             );
           })
         )}
+          </div>
+        </div>
       </div>
 
       {/* Market News Reader Preview Modal */}

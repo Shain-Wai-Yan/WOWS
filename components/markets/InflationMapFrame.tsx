@@ -87,7 +87,7 @@ const InflationMapFrame = ({ children }: { children: ReactNode }) => {
                     <div
                         role="status"
                         aria-live="polite"
-                        className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+0.75rem)] whitespace-nowrap rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 shadow-elev-2"
+                        className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+0.75rem)] whitespace-nowrap rounded-xl neu-card px-3 py-1.5 shadow-xl"
                         style={{ left: readout.x, top: readout.y }}
                     >
                         <span className="block text-xs font-semibold tracking-tight text-gray-100">

@@ -185,7 +185,7 @@ export default function MobileSectionNav({ sections, className }: MobileSectionN
             type="button"
             onClick={() => setIsMinimized(false)}
             aria-label="Expand dashboard navigator"
-            className="flex items-center gap-1 rounded-full border border-hairline bg-surface-1/90 px-2.5 py-1.5 text-xs text-text-primary shadow-elev-2 backdrop-blur-xl hover:bg-surface-2 active:scale-95 transition-all"
+            className="neu-pill flex items-center gap-1.5 px-3 py-1.5 text-xs text-gray-100 active:scale-95 transition-all"
           >
             <Compass className="h-3.5 w-3.5 text-accent-ink animate-spin-slow" />
             <span className="text-[10px] font-mono font-semibold">
@@ -194,17 +194,17 @@ export default function MobileSectionNav({ sections, className }: MobileSectionN
           </button>
         ) : (
           /* Expanded Sleek Vertical Thumb Rail */
-          <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-hairline/80 bg-surface-1/90 p-1.5 shadow-elev-2 backdrop-blur-xl">
+          <div className="neu-card p-1.5 flex flex-col items-center gap-1.5 rounded-2xl">
             {/* Top: Drawer Menu Launcher with Progress Dot */}
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
               aria-label="Open all dashboard sections menu"
               title="Dashboard Sections Menu"
-              className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2/80 text-text-primary transition-all hover:bg-surface-2 active:scale-90"
+              className="neu-btn relative flex h-8 w-8 items-center justify-center rounded-xl text-gray-100 transition-all active:scale-90"
             >
               <Compass className="h-4 w-4 text-accent-ink" />
-              {/* Progress ring or dot */}
+              {/* Progress dot */}
               <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full rounded-full bg-accent-ink/60 animate-ping" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-accent-ink" />
@@ -212,7 +212,7 @@ export default function MobileSectionNav({ sections, className }: MobileSectionN
             </button>
 
             {/* Micro Section Indicators / Direct Jump Buttons */}
-            <div className="flex flex-col items-center gap-1 py-1">
+            <div className="flex flex-col items-center gap-1.5 py-1">
               {sections.map((section, idx) => {
                 const IconComponent = (section.iconName && ICON_MAP[section.iconName]) || Activity;
                 const isActive = section.id === activeId;
@@ -225,10 +225,10 @@ export default function MobileSectionNav({ sections, className }: MobileSectionN
                     aria-label={`Jump to ${section.label}`}
                     title={section.label}
                     className={cn(
-                      'group relative flex h-7.5 w-7.5 items-center justify-center rounded-xl transition-all duration-200 active:scale-90',
+                      'group relative flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-200 active:scale-90',
                       isActive
-                        ? 'bg-accent-ink text-surface-0 shadow-sm ring-2 ring-accent-ink/30 scale-105'
-                        : 'text-text-muted hover:text-text-primary hover:bg-surface-2/60'
+                        ? 'neu-btn-active text-brand-400 font-bold'
+                        : 'neu-btn text-zinc-400 hover:text-gray-100'
                     )}
                   >
                     <IconComponent className="h-3.5 w-3.5" />

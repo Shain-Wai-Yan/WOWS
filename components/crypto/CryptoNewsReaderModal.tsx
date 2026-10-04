@@ -401,6 +401,7 @@ export function CryptoNewsReaderModal({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
+        overlayClassName="bg-black/75 backdrop-blur-md"
         className="flex h-[min(90vh,46rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl bg-surface-1 border border-hairline rounded-2xl shadow-2xl dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)]"
         onKeyDown={handleKeyDown}
       >

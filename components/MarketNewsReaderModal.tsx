@@ -171,10 +171,12 @@ const ReaderSlide = memo(function ReaderSlide({
   article,
   eager,
   onClose,
+  onAnalyzeInChat,
 }: {
   article: NewsArticleItem;
   eager: boolean;
   onClose: () => void;
+  onAnalyzeInChat?: (article: NewsArticleItem) => void;
 }) {
   const [localEnrichment, setLocalEnrichment] = useState<any>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -262,7 +264,7 @@ const ReaderSlide = memo(function ReaderSlide({
         />
 
         {/* Soft gradient dissolve into card surface */}
-        <div className="absolute inset-0 bg-gradient-to-t from-surface-1 via-surface-1/40 to-transparent pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-surface-1 via-transparent to-transparent pointer-events-none" />
       </div>
 
       {/* ── 2. Scrollable Body Content ── */}
@@ -370,11 +372,11 @@ const ReaderSlide = memo(function ReaderSlide({
         {/* Category taxonomy badges */}
         {article.category && (
           <div className="flex flex-wrap gap-1.5 pt-0.5">
-            <span className="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-medium bg-surface-2 text-text-secondary border border-hairline uppercase tracking-wide">
+            <span className="neu-pill px-2.5 py-0.5 text-[11px] font-mono font-medium text-text-secondary uppercase tracking-wide">
               {formatCategory(article.category)}
             </span>
             {article.importance && (
-              <span className="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-medium bg-surface-2 text-text-secondary border border-hairline uppercase tracking-wide">
+              <span className="neu-pill px-2.5 py-0.5 text-[11px] font-mono font-medium text-text-secondary uppercase tracking-wide">
                 {article.importance}
               </span>
             )}
@@ -383,7 +385,7 @@ const ReaderSlide = memo(function ReaderSlide({
 
         {/* Ticker / Affected Assets section */}
         {tickers.length > 0 && (
-          <div className="space-y-2 pt-2 border-t border-hairline">
+          <div className="space-y-2 pt-2 border-t border-[var(--neu-rim-dark)]">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
               Affected Assets
             </span>
@@ -391,22 +393,22 @@ const ReaderSlide = memo(function ReaderSlide({
               {tickers.map((sym) => {
                 const toneClass =
                   sentiment === 'bullish'
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20'
+                    ? 'text-emerald-500 hover:text-emerald-400'
                     : sentiment === 'bearish'
-                      ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20'
-                      : 'border-hairline bg-surface-2 text-text-primary hover:bg-surface-3';
+                      ? 'text-rose-500 hover:text-rose-400'
+                      : 'text-text-primary hover:text-brand-400';
 
                 return (
                   <Link
                     key={sym}
                     href={`/stocks/${encodeURIComponent(sym)}`}
                     onClick={onClose}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-mono font-bold transition-colors border ${toneClass}`}
+                    className={`inline-flex items-center gap-1.5 neu-btn rounded-xl px-2.5 py-1 text-xs font-mono font-bold transition-all ${toneClass}`}
                     title={`Open ${sym} stock chart`}
                   >
                     <span>${sym}</span>
                     <span className="font-normal opacity-85 text-[10px]">
-                      · {sentiment === 'bullish' ? 'Somewhat-Bullish' : sentiment === 'bearish' ? 'Somewhat-Bearish' : 'Neutral'}
+                      · {sentiment === 'bullish' ? 'Bullish' : sentiment === 'bearish' ? 'Bearish' : 'Neutral'}
                     </span>
                   </Link>
                 );
@@ -417,16 +419,33 @@ const ReaderSlide = memo(function ReaderSlide({
       </div>
 
       {/* ── 3. Bottom Action Bar ── */}
-      <div className="flex items-center justify-between gap-3 border-t border-hairline px-5 py-3 sm:px-6 bg-surface-1/95 shrink-0">
-        <a
-          href={article.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition-all active:scale-[0.98]"
-        >
-          <ExternalLink className="h-4 w-4" />
-          <span>Visit Article</span>
-        </a>
+      <div className="flex items-center justify-between gap-3 border-t border-[var(--neu-rim-dark)] px-5 py-3 sm:px-6 bg-[var(--neu-surface)] shrink-0">
+        <div className="flex items-center gap-2">
+          <a
+            href={article.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 rounded-xl neu-btn neu-convex px-4 py-2 text-xs sm:text-sm font-semibold text-text-primary transition-all active:scale-[0.98] cursor-pointer"
+          >
+            <ExternalLink className="h-4 w-4 text-brand-400" />
+            <span>Visit Article</span>
+          </a>
+
+          {onAnalyzeInChat && (
+            <button
+              type="button"
+              onClick={() => {
+                onAnalyzeInChat(article);
+                onClose();
+              }}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl neu-btn neu-convex px-3 py-2 text-xs sm:text-sm font-semibold text-amber-500 hover:text-amber-400 transition-all active:scale-[0.98] cursor-pointer border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15"
+              title="Discuss with Schema AI"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              <span>Ask Schema AI</span>
+            </button>
+          )}
+        </div>
 
         {domain && (
           <span className="truncate text-xs font-mono text-text-muted" title={article.url}>
@@ -443,12 +462,14 @@ export interface MarketNewsReaderModalProps {
   initialIndex: number;
   open?: boolean;
   onClose: () => void;
+  onAnalyzeInChat?: (article: NewsArticleItem) => void;
 }
 
 export default function MarketNewsReaderModal({
   articles,
   initialIndex,
   onClose,
+  onAnalyzeInChat,
 }: MarketNewsReaderModalProps) {
   const feedRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
@@ -546,14 +567,15 @@ export default function MarketNewsReaderModal({
     <Dialog open onOpenChange={(openState) => !openState && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(90vh,46rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl bg-surface-1 border border-hairline rounded-2xl shadow-2xl dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)]"
+        overlayClassName="bg-black/75 backdrop-blur-md"
+        className="flex h-[min(90vh,46rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl neu-card border-[var(--neu-rim-dark)] rounded-2xl shadow-[0_25px_70px_rgba(0,0,0,0.35)]"
         onKeyDown={handleKeyDown}
       >
         <DialogTitle className="sr-only">Market News Reader</DialogTitle>
         <DialogDescription className="sr-only">Article preview and metadata</DialogDescription>
 
         {/* ── Header: Search + Position Counter + Close button ── */}
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline py-2.5 px-4 bg-surface-1/95">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--neu-rim-dark)] py-2.5 px-4 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
           <div className="relative w-full max-w-56">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
             <input
@@ -561,7 +583,7 @@ export default function MarketNewsReaderModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search news..."
-              className="h-8 w-full rounded-md border border-hairline bg-surface-2 pl-8 pr-7 text-xs text-text-primary placeholder:text-text-muted focus:border-blue-500 focus:bg-surface-1 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 transition-all"
+              className="h-8 w-full rounded-xl neu-inset-sm pl-8 pr-7 text-xs text-text-primary placeholder:text-text-muted/70 focus:outline-none transition-all"
             />
             {query && (
               <button
@@ -583,7 +605,7 @@ export default function MarketNewsReaderModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-surface-2 text-text-muted hover:bg-surface-3 hover:text-text-primary transition-colors"
+              className="flex h-7 w-7 items-center justify-center rounded-lg neu-btn text-text-muted hover:text-text-primary transition-colors cursor-pointer"
               aria-label="Close reader"
             >
               <X className="h-4 w-4" />
@@ -604,6 +626,7 @@ export default function MarketNewsReaderModal({
                 article={article}
                 eager={Math.abs(i - activeIndex) <= 1}
                 onClose={onClose}
+                onAnalyzeInChat={onAnalyzeInChat}
               />
             ))}
 
@@ -614,7 +637,7 @@ export default function MarketNewsReaderModal({
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="rounded-md border border-hairline bg-surface-2 px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-surface-3 hover:text-text-primary transition-colors"
+                  className="rounded-xl neu-btn px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
                 >
                   Clear search
                 </button>
@@ -627,7 +650,7 @@ export default function MarketNewsReaderModal({
             <div className="pointer-events-none absolute inset-y-0 right-3 z-20 flex flex-col items-center justify-center gap-2">
               <button
                 type="button"
-                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-surface-1 text-text-secondary shadow-md backdrop-blur-xs transition-all hover:bg-surface-2 hover:text-text-primary disabled:pointer-events-none disabled:opacity-30"
+                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full neu-btn text-text-secondary transition-all hover:text-text-primary disabled:pointer-events-none disabled:opacity-30 cursor-pointer"
                 disabled={activeIndex <= 0}
                 onClick={() => scrollToIndex(activeIndex - 1)}
                 aria-label="Previous article"
@@ -637,7 +660,7 @@ export default function MarketNewsReaderModal({
               </button>
               <button
                 type="button"
-                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-surface-1 text-text-secondary shadow-md backdrop-blur-xs transition-all hover:bg-surface-2 hover:text-text-primary disabled:pointer-events-none disabled:opacity-30"
+                className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full neu-btn text-text-secondary transition-all hover:text-text-primary disabled:pointer-events-none disabled:opacity-30 cursor-pointer"
                 disabled={activeIndex >= visible.length - 1}
                 onClick={() => scrollToIndex(activeIndex + 1)}
                 aria-label="Next article"

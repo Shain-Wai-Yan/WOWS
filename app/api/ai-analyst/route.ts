@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getWatchlistItems } from '@/lib/actions/watchlist.actions';
 import { getNews } from '@/lib/actions/finnhub.actions';
+import { getMarketStories } from '@/lib/news/service';
 import { getSessionUserId } from '@/lib/better-auth/session';
 import { connectToDatabase } from '@/database/mongoose';
 import { PaperAccountModel, PaperPositionModel } from '@/database/models/paperTrading.model';
@@ -313,7 +314,31 @@ export async function POST(req: NextRequest) {
 
         const [watchlist, news, portfolio] = await Promise.all([
           contextPlan.includeWatchlist ? getWatchlistItems().catch(() => []) : Promise.resolve([]),
-          contextPlan.includeNews ? getNews(contextPlan.newsSymbols).catch(() => []) : Promise.resolve([]),
+          contextPlan.includeNews
+            ? (async () => {
+                try {
+                  const symbol = contextPlan.newsSymbols && contextPlan.newsSymbols.length > 0 ? contextPlan.newsSymbols[0] : undefined;
+                  const stories = await getMarketStories({ symbol });
+                  if (stories && stories.length > 0) {
+                    return stories.slice(0, 8).map((s) => ({
+                      headline: s.headline,
+                      summary: s.summary || s.impactSummary || '',
+                      source: s.primaryAuthority || s.sources[0]?.name || 'Market Wire',
+                      url: s.sources[0]?.url || s.url || '',
+                      datetime: Math.floor((s.lastUpdatedAt || s.firstReportedAt || Date.now()) / 1000),
+                      category: s.category,
+                      direction: s.direction,
+                      impactSummary: s.impactSummary,
+                      tradingImplication: s.tradingImplication,
+                      tickers: s.tickers,
+                    }));
+                  }
+                } catch (err) {
+                  console.error('[ai-analyst] getMarketStories failed, falling back to finnhub:', err);
+                }
+                return getNews(contextPlan.newsSymbols).catch(() => []);
+              })()
+            : Promise.resolve([]),
           contextPlan.includePortfolio
             ? buildPortfolioContext(userId).catch((err) => {
               console.error('[ai-analyst] portfolio context failed:', err);
@@ -332,15 +357,20 @@ export async function POST(req: NextRequest) {
         }
 
         if (news.length > 0) {
-          contextString += '\n\n### Recent Market News:\n';
-          news.slice(0, 5).forEach(article => {
+          contextString += '\n\n### Recent Market Intelligence & News:\n';
+          news.slice(0, 6).forEach((article: any) => {
             const published = article.datetime
-              ? new Date(article.datetime * 1000).toISOString().slice(0, 10)
-              : 'Date unavailable';
+              ? new Date(article.datetime * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+              : 'Recent';
             contextString +=
               `\n#### ${article.headline}\n` +
+              `Source: ${article.source || 'Market Wire'} · Published: ${published}` +
+              (article.category ? ` · Category: ${article.category}` : '') +
+              (article.direction ? ` · Direction: ${article.direction}` : '') + '\n' +
               `Summary: ${article.summary || 'No summary available'}\n` +
-              `Source: ${article.source || 'Unknown source'} · Published: ${published}\n` +
+              (article.impactSummary ? `Impact Analysis: ${article.impactSummary}\n` : '') +
+              (article.tradingImplication ? `Trading Implication: ${article.tradingImplication}\n` : '') +
+              (article.tickers?.length ? `Affected Tickers: ${article.tickers.join(', ')}\n` : '') +
               `Link: ${article.url || 'Unavailable'}\n`;
           });
         }

@@ -76,15 +76,15 @@ export default function CopyTraderIdButton({
         onClick={handleCopy}
         title="Copy Trader ID"
         aria-label={`Copy Trader ID ${normalizedId}`}
-        className={`inline-flex items-center gap-1 font-mono transition-colors group cursor-pointer ${className}`}
+        className={`inline-flex items-center gap-1.5 font-mono text-xs text-text-muted hover:text-amber-500 transition-colors group cursor-pointer py-0.5 px-1.5 rounded-md hover:bg-[var(--neu-surface-raised)] ${className}`}
       >
-        <span>{formattedDisplay}</span>
+        <span className="tracking-tight">{formattedDisplay}</span>
         {copyState === "copied" ? (
           <Check className="h-3 w-3 text-emerald-400 shrink-0" />
         ) : copyState === "error" ? (
           <AlertCircle className="h-3 w-3 text-rose-400 shrink-0" />
         ) : (
-          <Copy className="h-3 w-3 text-zinc-500 group-hover:text-amber-400 transition-colors shrink-0" />
+          <Copy className="h-3 w-3 text-text-muted/60 group-hover:text-amber-400 transition-colors shrink-0" />
         )}
       </button>
     );
@@ -97,12 +97,12 @@ export default function CopyTraderIdButton({
         onClick={handleCopy}
         title="Copy Trader ID"
         aria-label={`Copy Trader ID ${normalizedId}`}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-all ${
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono font-medium transition-all ${
           copyState === "copied"
             ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-400"
             : copyState === "error"
             ? "bg-rose-500/15 border border-rose-500/30 text-rose-400"
-            : "bg-surface-2 border border-hairline hover:border-amber-500/40 text-zinc-700 dark:text-zinc-300 hover:text-foreground"
+            : "neu-btn border border-[var(--neu-rim)] text-text-secondary hover:text-text-primary"
         } ${className}`}
       >
         {copyState === "copied" ? (
@@ -117,7 +117,7 @@ export default function CopyTraderIdButton({
           </>
         ) : (
           <>
-            <Copy className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+            <Copy className="h-3.5 w-3.5 text-text-muted shrink-0" />
             <span>{formattedDisplay}</span>
           </>
         )}
@@ -132,12 +132,12 @@ export default function CopyTraderIdButton({
       onClick={handleCopy}
       title="Click to copy Trader ID"
       aria-label={`Copy Trader ID ${normalizedId}`}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-mono transition-all group cursor-pointer ${
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-mono transition-all group cursor-pointer border border-[var(--neu-rim)] bg-[var(--neu-surface-raised)]/60 hover:border-amber-500/40 text-text-secondary hover:text-text-primary ${
         copyState === "copied"
-          ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold"
+          ? "!bg-emerald-500/15 !border-emerald-500/30 !text-emerald-400 font-bold"
           : copyState === "error"
-          ? "bg-rose-500/15 border border-rose-500/30 text-rose-400"
-          : "bg-surface-2 border border-hairline hover:border-amber-500/40 text-zinc-700 dark:text-zinc-300 hover:text-foreground"
+          ? "!bg-rose-500/15 !border-rose-500/30 !text-rose-400"
+          : ""
       } ${className}`}
     >
       {copyState === "copied" ? (
@@ -152,11 +152,11 @@ export default function CopyTraderIdButton({
         </>
       ) : (
         <>
-          <span className="text-zinc-500">ID:</span>
-          <span className="font-bold text-amber-600 dark:text-amber-400 group-hover:underline">
+          <span className="text-text-muted text-[9px] uppercase tracking-wider">ID</span>
+          <span className="font-semibold text-amber-500/90 group-hover:text-amber-500">
             {formattedDisplay}
           </span>
-          <Copy className="h-2.5 w-2.5 text-zinc-500 group-hover:text-amber-400 transition-colors ml-0.5 shrink-0" />
+          <Copy className="h-2.5 w-2.5 text-text-muted group-hover:text-amber-500 transition-colors ml-0.5 shrink-0" />
         </>
       )}
     </button>

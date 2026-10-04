@@ -243,8 +243,8 @@ const VenueLadderRow = memo(function VenueLadderRow({
           : row.isBest
           ? 'bg-emerald-500/10 hover:bg-emerald-500/15'
           : !disabled
-          ? 'hover:bg-surface-2/60'
-          : 'opacity-50 cursor-not-allowed'
+          ? 'bg-white dark:bg-transparent hover:bg-zinc-50 dark:hover:bg-surface-2/60'
+          : 'bg-white/70 dark:bg-transparent opacity-50 cursor-not-allowed'
       }`}
       title={
         unreachable
@@ -398,32 +398,32 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
 
   return (
     <div
-      className={`flex flex-col bg-surface-1 text-text-primary select-none overflow-hidden text-xs ${className}`}
+      className={`flex flex-col bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none overflow-hidden h-full max-h-full min-h-0 text-xs ${className}`}
     >
       {/* ── Card Header with Venue Selector ── */}
-      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-hairline bg-surface-2/40 shrink-0 gap-1.5 flex-nowrap">
-        <div className="flex items-center gap-1 min-w-0 shrink-0">
-          <span className="font-semibold text-[11px] text-text-primary tracking-tight shrink-0 whitespace-nowrap">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--neu-rim-dark)] bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)] shrink-0 gap-2 flex-nowrap">
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+          <span className="font-semibold text-xs text-text-primary tracking-tight shrink-0 whitespace-nowrap">
             Venue Ladder
           </span>
           {liveQuotes.length > 0 && (
-            <span className="inline-flex items-center gap-1 px-1 py-0.5 rounded text-[8.5px] font-mono font-medium whitespace-nowrap shrink-0 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 leading-none">
-              <span className="size-1 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-semibold whitespace-nowrap shrink-0 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 leading-none">
+              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span className="whitespace-nowrap">{liveQuotes.length} live</span>
             </span>
           )}
         </div>
 
         {/* Dropdown Venue Picker */}
-        <div className="flex items-center gap-1 shrink-0">
-          <label htmlFor="venue-ladder-picker" className="text-[10px] text-text-muted hidden xs:inline shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <label htmlFor="venue-ladder-picker" className="text-[10px] text-text-muted hidden xs:inline shrink-0 font-medium">
             Venue:
           </label>
           <select
             id="venue-ladder-picker"
             value={activeVenue}
             onChange={(e) => handleSelectVenue(e.target.value as CryptoVenue)}
-            className="bg-surface-3 text-text-primary text-[10.5px] font-medium py-0.5 px-1.5 rounded border border-hairline hover:border-hairline-strong focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer transition-colors max-w-[130px] truncate"
+            className="neu-btn text-text-primary text-[10.5px] font-semibold py-1 px-2 rounded-lg border border-[var(--neu-rim-dark)] focus:outline-none cursor-pointer transition-all max-w-[140px] truncate"
             aria-label="Select primary trading venue"
           >
             {SUPPORTED_CRYPTO_VENUES.map((v) => {
@@ -431,7 +431,7 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
               const hasQuotes = q?.bid != null || q?.ask != null;
               const def = CRYPTO_VENUES[v];
               return (
-                <option key={v} value={v}>
+                <option key={v} value={v} className="bg-[var(--neu-surface)] text-text-primary">
                   {def.name} {hasQuotes ? '● (Live Quotes)' : ''}
                 </option>
               );
@@ -442,8 +442,8 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
 
       {/* ── Quick Pick Venue Chips ── */}
       {liveQuotes.length > 0 && (
-        <div className="flex items-center gap-1 px-2.5 py-1 bg-surface-2/20 border-b border-hairline overflow-x-auto scroll-x shrink-0">
-          <span className="text-[9.5px] text-text-muted font-medium shrink-0">Quick Pick:</span>
+        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-[var(--neu-surface)] border-b border-[var(--neu-rim-dark)] overflow-x-auto scrollbar-none shrink-0">
+          <span className="text-[9.5px] text-text-muted font-semibold shrink-0 uppercase tracking-wider">Quick:</span>
           {liveQuotes.map((r) => {
             const isActive = activeVenue === r.venue;
             const price = side === 'buy' ? (r.ask ?? r.bid) : (r.bid ?? r.ask);
@@ -452,22 +452,28 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
                 key={r.venue}
                 type="button"
                 onClick={() => handleSelectVenue(r.venue)}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-mono transition-all shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-mono transition-all shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-blue-600 dark:bg-blue-600 text-white font-bold shadow-xs ring-1 ring-blue-500 border border-blue-600'
-                    : 'bg-surface-3 text-text-secondary hover:bg-surface-2 hover:text-text-primary border border-hairline'
+                    ? '!bg-blue-500/15 !border-blue-500 !text-blue-600 dark:!text-blue-400 font-extrabold outline outline-2 outline-blue-500 dark:outline-blue-400 outline-offset-1 shadow-sm'
+                    : 'neu-btn text-text-secondary hover:text-text-primary border border-[var(--neu-rim-dark)]'
                 }`}
                 title={`Switch primary venue to ${r.name}`}
               >
-                <span className={`font-sans ${isActive ? 'text-white font-bold' : 'text-text-primary font-medium'}`}>
+                <img
+                  src={`/venues/${r.venue}.png`}
+                  alt=""
+                  className="w-3.5 h-3.5 object-contain rounded-full shrink-0"
+                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                />
+                <span className={`font-sans ${isActive ? '!text-blue-600 dark:!text-blue-400 font-bold' : 'text-text-primary font-medium'}`}>
                   {r.name}
                 </span>
                 {price !== null && (
                   <span
                     className={
                       isActive
-                        ? 'text-white dark:text-emerald-200 font-bold'
-                        : 'text-emerald-700 dark:text-emerald-400 font-medium'
+                        ? 'text-emerald-400 font-bold'
+                        : 'text-emerald-500 font-semibold'
                     }
                   >
                     ${formatBookPrice(price)}
@@ -481,14 +487,14 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
 
       {/* ── Table Header / Side Toggle ── */}
       <div
-        className={`py-1.5 border-b border-hairline text-[10px] font-bold text-text-secondary uppercase tracking-wider bg-surface-2/20 shrink-0 ${LADDER_GRID}`}
+        className={`py-2 border-b border-[var(--neu-rim-dark)] text-[10px] font-bold text-zinc-400 uppercase tracking-wider bg-white dark:bg-[var(--neu-surface-sunken)] shrink-0 ${LADDER_GRID}`}
       >
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1.5 pl-3">
           <span className="truncate">VENUE</span>
           <button
             type="button"
             onClick={() => setSide((s) => (s === 'buy' ? 'sell' : 'buy'))}
-            className="inline-flex size-4 items-center justify-center rounded hover:bg-surface-3 transition-colors text-primary"
+            className="neu-btn inline-flex size-5 items-center justify-center rounded-md text-accent-ink hover:text-gray-100 transition-all cursor-pointer"
             title={
               side === 'buy'
                 ? 'Ranked by ask (cheapest buy first). Click to switch to sell.'
@@ -496,16 +502,16 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
             }
             aria-label="Switch buy/sell side"
           >
-            <ArrowLeftRight className="size-2.5" />
+            <ArrowLeftRight className="size-3" />
           </button>
         </div>
         <div className="text-right">BID $</div>
         <div className="text-right">ASK $</div>
-        <div className="text-right">BPS</div>
+        <div className="text-right pr-3">BPS</div>
       </div>
 
       {/* ── Venue Rows ── */}
-      <div className="flex-1 overflow-y-auto divide-y divide-hairline">
+      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--neu-rim-dark)]/30 bg-white dark:bg-transparent">
         {rows.map((row) => (
           <VenueLadderRow
             key={row.venue}
@@ -517,11 +523,11 @@ export const VenueLadder: React.FC<VenueLadderProps> = ({
       </div>
 
       {/* ── Footer ── */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-hairline bg-surface-2/30 text-[10px] text-text-muted shrink-0">
+      <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--neu-rim-dark)] bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface)] dark:to-[var(--neu-surface-raised)] text-[10px] text-text-muted shrink-0">
         <span className="truncate">
-          Primary: <strong className="text-text-primary uppercase font-bold">{activeVenue}</strong>
+          Primary: <strong className="text-accent-ink uppercase font-bold">{activeVenue}</strong>
         </span>
-        <span className="text-text-muted">Click row or chip to switch</span>
+        <span className="text-zinc-500 font-medium">Click row or chip to switch</span>
       </div>
     </div>
   );

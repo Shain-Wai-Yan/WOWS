@@ -59,13 +59,16 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] sm:max-w-md overflow-hidden border-hairline bg-surface-1 p-0 shadow-2xl flex flex-col">
-        <DialogHeader className="p-4 pb-2 border-b border-hairline">
-          <DialogTitle className="text-sm font-bold text-gray-100">Add symbol to watchlist</DialogTitle>
+      <DialogContent className="max-h-[85vh] sm:max-w-md overflow-hidden neu-card border-[var(--neu-rim-dark)] rounded-2xl p-0 shadow-2xl flex flex-col">
+        <DialogHeader className="p-4 pb-3 border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
+          <div className="flex items-center gap-2">
+            <span className="neu-inset-sm h-5 w-1.5 rounded-full bg-brand-400/80 shrink-0 block" aria-hidden="true" />
+            <DialogTitle className="text-sm font-bold text-gray-100">Add symbol to watchlist</DialogTitle>
+          </div>
         </DialogHeader>
 
         {/* Search input */}
-        <div className="p-3 border-b border-hairline bg-surface-2/40">
+        <div className="p-3 border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface-sunken)]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
             <input
@@ -74,7 +77,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search symbol (e.g. AAPL, BTC, NVDA)..."
               autoFocus
-              className="h-11 w-full rounded-lg border border-hairline bg-surface-2 pl-9 pr-8 text-xs text-gray-100 outline-none placeholder:text-zinc-500 focus:border-hairline-strong transition-colors sm:h-9"
+              className="h-10 w-full rounded-xl neu-inset-sm pl-9 pr-8 text-xs text-gray-100 placeholder:text-zinc-500 focus:outline-none transition-all"
             />
             {query && (
               <button
@@ -89,7 +92,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
         </div>
 
         {/* Search Results list */}
-        <div className="flex-1 overflow-y-auto max-h-[380px] divide-y divide-hairline">
+        <div className="flex-1 overflow-y-auto max-h-[380px] divide-y divide-[var(--neu-rim-dark)]/50">
           {isSearching && results.length === 0 ? (
             <div className="flex items-center justify-center p-8 text-xs text-zinc-400">
               <Loader2 className="h-4 w-4 animate-spin mr-2 text-accent-ink" />
@@ -107,7 +110,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
               return (
                 <div
                   key={item.symbol}
-                  className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-surface-2/60 transition-colors"
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--neu-surface-raised)]/40 transition-colors"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <SymbolLogo symbol={item.symbol} size="sm" />
@@ -117,7 +120,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
                           {displaySymbol(item.symbol)}
                         </span>
                         {item.type && (
-                          <span className="rounded bg-surface-3 px-1 py-0.2 font-mono text-[9px] text-zinc-400">
+                          <span className="neu-pill-inset px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
                             {item.type}
                           </span>
                         )}
@@ -132,10 +135,10 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
                     type="button"
                     onClick={() => handleToggle(item.symbol, item.name || item.symbol)}
                     disabled={pending}
-                    className={`tap-target flex h-8 w-8 items-center justify-center rounded-lg border text-xs transition-colors ${
+                    className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl text-xs transition-all cursor-pointer ${
                       watched
-                        ? "border-yellow-500/40 bg-yellow-500/15 text-accent-ink hover:bg-yellow-500/25"
-                        : "border-hairline bg-surface-2 text-zinc-400 hover:border-hairline-strong hover:text-gray-100"
+                        ? "neu-btn-active text-accent-ink"
+                        : "neu-btn text-zinc-400 hover:text-gray-100"
                     }`}
                   >
                     {pending ? (

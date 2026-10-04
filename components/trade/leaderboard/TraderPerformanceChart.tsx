@@ -78,35 +78,35 @@ export default function TraderPerformanceChart({
     const chart = createChart(container, {
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
-        textColor: isDark ? "#A6ADB9" : "#5A6472",
+        textColor: isDark ? "#A6ADB9" : "#64748B",
         fontSize: 11,
         fontFamily: "var(--font-mono, monospace)",
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: isDark ? "rgba(255, 255, 255, 0.03)" : "rgba(0, 0, 0, 0.04)" },
-        horzLines: { color: isDark ? "rgba(255, 255, 255, 0.03)" : "rgba(0, 0, 0, 0.04)" },
+        vertLines: { color: isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.05)" },
+        horzLines: { color: isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.05)" },
       },
       crosshair: {
         vertLine: {
           color: "#f59e0b",
           width: 1,
           style: LineStyle.Dashed,
-          labelBackgroundColor: isDark ? "#18181b" : "#ffffff",
+          labelBackgroundColor: isDark ? "#1c1917" : "#ffffff",
         },
         horzLine: {
           color: "#f59e0b",
           width: 1,
           style: LineStyle.Dashed,
-          labelBackgroundColor: isDark ? "#18181b" : "#ffffff",
+          labelBackgroundColor: isDark ? "#1c1917" : "#ffffff",
         },
       },
       rightPriceScale: {
-        borderColor: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.06)",
+        borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)",
         scaleMargins: { top: 0.15, bottom: 0.1 },
       },
       timeScale: {
-        borderColor: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.06)",
+        borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)",
         timeVisible: true,
         secondsVisible: false,
       },
@@ -116,9 +116,9 @@ export default function TraderPerformanceChart({
 
     chartRef.current = chart;
 
-    // Equity Area Series
+    // Equity Area Series with vibrant colors
     const isProfit = rangeDeltaPct >= 0;
-    const topColor = isProfit ? "rgba(16, 185, 129, 0.28)" : "rgba(244, 63, 94, 0.28)";
+    const topColor = isProfit ? "rgba(16, 185, 129, 0.32)" : "rgba(244, 63, 94, 0.32)";
     const bottomColor = isProfit ? "rgba(16, 185, 129, 0.0)" : "rgba(244, 63, 94, 0.0)";
     const lineColor = isProfit ? "#10b981" : "#f43f5e";
 
@@ -135,9 +135,9 @@ export default function TraderPerformanceChart({
     });
     areaSeriesRef.current = areaSeries;
 
-    // High Water Mark Peak Line
+    // High Water Mark Peak Line (Gold/Amber)
     const peakSeries = chart.addSeries(LineSeries, {
-      color: "#eab308",
+      color: "#f59e0b",
       lineWidth: 1,
       lineStyle: LineStyle.Dotted,
       priceLineVisible: false,
@@ -197,21 +197,24 @@ export default function TraderPerformanceChart({
   }, [filteredPoints, isDark, rangeDeltaPct]);
 
   return (
-    <div className="rounded-3xl border border-hairline/80 bg-surface-1/75 backdrop-blur-xl p-4 sm:p-5 shadow-xs h-full flex flex-col">
-      {/* Header & Range Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline/70 pb-3.5 mb-3.5 shrink-0">
+    <div className="neu-card rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-5 sm:p-6 shadow-sm h-full flex flex-col">
+      {/* ── Header & Range Controls ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--neu-rim-dark)]/25 pb-4 mb-4 shrink-0">
         <div>
-          <div className="flex items-center gap-1.5 mb-0.5">
-            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-medium">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-text-muted font-bold">
               Realtime Equity Telemetry
             </span>
           </div>
-          <div className="flex items-baseline gap-2 sm:gap-2.5">
-            <h3 className="text-xl sm:text-2xl font-bold font-mono tracking-tight text-foreground">
+          <div className="flex items-baseline gap-2.5">
+            <h3 className="text-xl sm:text-3xl font-black font-mono tracking-tight text-text-primary">
               {currentEquity.toLocaleString(undefined, { style: "currency", currency: "USD" })}
             </h3>
-            <span className={`text-xs font-mono font-semibold ${pnlTone}`}>
+            <span className={`text-xs sm:text-sm font-mono font-bold ${pnlTone}`}>
               {rangeDelta >= 0 ? "+" : ""}
               {rangeDelta.toLocaleString(undefined, { style: "currency", currency: "USD" })} ({fmtPct(rangeDeltaPct)})
             </span>
@@ -219,23 +222,23 @@ export default function TraderPerformanceChart({
         </div>
 
         {/* Range Buttons & High Water Mark Label */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-2/60 border border-hairline text-[11px] font-mono text-zinc-400">
-            <Zap className="h-3 w-3 text-amber-500" />
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs font-mono font-semibold text-amber-500">
+            <Zap className="h-3.5 w-3.5" />
             <span>Peak: {peakEquity.toLocaleString(undefined, { style: "currency", currency: "USD" })}</span>
           </div>
 
-          {/* Apple-style Segmented Range Controls */}
-          <div className="flex items-center rounded-xl bg-surface-2/80 p-0.5 border border-hairline/80">
+          {/* Segmented Range Controls */}
+          <div className="flex items-center rounded-xl border border-[var(--neu-rim)]/50 bg-[var(--neu-surface-raised)]/70 p-1 gap-1">
             {RANGES.map((r) => (
               <button
                 key={r.key}
                 type="button"
                 onClick={() => setRange(r.key)}
-                className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-mono font-semibold rounded-lg transition-all cursor-pointer ${
                   range === r.key
-                    ? "bg-surface-1 text-foreground shadow-xs"
-                    : "text-zinc-400 hover:text-foreground"
+                    ? "bg-[var(--neu-surface)] text-amber-500 font-bold shadow-xs"
+                    : "text-text-muted hover:text-text-primary hover:bg-[var(--neu-surface)]/40"
                 }`}
               >
                 {r.label}
@@ -245,8 +248,8 @@ export default function TraderPerformanceChart({
         </div>
       </div>
 
-      {/* Chart Canvas Area */}
-      <div className="flex-1 min-h-[280px] w-full relative">
+      {/* ── Chart Canvas Area ── */}
+      <div className="flex-1 min-h-[300px] w-full relative">
         <style>{`
           .tv-lightweight-charts-watermark, a[title="TradingView"], #tv-attr-logo {
             display: none !important;
@@ -256,10 +259,10 @@ export default function TraderPerformanceChart({
 
         {/* Zero state fallback if account has only 1 sample */}
         {filteredPoints.length <= 1 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface-1/60 backdrop-blur-xs text-center p-4">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--neu-surface)]/80 backdrop-blur-xs text-center p-4">
             <Activity className="h-8 w-8 text-amber-500 mb-2 animate-pulse" />
-            <div className="text-sm font-bold text-foreground">Awaiting Execution Data</div>
-            <p className="text-xs text-zinc-400 mt-1 max-w-xs">
+            <div className="text-sm font-bold text-text-primary">Awaiting Execution Data</div>
+            <p className="text-xs text-text-muted mt-1 max-w-xs font-mono">
               A continuous return curve is synthesized as real executed orders are recorded.
             </p>
           </div>

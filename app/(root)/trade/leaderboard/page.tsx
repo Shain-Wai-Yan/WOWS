@@ -18,7 +18,7 @@ export default async function LeaderboardPage() {
   const leaderboard = await getPublicLeaderboard(viewerUserId);
 
   return (
-    <div className="container max-w-7xl mx-auto px-3.5 sm:px-6">
+    <div className="container max-w-7xl mx-auto px-2 sm:px-6 pb-16">
       <TraderLeaderboardView
         initialLeaderboard={leaderboard}
         isAuthenticated={!!viewerUserId}

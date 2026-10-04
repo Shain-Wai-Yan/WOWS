@@ -125,26 +125,22 @@ export default function StocksDirectoryPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, '\\u003c') }}
       />
 
-      <nav aria-label="Breadcrumb" className="mb-4 text-sm text-gray-500">
+      <nav aria-label="Breadcrumb" className="mb-4 text-xs font-medium text-text-muted">
         <ol className="flex flex-wrap items-center gap-1.5">
           <li>
-            <Link href="/" className="transition-colors hover:text-gray-300">
+            <Link href="/" className="transition-colors hover:text-text-primary">
               Home
             </Link>
           </li>
-          <li aria-hidden>/</li>
-          <li className="text-gray-400" aria-current="page">
-            Stocks
+          <li aria-hidden className="text-text-muted/50">/</li>
+          <li className="text-text-primary font-semibold" aria-current="page">
+            Stocks Directory
           </li>
         </ol>
       </nav>
 
-      {/* ── Hero ──────────────────────────────────────────────────────────
-          The gradient is drawn with CSS radials over the page surface rather
-          than an image: it costs no request, resolves per theme through the
-          brand tokens, and can't be the thing that delays LCP on a page whose
-          whole job is to be fast and static. */}
-      <header className="relative overflow-hidden rounded-2xl border border-hairline bg-surface-1 px-5 py-6 shadow-elev-1 sm:px-7 sm:py-8">
+      {/* ── Hero ────────────────────────────────────────────────────────── */}
+      <header className="neu-card relative overflow-hidden rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-5 py-6 shadow-xl sm:px-8 sm:py-8 lg:px-9 lg:py-9">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0"
@@ -153,75 +149,63 @@ export default function StocksDirectoryPage() {
               "radial-gradient(120% 90% at 8% 0%, color-mix(in oklab, var(--brand-400) 16%, transparent), transparent 58%), radial-gradient(90% 80% at 95% 10%, color-mix(in oklab, var(--accent-blue) 12%, transparent), transparent 55%)",
           }}
         />
-        {/* A faint dot grid, faded out toward the bottom so the copy sits on
-            flat surface. `--grid-line` is the same token the chart surfaces
-            use, so the texture matches the rest of the app in both themes. */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute inset-0 opacity-40 dark:opacity-60"
           style={{
             backgroundImage: "radial-gradient(var(--grid-line) 1px, transparent 1px)",
             backgroundSize: "22px 22px",
-            maskImage: "linear-gradient(to bottom, black, transparent 78%)",
-            WebkitMaskImage: "linear-gradient(to bottom, black, transparent 78%)",
+            maskImage: "linear-gradient(to bottom, black, transparent 80%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black, transparent 80%)",
           }}
         />
 
-        {/* Copy left, numbers right from `lg:` up. Stacked, the four stats sat
-            under a 2/3-width paragraph and left the whole right half of a
-            desktop hero empty; as a panel they fill it and read as a summary
-            card rather than a stray row of figures. */}
         <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-10">
           <div>
-            <p className="mb-2 text-xs font-semibold tracking-wider text-accent-ink uppercase">
-              Directory
-            </p>
-            {/* Not "every company WOWS covers" — that was false. WOWS resolves
-                any symbol its providers carry, tens of thousands of them; this
-                page is the curated, indexed slice. Saying so plainly is both
-                accurate and better copy, because the honest version is the one
-                that mentions search. */}
-            <h1 className="max-w-2xl text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl lg:text-[2.125rem] lg:leading-[1.15]">
+            <span className="neu-pill inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-mono font-bold tracking-wider text-accent-ink uppercase border border-[var(--neu-rim)]/80 mb-3 bg-[var(--neu-surface-raised)]">
+              Market Directory
+            </span>
+            <h1 className="max-w-2xl text-2xl font-bold tracking-tight text-text-primary sm:text-3xl lg:text-[2.25rem] lg:leading-[1.15]">
               {TOTAL} companies, {VENUES.length} exchanges, one terminal
             </h1>
-            <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-gray-400">
-              A hand-checked directory spanning {SECTORS.length} sectors and {VENUES.length}{" "}
-              exchanges across {REGION_STATS.length} regions — New York to London, Frankfurt,
-              Tokyo, Hong Kong and Mumbai. Each one gets a live price in its own currency,
-              interactive charts and technical analysis. WOWS itself reaches far beyond this
-              list: search pulls any symbol our providers carry.
+            <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-text-muted">
+              A curated directory spanning {SECTORS.length} sectors and {VENUES.length}{" "}
+              exchanges across {REGION_STATS.length} global regions — New York to London, Frankfurt,
+              Tokyo, Hong Kong and Mumbai. Real-time quotes, technical charts and financial metrics
+              in local currencies.
             </p>
 
             <div className="mt-5 flex flex-wrap gap-2.5">
               <Link
                 href="/markets/gainers"
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-gradient-to-b from-yellow-400 to-yellow-500 px-3.5 text-[0.8125rem] font-bold text-ink shadow-lg transition-colors hover:from-yellow-500 hover:to-yellow-400"
+                className="neu-btn inline-flex h-9.5 items-center gap-2 rounded-xl px-4 text-xs font-bold text-amber-500 dark:text-amber-400 border border-amber-500/30 hover:border-amber-500/50 shadow-sm transition-all"
               >
-                <TrendingUp className="h-3.5 w-3.5" aria-hidden />
+                <TrendingUp className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" aria-hidden />
                 Today&apos;s movers
               </Link>
               <Link
                 href="/search"
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-3.5 text-[0.8125rem] font-semibold text-gray-100 transition-colors hover:border-hairline-strong hover:bg-tint-strong"
+                className="neu-btn inline-flex h-9.5 items-center gap-2 rounded-xl px-4 text-xs font-bold text-text-primary border border-[var(--neu-rim)] hover:border-accent-ink/40 shadow-sm transition-all"
               >
-                <Search className="h-3.5 w-3.5" aria-hidden />
+                <Search className="h-3.5 w-3.5 text-accent-ink" aria-hidden />
                 Search all symbols
               </Link>
             </div>
           </div>
 
-          {/* One compact row of four rather than a 2×2 card: the panel version
-              was taller than the copy beside it and pushed the sector map —
-              the thing the page is actually for — below the fold. */}
-          <dl className="flex flex-wrap items-end gap-x-6 gap-y-3 border-t border-hairline pt-4 lg:gap-x-7 lg:border-t-0 lg:pt-0">
+          {/* Neumorphic Instrument Stats */}
+          <dl className="grid grid-cols-2 gap-2.5 pt-4 sm:flex sm:flex-wrap sm:items-end sm:gap-3 lg:border-t-0 lg:pt-0">
             {HERO_STATS.map(({ value, label }) => (
-              <div key={label}>
+              <div
+                key={label}
+                className="neu-card-sm flex flex-col justify-center rounded-2xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-3 text-center transition-all min-w-[100px] sm:min-w-[110px]"
+              >
                 <dt className="sr-only">{label}</dt>
                 <dd>
-                  <span className="tnum block text-lg leading-none font-bold tracking-tight text-gray-100 sm:text-xl">
+                  <span className="font-mono block text-xl leading-none font-bold tracking-tight text-text-primary sm:text-2xl">
                     {value}
                   </span>
-                  <span className="mt-1 block text-[11px] leading-tight text-gray-500">
+                  <span className="mt-1.5 block text-[10.5px] font-medium uppercase tracking-wider text-text-muted">
                     {label}
                   </span>
                 </dd>
@@ -234,28 +218,31 @@ export default function StocksDirectoryPage() {
       <StockDirectory sectorGroups={sectorGroups} exchangeGroups={venues} />
 
       {/* ── Where to go next ─────────────────────────────────────────────── */}
-      <section className="mt-14 border-t border-hairline pt-8">
-        <h2 className="mb-4 text-sm font-semibold tracking-tight text-gray-100">
+      <section className="mt-14 border-t border-[var(--neu-rim-dark)]/30 pt-8">
+        <h2 className="mb-4 text-sm font-bold tracking-tight text-text-primary">
           From here
         </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
           {NEXT_STEPS.map(({ href, icon: Icon, title, body }) => (
             <Link
               key={href}
               href={href}
-              className="group rounded-xl border border-hairline bg-surface-1 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-hairline-strong hover:shadow-elev-1"
+              className="group neu-card-interactive flex flex-col justify-between rounded-2xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-4 sm:p-5 transition-all duration-200"
             >
-              <span className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-surface-2">
-                <Icon className="h-4 w-4 text-accent-ink" aria-hidden />
-              </span>
-              <span className="flex items-center gap-1.5 text-sm font-semibold text-gray-100">
-                {title}
-                <ArrowRight
-                  className="h-3.5 w-3.5 -translate-x-1 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100"
-                  aria-hidden
-                />
-              </span>
-              <span className="mt-1 block text-xs leading-relaxed text-gray-500">{body}</span>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="neu-inset-sm inline-flex h-9 w-9 items-center justify-center rounded-xl text-accent-ink border border-[var(--neu-rim-dark)]/40 bg-[var(--neu-surface-sunken)]">
+                  <Icon className="h-4 w-4" aria-hidden />
+                </span>
+                <span className="neu-btn inline-flex h-7 w-7 items-center justify-center rounded-lg text-text-muted opacity-0 transition-all duration-200 group-hover:opacity-100 group-hover:text-accent-ink -translate-x-1 group-hover:translate-x-0">
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                </span>
+              </div>
+              <div>
+                <span className="flex items-center gap-1.5 text-sm font-bold text-text-primary group-hover:text-accent-ink transition-colors">
+                  {title}
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-text-muted">{body}</span>
+              </div>
             </Link>
           ))}
         </div>

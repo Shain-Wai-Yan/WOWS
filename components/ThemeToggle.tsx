@@ -43,7 +43,7 @@ export default function ThemeToggle({ variant = "compact", className }: Props) {
       role="radiogroup"
       aria-label="Colour theme"
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-lg border border-hairline bg-surface-2 p-0.5",
+        "inline-flex items-center gap-1 rounded-xl neu-inset-sm p-1",
         full && "w-full",
         className
       )}
@@ -62,11 +62,11 @@ export default function ThemeToggle({ variant = "compact", className }: Props) {
             title={full ? undefined : `${label} theme`}
             onClick={() => setTheme(value)}
             className={cn(
-              "flex items-center justify-center rounded-md transition-colors",
+              "flex items-center justify-center rounded-lg transition-all",
               full ? "flex-1 gap-2 px-3 py-2 text-sm font-medium" : "h-7 w-7",
               active
-                ? "bg-surface-1 text-gray-100 shadow-elev-1"
-                : "text-gray-500 hover:text-gray-100"
+                ? "neu-convex text-accent-ink font-semibold shadow-xs"
+                : "text-zinc-500 hover:text-gray-100"
             )}
           >
             <Icon className={cn("shrink-0", full ? "h-4 w-4" : "h-3.5 w-3.5")} />

@@ -18,6 +18,15 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import SymbolIcon from '@/components/trade/SymbolIcon';
 import ScreenerChartGrid from '@/components/markets/ScreenerChartGrid';
 import ScreenerHeatmap from '@/components/markets/ScreenerHeatmap';
@@ -210,11 +219,15 @@ function SourceBadge({ source }: { source: Exclude<ScreenerResult['source'], 'cu
   );
 }
 
-async function fetchScreenerQuotes(symbols: string[], signal?: AbortSignal): Promise<Record<string, ScreenerQuote>> {
+async function fetchScreenerQuotes(symbols: string[], signal?: AbortSignal, forceRefresh = false): Promise<Record<string, ScreenerQuote>> {
   if (symbols.length === 0) return {};
   const batches = await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
-    const response = await fetch(`/api/markets/screener-quotes?${params}`, { signal });
+    if (forceRefresh) params.set('_t', String(Date.now()));
+    const response = await fetch(`/api/markets/screener-quotes?${params}`, {
+      signal,
+      cache: forceRefresh ? 'no-store' : 'default',
+    });
     if (!response.ok) throw new Error(`Screener quotes failed (${response.status})`);
     const payload = await response.json();
     return payload?.quotes && typeof payload.quotes === 'object' ? payload.quotes : {};
@@ -243,12 +256,17 @@ async function fetchWarmScreenerHistory(
 async function fetchScreenerFundamentals(
   symbols: string[],
   signal?: AbortSignal,
+  forceRefresh = false,
 ): Promise<Record<string, ScreenerFundamentals>> {
   const eligible = symbols.filter((symbol) => !symbol.endsWith('=F'));
   if (eligible.length === 0) return {};
   const batches = await Promise.all(chunkScreenerSymbols(eligible).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
-    const response = await fetch(`/api/markets/screener-fundamentals?${params}`, { signal });
+    if (forceRefresh) params.set('_t', String(Date.now()));
+    const response = await fetch(`/api/markets/screener-fundamentals?${params}`, {
+      signal,
+      cache: forceRefresh ? 'no-store' : 'default',
+    });
     if (!response.ok) throw new Error(`Screener fundamentals failed (${response.status})`);
     const payload = await response.json();
     return payload?.fundamentals && typeof payload.fundamentals === 'object' ? payload.fundamentals : {};
@@ -298,12 +316,54 @@ export default function TrackedScreener({
   const [chartHistory, setChartHistory] = useState<Map<string, OHLCV[]>>(new Map());
   const [loading, setLoading] = useState(true);
   const [enriching, setEnriching] = useState(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedSector, setSelectedSector] = useState('All sectors');
   const [rsiMax, setRsiMax] = useState(100);
   const [sortField, setSortField] = useState<keyof ScreenerResult>('marketCap');
   const [sortAsc, setSortAsc] = useState(false);
   const [presets, setPresets] = useState<ScreenerPreset[]>([]);
+  const [selectedPreset, setSelectedPreset] = useState<string>('marketcap');
+
+  const handlePresetChange = useCallback((val: string) => {
+    setSelectedPreset(val);
+    if (val === 'gainers') {
+      setRsiMax(100);
+      setSortField('changePercent');
+      setSortAsc(false);
+    } else if (val === 'losers') {
+      setRsiMax(100);
+      setSortField('changePercent');
+      setSortAsc(true);
+    } else if (val === 'volume') {
+      setRsiMax(100);
+      setSortField('volume');
+      setSortAsc(false);
+    } else if (val === 'relvol') {
+      setRsiMax(100);
+      setSortField('relativeVolume');
+      setSortAsc(false);
+    } else if (val === 'oversold') {
+      setRsiMax(30);
+      setSortField('rsi14');
+      setSortAsc(true);
+    } else if (val === 'marketcap') {
+      setRsiMax(100);
+      setSortField('marketCap');
+      setSortAsc(false);
+    } else if (val === 'dividend') {
+      setRsiMax(100);
+      setSortField('dividendYield');
+      setSortAsc(false);
+    } else {
+      const custom = presets.find((p) => p.id === val);
+      if (custom) {
+        setQuery(custom.filters.query || '');
+        setRsiMax(custom.filters.rsiMax ?? 100);
+        if (custom.filters.sort) setSortField(custom.filters.sort as keyof ScreenerResult);
+      }
+    }
+  }, [presets]);
 
   const sectorOptions = useMemo(() => [
     'All sectors',
@@ -345,7 +405,7 @@ export default function TrackedScreener({
   }, []);
 
   // Quotes arrive first; history and fundamentals enrich the visible rows later.
-  const loadLiveData = useCallback(async () => {
+  const loadLiveData = useCallback(async (forceRefresh = false) => {
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
@@ -355,7 +415,9 @@ export default function TrackedScreener({
     setEnriching(true);
     liveQuoteSymbolsRef.current = new Set();
     averageVolumesRef.current = new Map();
-    setChartHistory(new Map());
+    if (!forceRefresh) {
+      setChartHistory(new Map());
+    }
     try {
       const sourceMap = new Map(initialEntries);
       setRows((current) => current.length > 0
@@ -366,7 +428,7 @@ export default function TrackedScreener({
       const allSymbols = symbolEntries.map(([symbol]) => symbol);
       const now = Math.floor(Date.now() / 1000);
 
-      const quotesPromise = fetchScreenerQuotes(allSymbols, signal)
+      const quotesPromise = fetchScreenerQuotes(allSymbols, signal, forceRefresh)
         .then((quotes) => applyQuotes(quotes, generation))
         .catch((error) => {
           if (signal?.aborted) return;
@@ -391,6 +453,7 @@ export default function TrackedScreener({
       const fundamentalsPromise = fetchScreenerFundamentals(
         allSymbols,
         signal,
+        forceRefresh,
       ).catch((error): Record<string, ScreenerFundamentals> => {
         if (signal?.aborted) return {};
         console.warn('[TrackedScreener] fundamentals unavailable', error);
@@ -548,6 +611,23 @@ export default function TrackedScreener({
     }
   }, [applyQuotes, initialEntries]);
 
+  const handleManualRefresh = useCallback(async () => {
+    if (isManualRefreshing) return;
+    setIsManualRefreshing(true);
+    const minSpinPromise = new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      await Promise.all([
+        loadLiveData(true),
+        minSpinPromise,
+      ]);
+      toast.success('Market data refreshed', { id: 'screener-refresh' });
+    } catch {
+      toast.error('Failed to refresh market data', { id: 'screener-refresh' });
+    } finally {
+      setIsManualRefreshing(false);
+    }
+  }, [loadLiveData, isManualRefreshing]);
+
   useEffect(() => {
     let active = true;
     void listScreenerPresets().then((nextPresets) => {
@@ -630,64 +710,91 @@ export default function TrackedScreener({
   return (
     <div
       ref={containerRef}
-      className={`flex w-full flex-col overflow-hidden border border-hairline bg-surface-1 shadow-sm ${
+      className={`flex w-full flex-col overflow-hidden ${
         isFullscreen
           ? 'h-dvh rounded-none bg-background p-2 sm:p-4'
-          : 'rounded-none border-x-0 sm:rounded-xl sm:border-x'
+          : 'neu-card border border-[var(--neu-rim)] rounded-2xl sm:rounded-3xl shadow-2xl bg-[var(--neu-surface)]'
       }`}
     >
       {/* ─────────────────────────────────────────────────────────────
           1. TOP NAVIGATION BAR (TradingView View Toggles & Tabs)
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col border-b border-hairline bg-surface-2/60 px-1.5 py-1.5 sm:px-3 sm:py-2 lg:flex-row lg:items-center lg:justify-between lg:gap-2">
-        <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+      <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-2 py-2 sm:px-4 sm:py-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3 rounded-t-xl sm:rounded-t-2xl shadow-xs">
+        <div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center">
           {/* View Toggles (Table / Chart / Heatmap) */}
           <div className="flex items-center justify-between gap-2 lg:contents">
-          <div className="flex shrink-0 items-center rounded-lg border border-hairline bg-surface-1 p-0.5 shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'table' ? 'bg-surface-3 text-text-primary shadow-2xs' : 'text-text-muted hover:text-text-primary'
-              }`}
-              title="Table view"
-            >
-              <TableIcon className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('chart')}
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'chart' ? 'bg-surface-3 text-text-primary shadow-2xs' : 'text-text-muted hover:text-text-primary'
-              }`}
-              title="Chart overview"
-            >
-              <LineChart className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('heatmap')}
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'heatmap' ? 'bg-surface-3 text-text-primary shadow-2xs' : 'text-text-muted hover:text-text-primary'
-              }`}
-              title="Heatmap view"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
+            <div className="flex shrink-0 items-center rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)] p-1 gap-1 shadow-inner">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'table' ? 'neu-convex text-accent-ink font-bold shadow-xs' : 'text-text-muted hover:text-text-primary'
+                }`}
+                title="Table view"
+              >
+                <TableIcon className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('chart')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'chart' ? 'neu-convex text-accent-ink font-bold shadow-xs' : 'text-text-muted hover:text-text-primary'
+                }`}
+                title="Chart overview"
+              >
+                <LineChart className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('heatmap')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'heatmap' ? 'neu-convex text-accent-ink font-bold shadow-xs' : 'text-text-muted hover:text-text-primary'
+                }`}
+                title="Heatmap view"
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-1 lg:hidden">
-            <Button variant="ghost" size="sm" onClick={() => void loadLiveData()} disabled={loading} className="h-9 w-9 p-0 text-text-muted" title="Refresh data" aria-label="Refresh screener data"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-amber-500' : ''}`} /></Button>
-            <Button variant="ghost" size="sm" onClick={toggleFullscreen} className="h-9 w-9 p-0 text-text-muted" title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'} aria-label={isFullscreen ? 'Exit fullscreen' : 'Open fullscreen'}>{isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</Button>
-          </div>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 lg:hidden">
+              <button
+                type="button"
+                onClick={() => void handleManualRefresh()}
+                disabled={isManualRefreshing}
+                className={`group relative flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--neu-rim-dark)] transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed ${
+                  isManualRefreshing
+                    ? 'neu-btn-active !text-amber-500 shadow-inner'
+                    : 'neu-btn text-text-muted hover:text-text-primary'
+                }`}
+                title={isManualRefreshing ? 'Refreshing screener data...' : 'Refresh data'}
+                aria-label="Refresh screener data"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${
+                    isManualRefreshing
+                      ? 'animate-spin text-amber-500 dark:text-amber-400'
+                      : 'group-active:rotate-180 transition-transform duration-300'
+                  }`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="flex h-8 w-8 items-center justify-center rounded-xl neu-btn border border-[var(--neu-rim-dark)] text-text-muted hover:text-text-primary cursor-pointer active:scale-95 transition-all"
+                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Open fullscreen'}
+              >
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
 
           {viewMode === 'table' && (
             <>
-              <div className="mx-1 hidden h-5 w-px shrink-0 bg-hairline lg:block" />
+              <div className="mx-1 hidden h-5 w-px shrink-0 bg-[var(--neu-rim-dark)] lg:block" />
 
               {/* Table column groups */}
-              <div className="grid w-full grid-cols-5 gap-1 lg:flex lg:w-auto lg:items-center">
+              <div className="grid w-full grid-cols-5 gap-1 rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)] p-1 lg:flex lg:w-auto lg:items-center">
                 {TABS.map((tab) => {
                   const isActive = activeTab === tab.id;
                   return (
@@ -695,10 +802,10 @@ export default function TrackedScreener({
                       type="button"
                       key={tab.id}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`min-w-0 rounded-md px-0.5 py-1.5 text-[9px] font-semibold transition-all min-[390px]:text-[10px] sm:rounded-lg sm:text-xs lg:px-3 lg:py-1.5 ${
+                      className={`min-w-0 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-all sm:text-xs lg:px-3.5 lg:py-1.5 text-center ${
                         isActive
-                          ? 'bg-surface-3 text-text-primary shadow-2xs border border-hairline'
-                          : 'text-text-muted hover:text-text-primary hover:bg-surface-2'
+                          ? 'neu-convex text-accent-ink font-bold shadow-xs'
+                          : 'text-text-muted hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/40'
                       }`}
                     >
                       {tab.label}
@@ -711,125 +818,140 @@ export default function TrackedScreener({
         </div>
 
         {/* Right Tools (Refresh & Fullscreen) */}
-        <div className="ml-auto hidden shrink-0 items-center gap-1 lg:flex">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void loadLiveData()}
-            disabled={loading}
-            className="h-8 px-2.5 text-text-muted hover:text-text-primary"
-            title="Refresh data"
+        <div className="ml-auto hidden shrink-0 items-center gap-1.5 lg:flex">
+          <button
+            type="button"
+            onClick={() => void handleManualRefresh()}
+            disabled={isManualRefreshing}
+            className={`group relative flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--neu-rim-dark)] transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed ${
+              isManualRefreshing
+                ? 'neu-btn-active !text-amber-500 shadow-inner'
+                : 'neu-btn text-text-muted hover:text-text-primary'
+            }`}
+            title={isManualRefreshing ? 'Refreshing screener data...' : 'Refresh data'}
+            aria-label="Refresh screener data"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-amber-500' : ''}`} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${
+                isManualRefreshing
+                  ? 'animate-spin text-amber-500 dark:text-amber-400'
+                  : 'group-active:rotate-180 transition-transform duration-300'
+              }`}
+            />
+          </button>
+          <button
+            type="button"
             onClick={toggleFullscreen}
-            className="h-8 px-2.5 text-text-muted hover:text-text-primary"
+            className="flex h-8 w-8 items-center justify-center rounded-xl neu-btn border border-[var(--neu-rim-dark)] text-text-muted hover:text-text-primary cursor-pointer active:scale-95 transition-all"
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Open fullscreen'}
           >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </Button>
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
         </div>
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
           2. FILTER & SEARCH SUBHEADER
           ───────────────────────────────────────────────────────────── */}
-      <div className="border-b border-hairline bg-surface-1 px-1.5 py-2 sm:px-4 sm:py-2.5">
-        <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.15fr)_minmax(82px,0.72fr)] gap-1.5 sm:gap-2 lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
+      <div className="border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* Symbol Search */}
-          <div className="relative col-span-3 flex min-w-0 items-center lg:max-w-xs lg:flex-1">
+          <div className="relative flex min-w-0 w-full sm:w-56 md:w-64 lg:w-72 items-center">
             <Search className="absolute left-2.5 h-3.5 w-3.5 text-text-muted" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search ticker or name..."
-              className="h-9 w-full rounded-md border border-hairline bg-surface-2/80 pl-8 pr-2 text-[11px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-line-strong sm:rounded-lg sm:text-xs lg:h-8"
+              className="h-8.5 w-full rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)] pl-8 pr-2.5 text-[11px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-amber-500/40 sm:text-xs"
             />
           </div>
 
           {/* Sector Selector */}
-          <select
-            value={selectedSector}
-            onChange={(e) => setSelectedSector(e.target.value)}
-            className="h-9 w-full min-w-0 rounded-md border border-hairline bg-surface-2/80 px-1 text-[9px] text-text-primary outline-none focus:border-line-strong min-[390px]:text-[10px] sm:rounded-lg sm:px-2 sm:text-xs lg:h-8 lg:w-auto lg:px-2.5"
-          >
-            {sectorOptions.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <Select value={selectedSector} onValueChange={(val) => setSelectedSector(val)}>
+            <SelectTrigger
+              className="h-8.5 w-auto inline-flex items-center gap-2 rounded-xl neu-btn border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-3 text-[11px] sm:text-xs font-semibold text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 focus:border-amber-500/40 [&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80"
+              aria-label="Filter by Sector"
+            >
+              <SelectValue placeholder="All sectors" />
+            </SelectTrigger>
+            <SelectContent className="border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[13rem] z-[100] max-h-72">
+              <SelectGroup>
+                <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                  Sectors
+                </SelectLabel>
+                {sectorOptions.map((s) => (
+                  <SelectItem
+                    key={s}
+                    value={s}
+                    className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all"
+                  >
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
 
           {/* Preset Selector */}
-          <select
-            defaultValue=""
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === 'gainers') {
-                setRsiMax(100);
-                setSortField('changePercent');
-                setSortAsc(false);
-              } else if (val === 'losers') {
-                setRsiMax(100);
-                setSortField('changePercent');
-                setSortAsc(true);
-              } else if (val === 'volume') {
-                setRsiMax(100);
-                setSortField('volume');
-                setSortAsc(false);
-              } else if (val === 'relvol') {
-                setRsiMax(100);
-                setSortField('relativeVolume');
-                setSortAsc(false);
-              } else if (val === 'oversold') {
-                setRsiMax(30);
-                setSortField('rsi14');
-                setSortAsc(true);
-              } else if (val === 'marketcap') {
-                setRsiMax(100);
-                setSortField('marketCap');
-                setSortAsc(false);
-              } else if (val === 'dividend') {
-                setRsiMax(100);
-                setSortField('dividendYield');
-                setSortAsc(false);
-              } else {
-                const custom = presets.find((p) => p.id === val);
-                if (custom) {
-                  setQuery(custom.filters.query || '');
-                  setRsiMax(custom.filters.rsiMax ?? 100);
-                  if (custom.filters.sort) setSortField(custom.filters.sort as keyof ScreenerResult);
-                }
-              }
-            }}
-            className="h-9 w-full min-w-0 rounded-md border border-hairline bg-surface-2/80 px-1 text-[9px] text-text-primary outline-none focus:border-line-strong min-[390px]:text-[10px] sm:rounded-lg sm:px-2 sm:text-xs lg:h-8 lg:w-auto lg:px-2.5"
-          >
-            <option value="marketcap">Top Market Cap</option>
-            <option value="gainers">Top Gainers (%)</option>
-            <option value="losers">Top Losers (%)</option>
-            <option value="volume">Highest Volume</option>
-            <option value="relvol">High Relative Volume</option>
-            <option value="oversold">RSI Oversold (&lt;30)</option>
-            <option value="dividend">High Dividend Yield</option>
-            {presets.length > 0 && (
-              <optgroup label="Saved Presets">
-                {presets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          <Select value={selectedPreset} onValueChange={handlePresetChange}>
+            <SelectTrigger
+              className="h-8.5 w-auto inline-flex items-center gap-2 rounded-xl neu-btn border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-3 text-[11px] sm:text-xs font-semibold text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 focus:border-amber-500/40 [&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80"
+              aria-label="Select Preset Filter"
+            >
+              <SelectValue placeholder="Top Market Cap" />
+            </SelectTrigger>
+            <SelectContent className="border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[14rem] z-[100] max-h-72">
+              <SelectGroup>
+                <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                  Preset Filters
+                </SelectLabel>
+                <SelectItem value="marketcap" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Top Market Cap
+                </SelectItem>
+                <SelectItem value="gainers" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Top Gainers (%)
+                </SelectItem>
+                <SelectItem value="losers" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Top Losers (%)
+                </SelectItem>
+                <SelectItem value="volume" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Highest Volume
+                </SelectItem>
+                <SelectItem value="relvol" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  High Relative Volume
+                </SelectItem>
+                <SelectItem value="oversold" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  RSI Oversold (&lt;30)
+                </SelectItem>
+                <SelectItem value="dividend" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  High Dividend Yield
+                </SelectItem>
+              </SelectGroup>
+              {presets.length > 0 && (
+                <SelectGroup>
+                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted border-t border-[var(--neu-rim-dark)]/50 mt-1 pt-1.5">
+                    Saved Presets
+                  </SelectLabel>
+                  {presets.map((p) => (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all"
+                    >
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+            </SelectContent>
+          </Select>
 
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-9 min-w-0 px-1 text-[9px] min-[390px]:text-[10px] sm:px-2 sm:text-[11px] lg:h-8"
+          {/* Save Preset Button */}
+          <button
+            type="button"
+            className="h-8.5 min-w-0 px-3 rounded-xl neu-btn border border-[var(--neu-rim-dark)] text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0"
             onClick={async () => {
               const name = window.prompt('Name this screener preset:');
               if (!name) return;
@@ -840,26 +962,44 @@ export default function TrackedScreener({
                 sort: String(sortField),
               });
               if (res.success) {
-                setPresets(await listScreenerPresets());
+                const nextPresets = await listScreenerPresets();
+                setPresets(nextPresets);
+                const created = nextPresets.find((p) => p.name === name);
+                if (created) setSelectedPreset(created.id);
                 toast.success('Preset saved');
               } else {
                 toast.error(res.error);
               }
             }}
           >
-            <Bookmark className="mr-1 h-3 w-3 shrink-0" />
-            <span className="truncate sm:hidden">Preset</span><span className="hidden truncate sm:inline">Save Preset</span>
-          </Button>
-          {rsiMax < 100 && <button type="button" onClick={() => setRsiMax(100)} className="h-9 min-w-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 text-[10px] font-semibold text-amber-500 sm:rounded-lg sm:text-[11px] lg:h-8 lg:px-2.5">RSI &lt; {rsiMax} ×</button>}
+            <Bookmark className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+            <span className="truncate sm:hidden">Save</span>
+            <span className="hidden truncate sm:inline">Save Preset</span>
+          </button>
 
-        {/* Symbol Count Header (TradingView "Symbol 8039" style) */}
-        <div className="col-span-3 flex items-center justify-between gap-1.5 border-t border-hairline/70 pt-2 text-xs font-semibold text-text-muted lg:ml-auto lg:border-0 lg:pt-0">
-          <span className="text-[9px] font-normal text-text-muted sm:text-[10px]"><span className="sm:hidden">Swipe for more columns →</span><span className="hidden sm:inline">Tracked and curated universe</span></span>
-          <span className="flex items-center gap-1.5">
-          <span className="uppercase text-[11px] tracking-wider text-text-tertiary">Symbol</span>
-          <span className="font-mono text-text-primary font-bold">{filtered.length}</span>
-          </span>
-        </div>
+          {rsiMax < 100 && (
+            <button
+              type="button"
+              onClick={() => setRsiMax(100)}
+              className="h-8.5 min-w-0 rounded-xl neu-btn border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-bold text-amber-500 active:scale-95 cursor-pointer"
+            >
+              RSI &lt; {rsiMax} ×
+            </button>
+          )}
+
+          {/* Symbol Count Header */}
+          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 sm:ml-auto border-t sm:border-0 border-[var(--neu-rim-dark)]/60 pt-2 sm:pt-0 text-xs font-semibold text-text-muted">
+            <span className="text-[10px] font-normal text-text-muted">
+              <span className="sm:hidden">Swipe for more columns →</span>
+              <span className="hidden sm:inline">Tracked universe</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="uppercase text-[10px] font-mono tracking-wider text-text-muted">Symbols</span>
+              <span className="neu-pill-inset px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold text-accent-ink border border-[var(--neu-rim-dark)]">
+                {filtered.length}
+              </span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -868,12 +1008,12 @@ export default function TrackedScreener({
           ───────────────────────────────────────────────────────────── */}
       {viewMode === 'table' && (
         <div className="custom-scrollbar min-h-[420px] max-h-[72dvh] touch-pan-x touch-pan-y overflow-auto overscroll-contain md:min-h-[500px] md:max-h-[750px]">
-          <table className="w-full min-w-max whitespace-nowrap border-separate border-spacing-0 text-left text-[10px] sm:text-xs [&_tbody_td]:border-b [&_tbody_td]:border-hairline [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-4 sm:[&_td]:py-3 sm:[&_th]:px-4 sm:[&_th]:py-3">
-            <thead className="sticky top-0 z-20 bg-surface-1 border-b border-hairline text-text-muted font-medium select-none">
+          <table className="w-full min-w-max whitespace-nowrap border-separate border-spacing-0 text-left text-[10px] sm:text-xs [&_tbody_td]:border-b [&_tbody_td]:border-[var(--neu-rim-dark)]/40 [&_td]:px-2 [&_td]:py-2.5 [&_th]:px-2 [&_th]:py-3 sm:[&_td]:px-4 sm:[&_td]:py-3 sm:[&_th]:px-4 sm:[&_th]:py-3.5">
+            <thead className="sticky top-0 z-20 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] border-b border-[var(--neu-rim-dark)] text-text-muted font-semibold uppercase tracking-wider text-[11px] select-none shadow-xs">
               <tr>
                 {/* 1. Sticky Symbol Column */}
                 <th
-                  className="sticky left-0 z-30 min-w-[152px] cursor-pointer border-r border-hairline bg-surface-1 text-left font-semibold text-text-primary transition-colors hover:bg-surface-2 sm:min-w-[260px] lg:min-w-[280px]"
+                  className="sticky left-0 z-30 min-w-[160px] cursor-pointer border-r border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] text-left font-semibold text-text-primary transition-colors hover:text-accent-ink sm:min-w-[260px] lg:min-w-[280px]"
                   onClick={() => handleSort('symbol')}
                 >
                   <div className="flex items-center gap-1.5">
@@ -1007,7 +1147,7 @@ export default function TrackedScreener({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-hairline">
+            <tbody className="divide-y divide-[var(--neu-rim-dark)]/40">
               {filtered.map((row) => {
                 const chg = formatPercent(row.changePercent);
                 const fundamentalsNotApplicable = row.instrumentType === 'future' || row.symbol.endsWith('=F');
@@ -1015,22 +1155,24 @@ export default function TrackedScreener({
                   <tr
                     key={row.symbol}
                     onClick={() => handleRowClick(row.symbol)}
-                    className="group cursor-pointer bg-surface-1 even:bg-surface-2/25 hover:bg-surface-3/70 transition-colors"
+                    className="group cursor-pointer border-b border-[var(--neu-rim-dark)]/40 hover:bg-[var(--neu-surface-raised)]/60 dark:hover:bg-[var(--neu-surface-raised)]/40 transition-colors"
                   >
-                    <td className="sticky left-0 z-10 min-w-[152px] border-r border-hairline bg-surface-1 transition-colors group-hover:bg-surface-2 sm:min-w-[260px] lg:min-w-[280px]">
-                      <div className="flex items-center gap-1.5 sm:gap-3">
-                        <SymbolIcon symbol={row.symbol} type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="sm" className="!h-6 !w-6 rounded-full shadow-xs ring-1 ring-hairline/60 sm:!h-8 sm:!w-8 shrink-0" />
-                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden py-1">
+                    <td className="sticky left-0 z-10 min-w-[160px] border-r border-[var(--neu-rim-dark)]/50 bg-[var(--neu-surface)] transition-colors group-hover:bg-[var(--neu-surface-raised)]/90 sm:min-w-[260px] lg:min-w-[280px]">
+                      <div className="flex items-center gap-2.5 sm:gap-3 py-1">
+                        <div className="relative flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--neu-rim)] bg-gradient-to-br from-[var(--neu-surface-raised)] to-[var(--neu-surface)] p-0.5 shadow-xs group-hover:scale-105 group-hover:border-accent-ink/40 transition-all">
+                          <SymbolIcon symbol={row.symbol} type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="sm" className="!h-6 !w-6 sm:!h-7 sm:!w-7 rounded-full shadow-xs" />
+                        </div>
+                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden">
                           <div className="flex flex-wrap items-center gap-1.5 pr-2">
-                            <span className="text-[11px] font-bold text-text-primary transition-colors group-hover:text-blue-500 sm:text-[13px] shrink-0">
+                            <span className="font-mono text-xs font-bold text-text-primary transition-colors group-hover:text-accent-ink sm:text-[13px] shrink-0">
                               {row.symbol}
                             </span>
                             {row.exchange && (
-                              <span className="text-[10px] text-text-muted hidden sm:inline shrink-0">
+                              <span className="neu-inset-sm px-1.5 py-0.2 rounded text-[8.5px] font-mono font-medium text-text-muted border border-[var(--neu-rim-dark)] hidden sm:inline-flex shrink-0 uppercase">
                                 {row.exchange}
                               </span>
                             )}
-                            <span className="hidden rounded bg-surface-3 px-1 py-0.5 text-[7px] font-bold tracking-wider text-text-muted min-[430px]:inline-flex sm:px-1.5 sm:text-[8px] shrink-0">
+                            <span className="hidden rounded-md neu-inset-sm px-1.5 py-0.2 text-[8px] font-mono font-bold tracking-wider text-text-muted min-[430px]:inline-flex shrink-0 border border-[var(--neu-rim-dark)]">
                               {instrumentKind(row)}
                             </span>
                             {row.source !== 'curated' && (
@@ -1038,7 +1180,7 @@ export default function TrackedScreener({
                             )}
                           </div>
                           {row.name !== row.symbol && (
-                            <span className="max-w-[112px] truncate text-[9px] text-text-muted sm:max-w-[170px] sm:text-[11px] lg:max-w-[210px]">
+                            <span className="max-w-[112px] truncate text-[10px] text-text-muted sm:max-w-[170px] sm:text-[11px] lg:max-w-[210px] font-medium">
                               {row.name}
                             </span>
                           )}
@@ -1166,11 +1308,11 @@ export default function TrackedScreener({
 
                     {/* Quick Action Button (prevent row click propagation) */}
                     <td className="pr-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center justify-end gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 w-7 p-0"
+                          className="neu-btn h-7 w-7 p-0 rounded-lg border border-[var(--neu-rim-dark)] text-text-muted hover:text-accent-ink transition-all"
                           title="Add to Watchlist"
                           onClick={async () => {
                             const res = await addToWatchlist(row.symbol, row.name);
@@ -1207,13 +1349,13 @@ export default function TrackedScreener({
       {/* ─────────────────────────────────────────────────────────────
           6. FOOTER BAR
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-1 border-t border-hairline bg-surface-2/40 px-3 py-2 text-[10px] text-text-muted sm:px-4 sm:text-xs lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-1 border-t border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] px-3 py-2 text-[10px] text-text-muted sm:px-4 sm:text-xs lg:flex-row lg:items-center lg:justify-between rounded-b-xl sm:rounded-b-2xl">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span>Showing {filtered.length} tracked and curated symbols</span>
-          {enriching && <span className="text-amber-500">· Loading indicators and fundamentals…</span>}
+          {enriching && <span className="text-amber-500 font-medium">· Loading indicators and fundamentals…</span>}
           <span className="hidden sm:inline">· Click any ticker to open analysis</span>
         </div>
-        <div className="hidden text-[11px] text-text-tertiary sm:inline">
+        <div className="hidden text-[11px] text-text-muted sm:inline">
           Technicals use completed daily bars · provider fields may be unavailable
         </div>
       </div>

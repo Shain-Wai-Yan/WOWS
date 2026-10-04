@@ -24,6 +24,24 @@ import {
   formatCryptoPercent,
   formatCryptoScreenerPrice,
 } from '@/lib/market-engine/crypto-screener';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+const PRESET_OPTIONS = [
+  { value: 'marketcap', label: 'Market Cap' },
+  { value: 'gainers', label: 'Top Gainers' },
+  { value: 'losers', label: 'Top Losers' },
+  { value: 'volume', label: 'Highest Vol' },
+  { value: 'fdv', label: 'Highest FDV' },
+  { value: '7dgainers', label: 'Top 7d' },
+] as const;
 
 type SortField =
   | 'name'
@@ -278,37 +296,39 @@ export default function CryptoScreener() {
   return (
     <div
       ref={containerRef}
-      className={`rounded-none sm:rounded-2xl border-x-0 sm:border-x border-y sm:border border-hairline bg-surface-1 shadow-none sm:shadow-sm overflow-hidden flex flex-col w-full ${
-        isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-surface-1 h-screen max-h-screen overflow-hidden' : ''
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-50 rounded-none bg-[var(--neu-surface)] h-screen max-h-screen overflow-hidden'
+          : 'neu-card rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full'
       }`}
     >
       {/* ─────────────────────────────────────────────────────────────
           1. HEADER WITH TABS & TOOLS
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 border-b border-hairline px-3 py-2 sm:px-4 sm:py-2.5 bg-surface-1 shrink-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 border-b border-[var(--neu-rim-dark)] px-3.5 py-2.5 sm:px-5 sm:py-3.5 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2">
             <h2 className="text-sm sm:text-base font-bold tracking-tight text-text-primary">
               Crypto Screener
             </h2>
             <div className="live-indicator shrink-0" title="Live multi-exchange pricing active" />
-            <span className="sm:hidden font-mono text-[10px] text-text-muted bg-surface-2 px-1.5 py-0.5 rounded border border-hairline">
+            <span className="sm:hidden font-mono text-[10px] text-text-muted neu-inset-sm px-1.5 py-0.5 rounded-md">
               {totalMatches}
             </span>
           </div>
           {/* Mobile-only quick action buttons */}
-          <div className="flex sm:hidden items-center gap-1">
+          <div className="flex sm:hidden items-center gap-1.5">
             <button
               onClick={() => void loadData(true)}
               disabled={refreshing}
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary transition-colors disabled:opacity-50"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-xl neu-btn text-text-muted hover:text-text-primary transition-all disabled:opacity-50"
               title="Refresh market data"
             >
               <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
             </button>
             <button
               onClick={toggleFullscreen}
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary transition-colors"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-xl neu-btn text-text-muted hover:text-text-primary transition-all"
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             >
               {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
@@ -317,14 +337,14 @@ export default function CryptoScreener() {
         </div>
 
         {/* Right Tools & Tabs */}
-        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto">
           {/* Tabs: compact segmented control */}
-          <div className="flex items-center rounded-md sm:rounded-lg border border-hairline bg-surface-2/60 p-0.5 text-[11px] sm:text-xs flex-1 sm:flex-none justify-between sm:justify-start">
+          <div className="flex items-center neu-inset-sm rounded-xl p-0.5 text-[11px] sm:text-xs flex-1 sm:flex-none justify-between sm:justify-start">
             <button
               onClick={() => setTab('overview')}
-              className={`rounded px-2.5 py-0.5 sm:px-3 sm:py-1 font-medium transition-all ${
+              className={`rounded-lg px-2.5 py-1 sm:px-3 sm:py-1 font-medium transition-all ${
                 tab === 'overview'
-                  ? 'bg-surface-3 text-text-primary shadow-xs'
+                  ? 'neu-convex text-text-primary shadow-xs font-semibold'
                   : 'text-text-muted hover:text-text-primary'
               }`}
             >
@@ -332,9 +352,9 @@ export default function CryptoScreener() {
             </button>
             <button
               onClick={() => setTab('performance')}
-              className={`rounded px-2.5 py-0.5 sm:px-3 sm:py-1 font-medium transition-all ${
+              className={`rounded-lg px-2.5 py-1 sm:px-3 sm:py-1 font-medium transition-all ${
                 tab === 'performance'
-                  ? 'bg-surface-3 text-text-primary shadow-xs'
+                  ? 'neu-convex text-text-primary shadow-xs font-semibold'
                   : 'text-text-muted hover:text-text-primary'
               }`}
             >
@@ -342,9 +362,9 @@ export default function CryptoScreener() {
             </button>
             <button
               onClick={() => setTab('valuation')}
-              className={`rounded px-2.5 py-0.5 sm:px-3 sm:py-1 font-medium transition-all ${
+              className={`rounded-lg px-2.5 py-1 sm:px-3 sm:py-1 font-medium transition-all ${
                 tab === 'valuation'
-                  ? 'bg-surface-3 text-text-primary shadow-xs'
+                  ? 'neu-convex text-text-primary shadow-xs font-semibold'
                   : 'text-text-muted hover:text-text-primary'
               }`}
             >
@@ -357,14 +377,14 @@ export default function CryptoScreener() {
             <button
               onClick={() => void loadData(true)}
               disabled={refreshing}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors disabled:opacity-50"
+              className="flex h-8 w-8 items-center justify-center rounded-xl neu-btn text-text-muted hover:text-text-primary transition-all disabled:opacity-50"
               title="Refresh market data"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
             </button>
             <button
               onClick={toggleFullscreen}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-2/80 text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-xl neu-btn text-text-muted hover:text-text-primary transition-all"
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -376,12 +396,12 @@ export default function CryptoScreener() {
       {/* ─────────────────────────────────────────────────────────────
           2. FILTER & SEARCH SUBHEADER (All 3 in one single line on small screen)
           ───────────────────────────────────────────────────────────── */}
-      <div className="border-b border-hairline bg-surface-1/50 px-2 sm:px-4 py-1.5 sm:py-2 shrink-0">
-        <div className="flex items-center justify-between gap-1 sm:gap-2 w-full">
-          <div className="flex items-center gap-1 sm:gap-2 flex-1 min-w-0">
+      <div className="border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2 sm:px-4 py-2 shrink-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 w-full">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
             {/* 1. Search Input */}
             <div className="relative flex-1 min-w-[70px] sm:max-w-xs">
-              <Search className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
               <input
                 type="text"
                 value={query}
@@ -390,47 +410,73 @@ export default function CryptoScreener() {
                   setCurrentPage(1);
                 }}
                 placeholder="Search coin..."
-                className="h-7 sm:h-8 w-full rounded-md sm:rounded-lg border border-hairline bg-surface-2/80 pl-6.5 sm:pl-8 pr-1.5 sm:pr-2.5 text-[11px] sm:text-xs text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-hairline-strong truncate"
+                className="h-7.5 sm:h-8 w-full rounded-xl neu-inset-sm pl-7.5 sm:pl-8 pr-2 text-[11px] sm:text-xs text-text-primary outline-none transition-colors placeholder:text-text-muted border-none truncate"
               />
             </div>
 
-            {/* 2. Market Cap (Preset Selector) */}
-            <select
-              value={preset}
-              onChange={(e) => handlePresetChange(e.target.value)}
-              aria-label="Preset filter"
-              className="h-7 sm:h-8 w-[96px] xs:w-[114px] sm:w-auto shrink-0 rounded-md sm:rounded-lg border border-hairline bg-surface-2/80 px-1 sm:px-2.5 text-[10px] sm:text-xs text-text-secondary outline-none focus:border-hairline-strong cursor-pointer truncate"
-            >
-              <option value="marketcap">Market Cap</option>
-              <option value="gainers">Top Gainers</option>
-              <option value="losers">Top Losers</option>
-              <option value="volume">Highest Vol</option>
-              <option value="fdv">Highest FDV</option>
-              <option value="7dgainers">Top 7d</option>
-            </select>
+            {/* 2. Preset Selector */}
+            <Select value={preset} onValueChange={handlePresetChange}>
+              <SelectTrigger
+                className="h-7.5 sm:h-8 w-auto min-w-[96px] xs:min-w-[114px] sm:min-w-[124px] inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 sm:[&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80 shrink-0"
+                aria-label="Preset filter"
+              >
+                <SelectValue placeholder="Market Cap" />
+              </SelectTrigger>
+              <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[11.5rem] z-[100] max-h-72">
+                <SelectGroup>
+                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                    Preset Filters
+                  </SelectLabel>
+                  {PRESET_OPTIONS.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={opt.value}
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
 
             {/* 3. Category Dropdown */}
-            <select
+            <Select
               value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value as CryptoCategory);
+              onValueChange={(val) => {
+                setSelectedCategory(val as CryptoCategory);
                 setCurrentPage(1);
               }}
-              aria-label="Category filter"
-              className="h-7 sm:h-8 w-[94px] xs:w-[110px] sm:w-auto shrink-0 rounded-md sm:rounded-lg border border-hairline bg-surface-2/80 px-1 sm:px-2.5 text-[10px] sm:text-xs text-text-secondary outline-none focus:border-hairline-strong cursor-pointer truncate"
             >
-              {CRYPTO_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                className="h-7.5 sm:h-8 w-auto min-w-[96px] xs:min-w-[110px] sm:min-w-[126px] inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 sm:[&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80 shrink-0"
+                aria-label="Category filter"
+              >
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[13rem] z-[100] max-h-72">
+                <SelectGroup>
+                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                    Categories
+                  </SelectLabel>
+                  {CRYPTO_CATEGORIES.map((cat) => (
+                    <SelectItem
+                      key={cat}
+                      value={cat}
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
+                    >
+                      {cat}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Match Count Indicator (Desktop) */}
           <div className="hidden sm:flex items-center gap-1.5 text-xs text-text-muted shrink-0 ml-auto">
             <span className="text-[10px] text-text-muted hidden md:inline">Universe: 250 Top Assets</span>
-            <span className="font-mono text-[10px] sm:text-[11px] font-semibold text-text-secondary bg-surface-2 px-1.5 py-0.5 rounded border border-hairline">
+            <span className="font-mono text-[10px] sm:text-[11px] font-semibold text-text-secondary neu-inset-sm px-2 py-0.5 rounded-lg">
               {totalMatches} {totalMatches === 1 ? 'MATCH' : 'MATCHES'}
             </span>
           </div>
@@ -440,19 +486,21 @@ export default function CryptoScreener() {
       {/* ─────────────────────────────────────────────────────────────
           3. SCREENER TABLE (Matching TradingView Reference)
           ───────────────────────────────────────────────────────────── */}
-      <div
-        className={`custom-scrollbar touch-pan-x touch-pan-y overflow-auto overscroll-contain ${
-          isFullscreen ? 'flex-1 min-h-0' : 'min-h-[380px] max-h-[72dvh]'
-        }`}
-      >
-        <table className="w-full min-w-max border-separate border-spacing-0 text-left text-xs [&_tbody_td]:border-b [&_tbody_td]:border-hairline [&_td]:px-2.5 [&_td]:py-2 sm:[&_td]:px-4 sm:[&_td]:py-2.5 [&_th]:px-2.5 [&_th]:py-2 sm:[&_th]:px-4 sm:[&_th]:py-2.5">
-          <thead className="sticky top-0 z-20 bg-surface-1 border-b border-hairline text-text-muted font-semibold select-none text-[11px] uppercase tracking-wider">
-            <tr>
-              {/* 1. NAME Column (Sticky Left) */}
-              <th
-                className={`sticky left-0 z-30 min-w-[135px] sm:min-w-[185px] cursor-pointer border-r border-hairline bg-surface-1 text-left transition-colors hover:bg-surface-2 ${
-                  sortField === 'name' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
-                }`}
+      <div className="p-2 sm:p-3 flex-1 min-h-0 flex flex-col">
+        <div className="neu-well rounded-xl sm:rounded-2xl p-1 overflow-hidden flex-1 min-h-0 flex flex-col">
+          <div
+            className={`custom-scrollbar touch-pan-x touch-pan-y overflow-auto overscroll-contain rounded-lg sm:rounded-xl ${
+              isFullscreen ? 'flex-1 min-h-0' : 'min-h-[380px] max-h-[72dvh]'
+            }`}
+          >
+            <table className="w-full min-w-max border-separate border-spacing-0 text-left text-xs [&_tbody_td]:border-b [&_tbody_td]:border-[var(--neu-rim-dark)]/30 [&_td]:px-2.5 [&_td]:py-2 sm:[&_td]:px-4 sm:[&_td]:py-2.5 [&_th]:px-2.5 [&_th]:py-2 sm:[&_th]:px-4 sm:[&_th]:py-2.5">
+              <thead className="sticky top-0 z-20 bg-[var(--neu-surface-raised)] border-b border-[var(--neu-rim-dark)] text-text-muted font-semibold select-none text-[11px] uppercase tracking-wider">
+                <tr>
+                  {/* 1. NAME Column (Sticky Left) */}
+                  <th
+                    className={`sticky left-0 z-30 min-w-[135px] sm:min-w-[185px] cursor-pointer border-r border-[var(--neu-rim-dark)]/40 bg-[var(--neu-surface-raised)] text-left transition-colors hover:bg-[var(--neu-surface)] ${
+                      sortField === 'name' ? 'text-blue-600 dark:text-blue-400' : 'text-text-muted'
+                    }`}
                 onClick={() => handleSort('name')}
               >
                 <div className="relative pb-1">
@@ -635,12 +683,12 @@ export default function CryptoScreener() {
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-hairline">
+          <tbody className="divide-y divide-[var(--neu-rim-dark)]/30">
             {loading ? (
               // Loading Skeleton
               Array.from({ length: 12 }).map((_, i) => (
-                <tr key={i} className="animate-pulse bg-surface-1">
-                  <td className="sticky left-0 bg-surface-1 border-r border-hairline py-2.5 px-2.5 sm:px-3">
+                <tr key={i} className="animate-pulse bg-[var(--neu-surface)]">
+                  <td className="sticky left-0 bg-[var(--neu-surface)] border-r border-[var(--neu-rim-dark)]/40 py-2.5 px-2.5 sm:px-3">
                     <div className="flex items-center gap-2">
                       <div className="h-6 w-6 rounded-full bg-surface-3 shrink-0" />
                       <div className="space-y-1 flex-1">
@@ -664,7 +712,7 @@ export default function CryptoScreener() {
                 <td colSpan={9} className="h-48 text-center text-xs text-text-muted">
                   <div className="flex flex-col items-center gap-3">
                     <span>Market screener data is temporarily unavailable.</span>
-                    <button type="button" onClick={() => void loadData(true)} className="rounded-md border border-hairline bg-surface-2 px-3 py-1.5 font-semibold text-text-secondary hover:bg-surface-3 hover:text-text-primary">
+                    <button type="button" onClick={() => void loadData(true)} className="neu-btn rounded-xl px-3.5 py-1.5 font-semibold text-text-secondary hover:text-text-primary">
                       Try again
                     </button>
                   </div>
@@ -690,10 +738,10 @@ export default function CryptoScreener() {
                 return (
                   <tr
                     key={row.id}
-                    className="group bg-surface-1 even:bg-surface-2/20 hover:bg-surface-3/60 transition-colors"
+                    className="group bg-[var(--neu-surface)] even:bg-[var(--neu-surface-inset)]/30 hover:bg-[var(--neu-surface-raised)] transition-colors"
                   >
                     {/* NAME Column */}
-                    <td className="sticky left-0 z-10 border-r border-hairline bg-surface-1 transition-colors group-hover:bg-surface-2 py-2 px-2.5 sm:px-3">
+                    <td className="sticky left-0 z-10 border-r border-[var(--neu-rim-dark)]/40 bg-[var(--neu-surface)] transition-colors group-hover:bg-[var(--neu-surface-raised)] py-2 px-2.5 sm:px-3">
                       <Link
                         href={`/crypto/${encodeURIComponent(row.symbol.toLowerCase())}`}
                         className="flex items-center gap-2 min-w-0"
@@ -836,28 +884,49 @@ export default function CryptoScreener() {
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
 
       {/* ─────────────────────────────────────────────────────────────
           4. PAGINATION FOOTER
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-hairline px-4 py-3 bg-surface-1 text-xs text-text-muted shrink-0">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--neu-rim-dark)] px-4 py-3 bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] text-xs text-text-muted shrink-0">
         {/* Page size toggle */}
         <div className="flex items-center gap-2">
-          <span>Show rows:</span>
-          <select
-            value={pageSize}
-            onChange={(e) => {
-              setPageSize(Number(e.target.value));
+          <span className="text-text-muted text-xs">Show rows:</span>
+          <Select
+            value={String(pageSize)}
+            onValueChange={(val) => {
+              setPageSize(Number(val));
               setCurrentPage(1);
             }}
-            className="h-7 rounded border border-hairline bg-surface-2 px-2 text-xs text-text-secondary outline-none focus:border-hairline-strong cursor-pointer"
           >
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-            <option value={100}>100</option>
-            <option value={250}>250 (All)</option>
-          </select>
-          <span className="text-text-muted font-mono text-[11px] ml-2">
+            <SelectTrigger
+              className="h-7.5 w-auto min-w-[72px] inline-flex items-center justify-between gap-1.5 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 text-xs font-mono font-medium text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 [&>svg]:text-text-muted [&>svg]:opacity-80"
+              aria-label="Rows per page"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[7.5rem] z-[100]">
+              <SelectGroup>
+                {[
+                  { value: '25', label: '25' },
+                  { value: '50', label: '50' },
+                  { value: '100', label: '100' },
+                  { value: '250', label: '250 (All)' },
+                ].map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    className="rounded-xl px-2.5 py-1 text-xs font-mono font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
+                  >
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <span className="text-text-muted font-mono text-[11px] ml-1.5">
             Showing {paginatedRows.length > 0 ? (safeCurrentPage - 1) * pageSize + 1 : 0}–
             {Math.min(safeCurrentPage * pageSize, totalMatches)} of {totalMatches}
           </span>
@@ -869,7 +938,7 @@ export default function CryptoScreener() {
             <button
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
               disabled={safeCurrentPage <= 1}
-              className="flex h-7 w-7 items-center justify-center rounded border border-hairline bg-surface-2 text-text-secondary hover:bg-surface-3 hover:text-text-primary transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-lg neu-btn text-text-secondary hover:text-text-primary transition-all disabled:opacity-40 disabled:pointer-events-none"
               title="Previous Page"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -880,7 +949,7 @@ export default function CryptoScreener() {
             <button
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
               disabled={safeCurrentPage >= totalPages}
-              className="flex h-7 w-7 items-center justify-center rounded border border-hairline bg-surface-2 text-text-secondary hover:bg-surface-3 hover:text-text-primary transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-lg neu-btn text-text-secondary hover:text-text-primary transition-all disabled:opacity-40 disabled:pointer-events-none"
               title="Next Page"
             >
               <ChevronRight className="h-3.5 w-3.5" />

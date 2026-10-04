@@ -88,7 +88,7 @@ const InflationMap = async ({
     }, null);
 
     return (
-        <div className={cn("panel overflow-hidden", className)}>
+        <div className={cn("panel neu-card overflow-hidden", className)}>
             <div className="panel-head">
                 <div className="min-w-0">
                     <Heading className="panel-title">Global inflation map</Heading>
@@ -97,14 +97,15 @@ const InflationMap = async ({
                         {isProjection ? " (IMF projection)" : ""}
                     </p>
                 </div>
-                <span className="hidden shrink-0 rounded-md border border-hairline bg-surface-2 px-2 py-1 text-[11px] font-medium text-gray-400 sm:block">
+                <span className="neu-pill-inset hidden shrink-0 px-2.5 py-1 text-[11px] font-mono text-zinc-400 sm:block">
                     {drawn.length} economies
                 </span>
             </div>
 
-            <div className="p-4 sm:p-6">
-                <InflationMapFrame>
-                    <svg
+            <div className="p-3 sm:p-5">
+                <div className="neu-well rounded-2xl p-2 sm:p-4 overflow-hidden">
+                    <InflationMapFrame>
+                        <svg
                         viewBox={`0 0 ${WORLD_MAP_WIDTH} ${WORLD_MAP_HEIGHT}`}
                         className="block w-full"
                         role="img"
@@ -136,6 +137,7 @@ const InflationMap = async ({
                         })}
                     </svg>
                 </InflationMapFrame>
+                </div>
 
                 {/* Shorter on a phone, not just smaller.
                     The full note is 207 characters, and in a 309px column that
@@ -148,7 +150,7 @@ const InflationMap = async ({
                     a swatch two inches above. What is left is the attribution
                     and the projection caveat — the two things that would be
                     dishonest to omit at any width. */}
-                <p className="mt-6 border-t border-hairline pt-4 text-[10px] leading-relaxed text-gray-500 sm:text-[11px]">
+                <p className="mt-6 border-t border-[var(--neu-rim-dark)] pt-4 text-[10px] leading-relaxed text-gray-500 sm:text-[11px]">
                     Source: IMF World Economic Outlook
                     <span className="hidden sm:inline">
                         , average consumer prices, annual percent change

@@ -202,7 +202,7 @@ ${footerImage}
                                             ${message}<br><br>
                                             <a href="{{unsubscribeUrl}}" style="color: #9ca3af; text-decoration: underline; text-underline-offset: 3px;">{{unsubscribeLabel}}</a>
                                             &nbsp;&nbsp;·&nbsp;&nbsp;
-                                            <a href="{{dashboardUrl}}" style="color: #9ca3af; text-decoration: none;">wows.shainwaiyan.com</a>
+                                            <a href="{{dashboardUrl}}" style="color: #9ca3af; text-decoration: none;">woww.tech</a>
                                             &nbsp;&nbsp;·&nbsp;&nbsp;
                                             © {{year}} WOWS
                                         </p>

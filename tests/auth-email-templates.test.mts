@@ -12,17 +12,17 @@ function fillTemplate(template: string, values: Record<string, string>): string 
 describe('Auth transactional email templates', () => {
     const commonFooter = {
         unsubscribeLabel: 'Support',
-        unsubscribeUrl: 'https://wows.shainwaiyan.com/about',
-        dashboardUrl: 'https://wows.shainwaiyan.com',
+        unsubscribeUrl: 'https://woww.tech/about',
+        dashboardUrl: 'https://woww.tech',
         year: '2026',
-        logoUrl: 'https://wows.shainwaiyan.com/assets/icons/wows-dark-logo.png',
+        logoUrl: 'https://woww.tech/assets/icons/wows-dark-logo.png',
     };
 
     describe('VERIFICATION_EMAIL_TEMPLATE', () => {
         it('renders recipient name, verification URL in CTA and fallback, and security notice', () => {
             const html = fillTemplate(VERIFICATION_EMAIL_TEMPLATE, {
                 name: 'Alex Trader',
-                verificationUrl: 'https://wows.shainwaiyan.com/api/auth/verify-email?token=xyz123',
+                verificationUrl: 'https://woww.tech/api/auth/verify-email?token=xyz123',
                 ...commonFooter,
             });
 
@@ -33,8 +33,8 @@ describe('Auth transactional email templates', () => {
             assert.match(html, /24 hours/);
 
             // Verify CTA button href in Outlook VML and HTML anchor
-            assert.match(html, /href="https:\/\/wows\.shainwaiyan\.com\/api\/auth\/verify-email\?token=xyz123"/);
-            assert.match(html, /v:roundrect[^>]+href="https:\/\/wows\.shainwaiyan\.com\/api\/auth\/verify-email\?token=xyz123"/);
+            assert.match(html, /href="https:\/\/woww\.tech\/api\/auth\/verify-email\?token=xyz123"/);
+            assert.match(html, /v:roundrect[^>]+href="https:\/\/woww\.tech\/api\/auth\/verify-email\?token=xyz123"/);
 
             // Verify branding and styling
             assert.match(html, /#000000/);
@@ -57,7 +57,7 @@ describe('Auth transactional email templates', () => {
         it('renders recipient name, reset URL in CTA and fallback, and 1-hour expiry callout', () => {
             const html = fillTemplate(PASSWORD_RESET_EMAIL_TEMPLATE, {
                 name: 'Sam Investor',
-                resetUrl: 'https://wows.shainwaiyan.com/reset-password?token=abc456',
+                resetUrl: 'https://woww.tech/reset-password?token=abc456',
                 ...commonFooter,
             });
 
@@ -69,8 +69,8 @@ describe('Auth transactional email templates', () => {
             assert.match(html, /60 minutes/i);
 
             // Verify CTA button href in Outlook VML and HTML anchor
-            assert.match(html, /href="https:\/\/wows\.shainwaiyan\.com\/reset-password\?token=abc456"/);
-            assert.match(html, /v:roundrect[^>]+href="https:\/\/wows\.shainwaiyan\.com\/reset-password\?token=abc456"/);
+            assert.match(html, /href="https:\/\/woww\.tech\/reset-password\?token=abc456"/);
+            assert.match(html, /v:roundrect[^>]+href="https:\/\/woww\.tech\/reset-password\?token=abc456"/);
 
             // Verify branding
             assert.match(html, /#000000/);

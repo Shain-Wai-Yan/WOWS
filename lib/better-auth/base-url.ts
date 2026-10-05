@@ -1,4 +1,4 @@
-const PRODUCTION_SITE_URL = 'https://wows.shainwaiyan.com';
+const PRODUCTION_SITE_URL = 'https://woww.tech';
 
 type AuthBaseUrlEnvironment = Partial<Pick<
   NodeJS.ProcessEnv,

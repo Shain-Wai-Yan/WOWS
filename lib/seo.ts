@@ -18,7 +18,7 @@ import type { Metadata } from 'next';
  * here.
  */
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://wows.shainwaiyan.com').replace(/\/$/, '');
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://woww.tech').replace(/\/$/, '');
 export const CANONICAL_HOST = SITE_URL.replace(/^https?:\/\//, '');
 
 /** The parent brand. WOWS is a product of Shain Studio, not a standalone company. */

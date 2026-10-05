@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DEFAULT_DESCRIPTION, SITE_NAME } from '@/lib/seo';
+import { DEFAULT_DESCRIPTION, SITE_NAME, CANONICAL_HOST } from '@/lib/seo';
 
 /**
  * Default social-share card, generated at build time rather than shipped as a
@@ -110,7 +110,7 @@ export default async function Image() {
             color: GOLD_FROM,
           }}
         >
-          wows.shainwaiyan.com
+          {CANONICAL_HOST}
         </div>
 
         {/* Kept out of the visible card but present for context if this ever

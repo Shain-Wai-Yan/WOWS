@@ -29,7 +29,7 @@ describe('Better Auth public origin', () => {
   test('never emits an insecure production verification origin', () => {
     assert.equal(
       resolveAuthBaseURL({ NODE_ENV: 'production', BETTER_AUTH_URL: 'http://example.com' }),
-      'https://wows.shainwaiyan.com',
+      'https://woww.tech',
     );
   });
 

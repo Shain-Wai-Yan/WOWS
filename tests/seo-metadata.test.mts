@@ -156,6 +156,11 @@ describe('canonical host', () => {
       /NEXT_PUBLIC_SITE_URL/,
       'lib/seo.ts should read the canonical host from the environment with a fallback',
     );
+    assert.match(
+      seo,
+      /'https:\/\/woww\.tech'/,
+      'lib/seo.ts fallback URL must be https://woww.tech',
+    );
   });
 });
 

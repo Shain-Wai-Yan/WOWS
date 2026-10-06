@@ -107,7 +107,7 @@ FINNHUB_STREAM_KEYS=key1,key2,key3 npm start
 | Variable | Meaning |
 |---|---|
 | `FINNHUB_STREAM_KEYS` | Comma-separated. The key count *is* the shard count. Works with one. |
-| `ALLOWED_ORIGINS` | Comma-separated CORS allowlist. Required in production (for example `https://wows.shainwaiyan.com`). |
+| `ALLOWED_ORIGINS` | Comma-separated CORS allowlist. Required in production (for example `https://woww.tech,https://wows.shainwaiyan.com`). |
 | `STREAM_WORKER_TOKEN_SECRET` | Required in production. Shared with the app only to generate/verify the stream bearer token. |
 | `NODE_ENV` | Set to `production` to enable origin and token enforcement. |
 | `PORT` | Default 8787. |

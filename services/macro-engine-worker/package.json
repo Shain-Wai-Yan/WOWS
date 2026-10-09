@@ -1,0 +1,17 @@
+{
+  "name": "wows-macro-engine-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-Vercel macroeconomic data ingestion and immutable release generation worker.",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts",
+    "dev:start": "node --env-file=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts",
+    "sync:high-frequency": "node --env-file=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts --job=high-frequency",
+    "sync:daily": "node --env-file=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts --job=daily",
+    "sync:global-release": "node --env-file=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts --job=global-release"
+  }
+}

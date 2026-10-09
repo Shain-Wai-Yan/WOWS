@@ -559,6 +559,16 @@ html[data-style="tactical"] .neu-pressed {
   background-color: var(--surface-0);
 }
 
+html[data-style="tactical"] .neu-ticker-box {
+  background-color: #ffffff !important;
+  border: 1px solid var(--tactical-border) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+}
+html[data-style="tactical"].dark .neu-ticker-box,
+html[data-style="tactical"] .dark .neu-ticker-box {
+  background-color: var(--surface-1) !important;
+}
+
 /* Convex & Concave pill elements */
 html[data-style="tactical"] .neu-convex,
 html[data-style="tactical"] .neu-concave {
@@ -706,6 +716,16 @@ html[data-style="standard"] .neu-pressed {
   border: 1px solid var(--standard-border) !important;
   box-shadow: none !important;
   background-color: var(--surface-0) !important;
+}
+
+html[data-style="standard"] .neu-ticker-box {
+  background-color: #ffffff !important;
+  border: 1px solid var(--standard-border) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06) !important;
+}
+html[data-style="standard"].dark .neu-ticker-box,
+html[data-style="standard"] .dark .neu-ticker-box {
+  background-color: var(--surface-1) !important;
 }
 
 /* Convex & Concave elements in standard mode */
@@ -1201,7 +1221,12 @@ html[data-style="standard"] .neu-led-pulse::after {
 /* Mobile edge-to-edge layout: ensure components fill 100% width without containers on mobile (< 640px) */
 @media (max-width: 639px) {
   .rounded-none,
-  .rounded-none.widget-frame {
+  .rounded-none.widget-frame,
+  .panel.rounded-none,
+  .wows-card.rounded-none,
+  .neu-card.rounded-none,
+  .neu-card-interactive.rounded-none,
+  .wows-card-interactive.rounded-none {
     border-radius: 0 !important;
   }
   .border-x-0 {
@@ -1982,12 +2007,23 @@ iframe[src*="tradingview"] {
 
 /* Extruded cards & panels (Tactile & Standard via Semantic Tokens) */
 .neu-card,
-.wows-card {
+.wows-card,
+.panel {
   background-color: var(--panel-surface);
   border: var(--panel-border);
   box-shadow: var(--panel-shadow);
   border-radius: var(--panel-radius);
   transition: box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+@media (max-width: 639px) {
+  .neu-card.rounded-none,
+  .wows-card.rounded-none,
+  .panel.rounded-none,
+  .neu-card-interactive.rounded-none,
+  .wows-card-interactive.rounded-none {
+    border-radius: 0 !important;
+  }
 }
 
 .neu-card-sm,
@@ -2024,6 +2060,31 @@ iframe[src*="tradingview"] {
   background-color: var(--well-surface);
   border: var(--well-border);
   box-shadow: var(--inset-sm-shadow);
+}
+
+/* Neumorphic Ticker Box: Pure white inner surface with outer-layer-only tactile shadow */
+.neu-ticker-box {
+  background-color: #ffffff !important;
+  border: 1px solid var(--neu-rim-dark);
+  box-shadow: 2px 2px 5px var(--neu-shadow-dark), -2px -2px 5px var(--neu-shadow-light);
+  transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.dark .neu-ticker-box,
+[data-theme="dark"] .neu-ticker-box {
+  background-color: var(--surface-1) !important;
+  border-color: var(--line);
+  box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.6), -1px -1px 3px rgba(255, 255, 255, 0.04);
+}
+
+.neu-ticker-box:hover {
+  border-color: rgba(245, 158, 11, 0.5);
+  box-shadow: 3px 3px 8px var(--neu-shadow-dark), -3px -3px 8px var(--neu-shadow-light);
+}
+
+.dark .neu-ticker-box:hover,
+[data-theme="dark"] .neu-ticker-box:hover {
+  box-shadow: 3px 3px 8px rgba(0, 0, 0, 0.7);
 }
 
 .neu-well,

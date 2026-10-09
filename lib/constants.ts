@@ -39,6 +39,7 @@ export const NAV_ITEMS: NavEntry[] = [
     type: "group",
     label: "Markets",
     items: [
+      { href: "/economy", label: "World Economy", description: "Global macro conditions, central banks & economic pulse" },
       { href: "/markets/gainers", label: "Movers", description: "Gainers, losers and most active" },
       { href: "/markets/screener", label: "Stock Screener", description: "Filter tracked and curated symbols by market and technical data" },
       { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },

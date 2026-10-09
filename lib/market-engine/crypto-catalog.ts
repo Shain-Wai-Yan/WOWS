@@ -27,7 +27,7 @@ export interface CryptoCatalogItem {
   formattedSymbol: string;  // e.g. "BINANCE:BTCUSDT" or "OKX:BTC-USDT"
 }
 
-const COMMON_NAMES: Record<string, string> = {
+export const COMMON_NAMES: Record<string, string> = {
   BTC: 'Bitcoin',
   ETH: 'Ethereum',
   SOL: 'Solana',

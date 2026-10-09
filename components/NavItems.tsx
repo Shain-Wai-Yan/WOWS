@@ -11,6 +11,7 @@ import {
     CandlestickChart,
     ChartNoAxesCombined,
     GitCompareArrows,
+    Globe,
     LayoutDashboard,
     ListFilter,
     Newspaper,
@@ -57,6 +58,7 @@ type NavIcon = LucideIcon | typeof CryptoLogo | typeof SchemaMark;
 const LEAF_ICONS: Record<string, NavIcon> = {
     "/dashboard": ChartNoAxesCombined,
     "/workstation": SquareTerminal,
+    "/economy": Globe,
     "/markets/gainers": TrendingUp,
     "/markets/screener": ListFilter,
     "/crypto-dashboard": CryptoLogo,

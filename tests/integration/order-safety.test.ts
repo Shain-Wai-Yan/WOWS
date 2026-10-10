@@ -38,7 +38,7 @@ import { PaperWorkModel } from '../../database/models/paperWork.model.ts';
 import { placeOrderForUser, resetAccountForUser } from '../../lib/paper-trading/order-engine.ts';
 import * as orderEngine from '../../lib/paper-trading/order-engine.ts';
 import * as stockProvider from '../../lib/actions/finnhub.actions.ts';
-import { placeOrder as placeOrderAction } from '../../lib/actions/paperTrading.actions.ts';
+import { placeOrder as placeOrderAction, acknowledgeSimulatedRisk } from '../../lib/actions/paperTrading.actions.ts';
 import { beginBackupDrain, freezeBackupGate, releaseBackupGate, recoverExpiredBackupGate, backupDatabases, BACKUP_CONTROL_COLLECTION, BACKUP_CONTROL_ID, withWritePermit } from '../../database/backup-gate.ts';
 import type { OrderSubmissionInput } from '../../lib/paper-trading/types.ts';
 
@@ -153,6 +153,15 @@ describe('transactional order receipts', () => {
     expect(work?.status).toBe('claimed');
     expect(work?.claimedBy).toBe('worker-a');
     expect(work?.pendingWork).toBe(true);
+  });
+
+  it('persists simulated risk acknowledgement under write permit protection', async () => {
+    const res = await acknowledgeSimulatedRisk();
+    expect(res.success).toBe(true);
+    expect(res.success && res.data.acknowledged).toBe(true);
+    const account = await PaperAccountModel.findOne({ userId });
+    expect(account?.hasAcknowledgedSimulatedRisk).toBe(true);
+    expect(account?.acknowledgedSimulatedRiskAt).toBeInstanceOf(Date);
   });
 });
 

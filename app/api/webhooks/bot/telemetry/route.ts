@@ -9,6 +9,11 @@ import {
 } from '../../../../../database/models/botTelemetry.model.ts';
 import { resolveServerBotConfig } from '../../../../../lib/bot-trading/bot-config.ts';
 import { verifyBotAuth } from '../route.ts';
+import {
+  withWritePermit,
+  isBackupWriteBlockedError,
+  BACKUP_MAINTENANCE_MESSAGE,
+} from '../../../../../database/backup-gate.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,52 +80,65 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Unauthorized: Bot ID '${botId}' is not registered` }, { status: 403 });
   }
 
-  await connectToDatabase();
+  try {
+    await connectToDatabase();
 
-  const now = new Date();
-  const clientTs = typeof timestamp === 'number' && Number.isFinite(timestamp) ? new Date(timestamp) : now;
+    const now = new Date();
+    const clientTs = typeof timestamp === 'number' && Number.isFinite(timestamp) ? new Date(timestamp) : now;
 
-  // Upsert authoritative heartbeat with server-generated lastSeenAt
-  await BotHeartbeatModel.findOneAndUpdate(
-    { botId },
-    {
-      $set: {
-        status,
-        lastSeenAt: now,
-        clientTimestamp: clientTs,
-        activePairs: Array.isArray(activePairs) ? activePairs.filter((p) => typeof p === 'string').slice(0, 50) : [],
-        openTradesCount: typeof openTradesCount === 'number' && openTradesCount >= 0 ? openTradesCount : 0,
-        currentExposureQuote:
-          typeof currentExposureQuote === 'number' && currentExposureQuote >= 0 ? currentExposureQuote : 0,
-        guardState: typeof guardState === 'object' && guardState !== null ? guardState : undefined,
-      },
-    },
-    { upsert: true, new: true }
-  );
+    await withWritePermit('bot.telemetry', async () => {
+      // Upsert authoritative heartbeat with server-generated lastSeenAt
+      await BotHeartbeatModel.findOneAndUpdate(
+        { botId },
+        {
+          $set: {
+            status,
+            lastSeenAt: now,
+            clientTimestamp: clientTs,
+            activePairs: Array.isArray(activePairs) ? activePairs.filter((p) => typeof p === 'string').slice(0, 50) : [],
+            openTradesCount: typeof openTradesCount === 'number' && openTradesCount >= 0 ? openTradesCount : 0,
+            currentExposureQuote:
+              typeof currentExposureQuote === 'number' && currentExposureQuote >= 0 ? currentExposureQuote : 0,
+            guardState: typeof guardState === 'object' && guardState !== null ? guardState : undefined,
+          },
+        },
+        { upsert: true, new: true }
+      );
 
-  // Ingest batch events if present (capped at MAX_EVENTS_BATCH_SIZE)
-  if (Array.isArray(events) && events.length > 0) {
-    const validEvents = events
-      .slice(0, MAX_EVENTS_BATCH_SIZE)
-      .filter((e) => e && typeof e.message === 'string' && typeof e.eventType === 'string')
-      .map((e) => ({
-        botId,
-        eventType: e.eventType,
-        level: ['info', 'warning', 'error'].includes(e.level) ? e.level : 'info',
-        message: e.message.slice(0, 500),
-        details: typeof e.details === 'object' && e.details !== null ? e.details : undefined,
-        createdAt: now,
-      }));
+      // Ingest batch events if present (capped at MAX_EVENTS_BATCH_SIZE)
+      if (Array.isArray(events) && events.length > 0) {
+        const validEvents = events
+          .slice(0, MAX_EVENTS_BATCH_SIZE)
+          .filter((e) => e && typeof e.message === 'string' && typeof e.eventType === 'string')
+          .map((e) => ({
+            botId,
+            eventType: e.eventType,
+            level: ['info', 'warning', 'error'].includes(e.level) ? e.level : 'info',
+            message: e.message.slice(0, 500),
+            details: typeof e.details === 'object' && e.details !== null ? e.details : undefined,
+            createdAt: now,
+          }));
 
-    if (validEvents.length > 0) {
-      await BotEventLogModel.insertMany(validEvents);
+        if (validEvents.length > 0) {
+          await BotEventLogModel.insertMany(validEvents);
+        }
+      }
+    });
+
+    return NextResponse.json({
+      success: true,
+      serverTime: now.getTime(),
+    });
+  } catch (error) {
+    if (isBackupWriteBlockedError(error)) {
+      return NextResponse.json({ error: BACKUP_MAINTENANCE_MESSAGE }, { status: 503 });
     }
+    console.error('Error ingesting bot telemetry:', error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Internal Server Error' },
+      { status: 500 }
+    );
   }
-
-  return NextResponse.json({
-    success: true,
-    serverTime: now.getTime(),
-  });
 }
 
 /**

@@ -6,6 +6,11 @@ import { BotQuarantineModel } from '../../../../database/models/botQuarantine.mo
 import { resolveServerBotConfig } from '../../../../lib/bot-trading/bot-config.ts';
 import { placeOrderForUser } from '../../../../lib/paper-trading/order-engine.ts';
 import { formatVenuePair } from '../../../../lib/paper-trading/crypto-pricing.ts';
+import {
+  withWritePermit,
+  isBackupWriteBlockedError,
+  BACKUP_MAINTENANCE_MESSAGE,
+} from '../../../../database/backup-gate.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -198,15 +203,17 @@ export async function POST(req: NextRequest) {
   // 4. Accounting-Safe Kill Switch (Addition B)
   // When allowEntries is false, halt new buys but ALWAYS allow exits and recovery
   if (isEntry && !botConfig.allowEntries) {
-    await BotQuarantineModel.create({
-      botId,
-      tradeId,
-      orderId: cleanOrderId,
-      eventType,
-      reason: 'Circuit breaker active: New bot entries are currently paused',
-      rawPayload: body as any,
-      createdAt: new Date(),
-      resolved: false,
+    await withWritePermit('bot.quarantine', async () => {
+      await BotQuarantineModel.create({
+        botId,
+        tradeId,
+        orderId: cleanOrderId,
+        eventType,
+        reason: 'Circuit breaker active: New bot entries are currently paused',
+        rawPayload: body as any,
+        createdAt: new Date(),
+        resolved: false,
+      });
     });
     return NextResponse.json(
       { error: 'Circuit breaker active: New bot entries are currently paused' },
@@ -222,6 +229,7 @@ export async function POST(req: NextRequest) {
 
   // Serialize execution per bot to prevent concurrent race conditions on exposure and holdings
   return serializeBotAction(botConfig.botId, async () => {
+    return withWritePermit('bot.fill', async () => {
     // 6. Server-Side Exposure & Sizing Enforcement
     if (isEntry) {
       const notional = filledAmount * fillPrice;
@@ -374,5 +382,6 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ error: result.error }, { status: 422 });
+    });
   });
 }

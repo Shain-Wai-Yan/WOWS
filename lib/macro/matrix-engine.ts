@@ -467,7 +467,7 @@ export interface IndicatorStats {
 }
 
 export function computeIndicatorStats(profiles: CountryMacroProfile[]): Record<MatrixIndicatorKey, IndicatorStats> {
-  const result: Record<string, any> = {};
+  const result = {} as Record<MatrixIndicatorKey, IndicatorStats>;
 
   const extractors: Record<MatrixIndicatorKey, (p: CountryMacroProfile) => number> = {
     gdpGrowth: (p) => p.gdpGrowthYoY.value,
@@ -1195,7 +1195,7 @@ export function getRealCentralBanksMatrixData(
     const prof =
       profileMap.get(b.id.toLowerCase()) ||
       profileMap.get(b.country.toLowerCase()) ||
-      ((b as any).iso3 ? profileMap.get(String((b as any).iso3).toUpperCase()) : undefined);
+      ('iso3' in b && typeof b.iso3 === 'string' ? profileMap.get(b.iso3.toUpperCase()) : undefined);
 
     const cpi = prof?.inflationCPI?.value ?? 2.0;
     const yld = prof?.sovereign10YYield?.value ?? b.currentRate.value;

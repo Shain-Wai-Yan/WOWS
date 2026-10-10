@@ -42,6 +42,9 @@ export interface PaperAccount extends Document {
    * by the worker to make routing decisions.
    */
   needsWork: boolean;
+  /** Explicit first-trade user acknowledgement of simulated risk and non-brokerage status. */
+  hasAcknowledgedSimulatedRisk?: boolean;
+  acknowledgedSimulatedRiskAt?: Date;
 }
 
 const PaperAccountSchema = new Schema<PaperAccount>(
@@ -56,6 +59,8 @@ const PaperAccountSchema = new Schema<PaperAccount>(
     marginCallLeaseId: { type: String },
     marginCallLeaseUntil: { type: Date, index: true },
     needsWork:    { type: Boolean, default: false, index: true },
+    hasAcknowledgedSimulatedRisk: { type: Boolean, default: false },
+    acknowledgedSimulatedRiskAt: { type: Date },
   },
   { timestamps: false }
 );

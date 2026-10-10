@@ -39,6 +39,10 @@ export interface PlaceOrderInput {
   stopLossPrice?: number;
   /** Entry plan captured when quantity was calculated from a risk budget. */
   riskSizing?: RiskSizingMetadata;
+  /** Testing & simulated off-hours fill bypass. */
+  allowOffHours?: boolean;
+  /** Optional reference time injection for market session validation. */
+  referenceDate?: Date;
 }
 
 export interface OrderSubmissionInput extends PlaceOrderInput {
@@ -122,6 +126,8 @@ export interface PortfolioSnapshot {
   recentlyFilledOrders: OrderDTO[];
   /** FX rates used to value the current snapshot */
   fxRates: Record<string, number>;
+  /** Explicit first-trade user acknowledgement of simulated risk and non-brokerage status. */
+  hasAcknowledgedSimulatedRisk?: boolean;
 }
 
 export type TraderInsigniaId = string;

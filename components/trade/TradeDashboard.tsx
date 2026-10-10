@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -159,6 +158,23 @@ export default function TradeDashboard({
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Simulated Trading Educational & Risk Notice */}
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/10 text-xs neu-card">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+              <span className="truncate text-text-secondary">
+                <strong className="text-amber-400 font-semibold">Simulated Trading Sandbox:</strong> All executions, orders, and portfolio values are virtual simulations for research and educational purposes only.
+              </span>
+            </div>
+            <Link
+              href="/disclaimer"
+              className="shrink-0 text-amber-400 hover:text-amber-300 font-semibold underline underline-offset-2 flex items-center gap-1 text-[11px] transition-colors"
+            >
+              Risk Disclosure
+              <ExternalLink className="h-3 w-3" />
+            </Link>
           </div>
 
           {v?.marginCall && (

@@ -58,11 +58,12 @@ export async function getR2Json<T>(key: string): Promise<T | null> {
 
     const text = await res.Body.transformToString();
     return JSON.parse(text) as T;
-  } catch (err: any) {
-    if (err?.name === "NoSuchKey" || err?.$metadata?.httpStatusCode === 404) {
+  } catch (err: unknown) {
+    const errorObj = err as { name?: string; $metadata?: { httpStatusCode?: number }; message?: string } | null;
+    if (errorObj?.name === "NoSuchKey" || errorObj?.$metadata?.httpStatusCode === 404) {
       return null;
     }
-    console.warn(`[MacroR2] Failed to read ${key}:`, err?.message || err);
+    console.warn(`[MacroR2] Failed to read ${key}:`, errorObj?.message || err);
     return null;
   }
 }
@@ -89,8 +90,9 @@ export async function putR2Json(
     });
     await r2.client.send(cmd);
     return true;
-  } catch (err: any) {
-    console.warn(`[MacroR2] Failed to write ${key}:`, err?.message || err);
+  } catch (err: unknown) {
+    const errorObj = err as { message?: string } | null;
+    console.warn(`[MacroR2] Failed to write ${key}:`, errorObj?.message || err);
     return false;
   }
 }

@@ -23,7 +23,7 @@ import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit 
 import { recordActivity } from '../../lib/observability/store.ts';
 import { getPublicLeaderboard } from '../../lib/trader-profile/data.ts';
 import { connectToDatabase } from '../../database/mongoose.ts';
-import { PaperPositionModel } from '../../database/models/paperTrading.model.ts';
+import { PaperAccountModel, PaperPositionModel } from '../../database/models/paperTrading.model.ts';
 import { isCryptoVenue, type CryptoVenue } from '../market-engine/types.ts';
 import { getCryptoExecutionQuote } from '../paper-trading/crypto-pricing.ts';
 
@@ -48,6 +48,7 @@ const EMPTY: PortfolioSnapshot = {
   todayPnlPercent: 0,
   recentlyFilledOrders: [],
   fxRates: {},
+  hasAcknowledgedSimulatedRisk: false,
 };
 
 /** Lightweight screener input; deliberately avoids portfolio valuation and providers. */
@@ -347,5 +348,26 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
   } catch (err) {
     console.error('getLeaderboard error:', err);
     return [];
+  }
+}
+
+/**
+ * Persists explicit user acknowledgement of simulated paper trading risk
+ * and non-brokerage educational environment.
+ */
+export async function acknowledgeSimulatedRisk(): Promise<ActionResult<{ acknowledged: boolean }>> {
+  const userId = await getUserId();
+  if (!userId) return { success: false, error: 'Not authenticated' };
+  try {
+    await connectToDatabase();
+    await PaperAccountModel.updateOne(
+      { userId },
+      { $set: { hasAcknowledgedSimulatedRisk: true, acknowledgedSimulatedRiskAt: new Date() } },
+      { upsert: true }
+    );
+    return { success: true, data: { acknowledged: true } };
+  } catch (err) {
+    console.error('acknowledgeSimulatedRisk error:', err);
+    return { success: false, error: 'Failed to record acknowledgement' };
   }
 }

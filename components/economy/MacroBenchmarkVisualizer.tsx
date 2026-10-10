@@ -421,7 +421,7 @@ export default function MacroBenchmarkVisualizer({ profiles }: MacroBenchmarkVis
     ];
 
     const radarPoints = axes.map((a) => {
-      const point: Record<string, any> = { axis: a.axis, fullName: a.fullName };
+      const point: Record<string, string | number> = { axis: a.axis, fullName: a.fullName };
       selectedProfiles.forEach((p) => {
         point[p.iso3] = Math.round(a.calc(p));
         point[`${p.iso3}_raw`] = a.rawFormat(p);

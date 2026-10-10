@@ -4,16 +4,13 @@ import {
   scoreGdpGrowth,
   scoreInflation,
   scoreUnemployment,
-  scorePolicyRate,
   scoreDebtToGDP,
-  scoreTradeBalance,
   computeCompositeSignal,
-  computeIndicatorStats,
-  calculatePercentile,
   buildGlobalMacroMatrix,
   getRealCentralBanksMatrixData,
   getSeasonalityHeatmapData,
-  MATRIX_COLUMNS,
+  type MatrixIndicatorKey,
+  type MatrixCell,
 } from "../lib/macro/matrix-engine.ts";
 import { WORLD_INDICATORS_SNAPSHOT } from "../lib/macro/snapshots/world-indicators.ts";
 
@@ -45,28 +42,28 @@ test("Matrix Engine: Indicator-Specific Scoring Rules", () => {
 });
 
 test("Matrix Engine: Composite Signal and Explanatory Drivers", () => {
-  const dummyCells: any = {
+  const dummyCells = {
     gdpGrowth: { normalizedScore: 1.0, displayValue: "6.8%", direction: "up" },
     inflation: { normalizedScore: 1.0, displayValue: "2.4%", direction: "flat" },
     unemployment: { normalizedScore: 0.5, displayValue: "4.2%", direction: "flat" },
     policyRate: { normalizedScore: 0.7, displayValue: "5.50%", direction: "flat" },
     debtToGDP: { normalizedScore: 0.5, displayValue: "55%", direction: "flat" },
     tradeBalance: { normalizedScore: 0.8, displayValue: "+12.4B", direction: "up" },
-  };
+  } as unknown as Record<MatrixIndicatorKey, MatrixCell>;
 
   const strongRes = computeCompositeSignal(dummyCells);
   assert.equal(strongRes.signal, "STRONG");
   assert.ok(strongRes.compositeScore > 0.4);
   assert.ok(strongRes.drivers.length >= 2);
 
-  const stressedCells: any = {
+  const stressedCells = {
     gdpGrowth: { normalizedScore: -0.5, displayValue: "0.2%", direction: "down" },
     inflation: { normalizedScore: -1.0, displayValue: "35.0%", direction: "up" },
     unemployment: { normalizedScore: -1.0, displayValue: "11.5%", direction: "up" },
     policyRate: { normalizedScore: -1.0, displayValue: "45.0%", direction: "up" },
     debtToGDP: { normalizedScore: -1.0, displayValue: "140%", direction: "up" },
     tradeBalance: { normalizedScore: -0.9, displayValue: "-60.0B", direction: "down" },
-  };
+  } as unknown as Record<MatrixIndicatorKey, MatrixCell>;
 
   const stressRes = computeCompositeSignal(stressedCells);
   assert.equal(stressRes.signal, "STRESSED");

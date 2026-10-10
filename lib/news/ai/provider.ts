@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { EventCategory, StoryImportance, MarketDirection } from '../types.ts';
+import type { EventCategory } from '../types.ts';
 import { isValidTickerSymbol } from '../entity-resolver.ts';
 
 export const NewsAiEnrichmentSchema = z.object({
@@ -54,7 +54,7 @@ export interface NewsAIProvider {
  * 3. Trailing commas before brackets
  * 4. Substring extraction between { and }
  */
-export function extractJson(raw: string): any {
+export function extractJson(raw: string): Record<string, unknown> {
   if (!raw || typeof raw !== 'string') return {};
   const trimmed = raw.trim();
 
@@ -65,7 +65,7 @@ export function extractJson(raw: string): any {
   // 2. Direct JSON.parse
   try {
     const parsed = JSON.parse(candidate);
-    if (parsed && typeof parsed === 'object') return parsed;
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>;
   } catch (_) {}
 
   // 3. Find outer braces
@@ -90,7 +90,7 @@ export function extractJson(raw: string): any {
   } catch (_) {}
 
   // 5. Fallback: extract individual key-value story JSON blocks
-  const results: Record<string, any> = {};
+  const results: Record<string, unknown> = {};
   const itemPattern = /"([^"\\]+)":\s*(\{[\s\S]*?\n\s*\})/g;
   let match;
   while ((match = itemPattern.exec(candidate)) !== null) {
@@ -98,7 +98,7 @@ export function extractJson(raw: string): any {
       const sanitizedItem = match[2].replace(/,\s*([}\]])/g, '$1');
       const itemParsed = JSON.parse(sanitizedItem);
       if (itemParsed && typeof itemParsed === 'object') {
-        results[match[1]] = itemParsed;
+        results[match[1]] = itemParsed as Record<string, unknown>;
       }
     } catch (_) {}
   }
@@ -120,27 +120,27 @@ export function extractJson(raw: string): any {
  * - Single-item wrapped in single key (e.g. { "analysis": { ... } } or { "0": { ... } })
  */
 export function findItemEnrichment(
-  parsedJson: any,
+  parsedJson: Record<string, unknown>,
   item: NewsEnrichmentInput,
   isSingleInput: boolean
-): any | null {
+): Record<string, unknown> | null {
   if (!parsedJson || typeof parsedJson !== 'object') return null;
 
   // 1. Direct match by storyId
-  if (parsedJson[item.storyId]) {
-    return parsedJson[item.storyId];
+  if (parsedJson[item.storyId] && typeof parsedJson[item.storyId] === 'object') {
+    return parsedJson[item.storyId] as Record<string, unknown>;
   }
 
   // 2. Direct match by headline
-  if (parsedJson[item.headline]) {
-    return parsedJson[item.headline];
+  if (parsedJson[item.headline] && typeof parsedJson[item.headline] === 'object') {
+    return parsedJson[item.headline] as Record<string, unknown>;
   }
 
   // 3. Case-insensitive key lookup
   const lowerStoryId = item.storyId.toLowerCase();
   for (const [key, val] of Object.entries(parsedJson)) {
-    if (key.toLowerCase() === lowerStoryId) {
-      return val;
+    if (key.toLowerCase() === lowerStoryId && val && typeof val === 'object') {
+      return val as Record<string, unknown>;
     }
   }
 
@@ -159,7 +159,7 @@ export function findItemEnrichment(
     // If wrapped under a single key e.g. { "analysis": { ... } } or { "result": { ... } }
     const values = Object.values(parsedJson);
     if (values.length === 1 && values[0] && typeof values[0] === 'object') {
-      const candidate = values[0] as any;
+      const candidate = values[0] as Record<string, unknown>;
       if (candidate.eventCategory || candidate.impactSummary || candidate.direction) {
         return candidate;
       }
@@ -220,31 +220,32 @@ export function normalizeConfidence(conf: unknown): number {
  * Sanitizes and validates an enrichment payload against NewsAiEnrichmentSchema.
  * Automatically cleans tickers, clamps lengths, and applies safe defaults.
  */
-export function sanitizeEnrichmentPayload(raw: any): NewsAiEnrichment | null {
+export function sanitizeEnrichmentPayload(raw: unknown): NewsAiEnrichment | null {
   if (!raw || typeof raw !== 'object') return null;
+  const rawObj = raw as Record<string, unknown>;
 
-  const rawTickers = Array.isArray(raw.affectedTickers) ? raw.affectedTickers : [];
+  const rawTickers = Array.isArray(rawObj.affectedTickers) ? rawObj.affectedTickers : [];
   const cleanTickers = rawTickers
-    .map((t: any) => String(t).trim().toUpperCase().replace(/^\$/, ''))
+    .map((t: unknown) => String(t).trim().toUpperCase().replace(/^\$/, ''))
     .filter(isValidTickerSymbol)
     .slice(0, 8);
 
-  const rawMacro = Array.isArray(raw.macroAssets) ? raw.macroAssets : [];
+  const rawMacro = Array.isArray(rawObj.macroAssets) ? rawObj.macroAssets : [];
   const cleanMacro = rawMacro
-    .map((m: any) => String(m).trim().toUpperCase().replace(/^\$/, ''))
+    .map((m: unknown) => String(m).trim().toUpperCase().replace(/^\$/, ''))
     .filter((m: string) => /^[A-Z0-9.-]{1,10}$/.test(m))
     .slice(0, 8);
 
-  const rawSummary = String(raw.impactSummary || raw.summary || '').trim();
+  const rawSummary = String(rawObj.impactSummary || rawObj.summary || '').trim();
   const impactSummary = rawSummary.slice(0, 480) || 'Market transmission analysis pending verification.';
 
-  const rawTrading = raw.tradingImplication ? String(raw.tradingImplication).trim().slice(0, 380) : undefined;
+  const rawTrading = rawObj.tradingImplication ? String(rawObj.tradingImplication).trim().slice(0, 380) : undefined;
 
   const normalized = {
-    eventCategory: normalizeCategory(raw.eventCategory),
-    importance: normalizeImportance(raw.importance),
-    direction: normalizeDirection(raw.direction),
-    confidence: normalizeConfidence(raw.confidence),
+    eventCategory: normalizeCategory(rawObj.eventCategory),
+    importance: normalizeImportance(rawObj.importance),
+    direction: normalizeDirection(rawObj.direction),
+    confidence: normalizeConfidence(rawObj.confidence),
     affectedTickers: cleanTickers,
     macroAssets: cleanMacro,
     impactSummary,

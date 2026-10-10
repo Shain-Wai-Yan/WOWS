@@ -19,6 +19,13 @@ vi.mock('../../lib/paper-trading/pricing.ts', () => ({
 vi.mock('../../lib/paper-trading/fx.ts', () => ({
   getExchangeRate: async () => 1,
   getExchangeRates: async () => ({ USD: 1 }),
+  getExchangeRateQuote: async () => ({
+    rate: 1,
+    source: 'identity',
+    quoteType: 'executable',
+    isFallback: false,
+    asOf: Date.now(),
+  }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 vi.mock('../../lib/better-auth/session.ts', () => ({ getSessionUserId: async () => 'order-safety-test' }));
@@ -41,6 +48,7 @@ const models = [PaperAccountModel, PaperOrderModel, PaperPositionModel, PaperTra
 const order = (type: OrderSubmissionInput['type'] = 'market'): OrderSubmissionInput => ({
   requestId: randomUUID(), symbol: 'AAPL', assetType: 'stock', side: 'buy', type,
   quantity: 2, ...(type === 'limit' ? { limitPrice: 50 } : type === 'stop' ? { stopPrice: 200 } : {}),
+  allowOffHours: true,
 });
 
 beforeAll(async () => {

@@ -173,8 +173,9 @@ export default function MacroTickerStrip({ initialQuotes }: MacroTickerStripProp
         setQuotes(mapped);
         setLastUpdated(new Date());
       }
-    } catch (err: any) {
-      if (err?.name !== "AbortError" && isMountedRef.current) {
+    } catch (err: unknown) {
+      const errorObj = err as { name?: string } | undefined;
+      if (errorObj?.name !== "AbortError" && isMountedRef.current) {
         console.warn("[MacroTickerStrip] Failed to load live quotes:", err);
       }
     } finally {

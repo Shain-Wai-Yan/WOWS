@@ -23,7 +23,7 @@ import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit 
 import { recordActivity } from '../../lib/observability/store.ts';
 import { getPublicLeaderboard } from '../../lib/trader-profile/data.ts';
 import { connectToDatabase } from '../../database/mongoose.ts';
-import { PaperAccountModel, PaperPositionModel } from '../../database/models/paperTrading.model.ts';
+import { PaperPositionModel } from '../../database/models/paperTrading.model.ts';
 import { isCryptoVenue, type CryptoVenue } from '../market-engine/types.ts';
 import { getCryptoExecutionQuote } from '../paper-trading/crypto-pricing.ts';
 
@@ -359,14 +359,18 @@ export async function acknowledgeSimulatedRisk(): Promise<ActionResult<{ acknowl
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
-    await connectToDatabase();
-    await PaperAccountModel.updateOne(
-      { userId },
-      { $set: { hasAcknowledgedSimulatedRisk: true, acknowledgedSimulatedRiskAt: new Date() } },
-      { upsert: true }
-    );
+    await withWritePermit('paper.risk-acknowledgement', async () => {
+      await connectToDatabase();
+      const account = await orderEngine.getAccountForUser(userId);
+      account.hasAcknowledgedSimulatedRisk = true;
+      account.acknowledgedSimulatedRiskAt = new Date();
+      await account.save();
+    });
     return { success: true, data: { acknowledged: true } };
   } catch (err) {
+    if (isBackupWriteBlockedError(err)) {
+      return { success: false, error: BACKUP_MAINTENANCE_MESSAGE };
+    }
     console.error('acknowledgeSimulatedRisk error:', err);
     return { success: false, error: 'Failed to record acknowledgement' };
   }

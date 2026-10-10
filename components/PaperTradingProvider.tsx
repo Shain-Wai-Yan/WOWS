@@ -9,6 +9,7 @@ import {
   cancelOrder,
   resetAccount,
   annotateTrade,
+  acknowledgeSimulatedRisk,
 } from "@/lib/actions/paperTrading.actions";
 import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/types";
 import { pendingSubmission, completeSubmission, PendingSubmissionCorruptError, resetPendingSubmissions } from "@/lib/paper-trading/pending-submission";
@@ -50,6 +51,8 @@ type PaperTradingContextValue = {
   reset: () => Promise<boolean>;
   /** Save or clear a trade's journal note. Patches that row in place. */
   annotate: (tradeId: string, note: string) => Promise<boolean>;
+  /** Acknowledge simulation risk and disclaimer for first trade. */
+  acknowledgeRisk: () => Promise<boolean>;
   ticket: TicketState;
   openTicket: (symbol?: string, assetType?: AssetType, options?: OpenTicketOptions) => void;
   syncOpenTicketInstrument: (symbol: string, assetType: AssetType) => void;
@@ -283,6 +286,20 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     return false;
   }, [applySnapshot]);
 
+  const acknowledgeRisk = useCallback(async (): Promise<boolean> => {
+    try {
+      const result = await acknowledgeSimulatedRisk();
+      if (result.success) {
+        setSnapshot((current) => current ? { ...current, hasAcknowledgedSimulatedRisk: true } : current);
+        return true;
+      }
+      toast.error(result.error || "Failed to acknowledge risk disclaimer");
+    } catch {
+      toast.error("Failed to acknowledge risk disclaimer. Check your connection.");
+    }
+    return false;
+  }, []);
+
   const openTicket = useCallback(
     (symbol = "", assetType?: AssetType, options: OpenTicketOptions = {}) => {
       const normalizedSymbol = symbol.toUpperCase();
@@ -348,6 +365,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       cancel,
       reset,
       annotate,
+      acknowledgeRisk,
       ticket,
       openTicket,
       syncOpenTicketInstrument,
@@ -366,6 +384,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       cancel,
       reset,
       annotate,
+      acknowledgeRisk,
       ticket,
       openTicket,
       syncOpenTicketInstrument,

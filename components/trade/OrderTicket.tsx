@@ -29,6 +29,8 @@ import {
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
+  AlertTriangle,
+  ExternalLink,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -81,7 +83,11 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
     setTicketPresentation,
     orderDockRegistered,
     authenticated,
+    acknowledgeRisk,
   } = usePaperTrading();
+
+  const [showRiskModal, setShowRiskModal] = useState(false);
+  const [acknowledgingRisk, setAcknowledgingRisk] = useState(false);
 
   const [symbol, setSymbol] = useState("");
   const [assetType, setAssetType] = useState<AssetType>("stock");
@@ -265,7 +271,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   // WOWS has 1:2 leverage (50% initial margin) for stocks, 1:1 for crypto.
   const estCost = notionalUsd ? notionalUsd + COMMISSION : null;
 
-  const onSubmit = async () => {
+  const executeOrderSubmission = async () => {
     const finalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
     if (!finalSymbol || effectiveQty <= 0) return;
     const takeProfitPrice = tpEnabled ? parseExitValue(tpMode, tpValue, refPrice, "take-profit", side) : undefined;
@@ -319,6 +325,27 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const onSubmit = async () => {
+    if (snapshot && snapshot.hasAcknowledgedSimulatedRisk === false) {
+      setShowRiskModal(true);
+      return;
+    }
+    await executeOrderSubmission();
+  };
+
+  const handleAcknowledgeAndSubmit = async () => {
+    setAcknowledgingRisk(true);
+    try {
+      const ok = await acknowledgeRisk();
+      if (ok) {
+        setShowRiskModal(false);
+        await executeOrderSubmission();
+      }
+    } finally {
+      setAcknowledgingRisk(false);
     }
   };
 
@@ -1040,27 +1067,79 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
         )
   );
 
+  const riskModal = (
+    <Dialog open={showRiskModal} onOpenChange={setShowRiskModal}>
+      <DialogContent
+        showCloseButton={true}
+        className="max-w-[420px] bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card p-5 sm:rounded-2xl text-stone-100 font-sans shadow-elev-overlay"
+      >
+        <DialogHeader className="space-y-2">
+          <div className="flex items-center gap-2 text-amber-400">
+            <AlertTriangle className="h-5 w-5 shrink-0" />
+            <DialogTitle className="text-sm font-bold text-white tracking-wide">
+              First-Trade Simulated Risk Disclosure
+            </DialogTitle>
+          </div>
+          <DialogDescription className="text-xs text-text-secondary leading-relaxed space-y-2 pt-1">
+            <span className="block text-stone-300">
+              Before submitting your first simulated trade, please acknowledge the following platform operational terms:
+            </span>
+            <span className="block text-[11px] space-y-1.5 text-stone-400 border-l-2 border-amber-500/40 pl-2.5 my-2">
+              <span className="block"><strong>1. Virtual Simulation:</strong> WOWS trades are executed with simulated paper money. No real capital, fiat currency, or securities are transferred.</span>
+              <span className="block"><strong>2. Not a Broker-Dealer:</strong> WOWS is an educational and analytics research platform, not a licensed broker or financial advisor.</span>
+              <span className="block"><strong>3. Execution Realism:</strong> Simulated fills execute against reference tick feeds and simplified fill algorithms, which do not reflect real market depth, slippage, liquidity, or actual exchange queues.</span>
+            </span>
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 pt-3 border-t border-[var(--neu-rim-dark)]">
+          <Link
+            href="/disclaimer"
+            target="_blank"
+            className="text-[11px] text-amber-400 hover:text-amber-300 font-medium underline underline-offset-2 flex items-center gap-1"
+          >
+            Read Disclaimer
+            <ExternalLink className="h-3 w-3" />
+          </Link>
+          <Button
+            type="button"
+            disabled={acknowledgingRisk}
+            onClick={handleAcknowledgeAndSubmit}
+            className="w-full sm:w-auto h-8 px-3.5 text-xs font-bold bg-amber-400 hover:bg-amber-300 text-stone-950 rounded-xl"
+          >
+            {acknowledgingRisk ? <Loader2 className="h-4 w-4 animate-spin" /> : "I Acknowledge & Trade"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+
   if (mode === "dock") {
     return (
-      <section
-        aria-label={`Order ticket for ${symbol || "symbol"}`}
-        className="flex h-full min-h-0 w-full flex-col overflow-hidden border-x border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] font-sans neu-card"
-      >
-        {body}
-      </section>
+      <>
+        <section
+          aria-label={`Order ticket for ${symbol || "symbol"}`}
+          className="flex h-full min-h-0 w-full flex-col overflow-hidden border-x border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] font-sans neu-card"
+        >
+          {body}
+        </section>
+        {riskModal}
+      </>
     );
   }
 
   return (
-    <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
-      <DialogContent
-        showCloseButton={false}
-        className={`!fixed max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card sm:rounded-2xl overflow-hidden font-sans shadow-elev-overlay ${
-          isMobileLandscape ? "max-w-[320px] max-h-[calc(100dvh-0.5rem)]" : "max-w-[360px] sm:max-w-[440px]"
-        }`}
-      >
-        {body}
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
+        <DialogContent
+          showCloseButton={false}
+          className={`!fixed max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card sm:rounded-2xl overflow-hidden font-sans shadow-elev-overlay ${
+            isMobileLandscape ? "max-w-[320px] max-h-[calc(100dvh-0.5rem)]" : "max-w-[360px] sm:max-w-[440px]"
+          }`}
+        >
+          {body}
+        </DialogContent>
+      </Dialog>
+      {riskModal}
+    </>
   );
 }

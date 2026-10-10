@@ -183,7 +183,7 @@ export class WorldBankProvider implements MacroProvider {
     const profile: Partial<CountryMacroProfile> = {};
     for (const [ind, point] of results) {
       if (point) {
-        profile[ind] = point as any;
+        (profile as Record<string, unknown>)[ind] = point;
       }
     }
 

@@ -4,8 +4,11 @@ import { mapWithConcurrency } from '../async/concurrency.ts';
 
 export interface FxRateQuote {
   rate: number;
-  source: 'identity' | 'live-tick' | 'quote-provider' | 'peg-fallback' | 'cross';
+  source: 'identity' | 'live-tick' | 'quote-provider' | 'ecb-reference' | 'peg-fallback' | 'cross';
+  quoteType: 'executable' | 'reference';
   isFallback: boolean;
+  asOf: number;
+  referenceDate?: string;
 }
 
 type CachedFxRate = FxRateQuote & { expiresAt: number };
@@ -50,7 +53,9 @@ async function fetchStablecoinUsdQuote(currency: string): Promise<FxRateQuote> {
       const quote: CachedFxRate = {
         rate: liveRate,
         source: 'live-tick',
+        quoteType: 'executable',
         isFallback: false,
+        asOf: Date.now(),
         expiresAt: Date.now() + FX_CACHE_TTL_MS,
       };
       fxCache.set(cacheKey, quote);
@@ -69,7 +74,9 @@ async function fetchStablecoinUsdQuote(currency: string): Promise<FxRateQuote> {
       const observed: CachedFxRate = {
         rate: quote.price,
         source: 'quote-provider',
+        quoteType: 'executable',
         isFallback: false,
+        asOf: Date.now(),
         expiresAt: Date.now() + FX_CACHE_TTL_MS,
       };
       fxCache.set(cacheKey, observed);
@@ -84,7 +91,9 @@ async function fetchStablecoinUsdQuote(currency: string): Promise<FxRateQuote> {
   const fallback: CachedFxRate = {
     rate: 1.0,
     source: 'peg-fallback',
+    quoteType: 'reference',
     isFallback: true,
+    asOf: Date.now(),
     expiresAt: Date.now() + STABLECOIN_FALLBACK_TTL_MS,
   };
   fxCache.set(cacheKey, fallback);
@@ -111,6 +120,42 @@ async function getStablecoinUsdQuote(currency: string): Promise<FxRateQuote> {
 }
 
 /**
+ * Validates the observation date of an external reference rate.
+ * Rejects missing, malformed, future, and excessively stale dates.
+ * Enforces freshness before accepting a reference quote.
+ */
+export const MAX_REFERENCE_AGE_MS = 5 * 24 * 60 * 60 * 1000; // 5 days (covers weekends + multi-day bank holidays)
+export const MAX_FUTURE_DRIFT_MS = 24 * 60 * 60 * 1000; // 1 day clock drift tolerance
+
+export function validateObservationDate(
+  dateStr: unknown,
+  now: number = Date.now(),
+): { valid: true; timestamp: number; date: string } | { valid: false; reason: string } {
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+    return { valid: false, reason: 'Missing or malformed observation date format (expected YYYY-MM-DD)' };
+  }
+  const normalized = dateStr.trim();
+  const [year, month, day] = normalized.split('-').map(Number);
+  const dateObj = new Date(`${normalized}T16:00:00Z`);
+  const timestamp = dateObj.getTime();
+  if (
+    !Number.isFinite(timestamp) ||
+    dateObj.getUTCFullYear() !== year ||
+    dateObj.getUTCMonth() + 1 !== month ||
+    dateObj.getUTCDate() !== day
+  ) {
+    return { valid: false, reason: `Invalid calendar date: ${normalized}` };
+  }
+  if (timestamp > now + MAX_FUTURE_DRIFT_MS) {
+    return { valid: false, reason: `Observation date ${normalized} is in the future` };
+  }
+  if (now - timestamp > MAX_REFERENCE_AGE_MS) {
+    return { valid: false, reason: `Observation date ${normalized} is older than maximum permitted age (5 days)` };
+  }
+  return { valid: true, timestamp, date: normalized };
+}
+
+/**
  * Returns the FX rate from one currency to another (e.g. 1 JPY = X USD).
  * Guarantees the direction: `1 FROM = X TO`.
  */
@@ -120,7 +165,7 @@ export async function getExchangeRateQuote(
 ): Promise<FxRateQuote> {
   const from = normalizeCurrency(fromCurrency);
   const to = normalizeCurrency(toCurrency);
-  if (from === to) return { rate: 1.0, source: 'identity', isFallback: false };
+  if (from === to) return { rate: 1.0, source: 'identity', quoteType: 'executable', isFallback: false, asOf: Date.now() };
 
   const cacheKey = fxCacheKey(from, to);
   const cached = fxCache.get(cacheKey);
@@ -135,12 +180,14 @@ export async function getExchangeRateQuote(
       return {
         rate: 1 / stablecoinUsd.rate,
         source: stablecoinUsd.source,
+        quoteType: stablecoinUsd.quoteType,
         isFallback: stablecoinUsd.isFallback,
+        asOf: stablecoinUsd.asOf,
       };
     }
 
     const rateToUsd = async (currency: string): Promise<FxRateQuote> => {
-      if (currency === 'USD') return { rate: 1.0, source: 'identity', isFallback: false };
+      if (currency === 'USD') return { rate: 1.0, source: 'identity', quoteType: 'executable', isFallback: false, asOf: Date.now() };
       if (STABLECOIN_TO_USD.has(currency)) return getStablecoinUsdQuote(currency);
       return getExchangeRateQuote(currency, 'USD');
     };
@@ -150,7 +197,9 @@ export async function getExchangeRateQuote(
     return {
       rate: fromUsd.rate / toUsd.rate,
       source: 'cross',
+      quoteType: fromUsd.quoteType === 'reference' || toUsd.quoteType === 'reference' ? 'reference' : 'executable',
       isFallback: fromUsd.isFallback || toUsd.isFallback,
+      asOf: Math.min(fromUsd.asOf, toUsd.asOf),
     };
   }
 
@@ -163,7 +212,9 @@ export async function getExchangeRateQuote(
     const quote: CachedFxRate = {
       rate: cachedRate,
       source: 'live-tick',
+      quoteType: 'executable',
       isFallback: false,
+      asOf: Date.now(),
       expiresAt: Date.now() + FX_CACHE_TTL_MS,
     };
     fxCache.set(cacheKey, quote);
@@ -178,7 +229,9 @@ export async function getExchangeRateQuote(
       const observed: CachedFxRate = {
         rate: price,
         source: 'quote-provider',
+        quoteType: 'executable',
         isFallback: false,
+        asOf: Date.now(),
         expiresAt: Date.now() + FX_CACHE_TTL_MS,
       };
       fxCache.set(cacheKey, observed);
@@ -186,6 +239,44 @@ export async function getExchangeRateQuote(
     }
   } catch (err) {
     console.error(`[FX] Error fetching rate for ${pair}:`, err);
+  }
+
+  // Secondary fallback to official ECB reference rates (Frankfurter public API)
+  // NOTE: ECB reference rates are published once per working day (usually around 16:00 CET).
+  // They serve as macroeconomic valuation benchmarks, NOT live interbank executable quotes.
+  try {
+    const ecbRes = await fetch(
+      `https://api.frankfurter.app/latest?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      {
+        signal: AbortSignal.timeout(3500),
+        headers: { Accept: 'application/json' },
+      },
+    );
+    if (ecbRes.ok) {
+      const data = (await ecbRes.json()) as { date?: string; rates?: Record<string, number> };
+      const ecbRate = data?.rates?.[to];
+      if (validRate(ecbRate)) {
+        const dateValidation = validateObservationDate(data?.date);
+        if (!dateValidation.valid) {
+          console.warn(`[FX] Rejecting ECB reference rate for ${from}->${to}: ${dateValidation.reason}`);
+          throw new Error(`InvalidReferenceDateError: ${dateValidation.reason}`);
+        }
+
+        const observed: CachedFxRate = {
+          rate: ecbRate,
+          source: 'ecb-reference',
+          quoteType: 'reference',
+          isFallback: true,
+          asOf: dateValidation.timestamp,
+          referenceDate: dateValidation.date,
+          expiresAt: Date.now() + FX_CACHE_TTL_MS,
+        };
+        fxCache.set(cacheKey, observed);
+        return observed;
+      }
+    }
+  } catch {
+    // Non-fatal, proceed to throw the definitive unavailable error below
   }
 
   throw new Error(`FxRateUnavailableError: Failed to obtain valid FX rate for ${from} -> ${to}`);

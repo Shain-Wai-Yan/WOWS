@@ -32,6 +32,7 @@ import {
   type FxRateQuote,
 } from '../../lib/paper-trading/fx.ts';
 import { normalizeQuote } from '../../lib/paper-trading/currency.ts';
+import { getMarketStatus, exchangeForSymbol } from '../../lib/exchange-metadata.ts';
 import { nextCheckDelay, type MarginRisk } from '../../lib/paper-trading/work-schedule.ts';
 import { calculateRiskSize, type RiskSizingMetadata } from '../../lib/paper-trading/risk-sizing.ts';
 import type {
@@ -715,6 +716,11 @@ export async function evaluateUserOpenOrders(
   let filled = false;
 
   for (const order of open) {
+    // Re-verify that the order is still open. An earlier iteration in this sweep
+    // (such as an OCO sibling fill) may have already cancelled this order in MongoDB.
+    const freshDoc = await PaperOrderModel.findById(order._id).select('status').lean();
+    if (!freshDoc || (freshDoc as any).status !== 'open') continue;
+
     // Expire day orders placed before today.
     if (order.timeInForce === 'day' && order.createdAt < startOfTodayUTC) {
       order.status = 'cancelled';
@@ -798,29 +804,37 @@ export async function evaluateUserOpenOrders(
     // The thesis was written when the order was placed, which for a resting
     // order may have been days ago and on a different device. Carrying it
     // forward is the whole reason it lives on the order document.
-    await executeFill(userId, acct, order.side, order.symbol, order.assetType, executionCurrency,
-      fillQuantity, fillPriceNative, fxRate, order.thesis,
-      { type: 'update', orderId: String(order._id) },
-      {
-        takeProfitPrice: order.takeProfitPrice == null ? undefined : order.takeProfitPrice / quoteToOrderRate,
-        stopLossPrice: order.stopLossPrice == null ? undefined : order.stopLossPrice / quoteToOrderRate,
-      },
-      {
-        ledgerVersion: Number(acct.ledgerVersion ?? 0),
-        affordability: {
-          side: order.side,
-          quantity: fillQuantity,
-          priceNative: fillPriceNative,
-          fxRate,
-          existingQty: existing,
-          buyingPower: val.buyingPower,
+    try {
+      await executeFill(userId, acct, order.side, order.symbol, order.assetType, executionCurrency,
+        fillQuantity, fillPriceNative, fxRate, order.thesis,
+        { type: 'update', orderId: String(order._id) },
+        {
+          takeProfitPrice: order.takeProfitPrice == null ? undefined : order.takeProfitPrice / quoteToOrderRate,
+          stopLossPrice: order.stopLossPrice == null ? undefined : order.stopLossPrice / quoteToOrderRate,
         },
-        venue: fillVenue,
-      },
-      undefined,
-      recordedFx,
-    );
-    filled = true;
+        {
+          ledgerVersion: Number(acct.ledgerVersion ?? 0),
+          affordability: {
+            side: order.side,
+            quantity: fillQuantity,
+            priceNative: fillPriceNative,
+            fxRate,
+            existingQty: existing,
+            buyingPower: val.buyingPower,
+          },
+          venue: fillVenue,
+        },
+        undefined,
+        recordedFx,
+      );
+      filled = true;
+    } catch (err: any) {
+      if (err?.message?.includes('is no longer open')) {
+        // Safe OCO or external cancellation race: skip gracefully
+        continue;
+      }
+      throw err;
+    }
   }
 
   // A resting order filling is the one event a user was not watching for, so the
@@ -864,17 +878,31 @@ export async function placeOrderForUser(
     ...identity, userId, requestId: input.requestId,
     orderId: new Types.ObjectId().toHexString(), createdAt: new Date(),
   };
-  try {
-    const result = await placeOrderOnce(userId, input, submission);
-    if (!result.ok) return (await readReceipt()) ?? result;
-    return { ok: true, receipt: { requestId: submission.requestId, orderId: submission.orderId }, replayed: false };
-  } catch (error) {
-    // Recover both a concurrent duplicate and a failure after commit. A receipt
-    // cannot exist unless all financial writes and the worker wakeup committed.
-    const committed = await readReceipt();
-    if (committed) return committed;
-    throw error;
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const result = await placeOrderOnce(userId, input, submission);
+      if (!result.ok) return (await readReceipt()) ?? result;
+      return { ok: true, receipt: { requestId: submission.requestId, orderId: submission.orderId }, replayed: false };
+    } catch (error: any) {
+      // Recover both a concurrent duplicate and a failure after commit. A receipt
+      // cannot exist unless all financial writes and the worker wakeup committed.
+      const committed = await readReceipt();
+      if (committed) return committed;
+
+      const isConcurrencyConflict =
+        error?.message?.includes('Account changed while the order was being') ||
+        error?.code === 112 ||
+        (typeof error?.hasErrorLabel === 'function' && error.hasErrorLabel('TransientTransactionError'));
+
+      if (isConcurrencyConflict && attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+        continue;
+      }
+      throw error;
+    }
   }
+  return { ok: false, error: 'Order placement timed out after concurrent attempts. Please retry.' };
 }
 
 async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission: PaperSubmission): Promise<EngineResult> {
@@ -942,6 +970,24 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
     currency = cryptoQuote.quoteCurrency;
     executedVenue = cryptoQuote.venue;
   } else {
+    // For equities: verify the venue is in regular trading session when placing an immediate market order.
+    // Market orders require immediate liquidity, while Limit and Stop orders can rest on the book.
+    if (orderType === 'market') {
+      const exchangeKey = exchangeForSymbol(symbol, 'stock');
+      const status = getMarketStatus(exchangeKey, input.referenceDate);
+      if (
+        status &&
+        !status.isOpen &&
+        !input.allowOffHours &&
+        process.env.ALLOW_OFF_HOURS_PAPER_FILLS !== 'true'
+      ) {
+        return {
+          ok: false,
+          error: `Market is currently closed for ${symbol} (${status.detail} on ${exchangeKey}). Market orders execute immediately and require active trading sessions. Use a Limit order instead to queue on the order book.`,
+        };
+      }
+    }
+
     try {
       const quote = await getStockQuote(symbol);
       if (quote?.price) {
@@ -1353,6 +1399,7 @@ export async function buildSnapshot(userId: string): Promise<PortfolioSnapshot> 
     todayPnlPercent: today.percent,
     recentlyFilledOrders: (recentlyFilled as any[]).map(toOrderDTO),
     fxRates,
+    hasAcknowledgedSimulatedRisk: Boolean(account.hasAcknowledgedSimulatedRisk),
   };
 }
 

@@ -202,7 +202,7 @@ export async function syncLiveMacroData(): Promise<{
       // Continue to live sync if Redis read fails
     }
   }
-  const cbProvider = macroEngine.getProvider("central_banks") as any;
+  const cbProvider = macroEngine.getProvider("central_banks") as { hydrateAllCentralBanks?: () => Promise<void> } | undefined;
   if (cbProvider && typeof cbProvider.hydrateAllCentralBanks === "function") {
     await cbProvider.hydrateAllCentralBanks().catch(() => {});
   }

@@ -13,8 +13,9 @@ export async function getCachedStories(): Promise<MarketStory[] | null> {
     if (!raw) return null;
     if (Array.isArray(raw)) return raw;
     return typeof raw === 'string' ? JSON.parse(raw) : null;
-  } catch (err: any) {
-    if (err?.digest !== 'DYNAMIC_SERVER_USAGE' && !err?.message?.includes('Dynamic server usage')) {
+  } catch (err: unknown) {
+    const errorObj = err as { digest?: string; message?: string } | null;
+    if (errorObj?.digest !== 'DYNAMIC_SERVER_USAGE' && !errorObj?.message?.includes('Dynamic server usage')) {
       console.warn('[NewsCache] Redis get failed (fail-open):', err);
     }
     return null;
@@ -27,8 +28,9 @@ export async function setCachedStories(stories: MarketStory[], ttlSeconds: numbe
 
   try {
     await redis.set(STORIES_CACHE_KEY, JSON.stringify(stories), { ex: ttlSeconds });
-  } catch (err: any) {
-    if (err?.digest !== 'DYNAMIC_SERVER_USAGE' && !err?.message?.includes('Dynamic server usage')) {
+  } catch (err: unknown) {
+    const errorObj = err as { digest?: string; message?: string } | null;
+    if (errorObj?.digest !== 'DYNAMIC_SERVER_USAGE' && !errorObj?.message?.includes('Dynamic server usage')) {
       console.warn('[NewsCache] Redis set failed (fail-open):', err);
     }
   }

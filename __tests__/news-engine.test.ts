@@ -4,7 +4,7 @@ import { resolveEntities, isValidTickerSymbol } from '../lib/news/entity-resolve
 import { classifyHeadline } from '../lib/news/deterministic-rules.ts';
 import { clusterArticlesIntoStories } from '../lib/news/clustering.ts';
 import { recordSourceSuccess, recordSourceFailure, shouldSkipSource, getSourceHealth } from '../lib/news/source-health.ts';
-import type { NewsArticle } from '../lib/news/types.ts';
+import type { NewsArticle, NewsSourceConfig } from '../lib/news/types.ts';
 
 describe('News Engine - URL Deduplication & Hashing', () => {
   it('strips UTM, tracking parameters and normalizes URLs', () => {
@@ -230,9 +230,9 @@ describe('News Engine - Atom Link Extraction & Feed Resiliency', () => {
       ok: true,
       status: 200,
       text: async () => atomXmlWithLinkArray,
-    } as any);
+    } as unknown as Response);
 
-    const testSource: any = {
+    const testSource: NewsSourceConfig = {
       id: 'test_atom_source',
       name: 'Atom Source',
       url: 'https://example.com/atom/feed.xml',
@@ -288,7 +288,17 @@ describe('News Engine - Dual-Tier Workstation Shield', () => {
     vi.spyOn(service, 'getMarketStories').mockResolvedValue([]);
 
     const cryptoEngine = await import('../lib/market-engine/crypto-news/index.ts');
-    vi.spyOn(cryptoEngine, 'queryCryptoNews').mockResolvedValue({ articles: [], total: 0 } as any);
+    vi.spyOn(cryptoEngine, 'queryCryptoNews').mockResolvedValue({
+      s: 'ok',
+      articles: [],
+      total: 0,
+      returned: 0,
+      macroCount: 0,
+      yourAssetsCount: 0,
+      allCount: 0,
+      timestamp: Date.now(),
+      latestPublishedAt: null,
+    });
 
     const { getWorkstationNews } = await import('../lib/news/workstation.ts');
     const fetchSpy = vi.spyOn(globalThis, 'fetch');

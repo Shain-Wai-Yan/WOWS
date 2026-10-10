@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
   Scale,
@@ -201,14 +201,7 @@ export default function WorldEconomyAIExplorer({
     setTouchStartX(null);
   };
 
-  // Auto-run baseline scenario on initial load if authenticated
-  useEffect(() => {
-    if (isAuthenticated && !labResult && !isLoading) {
-      void runScenarioLab("usdjpy_divergence", "");
-    }
-  }, [isAuthenticated]);
-
-  const runScenarioLab = async (scenarioId: string, queryText: string) => {
+  const runScenarioLab = useCallback(async (scenarioId: string, queryText: string) => {
     if (!isAuthenticated) return;
 
     if (abortControllerRef.current) {
@@ -240,8 +233,9 @@ export default function WorldEconomyAIExplorer({
       if (data.telemetry?.historicalAnalogs?.episodes?.length > 0) {
         setSelectedEpisodeName(data.telemetry.historicalAnalogs.episodes[0].episode);
       }
-    } catch (err: any) {
-      if (err?.name === "AbortError") {
+    } catch (err: unknown) {
+      const errorObj = err as { name?: string; message?: string } | null;
+      if (errorObj?.name === "AbortError") {
         return;
       }
       console.error("[ScenarioLab] Error:", err);
@@ -255,7 +249,14 @@ export default function WorldEconomyAIExplorer({
         setIsLoading(false);
       }
     }
-  };
+  }, [isAuthenticated]);
+
+  // Auto-run baseline scenario on initial load if authenticated
+  useEffect(() => {
+    if (isAuthenticated && !labResult && !isLoading) {
+      void runScenarioLab("usdjpy_divergence", "");
+    }
+  }, [isAuthenticated, labResult, isLoading, runScenarioLab]);
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -322,10 +323,12 @@ ${aiBrief.keyRisksAndCaveats.map((r, i) => `[Caveat 0${i + 1}] ${r}`).join("\n")
   const telemetry = labResult?.telemetry;
   const aiBrief = labResult?.aiBrief;
 
+  const instrumentSensitivities = telemetry?.instrumentSensitivities;
+
   // Filter instruments based on tab filter & search
   const filteredInstruments = useMemo(() => {
-    if (!telemetry?.instrumentSensitivities) return [];
-    return telemetry.instrumentSensitivities.filter((item) => {
+    if (!instrumentSensitivities) return [];
+    return instrumentSensitivities.filter((item) => {
       if (sensitivityFilter === "WATCHLIST" && !item.isWatchlistItem) return false;
       if (sensitivityFilter === "POSITIVE" && item.sensitivity !== "POSITIVE") return false;
       if (sensitivityFilter === "NEGATIVE" && item.sensitivity !== "NEGATIVE") return false;
@@ -342,7 +345,7 @@ ${aiBrief.keyRisksAndCaveats.map((r, i) => `[Caveat 0${i + 1}] ${r}`).join("\n")
 
       return true;
     });
-  }, [telemetry?.instrumentSensitivities, sensitivityFilter, instrumentSearch]);
+  }, [instrumentSensitivities, sensitivityFilter, instrumentSearch]);
 
   const spreadShock = telemetry?.calculatedShocks?.find((s) =>
     s.label.toLowerCase().includes("spread")

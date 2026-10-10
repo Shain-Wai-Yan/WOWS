@@ -23,6 +23,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import type { NewsArticleItem } from './NewsSection';
+import type { NewsAiEnrichment } from '@/lib/news/ai/provider';
 import MediaLogo from './MediaLogo';
 import { decodeHtmlEntities } from '@/lib/news/html-decode';
 import { isValidTickerSymbol } from '@/lib/news/entity-resolver';
@@ -178,7 +179,7 @@ const ReaderSlide = memo(function ReaderSlide({
   onClose: () => void;
   onAnalyzeInChat?: (article: NewsArticleItem) => void;
 }) {
-  const [localEnrichment, setLocalEnrichment] = useState<any>(null);
+  const [localEnrichment, setLocalEnrichment] = useState<NewsAiEnrichment | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
@@ -208,11 +209,12 @@ const ReaderSlide = memo(function ReaderSlide({
       if (!res.ok || !data.enrichment) {
         throw new Error(data.error || 'AI analysis temporarily unavailable');
       }
-      setLocalEnrichment(data.enrichment);
-    } catch (err: any) {
-      const msg = err?.name === 'TimeoutError'
+      setLocalEnrichment(data.enrichment as NewsAiEnrichment);
+    } catch (err: unknown) {
+      const errorObj = err as { name?: string; message?: string } | undefined;
+      const msg = errorObj?.name === 'TimeoutError'
         ? 'AI analysis timed out. The inference provider is experiencing high load.'
-        : (err?.message || 'Analysis failed. Please try again.');
+        : (errorObj?.message || 'Analysis failed. Please try again.');
       setAnalyzeError(msg);
     } finally {
       setIsAnalyzing(false);

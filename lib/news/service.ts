@@ -193,33 +193,38 @@ async function fetchFallbackCompanyStories(symbol: string): Promise<MarketStory[
     const data = await res.json();
     if (!Array.isArray(data)) return [];
 
-    return data.slice(0, 10).map((art: any, idx: number) => ({
-      id: `fallback_${symbol}_${art.id || idx}`,
-      headline: art.headline || 'Company Update',
-      summary: art.summary || art.headline || '',
-      status: 'STABLE',
-      category: 'EARNINGS',
-      importance: 'MEDIUM',
-      confidence: 0.8,
-      primaryAuthority: art.source || 'Finnhub',
-      tickers: [symbol],
-      macroAssets: [],
-      direction: 'NEUTRAL',
-      impactSummary: 'Company-specific market coverage',
-      firstReportedAt: (art.datetime || Date.now() / 1000) * 1000,
-      lastUpdatedAt: (art.datetime || Date.now() / 1000) * 1000,
-      sourceCount: 1,
-      sources: [
-        {
-          sourceId: 'finnhub',
-          name: art.source || 'Finnhub',
-          url: art.url || '#',
-          tier: 'aggregator',
-          reportedAt: (art.datetime || Date.now() / 1000) * 1000,
-        },
-      ],
-      isAiEnriched: false,
-    }));
+    return data.slice(0, 10).map((art: Record<string, unknown>, idx: number) => {
+      const reportedMs = (typeof art.datetime === 'number' ? art.datetime : Math.floor(Date.now() / 1000)) * 1000;
+      const authority = typeof art.source === 'string' ? art.source : 'Finnhub';
+      const articleUrl = typeof art.url === 'string' ? art.url : '#';
+      return {
+        id: `fallback_${symbol}_${(art.id as string | number) || idx}`,
+        headline: (art.headline as string) || 'Company Update',
+        summary: (art.summary as string) || (art.headline as string) || '',
+        status: 'STABLE' as const,
+        category: 'EARNINGS' as const,
+        importance: 'MEDIUM' as const,
+        confidence: 0.8,
+        primaryAuthority: authority,
+        tickers: [symbol],
+        macroAssets: [],
+        direction: 'NEUTRAL' as const,
+        impactSummary: 'Company-specific market coverage',
+        firstReportedAt: reportedMs,
+        lastUpdatedAt: reportedMs,
+        sourceCount: 1,
+        sources: [
+          {
+            sourceId: 'finnhub',
+            name: authority,
+            url: articleUrl,
+            tier: 'aggregator' as const,
+            reportedAt: reportedMs,
+          },
+        ],
+        isAiEnriched: false,
+      };
+    });
   } catch {
     return [];
   }

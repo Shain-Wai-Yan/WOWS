@@ -1094,7 +1094,7 @@ export default function GlobalMacroHeatmapMatrix({
                         style={{ height: `${heightPct}%` }}
                         title={`${pt.year}: ${pt.value}${activeCellDetail.unit}`}
                       />
-                      <span className="text-[7.5px] text-[var(--text-muted)]">'{String(pt.year).slice(2)}</span>
+                      <span className="text-[7.5px] text-[var(--text-muted)]">&apos;{String(pt.year).slice(2)}</span>
                     </div>
                   );
                 })}

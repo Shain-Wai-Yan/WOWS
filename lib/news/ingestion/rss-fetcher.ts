@@ -29,8 +29,8 @@ function cleanText(raw?: string): string {
 /**
  * Strict English filter to prevent foreign language spam from polluting the feed.
  */
-function isEnglishArticle(headline: string, summary: string, item: any): boolean {
-  const lang = (item.language || item['dc:language'] || '').toLowerCase();
+function isEnglishArticle(headline: string, summary: string, item: Record<string, unknown>): boolean {
+  const lang = String(item.language || item['dc:language'] || '').toLowerCase();
   if (lang && !lang.startsWith('en')) {
     return false;
   }
@@ -62,10 +62,11 @@ function parsePublishedAt(raw?: string): number {
 /**
  * Extracts enclosure or media image from an XML item.
  */
-function extractImage(item: any): string | undefined {
-  if (item.enclosure) {
-    const encUrl = item.enclosure['@_url'];
-    const encType = item.enclosure['@_type'];
+function extractImage(item: Record<string, unknown>): string | undefined {
+  if (item.enclosure && typeof item.enclosure === 'object') {
+    const enc = item.enclosure as Record<string, unknown>;
+    const encUrl = typeof enc['@_url'] === 'string' ? enc['@_url'] : undefined;
+    const encType = typeof enc['@_type'] === 'string' ? enc['@_type'] : undefined;
     if (encUrl && (!encType || encType.startsWith('image/'))) {
       return encUrl;
     }
@@ -81,16 +82,19 @@ function extractImage(item: any): string | undefined {
     return mediaThumbnail['@_url'];
   }
 
+  const getTextField = (val: unknown): string => {
+    if (typeof val === 'string') return val;
+    if (val && typeof val === 'object' && '#text' in val) {
+      return String((val as { '#text': unknown })['#text'] || '');
+    }
+    return '';
+  };
+
   // Fallback: check for <img src="..." in description or content:encoded
-  const rawHtml = String(
-    item['content:encoded']?.['#text'] ||
-    item['content:encoded'] ||
-    item.description?.['#text'] ||
-    item.description ||
-    item.summary?.['#text'] ||
-    item.summary ||
-    ''
-  );
+  const rawHtml =
+    getTextField(item['content:encoded']) ||
+    getTextField(item.description) ||
+    getTextField(item.summary);
   const match = rawHtml.match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
   if (match && match[1]) {
     return match[1];
@@ -160,8 +164,12 @@ export async function fetchRssFeed(source: NewsSourceConfig): Promise<NewsArticl
 
       let rawLink = '';
       if (Array.isArray(item.link)) {
-        const alt = item.link.find((l: any) => l?.['@_rel'] === 'alternate' || !l?.['@_rel']);
-        rawLink = alt?.['@_href'] || item.link[0]?.['@_href'] || '';
+        const alt = item.link.find((l: unknown) => {
+          const linkObj = l as Record<string, unknown> | null;
+          return linkObj?.['@_rel'] === 'alternate' || !linkObj?.['@_rel'];
+        }) as Record<string, unknown> | undefined;
+        const firstLink = item.link[0] as Record<string, unknown> | undefined;
+        rawLink = String(alt?.['@_href'] || firstLink?.['@_href'] || '');
       } else if (item.link && typeof item.link === 'object') {
         rawLink = item.link['@_href'] || item.link['#text'] || '';
       } else if (typeof item.link === 'string') {

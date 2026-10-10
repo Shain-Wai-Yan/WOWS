@@ -222,7 +222,7 @@ describe('News Engine - Yahoo Quote Fallback Protection', () => {
       ok: true,
       status: 200,
       json: async () => mockYahooResponse,
-    } as any);
+    } as unknown as Response);
 
     // Query an obscure ticker that has no match on Yahoo
     const stories = await fetchYahooStockNews('UNLISTED_OBSCURE_XYZ_999');
@@ -267,7 +267,7 @@ describe('News Engine - Yahoo Quote Fallback Protection', () => {
       ok: true,
       status: 200,
       json: async () => mockTargetResponse,
-    } as any);
+    } as unknown as Response);
 
     const targetStories = await fetchYahooStockNews('TGT');
     // Must reject the Nvidia price target headline and accept only the true Target Corp headline
@@ -310,7 +310,7 @@ describe('News Engine - Yahoo Quote Fallback Protection', () => {
       ok: true,
       status: 200,
       json: async () => mockBlockResponse,
-    } as any);
+    } as unknown as Response);
 
     const blockStories = await fetchYahooStockNews('SQ');
     // Must reject the crude oil block trade headline and accept only Block Inc
@@ -388,14 +388,14 @@ describe('News Engine - SEC Press Release Configuration & Resilience', () => {
   it('uses configured SEC_USER_AGENT header when fetching sec.gov feeds', async () => {
     process.env.SEC_USER_AGENT = 'WOWSTerminal/1.0 (audit-test@wows.finance)';
 
-    let capturedHeaders: any = null;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      capturedHeaders = init?.headers;
+    let capturedHeaders: Record<string, string> | undefined = undefined;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      capturedHeaders = init?.headers as Record<string, string> | undefined;
       return {
         ok: true,
         status: 200,
         text: async () => `<?xml version="1.0"?><rss><channel><title>SEC</title></channel></rss>`,
-      } as any;
+      } as unknown as Response;
     });
 
     const secSource: NewsSourceConfig = {
@@ -415,7 +415,7 @@ describe('News Engine - SEC Press Release Configuration & Resilience', () => {
     await fetchRssFeed(secSource);
 
     expect(capturedHeaders).toBeDefined();
-    expect(capturedHeaders['User-Agent']).toBe('WOWSTerminal/1.0 (audit-test@wows.finance)');
+    expect(capturedHeaders?.['User-Agent']).toBe('WOWSTerminal/1.0 (audit-test@wows.finance)');
   });
 
   it('fails open without throwing when SEC endpoint returns HTTP 403 Forbidden', async () => {
@@ -423,7 +423,7 @@ describe('News Engine - SEC Press Release Configuration & Resilience', () => {
       ok: false,
       status: 403,
       statusText: 'Forbidden',
-    } as any);
+    } as unknown as Response);
 
     const secSource: NewsSourceConfig = {
       id: 'sec-press-403',

@@ -250,7 +250,92 @@ function formatDuration(minutes: number): string {
  * scope for a status badge, and being wrong a handful of days a year is a
  * better trade than fabricating holiday data with no source of truth.
  */
-export function getMarketStatus(tvExchangeCode: string): MarketStatus | null {
+/**
+ * Calculates Western Easter Sunday for a given year using the Anonymous Gregorian algorithm.
+ * Used to compute Good Friday (two days prior), an official market holiday on NYSE and NASDAQ.
+ */
+function getEasterSunday(year: number): { month: number; day: number } {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return { month, day };
+}
+
+/**
+ * Checks if a given calendar day is an official US exchange holiday or early close
+ * according to NYSE Rule 7.2 / NASDAQ Rule 4752.
+ */
+export function isUsMarketHoliday(
+  year: number,
+  month: number,
+  day: number,
+  dayOfWeek: number,
+): { isHoliday: boolean; name?: string; isEarlyClose?: boolean } {
+  // dayOfWeek: 0 = Sun, 1 = Mon, ..., 6 = Sat; month: 1 = Jan, ..., 12 = Dec
+
+  // 1. New Year's Day (Jan 1)
+  if (month === 1 && day === 1 && dayOfWeek >= 1 && dayOfWeek <= 5) return { isHoliday: true, name: "New Year's Day" };
+  if (month === 1 && day === 2 && dayOfWeek === 1) return { isHoliday: true, name: "New Year's Day (Observed)" };
+  if (month === 12 && day === 31 && dayOfWeek === 5) return { isHoliday: true, name: "New Year's Day (Observed)" };
+
+  // 2. Martin Luther King Jr. Day: Third Monday in January
+  if (month === 1 && dayOfWeek === 1 && day >= 15 && day <= 21) return { isHoliday: true, name: 'Martin Luther King Jr. Day' };
+
+  // 3. Washington's Birthday (Presidents' Day): Third Monday in February
+  if (month === 2 && dayOfWeek === 1 && day >= 15 && day <= 21) return { isHoliday: true, name: "Presidents' Day" };
+
+  // 4. Good Friday: 2 days before Easter Sunday
+  const easter = getEasterSunday(year);
+  const easterDate = new Date(Date.UTC(year, easter.month - 1, easter.day));
+  const goodFridayDate = new Date(easterDate.getTime() - 2 * 24 * 60 * 60 * 1000);
+  if (month === goodFridayDate.getUTCMonth() + 1 && day === goodFridayDate.getUTCDate()) {
+    return { isHoliday: true, name: 'Good Friday' };
+  }
+
+  // 5. Memorial Day: Last Monday in May
+  if (month === 5 && dayOfWeek === 1 && day >= 25 && day <= 31) return { isHoliday: true, name: 'Memorial Day' };
+
+  // 6. Juneteenth National Independence Day (June 19)
+  if (month === 6 && day === 19 && dayOfWeek >= 1 && dayOfWeek <= 5) return { isHoliday: true, name: 'Juneteenth' };
+  if (month === 6 && day === 20 && dayOfWeek === 1) return { isHoliday: true, name: 'Juneteenth (Observed)' };
+  if (month === 6 && day === 18 && dayOfWeek === 5) return { isHoliday: true, name: 'Juneteenth (Observed)' };
+
+  // 7. Independence Day (July 4)
+  if (month === 7 && day === 4 && dayOfWeek >= 1 && dayOfWeek <= 5) return { isHoliday: true, name: 'Independence Day' };
+  if (month === 7 && day === 5 && dayOfWeek === 1) return { isHoliday: true, name: 'Independence Day (Observed)' };
+  if (month === 7 && day === 3 && dayOfWeek === 5) return { isHoliday: true, name: 'Independence Day (Observed)' };
+  if (month === 7 && day === 3 && dayOfWeek >= 1 && dayOfWeek <= 4) return { isHoliday: false, isEarlyClose: true };
+
+  // 8. Labor Day: First Monday in September
+  if (month === 9 && dayOfWeek === 1 && day >= 1 && day <= 7) return { isHoliday: true, name: 'Labor Day' };
+
+  // 9. Thanksgiving Day: Fourth Thursday in November
+  if (month === 11 && dayOfWeek === 4 && day >= 22 && day <= 28) return { isHoliday: true, name: 'Thanksgiving Day' };
+  // Black Friday: Fourth Friday in Nov (early close at 13:00 ET)
+  if (month === 11 && dayOfWeek === 5 && day >= 23 && day <= 29) return { isHoliday: false, isEarlyClose: true };
+
+  // 10. Christmas Day (Dec 25)
+  if (month === 12 && day === 25 && dayOfWeek >= 1 && dayOfWeek <= 5) return { isHoliday: true, name: 'Christmas Day' };
+  if (month === 12 && day === 26 && dayOfWeek === 1) return { isHoliday: true, name: 'Christmas Day (Observed)' };
+  if (month === 12 && day === 24 && dayOfWeek === 5) return { isHoliday: true, name: 'Christmas Day (Observed)' };
+  // Christmas Eve (Dec 24) early close if on Monday-Thursday
+  if (month === 12 && day === 24 && dayOfWeek >= 1 && dayOfWeek <= 4) return { isHoliday: false, isEarlyClose: true };
+
+  return { isHoliday: false };
+}
+
+export function getMarketStatus(tvExchangeCode: string, referenceDate: Date = new Date()): MarketStatus | null {
   const code = normalizeExchange(tvExchangeCode);
   const session = exchangeSessions[code];
   const timezone = exchangeTimezones[code];
@@ -267,10 +352,13 @@ export function getMarketStatus(tvExchangeCode: string): MarketStatus | null {
   // exchange's local time, rather than its hours being converted into ours.
   // Everything below then compares local minutes to local minutes, so DST and
   // the date line are the formatter's problem and never this function's.
-  const now = new Date();
+  const now = referenceDate;
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
     weekday: 'short',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
@@ -278,15 +366,33 @@ export function getMarketStatus(tvExchangeCode: string): MarketStatus | null {
 
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   const weekday = get('weekday');
+  const year = Number(get('year'));
+  const month = Number(get('month'));
+  const day = Number(get('day'));
+  const dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday);
   const nowMinutes = Number(get('hour')) * 60 + Number(get('minute'));
   const isWeekend = weekday === 'Sat' || weekday === 'Sun';
-
-  const firstOpen = segments[0].open;
 
   if (isWeekend) {
     return { isOpen: false, label: 'Market closed', detail: 'Opens Monday' };
   }
 
+  // Check US Market Holidays and early closes for New York exchanges
+  if (timezone === 'America/New_York') {
+    const holiday = isUsMarketHoliday(year, month, day, dayOfWeek);
+    if (holiday.isHoliday) {
+      return { isOpen: false, label: 'Market closed', detail: holiday.name || 'Exchange holiday' };
+    }
+    if (holiday.isEarlyClose && segments.length > 0) {
+      // Early close at 13:00 ET (780 min)
+      segments[segments.length - 1] = {
+        open: segments[segments.length - 1].open,
+        close: Math.min(segments[segments.length - 1].close, 13 * 60),
+      };
+    }
+  }
+
+  const firstOpen = segments[0].open;
   const current = segments.find((s) => nowMinutes >= s.open && nowMinutes < s.close);
   if (current) {
     return {

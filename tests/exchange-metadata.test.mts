@@ -319,4 +319,25 @@ describe('getMarketStatus across venues', () => {
       }
     });
   });
+
+  test('detects US exchange holidays and early closes with injected clock', () => {
+    // Christmas Day 2026 (Friday Dec 25 at 10:00 ET / 15:00 UTC)
+    const christmasStatus = getMarketStatus('NYSE', new Date('2026-12-25T15:00:00Z'));
+    assert.equal(christmasStatus?.isOpen, false);
+    assert.equal(christmasStatus?.detail, 'Christmas Day');
+
+    // Thanksgiving 2026 (Thursday Nov 26 at 10:00 ET / 15:00 UTC)
+    const thanksgivingStatus = getMarketStatus('NASDAQ', new Date('2026-11-26T15:00:00Z'));
+    assert.equal(thanksgivingStatus?.isOpen, false);
+    assert.equal(thanksgivingStatus?.detail, 'Thanksgiving Day');
+
+    // Good Friday 2026 (Friday Apr 3 at 10:00 ET / 14:00 UTC)
+    const goodFridayStatus = getMarketStatus('NASDAQ', new Date('2026-04-03T14:00:00Z'));
+    assert.equal(goodFridayStatus?.isOpen, false);
+    assert.equal(goodFridayStatus?.detail, 'Good Friday');
+
+    // Black Friday 2026 (Friday Nov 27 at 13:30 ET / 18:30 UTC): regular day would be open, early close shuts at 13:00 ET
+    const blackFridayAfterClose = getMarketStatus('NYSE', new Date('2026-11-27T18:30:00Z'));
+    assert.equal(blackFridayAfterClose?.isOpen, false);
+  });
 });

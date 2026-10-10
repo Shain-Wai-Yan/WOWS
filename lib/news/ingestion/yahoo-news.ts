@@ -94,8 +94,9 @@ function setYahooCache(key: string, value: { stories: MarketStory[]; expiresAt: 
 function cleanCompanyName(name: string): string {
   if (!name) return '';
   return name
-    .replace(/ (inc|corp|corporation|co|company|ltd|limited|sa|plc|ag|nv|holdings?|group|enterprises?)\.?$/i, '')
-    .replace(/ (inc|corp|co|ltd|sa|plc|ag|nv)\.?$/i, '')
+    .replace(/[,.]/g, '')
+    .replace(/\b(inc|corp|corporation|co|company|ltd|limited|sa|plc|ag|nv|holdings?|group|enterprises?)\b/gi, '')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -230,7 +231,6 @@ export async function fetchYahooStockNews(rawSymbol: string): Promise<MarketStor
     const symRegex = new RegExp(`\\b(\\$?${escapedSymbol})\\b`, 'i');
 
     const relevantNews = newsList.filter((item) => {
-      const titleLower = (item.title || '').toLowerCase();
       const related = (item.relatedTickers || []).map((t) => t.toUpperCase());
 
       // 1. Explicit relatedTicker match

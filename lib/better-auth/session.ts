@@ -35,13 +35,14 @@ export async function getSessionUserId(): Promise<string | null> {
     try {
         const session = await getCurrentSession();
         return session?.user?.id ?? null;
-    } catch (error: any) {
+    } catch (error: unknown) {
         // Rethrow Next.js dynamic bail-out so Next.js handles route dynamic de-opt cleanly without false-positive error noise
+        const errObj = error as { digest?: string; message?: string } | null;
         if (
-            error &&
-            typeof error === 'object' &&
-            (error.digest === 'DYNAMIC_SERVER_USAGE' ||
-             (typeof error.message === 'string' && error.message.includes('Dynamic server usage')))
+            errObj &&
+            typeof errObj === 'object' &&
+            (errObj.digest === 'DYNAMIC_SERVER_USAGE' ||
+             (typeof errObj.message === 'string' && errObj.message.includes('Dynamic server usage')))
         ) {
             throw error;
         }

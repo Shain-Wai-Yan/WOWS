@@ -44,9 +44,9 @@ export async function runHighFrequencySync(): Promise<{ success: boolean; spread
  */
 export async function runDailyRatesSync(): Promise<{ success: boolean; cbCount: number; diffCount: number }> {
   console.log("[MacroWorker] Starting T2 Daily Central Bank & Rates sync...");
-  const cbProvider = macroEngine.getProvider("central_banks") as any;
+  const cbProvider = macroEngine.getProvider("central_banks") as { hydrateAllCentralBanks?: () => Promise<void> } | undefined;
   if (cbProvider && typeof cbProvider.hydrateAllCentralBanks === "function") {
-    await cbProvider.hydrateAllCentralBanks().catch((err: any) => {
+    await cbProvider.hydrateAllCentralBanks().catch((err: unknown) => {
       console.warn("[MacroWorker] Central banks hydration warning:", err);
     });
   }

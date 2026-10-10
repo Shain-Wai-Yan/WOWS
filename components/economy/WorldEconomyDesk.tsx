@@ -211,7 +211,7 @@ export default function WorldEconomyDesk({
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         if (activeTab === "matrix") {
           e.preventDefault();
-          const curr = MATRIX_REGIONS.indexOf(selectedRegion as any);
+          const curr = (MATRIX_REGIONS as readonly string[]).indexOf(selectedRegion);
           if (e.key === "ArrowRight") {
             const next = curr === -1 || curr === MATRIX_REGIONS.length - 1 ? 0 : curr + 1;
             setSelectedRegion(MATRIX_REGIONS[next]);
@@ -221,7 +221,7 @@ export default function WorldEconomyDesk({
           }
         } else if (activeTab === "commodities") {
           e.preventDefault();
-          const curr = COMMODITY_CATEGORIES.indexOf(selectedCommodityCategory as any);
+          const curr = (COMMODITY_CATEGORIES as readonly string[]).indexOf(selectedCommodityCategory);
           if (e.key === "ArrowRight") {
             const next = curr === -1 || curr === COMMODITY_CATEGORIES.length - 1 ? 0 : curr + 1;
             setSelectedCommodityCategory(COMMODITY_CATEGORIES[next]);

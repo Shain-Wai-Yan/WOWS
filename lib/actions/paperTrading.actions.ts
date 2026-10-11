@@ -375,3 +375,77 @@ export async function acknowledgeSimulatedRisk(): Promise<ActionResult<{ acknowl
     return { success: false, error: 'Failed to record acknowledgement' };
   }
 }
+
+import {
+  evaluateBtcMacroRegime,
+  calculateDriftBands,
+  type MacroRegimeStatus,
+  type DriftBandAnalysis,
+} from '../../lib/bot-trading/core-regime.ts';
+
+export interface CoreSatelliteStatusResult {
+  coreBalance: number;
+  botEquity: number;
+  totalPortfolioEquity: number;
+  targetCoreRatio: number;
+  targetTacticalRatio: number;
+  driftTolerance: number;
+  macroRegime: MacroRegimeStatus;
+  driftAnalysis: DriftBandAnalysis;
+}
+
+/**
+ * Retrieves the Option C Core-Satellite portfolio status, evaluates the
+ * 200-day BTC macro regime off-ramp, and calculates dynamic drift bands.
+ */
+export async function getCoreSatelliteStatus(
+  dailyBtcCloses: number[] = []
+): Promise<ActionResult<CoreSatelliteStatusResult>> {
+  const userId = await getUserId();
+  if (!userId) return { success: false, error: 'Not authenticated' };
+
+  try {
+    await connectToDatabase();
+    const account = await orderEngine.getAccountForUser(userId);
+
+    const coreBalance = Number(account.coreBalance ?? 7000);
+    const botEquity = Number(account.botEquity ?? 3000);
+    const targetCoreRatio = Number(account.targetCoreRatio ?? 0.70);
+    const targetTacticalRatio = Number(account.targetTacticalRatio ?? 0.30);
+    const driftTolerance = Number(account.driftBandTolerance ?? 0.05);
+
+    const macroRegime = evaluateBtcMacroRegime(dailyBtcCloses);
+    const isAlreadyDefensive = Boolean(account.isMacroDefensive);
+    const isRegimeDefensive = Boolean(macroRegime.isDefensive);
+
+    // Current actual holdings before any rebalancing triggered by this evaluation:
+    const btcUsd = coreBalance * (isAlreadyDefensive ? 0.30 : 0.60);
+    const solUsd = coreBalance * (isAlreadyDefensive ? 0.125 : 0.25);
+    const yieldUsd = coreBalance * (isAlreadyDefensive ? 0.575 : 0.15);
+
+    // Target analysis compares current holdings against the active macro regime:
+    const driftAnalysis = calculateDriftBands(
+      { btcUsd, solUsd, yieldUsd, tacticalUsd: botEquity },
+      isRegimeDefensive,
+      driftTolerance
+    );
+
+    return {
+      success: true,
+      data: {
+        coreBalance,
+        botEquity,
+        totalPortfolioEquity: coreBalance + botEquity,
+        targetCoreRatio,
+        targetTacticalRatio,
+        driftTolerance,
+        macroRegime,
+        driftAnalysis,
+      },
+    };
+  } catch (err) {
+    console.error('getCoreSatelliteStatus error:', err);
+    return { success: false, error: 'Failed to retrieve core-satellite status' };
+  }
+}
+

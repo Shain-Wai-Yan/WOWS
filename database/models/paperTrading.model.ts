@@ -45,6 +45,20 @@ export interface PaperAccount extends Document {
   /** Explicit first-trade user acknowledgement of simulated risk and non-brokerage status. */
   hasAcknowledgedSimulatedRisk?: boolean;
   acknowledgedSimulatedRiskAt?: Date;
+
+  // Option C Core-Satellite Sleeve Allocations
+  /** Core buy-and-hold sleeve balance ($7,000 baseline target). */
+  coreBalance?: number;
+  /** Tactical automated bot sleeve equity ($3,000 baseline target). */
+  botEquity?: number;
+  /** Target core allocation ratio (default: 0.70 for 70%). */
+  targetCoreRatio?: number;
+  /** Target tactical bot allocation ratio (default: 0.30 for 30%). */
+  targetTacticalRatio?: number;
+  /** Dynamic drift band tolerance threshold (default: 0.05 for +-5% drift band). */
+  driftBandTolerance?: number;
+  /** Macro regime defensive status: true when BTC closes below 200D/50W SMA. */
+  isMacroDefensive?: boolean;
 }
 
 const PaperAccountSchema = new Schema<PaperAccount>(
@@ -61,6 +75,14 @@ const PaperAccountSchema = new Schema<PaperAccount>(
     needsWork:    { type: Boolean, default: false, index: true },
     hasAcknowledgedSimulatedRisk: { type: Boolean, default: false },
     acknowledgedSimulatedRiskAt: { type: Date },
+
+    // Option C Core-Satellite Fields
+    coreBalance:         { type: Number, default: 7000 },
+    botEquity:           { type: Number, default: 3000 },
+    targetCoreRatio:     { type: Number, default: 0.70 },
+    targetTacticalRatio: { type: Number, default: 0.30 },
+    driftBandTolerance:  { type: Number, default: 0.05 },
+    isMacroDefensive:    { type: Boolean, default: false },
   },
   { timestamps: false }
 );

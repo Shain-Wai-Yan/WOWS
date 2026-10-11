@@ -16,24 +16,26 @@ export interface ServerBotConfig {
  * 3. Fallbacks are safe and strictly bounded.
  */
 export function resolveServerBotConfig(requestedBotId: string): ServerBotConfig | null {
-  const registeredBotId = process.env.BOT_REGISTERED_ID || 'freqtrade-alpha-1';
+  const allowedBotIds = (process.env.BOT_REGISTERED_IDS || process.env.BOT_REGISTERED_ID || 'freqtrade-alpha-1,freqtrade-tactical-v3')
+    .split(',')
+    .map(s => s.trim());
 
-  if (requestedBotId !== registeredBotId) {
+  if (!allowedBotIds.includes(requestedBotId)) {
     return null;
   }
 
   const ownerUserId = process.env.BOT_ACCOUNT_USER_ID || 'bot-alpha';
-  const maxOrderNotional = Number(process.env.BOT_MAX_ORDER_NOTIONAL ?? 1000);
-  const maxAggregateExposure = Number(process.env.BOT_MAX_AGGREGATE_EXPOSURE ?? 5000);
-  const maxOpenPositions = Number(process.env.BOT_MAX_OPEN_POSITIONS ?? 5);
+  const maxOrderNotional = Number(process.env.BOT_MAX_ORDER_NOTIONAL ?? 750);
+  const maxAggregateExposure = Number(process.env.BOT_MAX_AGGREGATE_EXPOSURE ?? 3000);
+  const maxOpenPositions = Number(process.env.BOT_MAX_OPEN_POSITIONS ?? 4);
   const allowEntries = process.env.ALLOW_BOT_ENTRIES !== 'false';
 
   return {
-    botId: registeredBotId,
+    botId: requestedBotId,
     ownerUserId,
-    maxOrderNotional: Number.isFinite(maxOrderNotional) && maxOrderNotional > 0 ? maxOrderNotional : 1000,
-    maxAggregateExposure: Number.isFinite(maxAggregateExposure) && maxAggregateExposure > 0 ? maxAggregateExposure : 5000,
-    maxOpenPositions: Number.isFinite(maxOpenPositions) && maxOpenPositions > 0 ? maxOpenPositions : 5,
+    maxOrderNotional: Number.isFinite(maxOrderNotional) && maxOrderNotional > 0 ? maxOrderNotional : 750,
+    maxAggregateExposure: Number.isFinite(maxAggregateExposure) && maxAggregateExposure > 0 ? maxAggregateExposure : 3000,
+    maxOpenPositions: Number.isFinite(maxOpenPositions) && maxOpenPositions > 0 ? maxOpenPositions : 4,
     allowEntries,
   };
 }

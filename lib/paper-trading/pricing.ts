@@ -84,6 +84,18 @@ export interface SymbolQuote {
   currency?: string;
   exchange?: string;
   name?: string;
+  /** Timestamp in ms of the last regular market trade or tick */
+  timestamp?: number;
+}
+
+const quoteTimestampRegistry = new Map<string, number>();
+
+export function recordQuoteTimestamp(symbol: string, timeMs: number): void {
+  if (timeMs > 0) quoteTimestampRegistry.set(symbol, timeMs);
+}
+
+export function getQuoteTimestamp(symbol: string): number | undefined {
+  return quoteTimestampRegistry.get(symbol);
 }
 
 /**
@@ -195,11 +207,13 @@ export async function getPricesForSymbols(
 
   for (const [symbol, assetType] of unique.entries()) {
     const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
-    const livePrice = live[ticker]?.price;
+    const liveTick = live[ticker];
+    const livePrice = liveTick?.price;
 
     const livePriceIsSafe = assetType === 'crypto' || assetType === 'stock' && !symbol.includes('.');
     if (livePriceIsSafe && typeof livePrice === 'number' && livePrice > 0) {
       map[symbol] = livePrice;
+      if (liveTick?.timeMs) recordQuoteTimestamp(symbol, liveTick.timeMs);
     } else {
       // Cache miss -> fallback needed
       if (assetType === 'stock' && !symbol.includes('.')) {
@@ -215,6 +229,7 @@ export async function getPricesForSymbols(
     const alpacaResults = await getAlpacaSnapshots(missingUsStocks);
     for (const [symbol, quote] of Object.entries(alpacaResults)) {
       map[symbol] = quote.price;
+      if (quote.timestamp) recordQuoteTimestamp(symbol, quote.timestamp);
     }
 
     // Route Alpaca misses into the Yahoo fallback
@@ -232,7 +247,10 @@ export async function getPricesForSymbols(
         const ticker = assetType === 'crypto' ? toYahooCrypto(symbol) : symbol;
         try {
           const quote = await getStockQuote(ticker);
-          if (quote?.price > 0) return [symbol, normalizeQuote(quote.price, quote.currency).priceNative] as const;
+          if (quote?.price > 0) {
+            if (quote.timestamp) recordQuoteTimestamp(symbol, quote.timestamp);
+            return [symbol, normalizeQuote(quote.price, quote.currency).priceNative] as const;
+          }
           return [symbol, null] as const;
         } catch {
           return [symbol, null] as const;

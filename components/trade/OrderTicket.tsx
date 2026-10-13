@@ -20,6 +20,7 @@ import { calculateRiskSize, type RiskSizingMetadata, type RiskSizingMode } from 
 import { fmtUSD, fmtQty } from "@/components/trade/format";
 import { parseCryptoSymbol } from "@/lib/instruments/crypto-symbol";
 import { isCrypto } from "@/lib/stream/symbols";
+import { getMarketStatus, exchangeForSymbol } from "@/lib/exchange-metadata";
 import {
   Loader2,
   X,
@@ -137,7 +138,12 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
       setAssetType(ticket.assetType);
       setVenue(ticket.venue || 'auto');
       setSide(ticket.side ?? "buy");
-      setType(ticket.initialType ?? "limit");
+      const exKey = ticket.assetType === 'stock' ? exchangeForSymbol(canonical, 'stock') : undefined;
+      const status = exKey ? getMarketStatus(exKey) : undefined;
+      const isClosed = ticket.assetType === 'stock' && Boolean(status && !status.isOpen);
+      const requestedType = ticket.initialType ?? (isClosed ? "limit" : "limit");
+      const resolvedType = isClosed && requestedType === "market" ? "limit" : requestedType;
+      setType(resolvedType);
       setUnitMode("units");
       setQuantity(ticket.initialQuantity != null && ticket.initialQuantity > 0 ? String(ticket.initialQuantity) : (ticket.assetType === "crypto" ? "0.1" : "1"));
       setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis(""); setPercent(""); setRiskValue("");
@@ -216,6 +222,9 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const buyingPower = snapshot?.valuation?.buyingPower ?? 0;
   const accountEquity = snapshot?.valuation?.equity ?? 0;
   const canonicalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
+  const exchangeKey = assetType === 'stock' ? exchangeForSymbol(symbol.trim(), 'stock') : undefined;
+  const marketStatus = exchangeKey ? getMarketStatus(exchangeKey) : undefined;
+  const isMarketClosed = assetType === 'stock' && (!marketStatus || !marketStatus.isOpen);
   const activePosition = snapshot?.valuation?.positions?.find(
     (p) => canonicalPaperSymbol(p.symbol, p.assetType) === canonicalSymbol
   );
@@ -329,6 +338,12 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   };
 
   const onSubmit = async () => {
+    if (isMarketClosed && type === "market") {
+      toast.error(`Market is currently closed for ${symbol.trim()} (${marketStatus?.detail} on ${exchangeKey}). Switched to a Limit order to queue on the order book.`);
+      setType("limit");
+      if (refPrice != null) setLimitPrice(formatPrice(refPrice));
+      return;
+    }
     if (snapshot && snapshot.hasAcknowledgedSimulatedRisk === false) {
       setShowRiskModal(true);
       return;
@@ -404,6 +419,15 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
       } else {
         title = "Buy (Open Long)";
         explanation = "Opens new Long position";
+      }
+    }
+
+    if (isMarketClosed) {
+      if (type === "market") {
+        title = `${title} • Market Closed`;
+        explanation = `Market closed (${marketStatus?.detail} on ${exchangeKey}). Switch to Limit order to queue on the book.`;
+      } else if (type === "limit") {
+        explanation = explanation ? `${explanation} • Queued for ${exchangeKey} open` : `Queued for ${exchangeKey} open (${marketStatus?.detail})`;
       }
     }
 
@@ -607,12 +631,18 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     type="button"
                     onClick={() => {
                       setSide(isLong ? "sell" : "buy");
-                      setType("market");
+                      if (isMarketClosed) {
+                        setType("limit");
+                        if (refPrice != null) setLimitPrice(formatPrice(refPrice));
+                        toast.info(`Market is closed for ${symbol.trim()} (${marketStatus?.detail} on ${exchangeKey}). Switched to Limit order to queue on the order book.`);
+                      } else {
+                        setType("market");
+                      }
                       setUnitMode("units");
                       setQuantity(String(posQty));
                     }}
                     className={`shrink-0 font-semibold rounded-lg neu-btn text-rose-400 hover:text-rose-300 border border-rose-500/30 transition-all ${isMobileLandscape ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]"}`}
-                    title="Fill ticket to close full position at market"
+                    title={isMarketClosed ? "Queue Limit order to close full position" : "Fill ticket to close full position at market"}
                   >
                     Close Position
                   </button>
@@ -748,6 +778,37 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                   </button>
                 ))}
               </div>
+
+              {isMarketClosed && type === "market" && (
+                <div className="mx-3 sm:mx-4 mb-3 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-semibold text-amber-200">
+                      {marketStatus?.label || "Market closed"} ({marketStatus?.detail} on {exchangeKey})
+                    </p>
+                    <p className="text-[11px] text-amber-300/80 mt-0.5 leading-relaxed">
+                      Market orders cannot execute while the exchange is closed. Switch to a{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setType("limit");
+                          if (refPrice != null) setLimitPrice(formatPrice(refPrice));
+                        }}
+                        className="underline font-bold text-amber-100 hover:text-white cursor-pointer"
+                      >
+                        Limit order
+                      </button>{" "}
+                      to queue on the order book for session open.
+                    </p>
+                  </div>
+                </div>
+              )}
+              {isMarketClosed && type === "limit" && (
+                <div className="mx-3 sm:mx-4 mb-3 px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/25 text-blue-300 text-[11px] flex items-center justify-between">
+                  <span>Queued for {exchangeKey} open ({marketStatus?.detail})</span>
+                  <span className="font-mono text-blue-200 text-[10px] font-semibold">RESTING BOOK</span>
+                </div>
+              )}
 
               <div className={isMobileLandscape ? "px-3 grid grid-cols-2 gap-2 mb-2" : "px-4 space-y-4"}>
 

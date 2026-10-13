@@ -111,7 +111,8 @@ describe('exchangeForSymbol and account scheduling', () => {
     assert.equal(exchangeForSymbol('7203.T'), 'TSE');
     assert.equal(exchangeForSymbol('VOD.L'), 'LSE');
     assert.equal(exchangeForSymbol('SAP.DE'), 'XETRA');
-    assert.equal(exchangeForSymbol('AAPL'), 'NYSE');
+    assert.equal(exchangeForSymbol('AAPL'), 'NASDAQ');
+    assert.equal(exchangeForSymbol('DIS'), 'NYSE');
     assert.equal(exchangeForSymbol('BTC-USD', 'crypto'), 'BINANCE');
   });
 
@@ -321,23 +322,86 @@ describe('getMarketStatus across venues', () => {
   });
 
   test('detects US exchange holidays and early closes with injected clock', () => {
-    // Christmas Day 2026 (Friday Dec 25 at 10:00 ET / 15:00 UTC)
-    const christmasStatus = getMarketStatus('NYSE', new Date('2026-12-25T15:00:00Z'));
-    assert.equal(christmasStatus?.isOpen, false);
-    assert.equal(christmasStatus?.detail, 'Christmas Day');
+    // 1. New Year's Day 2026 (Thursday Jan 1 at 10:00 ET / 15:00 UTC)
+    const newYearStatus = getMarketStatus('NYSE', new Date('2026-01-01T15:00:00Z'));
+    assert.equal(newYearStatus?.isOpen, false);
+    assert.equal(newYearStatus?.detail, "New Year's Day");
 
-    // Thanksgiving 2026 (Thursday Nov 26 at 10:00 ET / 15:00 UTC)
-    const thanksgivingStatus = getMarketStatus('NASDAQ', new Date('2026-11-26T15:00:00Z'));
-    assert.equal(thanksgivingStatus?.isOpen, false);
-    assert.equal(thanksgivingStatus?.detail, 'Thanksgiving Day');
+    // 2. Martin Luther King Jr. Day 2026 (Monday Jan 19 at 10:00 ET / 15:00 UTC)
+    const mlkStatus = getMarketStatus('NYSE', new Date('2026-01-19T15:00:00Z'));
+    assert.equal(mlkStatus?.isOpen, false);
+    assert.equal(mlkStatus?.detail, 'Martin Luther King Jr. Day');
 
-    // Good Friday 2026 (Friday Apr 3 at 10:00 ET / 14:00 UTC)
+    // 3. Presidents' Day 2026 (Monday Feb 16 at 10:00 ET / 15:00 UTC)
+    const presidentsStatus = getMarketStatus('NASDAQ', new Date('2026-02-16T15:00:00Z'));
+    assert.equal(presidentsStatus?.isOpen, false);
+    assert.equal(presidentsStatus?.detail, "Presidents' Day");
+
+    // 4. Good Friday 2026 (Friday Apr 3 at 10:00 ET / 14:00 UTC)
     const goodFridayStatus = getMarketStatus('NASDAQ', new Date('2026-04-03T14:00:00Z'));
     assert.equal(goodFridayStatus?.isOpen, false);
     assert.equal(goodFridayStatus?.detail, 'Good Friday');
 
-    // Black Friday 2026 (Friday Nov 27 at 13:30 ET / 18:30 UTC): regular day would be open, early close shuts at 13:00 ET
+    // 5. Memorial Day 2026 (Monday May 25 at 10:00 ET / 14:00 UTC)
+    const memorialStatus = getMarketStatus('NYSE', new Date('2026-05-25T14:00:00Z'));
+    assert.equal(memorialStatus?.isOpen, false);
+    assert.equal(memorialStatus?.detail, 'Memorial Day');
+
+    // 6. Juneteenth 2026 (Friday Jun 19 at 10:00 ET / 14:00 UTC)
+    const juneteenthStatus = getMarketStatus('NASDAQ', new Date('2026-06-19T14:00:00Z'));
+    assert.equal(juneteenthStatus?.isOpen, false);
+    assert.equal(juneteenthStatus?.detail, 'Juneteenth');
+
+    // 7. Independence Day Observed 2026 (July 4 is Saturday; observed Friday July 3)
+    const independenceStatus = getMarketStatus('NYSE', new Date('2026-07-03T14:00:00Z'));
+    assert.equal(independenceStatus?.isOpen, false);
+    assert.equal(independenceStatus?.detail, 'Independence Day (Observed)');
+
+    // 8. Labor Day 2026 (Monday Sept 7 at 10:00 ET / 14:00 UTC)
+    const laborStatus = getMarketStatus('NASDAQ', new Date('2026-09-07T14:00:00Z'));
+    assert.equal(laborStatus?.isOpen, false);
+    assert.equal(laborStatus?.detail, 'Labor Day');
+
+    // 9. Thanksgiving 2026 (Thursday Nov 26 at 10:00 ET / 15:00 UTC)
+    const thanksgivingStatus = getMarketStatus('NASDAQ', new Date('2026-11-26T15:00:00Z'));
+    assert.equal(thanksgivingStatus?.isOpen, false);
+    assert.equal(thanksgivingStatus?.detail, 'Thanksgiving Day');
+
+    // Black Friday early close 2026 (Friday Nov 27 at 13:30 ET / 18:30 UTC): shuts at 13:00 ET
     const blackFridayAfterClose = getMarketStatus('NYSE', new Date('2026-11-27T18:30:00Z'));
     assert.equal(blackFridayAfterClose?.isOpen, false);
+
+    // 10. Christmas Day 2026 (Friday Dec 25 at 10:00 ET / 15:00 UTC)
+    const christmasStatus = getMarketStatus('NYSE', new Date('2026-12-25T15:00:00Z'));
+    assert.equal(christmasStatus?.isOpen, false);
+    assert.equal(christmasStatus?.detail, 'Christmas Day');
+  });
+
+  test('accurately handles Daylight Saving Time (EDT in Summer vs EST in Winter)', () => {
+    // Summer EDT (UTC-4): Wednesday July 15, 2026
+    // 9:25 AM ET = 13:25 UTC -> market is closed before open
+    const summerPreOpen = getMarketStatus('NASDAQ', new Date('2026-07-15T13:25:00Z'));
+    assert.equal(summerPreOpen?.isOpen, false);
+    assert.match(summerPreOpen?.detail ?? '', /Opens in 5m/);
+
+    // 9:35 AM ET = 13:35 UTC -> market is open in summer
+    const summerOpen = getMarketStatus('NASDAQ', new Date('2026-07-15T13:35:00Z'));
+    assert.equal(summerOpen?.isOpen, true);
+    assert.equal(summerOpen?.sessionOpenTime?.toISOString(), '2026-07-15T13:30:00.000Z');
+
+    // Winter EST (UTC-5): Wednesday January 14, 2026
+    // In winter, 13:35 UTC is 8:35 AM ET (still closed!)
+    const winterAtSummerUtc = getMarketStatus('NASDAQ', new Date('2026-01-14T13:35:00Z'));
+    assert.equal(winterAtSummerUtc?.isOpen, false);
+
+    // 9:25 AM ET = 14:25 UTC -> market is closed 5m before open
+    const winterPreOpen = getMarketStatus('NASDAQ', new Date('2026-01-14T14:25:00Z'));
+    assert.equal(winterPreOpen?.isOpen, false);
+    assert.match(winterPreOpen?.detail ?? '', /Opens in 5m/);
+
+    // 9:35 AM ET = 14:35 UTC -> market is open in winter
+    const winterOpen = getMarketStatus('NASDAQ', new Date('2026-01-14T14:35:00Z'));
+    assert.equal(winterOpen?.isOpen, true);
+    assert.equal(winterOpen?.sessionOpenTime?.toISOString(), '2026-01-14T14:30:00.000Z');
   });
 });

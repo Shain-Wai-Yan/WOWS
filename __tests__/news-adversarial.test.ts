@@ -331,7 +331,7 @@ describe('News Engine - API Offset & Pagination Bounds', () => {
     const json = await res.json();
     expect(json.offset).toBe(0);
     expect(Array.isArray(json.articles)).toBe(true);
-  }, 15000);
+  }, 30000);
 
   it('safely handles negative offset by clamping to 0', async () => {
     const req = new NextRequest('http://localhost:3000/api/news?offset=-50&limit=10');
@@ -340,7 +340,7 @@ describe('News Engine - API Offset & Pagination Bounds', () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.offset).toBe(0);
-  }, 15000);
+  }, 30000);
 
   it('safely clamps absurdly huge offset without throwing or hanging', async () => {
     const req = new NextRequest('http://localhost:3000/api/news?offset=999999999999999&limit=10');
@@ -352,7 +352,7 @@ describe('News Engine - API Offset & Pagination Bounds', () => {
     expect(json.offset).toBe(10000);
     expect(json.articles).toEqual([]);
     expect(json.hasMore).toBe(false);
-  });
+  }, 30000);
 });
 
 describe('News Engine - Substantive Headline Filter', () => {

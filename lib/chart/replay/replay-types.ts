@@ -51,12 +51,13 @@ export function isReplayResolutionAvailable(
 function markUnavailableIntervals(
   options: ReplayIntervalOption[],
   chartResolution: string,
-  replayTimeMs?: number | null
+  replayTimeMs?: number | null,
+  nowMs: number = Date.now(),
 ): ReplayIntervalOption[] {
   if (replayTimeMs == null) return options;
   return options.map((option) => {
     const resolution = option.value === 'chart' ? chartResolution : option.value;
-    if (isReplayResolutionAvailable(resolution, replayTimeMs)) return option;
+    if (isReplayResolutionAvailable(resolution, replayTimeMs, nowMs)) return option;
     return {
       ...option,
       disabled: true,
@@ -80,14 +81,15 @@ export function getDefaultReplayResolution(chartResolution: string): string {
 
 export function getAvailableReplayIntervals(
   chartResolution: string,
-  replayTimeMs?: number | null
+  replayTimeMs?: number | null,
+  nowMs: number = Date.now(),
 ): ReplayIntervalOption[] {
   const r = (chartResolution || '').trim().toUpperCase();
   if (r === '1M' || r === 'M' || r === '1W' || r === 'W') {
     return markUnavailableIntervals([
       { value: '1D', label: '1D' },
       { value: 'chart', label: 'Same as chart' },
-    ], chartResolution, replayTimeMs);
+    ], chartResolution, replayTimeMs, nowMs);
   }
   if (r === '1D' || r === 'D') {
     return markUnavailableIntervals([
@@ -97,7 +99,7 @@ export function getAvailableReplayIntervals(
       { value: '30', label: '30m' },
       { value: '60', label: '1h' },
       { value: 'chart', label: '1D (Same as chart)' },
-    ], chartResolution, replayTimeMs);
+    ], chartResolution, replayTimeMs, nowMs);
   }
   const minutes = Number(r);
   if (Number.isFinite(minutes)) {
@@ -108,7 +110,7 @@ export function getAvailableReplayIntervals(
         { value: '15', label: '15m (Smooth Auto)' },
         { value: '60', label: '1h' },
         { value: 'chart', label: `Same as chart (${r}m)` },
-      ], chartResolution, replayTimeMs);
+      ], chartResolution, replayTimeMs, nowMs);
     }
     if (minutes >= 60) {
       return markUnavailableIntervals([
@@ -116,18 +118,18 @@ export function getAvailableReplayIntervals(
         { value: '5', label: '5m (Smooth Auto)' },
         { value: '15', label: '15m' },
         { value: 'chart', label: `Same as chart (${r}m)` },
-      ], chartResolution, replayTimeMs);
+      ], chartResolution, replayTimeMs, nowMs);
     }
     if (minutes > 1) {
       return markUnavailableIntervals([
         { value: '1', label: '1m (Smooth Auto)' },
         { value: 'chart', label: `Same as chart (${r}m)` },
-      ], chartResolution, replayTimeMs);
+      ], chartResolution, replayTimeMs, nowMs);
     }
   }
   return markUnavailableIntervals([
     { value: 'chart', label: 'Same as chart' },
-  ], chartResolution, replayTimeMs);
+  ], chartResolution, replayTimeMs, nowMs);
 }
 
 export function formatReplayIntervalLabel(replayResolution: string, chartResolution: string): string {

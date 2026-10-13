@@ -191,7 +191,7 @@ export async function POST(req: NextRequest) {
       orderId: cleanOrderId,
       eventType,
       reason: `Unregistered or unauthorized botId: ${botId}`,
-      rawPayload: body as any,
+      rawPayload: body as unknown as Record<string, unknown>,
       createdAt: new Date(),
       resolved: false,
     });
@@ -210,7 +210,7 @@ export async function POST(req: NextRequest) {
         orderId: cleanOrderId,
         eventType,
         reason: 'Circuit breaker active: New bot entries are currently paused',
-        rawPayload: body as any,
+        rawPayload: body as unknown as Record<string, unknown>,
         createdAt: new Date(),
         resolved: false,
       });
@@ -243,7 +243,7 @@ export async function POST(req: NextRequest) {
           orderId: cleanOrderId,
           eventType,
           reason,
-          rawPayload: body as any,
+          rawPayload: body as unknown as Record<string, unknown>,
           createdAt: new Date(),
           resolved: false,
         });
@@ -269,7 +269,7 @@ export async function POST(req: NextRequest) {
           orderId: cleanOrderId,
           eventType,
           reason,
-          rawPayload: body as any,
+          rawPayload: body as unknown as Record<string, unknown>,
           createdAt: new Date(),
           resolved: false,
         });
@@ -286,7 +286,7 @@ export async function POST(req: NextRequest) {
           orderId: cleanOrderId,
           eventType,
           reason,
-          rawPayload: body as any,
+          rawPayload: body as unknown as Record<string, unknown>,
           createdAt: new Date(),
           resolved: false,
         });
@@ -310,7 +310,7 @@ export async function POST(req: NextRequest) {
           orderId: cleanOrderId,
           eventType,
           reason,
-          rawPayload: body as any,
+          rawPayload: body as unknown as Record<string, unknown>,
           createdAt: new Date(),
           resolved: false,
         });
@@ -324,7 +324,7 @@ export async function POST(req: NextRequest) {
           orderId: cleanOrderId,
           eventType,
           reason,
-          rawPayload: body as any,
+          rawPayload: body as unknown as Record<string, unknown>,
           createdAt: new Date(),
           resolved: false,
         });
@@ -376,7 +376,7 @@ export async function POST(req: NextRequest) {
       orderId: cleanOrderId,
       eventType,
       reason: `Order engine failure: ${result.error}`,
-      rawPayload: body as any,
+      rawPayload: body as unknown as Record<string, unknown>,
       createdAt: new Date(),
       resolved: false,
     });

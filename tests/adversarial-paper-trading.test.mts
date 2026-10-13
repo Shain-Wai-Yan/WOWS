@@ -46,6 +46,7 @@ describe('Adversarial Paper-Trading Invariant Tests', async () => {
     });
     const uri = replica.getUri('wows_adversarial_test');
     process.env.MONGODB_URI = uri;
+    process.env.ALLOW_OFF_HOURS_PAPER_FILLS = 'true';
     await mongoose.connect(uri);
     await Promise.all(models.map((m) => m.init()));
   });

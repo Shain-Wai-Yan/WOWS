@@ -114,7 +114,12 @@ export async function placeOrder(input: OrderSubmissionInput): Promise<ActionRes
   const userId = await getUserId();
   if (!userId) return { success: false, error: 'Not authenticated' };
   try {
-    const res = await withWritePermit('paper.place-order', () => orderEngine.placeOrderForUser(userId, input));
+    const sanitizedInput: OrderSubmissionInput = {
+      ...input,
+      allowOffHours: process.env.NODE_ENV === 'test' ? Boolean(input.allowOffHours) : false,
+      referenceDate: process.env.NODE_ENV === 'test' ? input.referenceDate : undefined,
+    };
+    const res = await withWritePermit('paper.place-order', () => orderEngine.placeOrderForUser(userId, sanitizedInput));
     if (!res.ok) return { success: false, error: res.error };
     // The receipt is authoritative. Cache, telemetry, or quote failures must
     // never turn an accepted order into a failed submission in the UI.

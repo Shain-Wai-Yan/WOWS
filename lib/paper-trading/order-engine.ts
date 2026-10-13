@@ -22,7 +22,7 @@ import { isPaperOrderRateLimited } from '../redis/rate-limit.ts';
 import type { OrderSubmissionInput, OrderReceipt } from './types.ts';
 import * as engine from '../../lib/paper-trading/engine.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
-import { getPricesForSymbols, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
+import { getPricesForSymbols, getQuotesForSymbols, getQuoteTimestamp } from '../../lib/paper-trading/pricing.ts';
 import { getCryptoExecutionQuote } from '../../lib/paper-trading/crypto-pricing.ts';
 import { isCryptoVenue, type CryptoVenue } from '../../lib/market-engine/types.ts';
 import { getStockQuote } from '../../lib/actions/finnhub.actions.ts';
@@ -306,6 +306,8 @@ type FillGuard = {
   };
   /** Actual venue whose BBO authorized this fill. */
   venue?: CryptoVenue;
+  referenceDate?: Date;
+  triggeredAt?: Date;
 };
 
 /**
@@ -355,6 +357,25 @@ async function executeFill(
       // transaction session.  This prevents two concurrent fills from both
       // calculating against the same stale state — MongoDB can detect the
       // write conflict and abort one.
+      let filledOrderId: string | undefined;
+      let filledOcoGroupId: string | undefined;
+      let fillRiskSizing: RiskSizingMetadata | undefined;
+      let fillVenue: CryptoVenue | undefined;
+
+      // ── Order existence pre-check (inside transaction) ───────────────
+      // If a concurrent evaluation or external cancellation already claimed
+      // or changed this resting order, fail early with 'is no longer open'
+      // before evaluating account concurrency or mutating financial state.
+      if (orderAction?.type === 'update') {
+        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId riskSizing venue status');
+        if (!existingOrder || existingOrder.status !== 'open') {
+          throw new Error(`Order ${orderAction.orderId} is no longer open — aborting fill`);
+        }
+        filledOcoGroupId = existingOrder.ocoGroupId;
+        fillRiskSizing = existingOrder.riskSizing;
+        fillVenue = fillGuard?.venue ?? existingOrder.venue;
+      }
+
       const accountDoc = await PaperAccountModel
         .findOne({ userId }).session(session);
       if (!accountDoc) throw new Error(`Paper account not found for ${userId}`);
@@ -394,15 +415,8 @@ async function executeFill(
       // If a concurrent fill already claimed this order, modifiedCount is 0
       // and we throw — rolling back the entire transaction.  This is the
       // idempotency barrier that prevents double-fills.
-      let filledOrderId: string | undefined;
-      let filledOcoGroupId: string | undefined;
-      let fillRiskSizing: RiskSizingMetadata | undefined;
-      let fillVenue: CryptoVenue | undefined;
       if (orderAction?.type === 'update') {
-        const existingOrder = await PaperOrderModel.findOne({ _id: orderAction.orderId, userId }).session(session).select('ocoGroupId riskSizing venue');
-        filledOcoGroupId = existingOrder?.ocoGroupId;
-        fillRiskSizing = existingOrder?.riskSizing;
-        fillVenue = fillGuard?.venue ?? existingOrder?.venue;
+        const effectiveFilledAt = fillGuard?.referenceDate ?? new Date();
         const res = await PaperOrderModel.updateOne(
           { _id: orderAction.orderId, userId, status: 'open' },
           {
@@ -410,7 +424,7 @@ async function executeFill(
               status: 'filled',
               filledPrice: fillPriceNative,
               filledQty: quantity,
-              filledAt: new Date(),
+              filledAt: effectiveFilledAt,
               executionCurrency: currency,
               executionFxRate: fxRate,
               filledUsdValue: quantity * fillPriceNative * fxRate,
@@ -419,6 +433,7 @@ async function executeFill(
                 executionFxFallback: fxQuote.isFallback,
               } : {}),
               ...(fillVenue ? { venue: fillVenue } : {}),
+              ...(fillGuard?.triggeredAt ? { triggeredAt: fillGuard.triggeredAt } : {}),
             },
           },
           { session },
@@ -491,7 +506,7 @@ async function executeFill(
         notionalUsd: quantity * fillPriceNative * fxRate,
         commission: engine.COMMISSION,
         realizedPnl: fillResult.realizedPnl,
-        executedAt: new Date(),
+        executedAt: fillGuard?.referenceDate ?? new Date(),
         note,
         riskSizing: fillRiskSizing,
         venue: fillVenue,
@@ -578,6 +593,8 @@ export interface MarginCallOptions {
    * instead.
    */
   dryRun?: boolean;
+  referenceDate?: Date;
+  allowOffHours?: boolean;
 }
 
 // ── Margin-call liquidation ──────────────────────────────────────────────────
@@ -633,8 +650,20 @@ export async function runMarginCall(
         return { liquidated: 0 };
       }
 
-      // Liquidate the largest unrealized loser first.
-      const worst = [...val.positions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
+      // Liquidate the largest unrealized loser whose market session is currently open.
+      const isOffHoursAllowed =
+        (process.env.NODE_ENV === 'test' && Boolean(options.allowOffHours)) ||
+        (process.env.NODE_ENV !== 'production' && process.env.ALLOW_OFF_HOURS_PAPER_FILLS === 'true');
+      const effectiveReferenceDate = process.env.NODE_ENV === 'test' ? options.referenceDate : undefined;
+
+      const eligiblePositions = val.positions.filter((pos) => {
+        if (pos.assetType === 'crypto' || isOffHoursAllowed) return true;
+        const exchangeKey = exchangeForSymbol(pos.symbol, 'stock');
+        const status = getMarketStatus(exchangeKey, effectiveReferenceDate);
+        return status?.isOpen ?? false;
+      });
+
+      const worst = [...eligiblePositions].sort((a, b) => a.unrealizedPnl - b.unrealizedPnl)[0];
       if (!worst) break;
       const side: engine.OrderSide = worst.quantity > 0 ? 'sell' : 'buy';
       const qty = Math.abs(worst.quantity);
@@ -703,9 +732,10 @@ export async function evaluateUserOpenOrders(
   userId: string,
   account?: PaperAccount,
   tickPrices?: Record<string, number>,
+  options?: { referenceDate?: Date; allowOffHours?: boolean; quoteTimestamps?: Record<string, number> },
 ): Promise<void> {
   await connectToDatabase();
-  const acct = account ?? (await getOrCreateAccount(userId));
+  let acct = account ?? (await getOrCreateAccount(userId));
   const open = await PaperOrderModel.find({ userId, status: 'open' }).sort({ createdAt: 1 });
   if (open.length === 0) return;
 
@@ -727,6 +757,58 @@ export async function evaluateUserOpenOrders(
       order.reason = 'Day order expired';
       await order.save();
       continue;
+    }
+
+    // Verify market session for equities: resting limit and stop orders only fill during active trading sessions.
+    if (order.assetType !== 'crypto') {
+      const exchangeKey = exchangeForSymbol(order.symbol, 'stock');
+      const effectiveReferenceDate = process.env.NODE_ENV === 'test' ? options?.referenceDate : undefined;
+      const status = getMarketStatus(exchangeKey, effectiveReferenceDate);
+      const isOffHoursAllowed =
+        (process.env.NODE_ENV === 'test' && Boolean(options?.allowOffHours)) ||
+        (process.env.NODE_ENV !== 'production' && process.env.ALLOW_OFF_HOURS_PAPER_FILLS === 'true');
+
+      // Fail-safe: if session status is unknown/null or exchange is closed, resting orders remain on the order book.
+      if (!isOffHoursAllowed && (!status || !status.isOpen)) {
+        continue;
+      }
+
+      // Stale quote protection: A resting order in an open session must not fill on quotes
+      // whose freshness cannot be verified, that predate the order's placement, or that belong to a prior trading session.
+      const quoteTime =
+        (process.env.NODE_ENV === 'test' ? options?.quoteTimestamps?.[order.symbol] : undefined) ??
+        getQuoteTimestamp(order.symbol);
+      if (!isOffHoursAllowed) {
+        if (!quoteTime || !Number.isFinite(quoteTime) || quoteTime <= 0) {
+          // Freshness cannot be established: an equity order in an active session cannot fill without a verified timestamp
+          continue;
+        }
+
+        const evalTime = effectiveReferenceDate?.getTime() ?? Date.now();
+
+        // Future-dated quotes are invalid/malformed; reject prints stamped into the future
+        if (quoteTime > evalTime + 5_000) {
+          continue;
+        }
+
+        // Stale market data guard: during active trading, quotes older than 5 minutes relative to evaluation time are rejected
+        const MAX_EQUITY_QUOTE_AGE_MS = 5 * 60_000;
+        if (evalTime - quoteTime > MAX_EQUITY_QUOTE_AGE_MS) {
+          continue;
+        }
+
+        if (status?.sessionOpenTime && quoteTime < status.sessionOpenTime.getTime()) {
+          // Quote occurred in a previous session; wait for a print from the current session
+          continue;
+        }
+
+        // Order placed during current session requires quote timestamp >= order creation time
+        // A resting order placed at T_order cannot fill against prints that occurred before it existed
+        const sessionOpenMs = status?.sessionOpenTime?.getTime() ?? 0;
+        if (order.createdAt.getTime() >= sessionOpenMs && quoteTime < order.createdAt.getTime()) {
+          continue;
+        }
+      }
     }
 
     let price = prices[order.symbol];
@@ -759,7 +841,33 @@ export async function evaluateUserOpenOrders(
       fillVenue = quote.venue;
     }
     if (price == null) continue;
-    if (!engine.shouldFill(order.type, order.side, price, order.limitPrice, order.stopPrice)) continue;
+
+    // Persist triggered state for stop orders so they remain active limit/market orders across subsequent sweeps
+    if (order.type === 'stop' && order.stopPrice != null && !order.triggeredAt) {
+      const isStopHit = order.side === 'buy' ? price >= order.stopPrice : price <= order.stopPrice;
+      if (isStopHit) {
+        const triggerTime = options?.referenceDate ?? new Date();
+        const updatedDoc = await PaperOrderModel.findOneAndUpdate(
+          {
+            _id: order._id,
+            status: 'open',
+            $or: [{ triggeredAt: { $exists: false } }, { triggeredAt: null }],
+          },
+          { $set: { triggeredAt: triggerTime } },
+          { returnDocument: 'after' }
+        );
+        if (updatedDoc) {
+          order.triggeredAt = updatedDoc.triggeredAt;
+        } else {
+          // A concurrent worker or prior evaluation already updated or filled the order
+          const refreshed = await PaperOrderModel.findById(order._id).select('status triggeredAt').lean();
+          if (!refreshed || (refreshed as any).status !== 'open') continue;
+          order.triggeredAt = (refreshed as any).triggeredAt;
+        }
+      }
+    }
+
+    if (!engine.shouldFill(order.type, order.side, price, order.limitPrice, order.stopPrice, order.triggeredAt)) continue;
 
     const val = await currentValuation(userId, acct, tickPrices);
     if (val.missingPrices.length > 0) continue;
@@ -823,6 +931,8 @@ export async function evaluateUserOpenOrders(
             buyingPower: val.buyingPower,
           },
           venue: fillVenue,
+          referenceDate: options?.referenceDate,
+          triggeredAt: order.triggeredAt,
         },
         undefined,
         recordedFx,
@@ -831,6 +941,17 @@ export async function evaluateUserOpenOrders(
     } catch (err: any) {
       if (err?.message?.includes('is no longer open')) {
         // Safe OCO or external cancellation race: skip gracefully
+        continue;
+      }
+      if (err?.message?.includes('Account changed while the order was being executed')) {
+        // A concurrent evaluation or user trade committed.
+        // Check if this order was already filled or cancelled by the competing worker.
+        const refreshed = await PaperOrderModel.findById(order._id).select('status').lean();
+        if (!refreshed || (refreshed as any).status !== 'open') {
+          continue;
+        }
+        // If order remains open, refresh account so subsequent order evaluations use latest ledger version
+        acct = await getOrCreateAccount(userId);
         continue;
       }
       throw err;
@@ -974,16 +1095,18 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
     // Market orders require immediate liquidity, while Limit and Stop orders can rest on the book.
     if (orderType === 'market') {
       const exchangeKey = exchangeForSymbol(symbol, 'stock');
-      const status = getMarketStatus(exchangeKey, input.referenceDate);
-      if (
-        status &&
-        !status.isOpen &&
-        !input.allowOffHours &&
-        process.env.ALLOW_OFF_HOURS_PAPER_FILLS !== 'true'
-      ) {
+      const effectiveReferenceDate = process.env.NODE_ENV === 'test' ? input.referenceDate : undefined;
+      const status = getMarketStatus(exchangeKey, effectiveReferenceDate);
+      const isOffHoursAllowed =
+        (process.env.NODE_ENV === 'test' && Boolean(input.allowOffHours)) ||
+        (process.env.NODE_ENV !== 'production' && process.env.ALLOW_OFF_HOURS_PAPER_FILLS === 'true');
+
+      // Fail-safe: if session status is unknown/null or exchange is closed, immediate market orders are blocked
+      if (!isOffHoursAllowed && (!status || !status.isOpen)) {
+        const detail = status ? `(${status.detail} on ${exchangeKey})` : `(Unknown session status for ${exchangeKey})`;
         return {
           ok: false,
-          error: `Market is currently closed for ${symbol} (${status.detail} on ${exchangeKey}). Market orders execute immediately and require active trading sessions. Use a Limit order instead to queue on the order book.`,
+          error: `Market is currently closed or session status is unknown for ${symbol} ${detail}. Market orders execute immediately and require active trading sessions. Use a Limit order instead to queue on the order book.`,
         };
       }
     }
@@ -1167,9 +1290,12 @@ async function placeOrderOnce(userId: string, input: PlaceOrderInput, submission
     await session.endSession();
   }
 
-  // A limit order may already be marketable — try to fill immediately.
+  // A limit order may already be marketable — try to fill immediately if session is open.
   try {
-    await evaluateUserOpenOrders(userId, account);
+    await evaluateUserOpenOrders(userId, account, undefined, {
+      referenceDate: input.referenceDate,
+      allowOffHours: input.allowOffHours,
+    });
   } catch (error) {
     // The order was committed successfully; a competing fill only means this
     // request's immediate evaluation lost the version race. The worker will

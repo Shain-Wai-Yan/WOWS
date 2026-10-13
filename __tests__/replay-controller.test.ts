@@ -74,14 +74,14 @@ describe('replay interval availability', () => {
     expect(isReplayResolutionAvailable('15', oldReplay, NOW)).toBe(false);
     expect(isReplayResolutionAvailable('60', oldReplay, NOW)).toBe(true);
 
-    const options = getAvailableReplayIntervals('1D', oldReplay);
+    const options = getAvailableReplayIntervals('1D', oldReplay, NOW);
     expect(options.find((option) => option.value === '15')?.disabled).toBe(true);
     expect(options.find((option) => option.value === '60')?.disabled).toBeUndefined();
     expect(options.find((option) => option.value === 'chart')?.disabled).toBeUndefined();
   });
 
   it('keeps lower intervals available for recent replay dates', () => {
-    const options = getAvailableReplayIntervals('1D', NOW - 7 * DAY);
+    const options = getAvailableReplayIntervals('1D', NOW - 7 * DAY, NOW);
     expect(options.every((option) => !option.disabled)).toBe(true);
   });
 });

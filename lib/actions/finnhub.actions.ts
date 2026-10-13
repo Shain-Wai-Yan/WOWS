@@ -943,6 +943,7 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
       dayLow: meta.regularMarketDayLow as number | undefined,
       longName: (meta.longName || meta.shortName) as string | undefined,
       fullExchangeName: meta.fullExchangeName as string | undefined,
+      timestamp: meta.regularMarketTime ? meta.regularMarketTime * 1000 : undefined,
     };
   } catch (error) {
     console.error(`[Quote] Error fetching quote for ${symbol}:`, error);

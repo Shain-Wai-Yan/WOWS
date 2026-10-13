@@ -171,6 +171,7 @@ export interface PaperOrder extends Document {
   venue?: CryptoVenue;
   createdAt: Date;
   filledAt?: Date;
+  triggeredAt?: Date;
 }
 
 const PaperOrderSchema = new Schema<PaperOrder>(
@@ -208,6 +209,7 @@ const PaperOrderSchema = new Schema<PaperOrder>(
     venue: { type: String, enum: HISTORICAL_CRYPTO_VENUES },
     createdAt: { type: Date, default: Date.now },
     filledAt: { type: Date },
+    triggeredAt: { type: Date },
   },
   { timestamps: false }
 );

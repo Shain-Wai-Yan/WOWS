@@ -109,6 +109,7 @@ export async function getAlpacaSnapshotsPure(
               ? snapshot.dailyBar.v
               : undefined,
             currency: 'USD',
+            timestamp: snapshot.latestTrade?.t ? new Date(snapshot.latestTrade.t).getTime() : undefined,
           };
         }
       }

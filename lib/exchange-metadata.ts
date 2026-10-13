@@ -78,11 +78,44 @@ const SYMBOL_SUFFIX_EXCHANGES: Record<string, string> = {
   SW: 'SIX', CO: 'CPH', HE: 'HEL', IC: 'ICE', AX: 'ASX', JO: 'JSE',
 };
 
+import { SYMBOL_DIRECTORY } from './seo/symbol-universe.ts';
+
+const DIRECTORY_EXCHANGE_MAP: Record<string, string> = Object.fromEntries(
+  SYMBOL_DIRECTORY.map((entry) => [entry.symbol.toUpperCase(), entry.exchange])
+);
+
+const ETF_EXCHANGE_MAP: Record<string, string> = {
+  QQQ: 'NASDAQ',
+  GLD: 'ARCA',
+  SPY: 'ARCA',
+  IWM: 'ARCA',
+  DIA: 'NYSE',
+  SLV: 'ARCA',
+  TLT: 'NASDAQ',
+  IEF: 'NASDAQ',
+  XLE: 'ARCA',
+  XLF: 'ARCA',
+  XLK: 'ARCA',
+  XLY: 'ARCA',
+  USO: 'ARCA',
+  BNO: 'ARCA',
+  UNG: 'ARCA',
+  CPER: 'ARCA',
+  CORN: 'ARCA',
+  WEAT: 'ARCA',
+  SOYB: 'ARCA',
+  AIQ: 'NASDAQ',
+};
+
 /** Infer a session code from a Yahoo-style symbol when quote metadata is absent. */
 export function exchangeForSymbol(symbol: string | undefined, assetType: string = 'stock'): string {
   if (assetType === 'crypto') return 'BINANCE';
-  const match = String(symbol ?? '').trim().toUpperCase().match(/\.([A-Z]+)$/);
-  return SYMBOL_SUFFIX_EXCHANGES[match?.[1] ?? ''] ?? 'NYSE';
+  const clean = String(symbol ?? '').trim().toUpperCase();
+  const match = clean.match(/\.([A-Z]+)$/);
+  if (match?.[1]) {
+    return SYMBOL_SUFFIX_EXCHANGES[match[1]] ?? 'NYSE';
+  }
+  return ETF_EXCHANGE_MAP[clean] ?? DIRECTORY_EXCHANGE_MAP[clean] ?? 'NYSE';
 }
 
 /**
@@ -171,6 +204,8 @@ export interface MarketStatus {
   label: string;
   /** "Closes in 2h 14m" / "Opens in 14h 6m" / "Opens Monday" — the detail line. */
   detail: string;
+  /** Start time of the current active session in UTC when open */
+  sessionOpenTime?: Date;
 }
 
 /** Minutes since local midnight, from an "HHMM" session token. */
@@ -395,10 +430,12 @@ export function getMarketStatus(tvExchangeCode: string, referenceDate: Date = ne
   const firstOpen = segments[0].open;
   const current = segments.find((s) => nowMinutes >= s.open && nowMinutes < s.close);
   if (current) {
+    const sessionOpenTime = new Date(now.getTime() - (nowMinutes - current.open) * 60 * 1000);
     return {
       isOpen: true,
       label: 'Market open',
       detail: `Closes in ${formatDuration(current.close - nowMinutes)}`,
+      sessionOpenTime,
     };
   }
 

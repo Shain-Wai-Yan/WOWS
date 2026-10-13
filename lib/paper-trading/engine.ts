@@ -101,8 +101,8 @@ export function computeFillPrice(
   const slip = (SLIPPAGE_BPS / 10_000) * base;
   const rawFill = roundExecutionPrice(side === 'buy' ? base + slip : base - slip);
 
-  // Invariant: Simulated slippage must never cause a limit order to fill worse than its limit
-  if (type === 'limit' && limitPrice != null) {
+  // Invariant: Simulated slippage must never cause an order with a limit to fill worse than its limit
+  if (limitPrice != null) {
     if (side === 'buy') return Math.min(rawFill, limitPrice);
     if (side === 'sell') return Math.max(rawFill, limitPrice);
   }
@@ -738,14 +738,25 @@ export function shouldFill(
   livePrice: number,
   limitPrice?: number,
   stopPrice?: number,
+  triggeredAt?: Date | null,
 ): boolean {
   if (type === 'market') return true;
   if (type === 'limit' && limitPrice != null) {
     return side === 'buy' ? livePrice <= limitPrice : livePrice >= limitPrice;
   }
   if (type === 'stop' && stopPrice != null) {
-    // Stop triggers when price moves through the stop in the order's direction.
-    return side === 'buy' ? livePrice >= stopPrice : livePrice <= stopPrice;
+    // A stop order triggers once the price moves through the stop.
+    // Once triggered (indicated by triggeredAt being present, or by price reaching the stop),
+    // it behaves as an active limit order (if limitPrice is set) or as a market order.
+    const isTriggered = Boolean(triggeredAt) || (side === 'buy' ? livePrice >= stopPrice : livePrice <= stopPrice);
+    if (!isTriggered) return false;
+
+    // If a stop-limit order also specifies a limit price, it must be marketable within that limit
+    if (limitPrice != null) {
+      const limitMarketable = side === 'buy' ? livePrice <= limitPrice : livePrice >= limitPrice;
+      if (!limitMarketable) return false;
+    }
+    return true;
   }
   return false;
 }

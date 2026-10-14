@@ -21,6 +21,9 @@ type AppEvents = {
     "app/send.daily.news": {
         data: Record<string, never>;
     };
+    "app/portfolio.sync-regime": {
+        data: Record<string, never>;
+    };
 };
 
 export const inngest = new Inngest({

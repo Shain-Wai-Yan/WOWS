@@ -360,3 +360,46 @@ export const expireUnverifiedRegistration = inngest.createFunction(
         return { success: true, deleted: dbResult?.deleted || false };
     }
 );
+
+/**
+ * Daily Inngest Scheduled Job:
+ * Evaluates the 200-day SMA macro regime for BTC and calculates +-5% drift bands
+ * across all active paper trading accounts.
+ */
+export const syncCoreRegimeDaily = inngest.createFunction(
+    { id: 'sync-core-macro-regime' },
+    [ { event: 'app/portfolio.sync-regime' }, { cron: '0 0 * * *' } ],
+    async ({ step }) => {
+        const result = await step.run('evaluate-and-sync-core-regime', async () => {
+            const { PaperAccountModel } = await import('../../database/models/paperTrading.model.ts');
+            const { connectToDatabase } = await import('../../database/mongoose.ts');
+            const { syncAccountCoreRegime } = await import('../bot-trading/core-regime.ts');
+
+            await connectToDatabase();
+            const accounts = await PaperAccountModel.find({}).select('userId').lean();
+            const targetUserIds = accounts.map(a => a.userId);
+            if (targetUserIds.length === 0) {
+                targetUserIds.push(process.env.BOT_ACCOUNT_USER_ID || 'bot-alpha');
+            }
+
+            const results = [];
+            for (const userId of targetUserIds) {
+                try {
+                    const syncRes = await syncAccountCoreRegime(userId, false);
+                    results.push({
+                        userId,
+                        isDefensive: syncRes.regime.isDefensive,
+                        rebalanceRequired: syncRes.drift.rebalanceRequired,
+                        driftTriggers: syncRes.drift.driftTriggers,
+                    });
+                } catch (err) {
+                    console.error(`[Inngest] Failed to sync core regime for user ${userId}:`, err);
+                }
+            }
+            return results;
+        });
+
+        return { success: true, accountsEvaluated: result.length, summary: result };
+    }
+);
+

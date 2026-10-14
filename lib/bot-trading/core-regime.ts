@@ -162,3 +162,163 @@ export function calculateDriftBands(
     targetHoldings,
   };
 }
+
+/**
+ * Fetches trailing daily closing prices for BTC.
+ * Attempts Binance REST endpoint first, falling back to Yahoo Finance.
+ */
+export async function fetchBtcDailyCloses(limit = 205): Promise<number[]> {
+  try {
+    const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=${limit}`, {
+      signal: AbortSignal.timeout(5000),
+      headers: { 'User-Agent': 'WOWS-MacroRegime/1.0' },
+    });
+    if (res.ok) {
+      const klines: [number, string, string, string, string, string, ...unknown[]][] = await res.json();
+      if (Array.isArray(klines) && klines.length > 0) {
+        return klines.map(k => parseFloat(k[4])).filter(c => !isNaN(c) && c > 0);
+      }
+    }
+  } catch (err) {
+    console.warn('[CoreRegime] Binance daily klines fetch failed, trying Yahoo fallback:', err);
+  }
+
+  // Fallback: Yahoo Finance
+  try {
+    const { fetchFromYahoo, mapResolution } = await import('../providers/yahoo-history.ts');
+    const now = Math.floor(Date.now() / 1000);
+    const from = now - limit * 86400 * 1.5; // Extra padding for weekends/holidays
+    const bars = await fetchFromYahoo('BTC-USD', mapResolution('1D'), from, now, { skipCircuitBreaker: true });
+    if (bars && bars.length > 0) {
+      return bars.map(b => b.close).filter(c => !isNaN(c) && c > 0);
+    }
+  } catch (err) {
+    console.error('[CoreRegime] Yahoo fallback daily klines fetch failed:', err);
+  }
+
+  return [];
+}
+
+/**
+ * Fetches current spot prices for BTC and SOL.
+ */
+export async function fetchCoreSpotPrices(): Promise<{ btc: number; sol: number }> {
+  let btc = 0;
+  let sol = 0;
+
+  try {
+    const [btcRes, solRes] = await Promise.all([
+      fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT', { signal: AbortSignal.timeout(3000) }),
+      fetch('https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT', { signal: AbortSignal.timeout(3000) }),
+    ]);
+
+    if (btcRes.ok) {
+      const data = await btcRes.json();
+      btc = parseFloat(data.price) || 0;
+    }
+    if (solRes.ok) {
+      const data = await solRes.json();
+      sol = parseFloat(data.price) || 0;
+    }
+  } catch (err) {
+    console.warn('[CoreRegime] Spot ticker fetch error:', err);
+  }
+
+  // Fallback defaults if offline
+  if (btc <= 0) btc = 83000;
+  if (sol <= 0) sol = 107;
+
+  return { btc, sol };
+}
+
+export interface SyncCoreRegimeResult {
+  userId: string;
+  regime: MacroRegimeStatus;
+  holdings: PortfolioHoldings;
+  drift: DriftBandAnalysis;
+  updatedAccount: {
+    coreBalance: number;
+    botEquity: number;
+    isMacroDefensive: boolean;
+  };
+}
+
+/**
+ * Executes a full synchronization of the Core Sleeve 200-day SMA regime check
+ * and calculates drift bands against the account's actual holdings.
+ */
+export async function syncAccountCoreRegime(
+  userId: string,
+  applyRebalance = false
+): Promise<SyncCoreRegimeResult> {
+  const { connectToDatabase } = await import('../../database/mongoose.ts');
+  const { PaperAccountModel, PaperPositionModel } = await import('../../database/models/paperTrading.model.ts');
+
+  await connectToDatabase();
+
+  const [account, positions, dailyCloses, spotPrices] = await Promise.all([
+    PaperAccountModel.findOne({ userId }),
+    PaperPositionModel.find({ userId, quantity: { $gt: 0 } }).lean(),
+    fetchBtcDailyCloses(205),
+    fetchCoreSpotPrices(),
+  ]);
+
+  if (!account) {
+    throw new Error(`Account not found for userId: ${userId}`);
+  }
+
+  // 1. Evaluate 200-day SMA macro regime
+  const regime = evaluateBtcMacroRegime(dailyCloses);
+
+  // 2. Compute current asset holdings
+  let btcQty = 0;
+  let solQty = 0;
+
+  for (const pos of positions) {
+    const sym = (pos.symbol || '').toUpperCase();
+    if (sym.includes('BTC')) {
+      btcQty += Number(pos.quantity) || 0;
+    } else if (sym.includes('SOL')) {
+      solQty += Number(pos.quantity) || 0;
+    }
+  }
+
+  const btcUsd = btcQty > 0 ? btcQty * spotPrices.btc : (account.coreBalance ?? 7000) * (regime.isDefensive ? 0.30 : 0.60);
+  const solUsd = solQty > 0 ? solQty * spotPrices.sol : (account.coreBalance ?? 7000) * (regime.isDefensive ? 0.125 : 0.25);
+  const yieldUsd = (account.coreBalance ?? 7000) * (regime.isDefensive ? 0.575 : 0.15);
+  const tacticalUsd = Number(account.botEquity ?? 3000);
+
+  const holdings: PortfolioHoldings = {
+    btcUsd,
+    solUsd,
+    yieldUsd,
+    tacticalUsd,
+  };
+
+  // 3. Evaluate drift against dynamic bands (default: ±5%)
+  const tolerance = account.driftBandTolerance ?? 0.05;
+  const drift = calculateDriftBands(holdings, regime.isDefensive, tolerance);
+
+  // 4. Update account regime status
+  account.isMacroDefensive = regime.isDefensive;
+
+  if (applyRebalance && drift.rebalanceRequired) {
+    account.coreBalance = drift.targetHoldings.btcUsd + drift.targetHoldings.solUsd + drift.targetHoldings.yieldUsd;
+    account.botEquity = drift.targetHoldings.tacticalUsd;
+  }
+
+  await account.save();
+
+  return {
+    userId,
+    regime,
+    holdings,
+    drift,
+    updatedAccount: {
+      coreBalance: Number(account.coreBalance),
+      botEquity: Number(account.botEquity),
+      isMacroDefensive: Boolean(account.isMacroDefensive),
+    },
+  };
+}
+

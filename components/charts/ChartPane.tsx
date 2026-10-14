@@ -326,6 +326,7 @@ function ChartPaneInner(
             ...chartingLibraryOverrides(theme),
             'mainSeriesProperties.style': chartStyle,
             'mainSeriesProperties.showCountdown': true,
+            'paneProperties.legendProperties.showLastDayChange': true,
           },
         });
         widgetRef.current = widget;

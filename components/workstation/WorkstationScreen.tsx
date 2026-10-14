@@ -11,7 +11,7 @@ import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
-import { PanelRightOpen, PanelRightClose, PanelLeftOpen, PanelLeftClose, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Plus, Undo2, Layers } from "lucide-react";
+import { PanelRightOpen, PanelRightClose, PanelLeftOpen, PanelLeftClose, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Plus, Undo2, Layers, Table2 } from "lucide-react";
 import type { ToolsDockPosition } from "@/lib/workstation/dock-layout";
 import AlertDialog from "@/components/alerts/AlertDialog";
 import WorkstationNews from "@/components/watchlist/WorkstationNews";
@@ -27,10 +27,11 @@ import type { CryptoVenue } from "@/lib/market-engine/types";
 import { formatNormalizedSymbol } from "@/lib/market-engine/market-resolver";
 import BottomTerminalDock from "@/components/trade/BottomTerminalDock";
 import WorkstationDockLayout from "@/components/workstation/WorkstationDockLayout";
+import DataWindow from "@/components/charts/DataWindow";
 
-type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema" | "market";
-type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market";
-type LandscapeDrawer = "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market";
+type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema" | "market" | "datawindow";
+type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market" | "datawindow";
+type LandscapeDrawer = "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market" | "datawindow";
 
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -73,6 +74,7 @@ export default function WorkstationScreen({
   }, [initialTargetSymbol, watchlistItems, chartSymbols, previewMovers]);
 
   const [activeSymbol, setActiveSymbol] = useState<string>(initialSymbol);
+  const [activeChart, setActiveChart] = useState<unknown>(null);
   const [primaryVenue, setPrimaryVenue] = useState<CryptoVenue>("okx");
   const [panelOpen, setPanelOpen] = useState(true);
   const [tapeOpen, setTapeOpen] = useState(false);
@@ -132,7 +134,7 @@ export default function WorkstationScreen({
       } else if (orderDockOpen) {
         closeTicket();
       }
-      if (view === "watchlist" || view === "portfolio" || view === "alerts" || view === "news" || view === "schema" || view === "market") {
+      if (view === "watchlist" || view === "portfolio" || view === "alerts" || view === "news" || view === "schema" || view === "market" || view === "datawindow") {
         setPanelOpen(true);
       }
       setMobileView(view);
@@ -463,6 +465,7 @@ export default function WorkstationScreen({
       symbols={effectiveChartSymbols}
       activeSymbol={activeSymbol}
       onActiveSymbolChange={handleActiveSymbolChange}
+      onActiveChartChange={setActiveChart}
       connectedToWatchlist={panelOpen}
       onVisibleSymbolsChange={handleVisibleChartSymbolsChange}
       enableDockedTrading
@@ -565,6 +568,15 @@ export default function WorkstationScreen({
           />
         </div>
       )}
+
+      {activeToolTab === "datawindow" && (
+        <div className="relative flex min-h-0 h-full flex-1 flex-col overflow-hidden rounded-none bg-[var(--neu-bg)]">
+          <DataWindow
+            activeChart={activeChart}
+            onClose={() => setPanelOpen(false)}
+          />
+        </div>
+      )}
     </div>
   );
 
@@ -603,6 +615,19 @@ export default function WorkstationScreen({
           }`}
         >
           <Bell className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => switchDesktopTool("datawindow")}
+          title="Data Window"
+          aria-pressed={panelOpen && activeToolTab === "datawindow"}
+          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
+            panelOpen && activeToolTab === "datawindow"
+              ? "neu-btn-active text-emerald-400"
+              : "neu-btn text-zinc-400 hover:text-emerald-400"
+          }`}
+        >
+          <Table2 className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"
@@ -738,7 +763,7 @@ export default function WorkstationScreen({
           tools={toolsPanel}
           toolsOpen={panelOpen}
           toolsClassName={`min-h-0 min-w-0 w-full shrink-0 flex-col h-full overflow-hidden rounded-none ${
-            mobileView === "watchlist" || mobileView === "portfolio" || mobileView === "alerts" || mobileView === "news" || mobileView === "schema" || mobileView === "market"
+            mobileView === "watchlist" || mobileView === "portfolio" || mobileView === "alerts" || mobileView === "news" || mobileView === "schema" || mobileView === "market" || mobileView === "datawindow"
               ? "flex"
               : "hidden lg:flex"
           } workstation-landscape-hidden ${isMobileLandscape ? 'hidden' : ''}`}
@@ -887,6 +912,15 @@ export default function WorkstationScreen({
               />
             </div>
           )}
+
+          {visitedDrawers["datawindow"] && (
+            <div className={landscapeDrawer === "datawindow" ? "flex h-full min-h-0 flex-col" : "hidden"}>
+              <DataWindow
+                activeChart={activeChart}
+                onClose={() => toggleLandscapeDrawer(null)}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -962,6 +996,20 @@ export default function WorkstationScreen({
             }`}
           >
             <Bell className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+          </button>
+
+          {/* Toggle Data Window Drawer */}
+          <button
+            type="button"
+            onClick={() => toggleLandscapeDrawer("datawindow")}
+            title="Data Window"
+            className={`neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all ${
+              landscapeDrawer === "datawindow"
+                ? "neu-btn-active text-emerald-400 font-semibold"
+                : "text-zinc-500 hover:text-emerald-400"
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
 
           {/* Toggle News Drawer */}

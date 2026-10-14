@@ -24,6 +24,7 @@ import {
 import { RangeSync } from '@/lib/chart-sync';
 import { TradingViewCrosshairSyncEngine } from '@/lib/tradingview-crosshair-sync';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
+import { useTheme } from 'next-themes';
 import useLiveSymbolStatus from '@/hooks/useLiveSymbolStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
@@ -158,13 +159,14 @@ interface AdvancedChartProps {
   onTapeOpenChange?: (open: boolean) => void;
   /** False when the tape is rendered by an outer dock layout. */
   renderInternalTape?: boolean;
+  /** Notifies parent when active chart API instance changes */
+  onActiveChartChange?: (chart: any, widget: any) => void;
 }
 
 const AdvancedChart = ({
   symbols,
   defaultPanes = DEFAULT_PANES,
   storageKey = DEFAULT_STORAGE_KEY,
-  connectedToWatchlist = false,
   fullscreenTargetRef,
   onVisibleSymbolsChange,
   narrowBehaviour = 'collapse',
@@ -179,9 +181,11 @@ const AdvancedChart = ({
   tapeOpen: controlledTapeOpen,
   onTapeOpenChange,
   renderInternalTape = true,
+  onActiveChartChange,
 }: AdvancedChartProps) => {
   const paneSymbols = symbols?.length ? symbols : DEFAULT_SYMBOLS;
   const symbolsKey = paneSymbols.join(',');
+
 
   const [timeframe, setTimeframe] = useState(DEFAULT_TIMEFRAME);
   const [timeframeVersion, setTimeframeVersion] = useState(0);
@@ -229,9 +233,16 @@ const AdvancedChart = ({
   );
 
   const theme = useResolvedTheme();
+  const { setTheme, resolvedTheme } = useTheme();
   const desktop = useIsDesktopViewport();
   const isMobileLandscape = useIsMobileLandscape();
   const ceiling = useDeviceTier();
+
+  const isDark = (theme ?? resolvedTheme) === 'dark';
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = (theme === 'dark' || resolvedTheme === 'dark') ? 'light' : 'dark';
+    setTheme(nextTheme);
+  }, [theme, resolvedTheme, setTheme]);
 
 
   /**
@@ -474,11 +485,20 @@ const AdvancedChart = ({
     }
   }, [crosshairSync, syncCrosshairs]);
 
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+
+  const onActiveChartChangeRef = useRef(onActiveChartChange);
+  onActiveChartChangeRef.current = onActiveChartChange;
+
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
     sync?.attach(index, chart);
     const widget = paneHandlesRef.current.get(index)?.getWidget();
     crosshairSync?.attach(index, chart, widget);
+    if (index === activeIndexRef.current) {
+      onActiveChartChangeRef.current?.(chart, widget);
+    }
     const pending = pendingWorkspacePanesRef.current.get(index);
     if (pending && widget) {
       pendingWorkspacePanesRef.current.delete(index);
@@ -501,6 +521,9 @@ const AdvancedChart = ({
     chartsRef.current.delete(index);
     sync?.detach(index);
     crosshairSync?.detach(index);
+    if (index === activeIndexRef.current) {
+      onActiveChartChangeRef.current?.(null, null);
+    }
   }, [sync, crosshairSync]);
 
   // Stable identity, so `React.memo` on ChartPane is not defeated by a fresh
@@ -509,7 +532,18 @@ const AdvancedChart = ({
     setActiveIndex(index);
     const nextSymbol = shownSymbols[index];
     if (nextSymbol) onActiveSymbolChange?.(nextSymbol);
-  }, [onActiveSymbolChange, shownSymbols]);
+    const nextChart = chartsRef.current.get(index);
+    const nextWidget = paneHandlesRef.current.get(index)?.getWidget();
+    onActiveChartChange?.(nextChart, nextWidget);
+  }, [onActiveChartChange, onActiveSymbolChange, shownSymbols]);
+
+  useEffect(() => {
+    const chart = chartsRef.current.get(activeIndex);
+    const widget = paneHandlesRef.current.get(activeIndex)?.getWidget();
+    if (chart) {
+      onActiveChartChange?.(chart, widget);
+    }
+  }, [activeIndex, onActiveChartChange, workspaceChangeVersion]);
 
   /** Asked by a pane before it pays for a cross-iframe read of its own range. */
   const shouldReportRange = useCallback((index: number) => sync?.shouldReport(index) ?? true, [sync]);
@@ -631,23 +665,7 @@ const AdvancedChart = ({
     };
   }, [fullscreenTargetRef]);
 
-  const toggleFullscreen = useCallback(() => {
-    const doc = document as any;
-    if (document.fullscreenElement || doc.webkitFullscreenElement) {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      } else if (doc.webkitExitFullscreen) {
-        doc.webkitExitFullscreen();
-      }
-      return;
-    }
-    const target = (fullscreenTargetRef?.current ?? rootRef.current) as any;
-    if (target?.requestFullscreen) {
-      target.requestFullscreen().catch(() => {});
-    } else if (target?.webkitRequestFullscreen) {
-      target.webkitRequestFullscreen();
-    }
-  }, [fullscreenTargetRef]);
+
 
 
   const captureWorkspace = useCallback(async (): Promise<ChartWorkspaceState> => {
@@ -954,6 +972,41 @@ const AdvancedChart = ({
               })}
             </div>
 
+            {/* Dark Mode Toggle */}
+            <div className={`flex shrink-0 items-center px-2 sm:px-3 h-7 sm:h-7.5 border-l border-r border-[var(--neu-rim-dark)] ${
+              isMobileLandscape ? '!h-5 !px-1.5' : ''
+            }`}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isDark}
+                onClick={handleToggleTheme}
+                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="flex items-center gap-2 sm:gap-2.5 cursor-pointer select-none group focus:outline-none"
+              >
+                <span className={`text-[12px] sm:text-[13px] font-medium leading-none text-[#131722] dark:text-[#f0f3fa] group-hover:opacity-80 transition-opacity whitespace-nowrap ${
+                  isMobileLandscape ? '!text-[10px]' : ''
+                }`}>
+                  Dark Mode
+                </span>
+                <div
+                  className={`relative inline-flex items-center shrink-0 rounded-full transition-colors duration-200 ease-in-out ${
+                    isMobileLandscape ? '!h-4 !w-7 !p-[1.5px]' : 'h-5 w-9 p-0.5'
+                  } ${
+                    isDark ? 'bg-[#2962FF]' : 'bg-[#949aa3] dark:bg-zinc-600'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block rounded-full bg-white shadow-xs transition-transform duration-200 ease-in-out ${
+                      isMobileLandscape
+                        ? `!size-3 ${isDark ? 'translate-x-3' : 'translate-x-0'}`
+                        : `size-4 ${isDark ? 'translate-x-4' : 'translate-x-0'}`
+                    }`}
+                  />
+                </div>
+              </button>
+            </div>
+
             {/* Analysis & Replay tools */}
             <div role="group" aria-label="Analysis tools" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
               isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
@@ -1060,8 +1113,9 @@ const AdvancedChart = ({
               </div>
             )}
 
-            {/* Native Fullscreen Toggle on Workstation, or Open Workstation Link on Dashboard */}
-            {!isWorkstationRoute ? (
+
+            {/* Open Workstation Link on Dashboard (omitted on Workstation where fullscreen dock button exists) */}
+            {!isWorkstationRoute && (
               <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
                 isMobileLandscape ? '!h-5' : ''
               }`}>
@@ -1075,31 +1129,6 @@ const AdvancedChart = ({
                   <Maximize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
                   <span className="hidden lg:inline">Workstation</span>
                 </Link>
-              </div>
-            ) : (
-              <div className={`h-7 sm:h-7.5 flex shrink-0 items-center rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
-                isMobileLandscape ? '!h-5' : ''
-              }`}>
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  aria-pressed={isFullscreen}
-                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                  className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all cursor-pointer ${
-                    isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
-                  } ${
-                    isFullscreen
-                      ? 'neu-btn-active text-accent-ink font-bold'
-                      : 'neu-btn text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5 shrink-0 text-accent-ink" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-                  )}
-                  <span className="hidden lg:inline">{isFullscreen ? 'Exit FS' : 'Fullscreen'}</span>
-                </button>
               </div>
             )}
           </div>

@@ -10,8 +10,10 @@ describe('TradingViewCrosshairSyncEngine', () => {
       enableCrossTabSync: false,
     });
 
-    let chart1MovedCb: CrosshairCallback | null = null;
-    let chart2SetPositionCalledWith: { index: number; price: number } | null = null;
+    let chart1MovedCb: CrosshairCallback = () => {};
+    const state = {
+      chart2SetPositionCalledWith: null as { index: number; price: number } | null,
+    };
 
     const chart1Mock = {
       crossHairMoved: () => ({
@@ -38,7 +40,7 @@ describe('TradingViewCrosshairSyncEngine', () => {
         crosshairSource: () => ({
           price: () => 150.5, // Price as a function
           setPosition: (index: number, price: number) => {
-            chart2SetPositionCalledWith = { index, price };
+            state.chart2SetPositionCalledWith = { index, price };
           },
           setOnHoveredChartWidget: () => {},
         }),
@@ -56,10 +58,9 @@ describe('TradingViewCrosshairSyncEngine', () => {
     engine.attach('chart2', chart2Mock);
 
     // Simulate crosshair move on Chart 1
-    assert.ok(chart1MovedCb);
     chart1MovedCb({ time: 1700000000, price: 155.25 });
 
-    assert.deepEqual(chart2SetPositionCalledWith, {
+    assert.deepEqual(state.chart2SetPositionCalledWith, {
       index: 42,
       price: 155.25,
     });
@@ -72,8 +73,10 @@ describe('TradingViewCrosshairSyncEngine', () => {
       enableCrossTabSync: false,
     });
 
-    let chart1MovedCb: CrosshairCallback | null = null;
-    let chart2Cleared = false;
+    let chart1MovedCb: CrosshairCallback = () => {};
+    const state = {
+      chart2Cleared: false,
+    };
 
     const chart1Mock = {
       crossHairMoved: () => ({
@@ -98,7 +101,7 @@ describe('TradingViewCrosshairSyncEngine', () => {
       chartModel: () => ({
         crosshairSource: () => ({
           price: () => 500,
-          clearPosition: () => { chart2Cleared = true; },
+          clearPosition: () => { state.chart2Cleared = true; },
           setOnHoveredChartWidget: () => {},
         }),
         invalidate: () => {},
@@ -110,10 +113,9 @@ describe('TradingViewCrosshairSyncEngine', () => {
     engine.attach('chart2', chart2Mock);
 
     // Mouse leave event
-    assert.ok(chart1MovedCb);
     chart1MovedCb(null);
 
-    assert.equal(chart2Cleared, true);
+    assert.equal(state.chart2Cleared, true);
 
     engine.destroy();
   });
@@ -124,10 +126,13 @@ describe('TradingViewCrosshairSyncEngine', () => {
       syncPrice: true,
     });
 
-    let chart1MovedCb: CrosshairCallback | null = null;
-    let chart2CurrentPositionArgs: { x: number; y: number; pane: unknown } | null = null;
-    let hoveredChartWidgetState: boolean | null = null;
-    let invalidatedMask: number | null = null;
+    let chart1MovedCb: CrosshairCallback = () => {};
+    const state = {
+      chart2CurrentPositionArgs: null as { x: number; y: number; pane: unknown } | null,
+      hoveredChartWidgetState: null as boolean | null,
+      invalidatedMask: null as number | null,
+    };
+
     const dummyPane = {
       defaultPriceScale: () => ({
         priceToCoordinate: (price: number) => 300 - price,
@@ -171,7 +176,7 @@ describe('TradingViewCrosshairSyncEngine', () => {
         crosshairSource: () => ({
           clearOriginCoords: () => {},
           setOnHoveredChartWidget: (val: boolean) => {
-            hoveredChartWidgetState = val;
+            state.hoveredChartWidgetState = val;
           },
         }),
         timeScale: () => ({
@@ -183,10 +188,10 @@ describe('TradingViewCrosshairSyncEngine', () => {
         paneForSource: () => dummyPane,
         panes: () => [dummyPane],
         setCurrentPosition: (x: number, y: number, pane: unknown) => {
-          chart2CurrentPositionArgs = { x, y, pane };
+          state.chart2CurrentPositionArgs = { x, y, pane };
         },
         invalidate: (mask: number) => {
-          invalidatedMask = mask;
+          state.invalidatedMask = mask;
         },
         lightUpdate: () => {},
       }),
@@ -196,16 +201,15 @@ describe('TradingViewCrosshairSyncEngine', () => {
     engine.attach('chart2', chart2Mock);
 
     // Move crosshair on chart 1
-    assert.ok(chart1MovedCb);
     chart1MovedCb({ time: 1720000000, price: 65000 });
 
-    assert.deepEqual(chart2CurrentPositionArgs, {
+    assert.deepEqual(state.chart2CurrentPositionArgs, {
       x: 1200, // 120 * 10
       y: 650,  // 65000 / 100
       pane: dummyPane,
     });
-    assert.equal(hoveredChartWidgetState, false, 'Hovered order button should be suppressed on passive chart');
-    assert.equal(invalidatedMask, 1, 'Cursor mask should be invalidated');
+    assert.equal(state.hoveredChartWidgetState, false, 'Hovered order button should be suppressed on passive chart');
+    assert.equal(state.invalidatedMask, 1, 'Cursor mask should be invalidated');
 
     engine.destroy();
   });
@@ -217,8 +221,11 @@ describe('TradingViewCrosshairSyncEngine', () => {
       syncPriceAcrossDifferentSymbols: false,
     });
 
-    let chart1MovedCb: CrosshairCallback | null = null;
-    let chart2CurrentPositionArgs: { x: number; y: number; pane: unknown } | null = null;
+    let chart1MovedCb: CrosshairCallback = () => {};
+    const state = {
+      chart2CurrentPositionArgs: null as { x: number; y: number; pane: unknown } | null,
+    };
+
     const dummyPane = {};
 
     const chart1Mock = {
@@ -255,7 +262,7 @@ describe('TradingViewCrosshairSyncEngine', () => {
         paneForSource: () => dummyPane,
         panes: () => [dummyPane],
         setCurrentPosition: (x: number, y: number, pane: unknown) => {
-          chart2CurrentPositionArgs = { x, y, pane };
+          state.chart2CurrentPositionArgs = { x, y, pane };
         },
         invalidate: () => {},
         lightUpdate: () => {},
@@ -265,12 +272,11 @@ describe('TradingViewCrosshairSyncEngine', () => {
     engine.attach('chart1', chart1Mock);
     engine.attach('chart2', chart2Mock);
 
-    assert.ok(chart1MovedCb);
     chart1MovedCb({ time: 1720000000, price: 180 });
 
-    assert.ok(chart2CurrentPositionArgs);
-    assert.equal(chart2CurrentPositionArgs.x, 250);
-    assert.equal(Number.isNaN(chart2CurrentPositionArgs.y), true, 'Y coordinate should be NaN across different symbols');
+    assert.ok(state.chart2CurrentPositionArgs);
+    assert.equal(state.chart2CurrentPositionArgs.x, 250);
+    assert.equal(Number.isNaN(state.chart2CurrentPositionArgs.y), true, 'Y coordinate should be NaN across different symbols');
 
     engine.destroy();
   });

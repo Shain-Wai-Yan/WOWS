@@ -476,3 +476,54 @@ describe('cost', () => {
     assert.equal(reads, 0, `followers paid ${reads} cross-iframe reads to report moves we made`);
   });
 });
+
+describe('granular sync options', () => {
+  let grid: ReturnType<typeof makeGrid>;
+  beforeEach(() => { grid = makeGrid(3); });
+
+  test('when syncTime is false, panning pane 0 does not pan other panes', () => {
+    const { sync, scales, pan, clock } = grid;
+    sync.setSyncTime(false);
+    pan(0, 42);
+    clock.frame();
+    assert.equal(scales[1].offsetWrites, 0);
+    assert.equal(scales[2].offsetWrites, 0);
+  });
+
+  test('when syncTime is false, zooming pane 0 still zooms other panes', () => {
+    const { sync, scales, zoom, clock } = grid;
+    sync.setSyncTime(false);
+    zoom(0, 15);
+    clock.frame();
+    assert.equal(scales[1].spacingWrites, 1);
+    assert.equal(scales[2].spacingWrites, 1);
+  });
+
+  test('when syncDateRange is false, zooming pane 0 does not zoom other panes', () => {
+    const { sync, scales, zoom, clock } = grid;
+    sync.setSyncDateRange(false);
+    zoom(0, 15);
+    clock.frame();
+    assert.equal(scales[1].spacingWrites, 0);
+    assert.equal(scales[2].spacingWrites, 0);
+  });
+
+  test('when syncDateRange is false, panning pane 0 still pans other panes', () => {
+    const { sync, scales, pan, clock } = grid;
+    sync.setSyncDateRange(false);
+    pan(0, 42);
+    clock.frame();
+    assert.equal(scales[1].offsetWrites, 1);
+    assert.equal(scales[2].offsetWrites, 1);
+  });
+
+  test('syncActivePane forces followers to match active pane scale', () => {
+    const { sync, scales } = grid;
+    scales[0].setBarSpacing(20);
+    scales[0].setRightOffset(55);
+    sync.syncActivePane(0);
+    assert.equal(scales[1].spacingWrites, 1);
+    assert.equal(scales[1].offsetWrites, 1);
+  });
+});
+

@@ -37,3 +37,4 @@ graphify-out/
 # Ignore age encryption keys
 *.agekey
 .cache/
+.agents/

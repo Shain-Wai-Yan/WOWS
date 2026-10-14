@@ -72,6 +72,10 @@ export interface RangeSyncOptions {
   unschedule?: (handle: number) => void;
   /** Overridable in tests; there is no reason for callers to set it. */
   reconcileMs?: number;
+  /** Whether horizontal scroll position (rightOffset) is synced. Default true. */
+  syncTime?: boolean;
+  /** Whether zoom / bar spacing (barSpacing) is synced. Default true. */
+  syncDateRange?: boolean;
 }
 
 interface PaneEntry {
@@ -118,16 +122,30 @@ const OFFSET_EPSILON = 0.2;
 
 const noopFrame = (cb: () => void): number => { cb(); return 0; };
 
+export interface ScaleSyncFilter {
+  syncTime?: boolean;
+  syncDateRange?: boolean;
+}
+
 /** Whether two scales are close enough that writing one over the other changes nothing. */
-export function sameScale(a: ChartScale | undefined, b: ChartScale | undefined): boolean {
+export function sameScale(
+  a: ChartScale | undefined,
+  b: ChartScale | undefined,
+  filter: ScaleSyncFilter = { syncTime: true, syncDateRange: true }
+): boolean {
   if (!a || !b) return false;
-  return Math.abs(a.barSpacing - b.barSpacing) < SPACING_EPSILON
-    && Math.abs(a.rightOffset - b.rightOffset) < OFFSET_EPSILON;
+  const syncTime = filter.syncTime ?? true;
+  const syncDateRange = filter.syncDateRange ?? true;
+  const spacingMatch = !syncDateRange || Math.abs(a.barSpacing - b.barSpacing) < SPACING_EPSILON;
+  const offsetMatch = !syncTime || Math.abs(a.rightOffset - b.rightOffset) < OFFSET_EPSILON;
+  return spacingMatch && offsetMatch;
 }
 
 export class RangeSync {
   private panes = new Map<number, PaneEntry>();
   private enabled = true;
+  private syncTime = true;
+  private syncDateRange = true;
   private destroyed = false;
 
   private frame = 0;
@@ -158,6 +176,8 @@ export class RangeSync {
     this.schedule = options.schedule ?? ((cb, ms) => setTimeout(cb, ms) as unknown as number);
     this.unschedule = options.unschedule ?? ((handle) => clearTimeout(handle));
     this.reconcileMs = options.reconcileMs ?? RECONCILE_MS;
+    this.syncTime = options.syncTime ?? true;
+    this.syncDateRange = options.syncDateRange ?? true;
   }
 
   attach(index: number, pane: SyncablePane): void {
@@ -180,6 +200,41 @@ export class RangeSync {
     if (this.enabled === enabled) return;
     this.enabled = enabled;
     this.reset();
+  }
+
+  getSyncTime(): boolean {
+    return this.syncTime;
+  }
+
+  getSyncDateRange(): boolean {
+    return this.syncDateRange;
+  }
+
+  setSyncTime(enabled: boolean): void {
+    if (this.syncTime === enabled) return;
+    this.syncTime = enabled;
+    this.reset();
+  }
+
+  setSyncDateRange(enabled: boolean): void {
+    if (this.syncDateRange === enabled) return;
+    this.syncDateRange = enabled;
+    this.reset();
+  }
+
+  setSyncOptions(opts: ScaleSyncFilter): void {
+    let changed = false;
+    if (opts.syncTime !== undefined && opts.syncTime !== this.syncTime) {
+      this.syncTime = opts.syncTime;
+      changed = true;
+    }
+    if (opts.syncDateRange !== undefined && opts.syncDateRange !== this.syncDateRange) {
+      this.syncDateRange = opts.syncDateRange;
+      changed = true;
+    }
+    if (changed) {
+      this.reset();
+    }
   }
 
   /**
@@ -215,7 +270,7 @@ export class RangeSync {
 
   /** A pane says it has zoomed or scrolled. Coalesced to one broadcast per frame. */
   report(report: ScaleReport): void {
-    if (!this.enabled || this.destroyed) return;
+    if (!this.enabled || this.destroyed || (!this.syncTime && !this.syncDateRange)) return;
 
     // A callback already in flight when the pane was written to still lands
     // here. Re-broadcasting it would restart the loop this exists to stop.
@@ -233,22 +288,23 @@ export class RangeSync {
   }
 
   private broadcast(latest: ScaleReport): void {
-    if (this.destroyed || !this.enabled) return;
+    if (this.destroyed || !this.enabled || (!this.syncTime && !this.syncDateRange)) return;
 
+    const filter: ScaleSyncFilter = { syncTime: this.syncTime, syncDateRange: this.syncDateRange };
     const driver = this.panes.get(latest.index);
     // The driver is already exactly where it says it is — this is an echo that
     // slipped past the count, not a gesture. Dropping it here is what makes the
     // engine safe even when the accounting is imprecise, which it must be: a
     // write the library clamps to where the pane already sits produces no
     // announcement, so the count can only ever be an estimate.
-    if (driver && sameScale(driver.applied, latest.scale)) return;
+    if (driver && sameScale(driver.applied, latest.scale, filter)) return;
     if (driver) driver.applied = latest.scale;
 
     const target = latest.scale;
 
     for (const [index, entry] of this.panes) {
       if (index === latest.index) continue;
-      if (sameScale(entry.applied, target)) continue;
+      if (sameScale(entry.applied, target, filter)) continue;
 
       let scale: PaneTimeScale;
       try { scale = entry.pane.getTimeScale(); } catch { continue; }
@@ -275,11 +331,11 @@ export class RangeSync {
         // the spacing, and every setter that lands is an announcement back from
         // every pane. Writing both unconditionally would double the traffic on
         // the commonest gesture there is.
-        if (!held || Math.abs(held.barSpacing - target.barSpacing) >= SPACING_EPSILON) {
+        if (this.syncDateRange && (!held || Math.abs(held.barSpacing - target.barSpacing) >= SPACING_EPSILON)) {
           scale.setBarSpacing(target.barSpacing);
           entry.owed = Math.min(entry.owed + 1, MAX_OWED);
         }
-        if (!held || Math.abs(held.rightOffset - target.rightOffset) >= OFFSET_EPSILON) {
+        if (this.syncTime && (!held || Math.abs(held.rightOffset - target.rightOffset) >= OFFSET_EPSILON)) {
           scale.setRightOffset(target.rightOffset);
           entry.owed = Math.min(entry.owed + 1, MAX_OWED);
         }
@@ -293,6 +349,21 @@ export class RangeSync {
     if (!this.reconcileTimer) {
       this.reconcileTimer = this.schedule(() => this.reconcile(), this.reconcileMs);
     }
+  }
+
+  /** Immediately syncs other panes with the active pane's current zoom/pan state. */
+  syncActivePane(index: number): void {
+    if (!this.enabled || this.destroyed || (!this.syncTime && !this.syncDateRange)) return;
+    const entry = this.panes.get(index);
+    if (!entry) return;
+    try {
+      const scale = entry.pane.getTimeScale();
+      const barSpacing = scale.barSpacing();
+      const rightOffset = scale.rightOffset();
+      if (Number.isFinite(barSpacing) && Number.isFinite(rightOffset)) {
+        this.broadcast({ index, scale: { barSpacing, rightOffset } });
+      }
+    } catch { /* ignore */ }
   }
 
   /**

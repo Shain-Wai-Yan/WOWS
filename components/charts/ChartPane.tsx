@@ -70,6 +70,7 @@ interface ChartPaneProps {
   onRemoved: (index: number) => void;
   shouldReportRange: (index: number) => boolean;
   onSymbolChange?: (index: number, symbol: string) => void;
+  onIntervalChange?: (index: number, interval: string) => void;
   onWorkspaceChange?: () => void;
   onTerminalShortcut?: (action: 'next-symbol' | 'previous-symbol') => void;
 }
@@ -93,6 +94,7 @@ function ChartPaneInner(
     onRemoved,
     shouldReportRange,
     onSymbolChange,
+    onIntervalChange,
     onWorkspaceChange,
     onTerminalShortcut,
   }: ChartPaneProps,
@@ -226,8 +228,8 @@ function ChartPaneInner(
   }), [replayController, startReplay]);
 
   // Latest callbacks
-  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onWorkspaceChange, onTerminalShortcut });
-  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onWorkspaceChange, onTerminalShortcut };
+  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onIntervalChange, onWorkspaceChange, onTerminalShortcut });
+  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onIntervalChange, onWorkspaceChange, onTerminalShortcut };
 
   // Build once per theme and split mode
   useEffect(() => {
@@ -379,6 +381,20 @@ function ChartPaneInner(
               symbolChanged.subscribe(null, announceSymbol);
               chartSubscriptions.push(() => symbolChanged.unsubscribe(null, announceSymbol));
             } catch { /* onSymbolChanged unavailable */ }
+
+            try {
+              const intervalChanged = chart.onIntervalChanged?.();
+              if (intervalChanged) {
+                const announceInterval = (res: any) => {
+                  const resStr = typeof res === 'string' ? res : (res?.interval || res?.value || String(res || ''));
+                  if (resStr) {
+                    cbRef.current.onIntervalChange?.(index, resStr);
+                  }
+                };
+                intervalChanged.subscribe(null, announceInterval);
+                chartSubscriptions.push(() => intervalChanged.unsubscribe(null, announceInterval));
+              }
+            } catch { /* onIntervalChanged unavailable */ }
 
             // This event only marks the current workspace as changed. Saving is
             // always an explicit user action in the workspace manager.

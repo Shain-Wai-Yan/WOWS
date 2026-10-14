@@ -48,9 +48,99 @@ interface LayoutPickerProps {
   maxPanes: number;
   onChange: (layout: ChartLayout) => void;
   isMobileLandscape?: boolean;
+
+  // Sync in layout states and callbacks
+  syncSymbol?: boolean;
+  onSyncSymbolChange?: (enabled: boolean) => void;
+  syncInterval?: boolean;
+  onSyncIntervalChange?: (enabled: boolean) => void;
+  syncCrosshair?: boolean;
+  onSyncCrosshairChange?: (enabled: boolean) => void;
+  syncTime?: boolean;
+  onSyncTimeChange?: (enabled: boolean) => void;
+  syncDateRange?: boolean;
+  onSyncDateRangeChange?: (enabled: boolean) => void;
 }
 
-export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandscape }: LayoutPickerProps) {
+function SyncToggle({
+  label,
+  info,
+  checked,
+  onChange,
+}: {
+  label: string;
+  info: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const [showTooltip, setShowTooltip] = useState(false);
+
+  return (
+    <div className="flex items-center justify-between py-1 px-1.5 rounded-lg hover:bg-[var(--neu-surface-hover)] transition-colors">
+      <div className="flex items-center gap-1.5">
+        <span className="text-[13px] font-medium text-text-primary select-none">{label}</span>
+        <div className="relative inline-flex items-center">
+          <button
+            type="button"
+            onMouseEnter={() => setShowTooltip(true)}
+            onMouseLeave={() => setShowTooltip(false)}
+            onFocus={() => setShowTooltip(true)}
+            onBlur={() => setShowTooltip(false)}
+            title={info}
+            aria-label={`${label} sync info`}
+            className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#B2B5BE] dark:bg-[#50535E] text-[10px] font-bold text-white transition-opacity hover:opacity-80 cursor-help"
+          >
+            i
+          </button>
+          {showTooltip && (
+            <div
+              role="tooltip"
+              className="absolute left-5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-md border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2.5 py-1 text-xs text-text-primary shadow-lg neu-card pointer-events-none"
+            >
+              {info}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={`Toggle ${label} sync`}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+          checked ? 'bg-[#2A2E39] dark:bg-zinc-200' : 'bg-[#E0E3EB] dark:bg-zinc-700'
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 transform rounded-full shadow-sm transition-transform duration-200 ${
+            checked
+              ? 'translate-x-[18px] bg-white dark:bg-zinc-900'
+              : 'translate-x-[2px] bg-white'
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
+export default function LayoutPicker({
+  value,
+  maxPanes,
+  onChange,
+  isMobileLandscape,
+  syncSymbol,
+  onSyncSymbolChange,
+  syncInterval,
+  onSyncIntervalChange,
+  syncCrosshair,
+  onSyncCrosshairChange,
+  syncTime,
+  onSyncTimeChange,
+  syncDateRange,
+  onSyncDateRangeChange,
+}: LayoutPickerProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -59,8 +149,8 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
   const place = useCallback(() => {
     const r = triggerRef.current?.getBoundingClientRect();
     if (!r) return;
-    const panelWidth = Math.min(704, window.innerWidth - OFFSET * 2);
-    const panelHeight = Math.min(580, window.innerHeight * 0.72);
+    const panelWidth = Math.min(390, window.innerWidth - OFFSET * 2);
+    const panelHeight = Math.min(620, window.innerHeight * 0.85);
     const roomBelow = window.innerHeight - r.bottom - OFFSET;
     const roomAbove = r.top - OFFSET;
     const top = roomBelow >= Math.min(panelHeight, 240) || roomBelow >= roomAbove
@@ -130,16 +220,16 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
         <div
           ref={panelRef}
           role="dialog"
-          aria-label="Choose a chart layout"
+          aria-label="Choose a chart layout and sync settings"
           style={{ position: 'fixed', top: pos.top, left: pos.left }}
-          className="z-[60] max-h-[min(72vh,580px)] w-[min(44rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] p-3 neu-card backdrop-blur-md"
+          className="z-[60] max-h-[min(85vh,620px)] w-[min(25rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] p-2.5 neu-card backdrop-blur-md shadow-2xl"
         >
           {counts.map((count, i) => (
             <div
               key={count}
-              className={`flex items-start gap-2 px-1 py-2 ${i > 0 ? 'border-t border-[var(--neu-rim-dark)]' : ''}`}
+              className={`flex items-start gap-2 px-1 py-1.5 ${i > 0 ? 'border-t border-[var(--neu-rim-dark)]' : ''}`}
             >
-              <span className="mt-2 w-4 shrink-0 text-right font-mono text-xs text-text-muted">{count}</span>
+              <span className="mt-1.5 w-4 shrink-0 text-right font-mono text-xs text-text-muted">{count}</span>
               <div className="flex min-w-0 flex-wrap gap-1" role="group" aria-label={`${count} chart layouts`}>
                 {layoutsForCount(count).map((layout) => (
                   <button
@@ -153,7 +243,7 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
                     aria-pressed={value === layout.id}
                     aria-label={layout.label}
                     title={layout.label}
-                    className={`rounded-lg border p-2 transition-all cursor-pointer ${
+                    className={`rounded-lg border p-1.5 transition-all cursor-pointer ${
                       value === layout.id
                         ? 'border-amber-500/40 neu-btn-active text-accent-ink font-bold'
                         : 'border-transparent text-text-secondary neu-btn hover:text-text-primary'
@@ -165,6 +255,46 @@ export default function LayoutPicker({ value, maxPanes, onChange, isMobileLandsc
               </div>
             </div>
           ))}
+
+          {onSyncSymbolChange && (
+            <div className="mt-2.5 pt-2.5 border-t border-[var(--neu-rim-dark)]">
+              <div className="px-1.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                Sync in layout
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <SyncToggle
+                  label="Symbol"
+                  info="Sync symbol across all charts in layout"
+                  checked={syncSymbol ?? false}
+                  onChange={(v) => onSyncSymbolChange(v)}
+                />
+                <SyncToggle
+                  label="Interval"
+                  info="Sync timeframe interval across all charts in layout"
+                  checked={syncInterval ?? false}
+                  onChange={(v) => onSyncIntervalChange?.(v)}
+                />
+                <SyncToggle
+                  label="Crosshair"
+                  info="Sync crosshair cursor across all charts in layout"
+                  checked={syncCrosshair ?? true}
+                  onChange={(v) => onSyncCrosshairChange?.(v)}
+                />
+                <SyncToggle
+                  label="Time"
+                  info="Sync scroll and time position across all charts in layout"
+                  checked={syncTime ?? true}
+                  onChange={(v) => onSyncTimeChange?.(v)}
+                />
+                <SyncToggle
+                  label="Date range"
+                  info="Sync zoom and visible date range across all charts in layout"
+                  checked={syncDateRange ?? true}
+                  onChange={(v) => onSyncDateRangeChange?.(v)}
+                />
+              </div>
+            </div>
+          )}
         </div>,
         document.fullscreenElement ?? document.body,
       )

@@ -4,7 +4,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import Link from 'next/link';
-import { Link2, Link2Off, Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea, Activity } from 'lucide-react';
+import { Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea, Activity } from 'lucide-react';
 import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
 import ChartTradeOverlay from '@/components/charts/ChartTradeOverlay';
 import BottomTerminalDock from '@/components/trade/BottomTerminalDock';
@@ -22,6 +22,7 @@ import {
   type ChartLayout,
 } from '@/lib/chart-layouts';
 import { RangeSync } from '@/lib/chart-sync';
+import { TradingViewCrosshairSyncEngine } from '@/lib/tradingview-crosshair-sync';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import useLiveSymbolStatus from '@/hooks/useLiveSymbolStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
@@ -187,7 +188,12 @@ const AdvancedChart = ({
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
-  const [syncRanges, setSyncRanges] = useState(true);
+  const [syncSymbol, setSyncSymbol] = useState(false);
+  const [syncInterval, setSyncInterval] = useState(false);
+  const [syncCrosshairs, setSyncCrosshairs] = useState(true);
+  const [syncTime, setSyncTime] = useState(true);
+  const [syncDateRange, setSyncDateRange] = useState(true);
+  const [intervalOverrides, setIntervalOverrides] = useState<Record<number, typeof TIMEFRAMES[number]>>({});
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
@@ -345,10 +351,15 @@ const AdvancedChart = ({
     if (previous?.toUpperCase() === controlledActiveSymbol.toUpperCase()) return;
 
     setOverrides((prev) => {
+      if (syncSymbol) {
+        const next: Record<number, string> = { ...prev };
+        for (let i = 0; i < visible; i++) next[i] = controlledActiveSymbol;
+        return next;
+      }
       if (prev[activeIndex]?.toUpperCase() === controlledActiveSymbol.toUpperCase()) return prev;
       return { ...prev, [activeIndex]: controlledActiveSymbol };
     });
-  }, [controlledActiveSymbol, activeIndex]);
+  }, [controlledActiveSymbol, activeIndex, syncSymbol, visible]);
 
   const shownSymbols = useMemo(
     () => paneSymbols.slice(0, visible).map((s, i) => overrides[i] ?? s),
@@ -430,18 +441,45 @@ const AdvancedChart = ({
     };
   }, []);
 
-  useEffect(() => { sync?.setEnabled(syncRanges); }, [sync, syncRanges]);
+  useEffect(() => {
+    sync?.setSyncOptions({ syncTime, syncDateRange });
+  }, [sync, syncTime, syncDateRange]);
 
   // Every belief the engine holds is about a series that no longer exists once
   // the timeframe or the symbol set changes — including which panes had run out
   // of history, since that answer is per resolution.
-  useEffect(() => { sync?.reset(); }, [sync, timeframe, shownSymbols, timeframeVersion]);
+  useEffect(() => { sync?.reset(); }, [sync, timeframe, shownSymbols, timeframeVersion, intervalOverrides]);
+
+  // ── Synced Crosshair Engine (TradingView native crosshair pipeline) ────────
+  const [crosshairSync, setCrosshairSync] = useState<TradingViewCrosshairSyncEngine | null>(null);
+  useEffect(() => {
+    const engine = new TradingViewCrosshairSyncEngine({
+      syncTime: true,
+      syncPrice: true,
+      enableCrossTabSync: true,
+    });
+    setCrosshairSync(engine);
+    return () => {
+      engine.destroy();
+      setCrosshairSync(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!crosshairSync) return;
+    crosshairSync.setEnabled(syncCrosshairs);
+    for (const [index, chart] of chartsRef.current.entries()) {
+      const widget = paneHandlesRef.current.get(index)?.getWidget();
+      crosshairSync.attach(index, chart, widget);
+    }
+  }, [crosshairSync, syncCrosshairs]);
 
   const handleReady = useCallback((index: number, chart: any) => {
     chartsRef.current.set(index, chart);
     sync?.attach(index, chart);
-    const pending = pendingWorkspacePanesRef.current.get(index);
     const widget = paneHandlesRef.current.get(index)?.getWidget();
+    crosshairSync?.attach(index, chart, widget);
+    const pending = pendingWorkspacePanesRef.current.get(index);
     if (pending && widget) {
       pendingWorkspacePanesRef.current.delete(index);
       void widget.load(pending).catch((error: unknown) => console.warn('[charts] workspace pane restore failed', error));
@@ -455,13 +493,15 @@ const AdvancedChart = ({
     if (process.env.NODE_ENV !== 'production') {
       (window as unknown as { __wowsPanes?: Map<number, any> }).__wowsPanes = chartsRef.current;
       (window as unknown as { __wowsSync?: RangeSync | null }).__wowsSync = sync;
+      (window as unknown as { __wowsCrosshairSync?: TradingViewCrosshairSyncEngine | null }).__wowsCrosshairSync = crosshairSync;
     }
-  }, [sync]);
+  }, [sync, crosshairSync]);
 
   const handleRemoved = useCallback((index: number) => {
     chartsRef.current.delete(index);
     sync?.detach(index);
-  }, [sync]);
+    crosshairSync?.detach(index);
+  }, [sync, crosshairSync]);
 
   // Stable identity, so `React.memo` on ChartPane is not defeated by a fresh
   // closure per pane per render. The pane passes its own index back.
@@ -477,21 +517,99 @@ const AdvancedChart = ({
   const handleRangeChange = useCallback((event: ScaleReport) => sync?.report(event), [sync]);
 
   const handlePaneSymbolChange = useCallback((paneIdx: number, newSymbol: string) => {
+    if (syncSymbol) {
+      setOverrides((prev) => {
+        const next: Record<number, string> = { ...prev };
+        for (let i = 0; i < visible; i++) next[i] = newSymbol;
+        return next;
+      });
+      onActiveSymbolChange?.(newSymbol);
+      return;
+    }
     setOverrides((prev) => ({ ...prev, [paneIdx]: newSymbol }));
     if (paneIdx === activeIndex) {
       onActiveSymbolChange?.(newSymbol);
     }
-  }, [activeIndex, onActiveSymbolChange]);
+  }, [activeIndex, onActiveSymbolChange, syncSymbol, visible]);
 
   const markWorkspaceChanged = useCallback(() => {
     if (!restoringWorkspaceRef.current) setWorkspaceChangeVersion((version) => version + 1);
   }, []);
 
   const handleTimeframeChange = useCallback((nextTf: typeof TIMEFRAMES[number]) => {
-    setTimeframe(nextTf);
+    if (syncInterval) {
+      setTimeframe(nextTf);
+      setIntervalOverrides({});
+    } else {
+      setIntervalOverrides((prev) => ({ ...prev, [activeIndex]: nextTf }));
+    }
     setTimeframeVersion((v) => v + 1);
     markWorkspaceChanged();
+  }, [activeIndex, markWorkspaceChanged, syncInterval]);
+
+  const handlePaneIntervalChange = useCallback((paneIdx: number, res: string) => {
+    const matchingTf = TIMEFRAMES.find((t) => t.resolution === res) ?? {
+      label: res,
+      resolution: res,
+      days: res === '1' ? 1 : res === '5' ? 5 : res === '15' ? 15 : res === '60' ? 90 : res === 'D' ? 365 : 30,
+    };
+    if (syncInterval) {
+      setTimeframe(matchingTf);
+      setIntervalOverrides({});
+      setTimeframeVersion((v) => v + 1);
+    } else {
+      setIntervalOverrides((prev) => ({ ...prev, [paneIdx]: matchingTf }));
+    }
+    markWorkspaceChanged();
+  }, [markWorkspaceChanged, syncInterval]);
+
+  const handleSyncSymbolChange = useCallback((enabled: boolean) => {
+    setSyncSymbol(enabled);
+    markWorkspaceChanged();
+    if (enabled) {
+      const curSymbol = shownSymbols[activeIndex] ?? (shownSymbols[0] || 'BTCUSDT');
+      if (curSymbol) {
+        setOverrides((prev) => {
+          const next: Record<number, string> = { ...prev };
+          for (let i = 0; i < visible; i++) next[i] = curSymbol;
+          return next;
+        });
+        onActiveSymbolChange?.(curSymbol);
+      }
+    }
+  }, [activeIndex, markWorkspaceChanged, onActiveSymbolChange, shownSymbols, visible]);
+
+  const handleSyncIntervalChange = useCallback((enabled: boolean) => {
+    setSyncInterval(enabled);
+    markWorkspaceChanged();
+    if (enabled) {
+      const curTf = intervalOverrides[activeIndex] ?? timeframe;
+      setTimeframe(curTf);
+      setIntervalOverrides({});
+      setTimeframeVersion((v) => v + 1);
+    }
+  }, [activeIndex, intervalOverrides, markWorkspaceChanged, timeframe]);
+
+  const handleSyncCrosshairChange = useCallback((enabled: boolean) => {
+    setSyncCrosshairs(enabled);
+    markWorkspaceChanged();
   }, [markWorkspaceChanged]);
+
+  const handleSyncTimeChange = useCallback((enabled: boolean) => {
+    setSyncTime(enabled);
+    markWorkspaceChanged();
+    if (enabled) {
+      sync?.syncActivePane(activeIndex);
+    }
+  }, [activeIndex, markWorkspaceChanged, sync]);
+
+  const handleSyncDateRangeChange = useCallback((enabled: boolean) => {
+    setSyncDateRange(enabled);
+    markWorkspaceChanged();
+    if (enabled) {
+      sync?.syncActivePane(activeIndex);
+    }
+  }, [activeIndex, markWorkspaceChanged, sync]);
 
   // ── Fullscreen for the whole grid ──────────────────────────────────────────
   // The browser's own fullscreen on the grid container, not the library's
@@ -539,20 +657,29 @@ const AdvancedChart = ({
     const mountedPanes = await Promise.all([...paneHandlesRef.current.entries()].map(async ([index, handle]) => {
       const widget = handle.getWidget();
       const chart = handle.getChart();
+      const paneTf = syncInterval ? timeframe : (intervalOverrides[index] ?? timeframe);
       return {
         index,
         symbol: shownSymbols[index] ?? '',
-        interval: String(chart?.resolution?.() ?? timeframe.resolution),
+        interval: String(chart?.resolution?.() ?? paneTf.resolution),
         chartState: await widget.save({ includeDrawings: true }) as Record<string, unknown>,
       };
     }));
     mountedPanes.forEach((pane) => preservedWorkspacePanesRef.current.set(pane.index, pane));
     const panes = [...preservedWorkspacePanesRef.current.values()].sort((a, b) => a.index - b.index);
     return {
-      layoutId: layout?.id ?? '1', activePane: activeIndex, chartStyle, syncRanges,
+      layoutId: layout?.id ?? '1',
+      activePane: activeIndex,
+      chartStyle,
+      syncRanges: syncTime && syncDateRange,
+      syncSymbol,
+      syncInterval,
+      syncCrosshair: syncCrosshairs,
+      syncTime,
+      syncDateRange,
       panes,
-    };
-  }, [activeIndex, chartStyle, layout?.id, shownSymbols, syncRanges, timeframe.resolution]);
+    } as ChartWorkspaceState;
+  }, [activeIndex, chartStyle, intervalOverrides, layout?.id, shownSymbols, syncCrosshairs, syncDateRange, syncInterval, syncSymbol, syncTime, timeframe]);
 
   const applyWorkspace = useCallback(async (state: ChartWorkspaceState): Promise<void> => {
     const generation = ++restoreGenerationRef.current;
@@ -565,8 +692,27 @@ const AdvancedChart = ({
     writeStoredLayout(storageKey, nextLayout.id);
     setActiveIndex(Math.min(state.activePane, nextLayout.count - 1));
     setChartStyle(state.chartStyle);
-    setSyncRanges(state.syncRanges);
+
+    const extState = state as any;
+    setSyncTime(extState.syncTime ?? state.syncRanges ?? true);
+    setSyncDateRange(extState.syncDateRange ?? state.syncRanges ?? true);
+    if (extState.syncSymbol !== undefined) setSyncSymbol(extState.syncSymbol);
+    if (extState.syncInterval !== undefined) setSyncInterval(extState.syncInterval);
+    if (extState.syncCrosshair !== undefined) setSyncCrosshairs(extState.syncCrosshair);
+
     setOverrides(Object.fromEntries(state.panes.map((pane) => [pane.index, pane.symbol])));
+    const restoredIntervalOverrides: Record<number, typeof TIMEFRAMES[number]> = {};
+    for (const pane of state.panes) {
+      if (pane.interval) {
+        const matchingTf = TIMEFRAMES.find((t) => t.resolution === pane.interval) ?? {
+          label: pane.interval,
+          resolution: pane.interval,
+          days: pane.interval === '1' ? 1 : pane.interval === '5' ? 5 : pane.interval === '15' ? 15 : pane.interval === '60' ? 90 : pane.interval === 'D' ? 365 : 30,
+        };
+        restoredIntervalOverrides[pane.index] = matchingTf;
+      }
+    }
+    setIntervalOverrides(restoredIntervalOverrides);
     if (state.panes[0]?.interval) {
       const matchingTf = TIMEFRAMES.find((t) => t.resolution === state.panes[0].interval);
       if (matchingTf) setTimeframe(matchingTf);
@@ -733,7 +879,8 @@ const AdvancedChart = ({
                 isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
               }`}>
                 {TIMEFRAMES.map((tf) => {
-                  const isActive = timeframe.label.toLowerCase() === tf.label.toLowerCase();
+                  const currentActiveTf = syncInterval ? timeframe : (intervalOverrides[activeIndex] ?? timeframe);
+                  const isActive = currentActiveTf.label.toLowerCase() === tf.label.toLowerCase();
                   return (
                     <button
                       type="button"
@@ -881,6 +1028,16 @@ const AdvancedChart = ({
                 maxPanes={maxPanes}
                 onChange={(next) => { void chooseLayout(next); }}
                 isMobileLandscape={isMobileLandscape}
+                syncSymbol={syncSymbol}
+                onSyncSymbolChange={handleSyncSymbolChange}
+                syncInterval={syncInterval}
+                onSyncIntervalChange={handleSyncIntervalChange}
+                syncCrosshair={syncCrosshairs}
+                onSyncCrosshairChange={handleSyncCrosshairChange}
+                syncTime={syncTime}
+                onSyncTimeChange={handleSyncTimeChange}
+                syncDateRange={syncDateRange}
+                onSyncDateRangeChange={handleSyncDateRangeChange}
               />
             )}
 
@@ -889,17 +1046,6 @@ const AdvancedChart = ({
               <div role="group" aria-label="View" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-0.5 rounded-lg neu-inset-sm p-0.5 border border-[var(--neu-rim-dark)] ${
                 isMobileLandscape ? '!h-5' : ''
               }`}>
-                <button
-                  type="button"
-                  onClick={() => { setSyncRanges((v) => !v); markWorkspaceChanged(); }}
-                  aria-pressed={syncRanges}
-                  title={syncRanges ? 'Zoom and pan move every chart together' : 'Each chart zooms independently'}
-                  className={btn(syncRanges)}
-                >
-                  {syncRanges
-                    ? <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    : <Link2Off className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                </button>
                 <button
                   type="button"
                   onClick={() => setMaximized((v) => !v)}
@@ -991,8 +1137,9 @@ const AdvancedChart = ({
                       gridTemplateRows: gridRows,
                     }}
               >
-                {shownSymbols.map((sym, i) => (
-                  (!maximized || i === activeIndex) && (
+                {shownSymbols.map((sym, i) => {
+                  const currentPaneTf = syncInterval ? timeframe : (intervalOverrides[i] ?? timeframe);
+                  return (!maximized || i === activeIndex) && (
                     <div
                       // Keyed by position, not symbol: a symbol change should move
                       // a live chart, not throw away its iframe and build another.
@@ -1009,8 +1156,8 @@ const AdvancedChart = ({
                         ref={paneRefCallbacks[i]}
                         index={i}
                         symbol={sym}
-                        interval={timeframe.resolution}
-                        rangeDays={timeframe.days}
+                        interval={currentPaneTf.resolution}
+                        rangeDays={currentPaneTf.days}
                         timeframeVersion={timeframeVersion}
                         chartStyle={chartStyle}
                         theme={theme}
@@ -1024,6 +1171,7 @@ const AdvancedChart = ({
                         onRemoved={handleRemoved}
                         shouldReportRange={shouldReportRange}
                         onSymbolChange={handlePaneSymbolChange}
+                        onIntervalChange={handlePaneIntervalChange}
                         onWorkspaceChange={markWorkspaceChanged}
                         onTerminalShortcut={onTerminalShortcut}
                       />
@@ -1036,8 +1184,8 @@ const AdvancedChart = ({
                         observeChartChrome
                       />
                     </div>
-                  )
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className={gridSizing} />
@@ -1082,7 +1230,13 @@ const AdvancedChart = ({
             WOWS Market Terminal
             {isSplit && (
               <span className="ml-2 normal-case tracking-normal text-gray-600">
-                {visible} charts · {syncRanges ? 'zoom linked' : 'zoom independent'}
+                {visible} charts · {[
+                  syncSymbol && 'symbol',
+                  syncInterval && 'interval',
+                  syncCrosshairs && 'crosshair',
+                  syncTime && 'time',
+                  syncDateRange && 'range',
+                ].filter(Boolean).join(', ') || 'independent'}
               </span>
             )}
           </span>

@@ -11,6 +11,46 @@ export const VISITOR_GATE_STORAGE_KEY = "wows_guest_session_v1";
 export const VISITOR_GATE_LEADER_KEY = "wows_guest_timer_leader_v1";
 export const VISITOR_GATE_CHANNEL_NAME = "wows_visitor_gate_channel";
 export const VISITOR_GATE_LOCK_NAME = "wows_visitor_timer_lease";
+export const GUEST_SESSION_MAX_AGE_MS = 30 * 60 * 1000; // 30 minutes
+
+/**
+ * Evaluates whether a persisted visitor session timestamp has exceeded the maximum session TTL.
+ */
+export function isVisitorSessionExpiredByTTL(
+  updatedAt: number,
+  maxAgeMs: number = GUEST_SESSION_MAX_AGE_MS,
+  now: number = Date.now()
+): boolean {
+  if (
+    typeof updatedAt !== "number" ||
+    !Number.isFinite(updatedAt) ||
+    updatedAt <= 0 ||
+    updatedAt > now + 60_000
+  ) {
+    return true;
+  }
+  return now - updatedAt > maxAgeMs;
+}
+
+/**
+ * Pure helper detecting whether a navigation entry represents a browser reload.
+ */
+export function isPageReloadNavigation(
+  navEntries?: PerformanceEntryList | null,
+  legacyNav?: { type: number } | null
+): boolean {
+  try {
+    if (navEntries && navEntries.length > 0) {
+      return (navEntries[0] as PerformanceNavigationTiming).type === "reload";
+    }
+    if (legacyNav && typeof legacyNav.type === "number") {
+      return legacyNav.type === 1;
+    }
+  } catch {
+    // Ignore
+  }
+  return false;
+}
 
 /** Returns the active session limit in seconds (configurable via env). */
 export function getVisitorGateLimitSeconds(): number {
@@ -128,9 +168,34 @@ export function getSafeInternalRedirect(
 
 export interface VisitorGatePersistedState {
   version: 1;
+  startedAt?: number;
   accumulatedSeconds: number;
   isExpired: boolean;
   updatedAt: number;
+}
+
+/**
+ * Calculates current accumulated seconds and expired status based on wall-clock elapsed time.
+ * Counts continuously regardless of user idle state or whether the tab was backgrounded/hidden.
+ */
+export function calculateWallClockElapsed(
+  startedAt: number,
+  limitSeconds: number,
+  now: number = Date.now()
+): { elapsedSeconds: number; isExpired: boolean } {
+  if (typeof startedAt !== "number" || !Number.isFinite(startedAt) || startedAt <= 0) {
+    return { elapsedSeconds: 0, isExpired: false };
+  }
+  const validLimit =
+    typeof limitSeconds === "number" && Number.isFinite(limitSeconds) && limitSeconds > 0
+      ? limitSeconds
+      : VISITOR_GATE_DEFAULT_LIMIT_SECONDS;
+
+  const elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
+  return {
+    elapsedSeconds: Math.round(elapsedSeconds * 10) / 10,
+    isExpired: elapsedSeconds >= validLimit,
+  };
 }
 
 /**
@@ -144,12 +209,19 @@ export function parseStoredVisitorState(raw: string | null): VisitorGatePersiste
     if (
       typeof data === "object" &&
       data !== null &&
+      !Array.isArray(data) &&
       data.version === 1 &&
       typeof data.accumulatedSeconds === "number" &&
-      !Number.isNaN(data.accumulatedSeconds) &&
+      Number.isFinite(data.accumulatedSeconds) &&
       data.accumulatedSeconds >= 0 &&
       typeof data.isExpired === "boolean" &&
-      typeof data.updatedAt === "number"
+      typeof data.updatedAt === "number" &&
+      Number.isFinite(data.updatedAt) &&
+      data.updatedAt > 0 &&
+      (data.startedAt === undefined ||
+        (typeof data.startedAt === "number" &&
+          Number.isFinite(data.startedAt) &&
+          data.startedAt > 0))
     ) {
       return data as VisitorGatePersistedState;
     }

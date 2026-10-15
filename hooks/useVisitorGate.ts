@@ -7,9 +7,13 @@ import {
   VISITOR_GATE_LEADER_KEY,
   VISITOR_GATE_CHANNEL_NAME,
   VISITOR_GATE_LOCK_NAME,
+  GUEST_SESSION_MAX_AGE_MS,
   getVisitorGateLimitSeconds,
   isEligibleTerminalRoute,
   isGateDebugAllowed,
+  isPageReloadNavigation,
+  isVisitorSessionExpiredByTTL,
+  calculateWallClockElapsed,
   parseStoredVisitorState,
   type VisitorGatePersistedState,
 } from "@/lib/config/visitor-gate";
@@ -35,12 +39,33 @@ function createTabId(): string {
   return `tab_${Math.random().toString(36).substring(2, 9)}_${Date.now()}`;
 }
 
+/**
+ * Detects whether the current navigation was a page reload (F5, Cmd+R, Cmd+Shift+R).
+ */
+function isPageReload(): boolean {
+  if (typeof window === "undefined" || typeof performance === "undefined") return false;
+  return isPageReloadNavigation(
+    performance.getEntriesByType("navigation"),
+    "navigation" in performance
+      ? (performance as unknown as { navigation?: { type: number } }).navigation ?? null
+      : null
+  );
+}
+
+/**
+ * Tracks whether the reload reset has already been processed for this browser document session.
+ * Prevents client-side SPA navigation between layout boundaries (e.g., from (root) to (workstation))
+ * from continually resetting the timer on every component remount.
+ */
+let reloadResetHandled = false;
+
 export function useVisitorGate({
   isAuthenticated,
   authPending = false,
   hydrated,
 }: UseVisitorGateOptions): UseVisitorGateReturn {
   const pathname = usePathname();
+  const isCurrentRouteEligible = isEligibleTerminalRoute(pathname);
   const limitSeconds = getVisitorGateLimitSeconds();
 
   const [accumulatedSeconds, setAccumulatedSeconds] = useState<number>(0);
@@ -61,17 +86,40 @@ export function useVisitorGate({
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const lockAbortControllerRef = useRef<AbortController | null>(null);
 
-  // Synchronize state from localStorage
+  const startedAtRef = useRef<number | null>(null);
+  const isExpiredRef = useRef<boolean>(false);
+
+  // Synchronize state from localStorage with session freshness check
   const syncFromStorage = useCallback(() => {
     if (typeof window === "undefined") return;
     try {
       const raw = localStorage.getItem(VISITOR_GATE_STORAGE_KEY);
       const parsed = parseStoredVisitorState(raw);
       if (parsed) {
-        setAccumulatedSeconds(parsed.accumulatedSeconds);
-        if (parsed.isExpired || parsed.accumulatedSeconds >= limitSeconds) {
-          setIsExpired(true);
+        // If the stored state is older than max age, it belongs to a past session -> reset!
+        if (isVisitorSessionExpiredByTTL(parsed.updatedAt, GUEST_SESSION_MAX_AGE_MS)) {
+          localStorage.removeItem(VISITOR_GATE_STORAGE_KEY);
+          startedAtRef.current = null;
+          setAccumulatedSeconds(0);
+          setIsExpired(false);
+          isExpiredRef.current = false;
+          return;
         }
+
+        const sessionStarted =
+          parsed.startedAt ?? (parsed.updatedAt - parsed.accumulatedSeconds * 1000);
+        startedAtRef.current = sessionStarted;
+
+        // Compute wall-clock elapsed time (counts continuously even when user was idle or tab in background)
+        const { elapsedSeconds, isExpired: expired } = calculateWallClockElapsed(
+          sessionStarted,
+          limitSeconds
+        );
+
+        setAccumulatedSeconds(elapsedSeconds);
+        const finalExpired = parsed.isExpired || expired;
+        setIsExpired(finalExpired);
+        isExpiredRef.current = finalExpired;
       }
     } catch {
       // Storage access disabled or blocked
@@ -84,6 +132,7 @@ export function useVisitorGate({
       if (typeof window === "undefined") return;
       const state: VisitorGatePersistedState = {
         version: 1,
+        startedAt: startedAtRef.current ?? Date.now() - seconds * 1000,
         accumulatedSeconds: Math.round(seconds * 10) / 10,
         isExpired: expired,
         updatedAt: Date.now(),
@@ -99,6 +148,7 @@ export function useVisitorGate({
         try {
           broadcastChannelRef.current.postMessage({
             type: "UPDATE_STATE",
+            startedAt: state.startedAt,
             accumulatedSeconds: state.accumulatedSeconds,
             isExpired: state.isExpired,
             senderTabId: tabIdRef.current,
@@ -115,44 +165,118 @@ export function useVisitorGate({
   useEffect(() => {
     if (!hydrated || typeof window === "undefined") return;
 
-    // Check debug trigger in development/staging
-    if (isGateDebugAllowed()) {
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get("gate_debug") === "open") {
-        setIsExpired(true);
-        persistState(limitSeconds, true);
-      }
-      (window as unknown as { __WOWS_TRIGGER_VISITOR_GATE__?: () => void }).__WOWS_TRIGGER_VISITOR_GATE__ = () => {
-        setIsExpired(true);
-        persistState(limitSeconds, true);
-      };
-    }
-
-    syncFromStorage();
-
-    // BroadcastChannel support
+    // 1. BroadcastChannel support
     if (typeof BroadcastChannel !== "undefined") {
       const channel = new BroadcastChannel(VISITOR_GATE_CHANNEL_NAME);
       broadcastChannelRef.current = channel;
       channel.onmessage = (event) => {
         if (event.data?.type === "UPDATE_STATE") {
+          if (typeof event.data.startedAt === "number") {
+            startedAtRef.current = event.data.startedAt;
+          }
           setAccumulatedSeconds(event.data.accumulatedSeconds);
           if (event.data.isExpired) {
             setIsExpired(true);
+            isExpiredRef.current = true;
           }
+        } else if (event.data?.type === "RESET_STATE") {
+          startedAtRef.current = null;
+          setAccumulatedSeconds(0);
+          setIsExpired(false);
+          isExpiredRef.current = false;
         }
+      };
+    }
+
+    const resetVisitorSession = () => {
+      try {
+        localStorage.removeItem(VISITOR_GATE_STORAGE_KEY);
+        localStorage.removeItem(VISITOR_GATE_LEADER_KEY);
+      } catch {
+        // Ignore
+      }
+      startedAtRef.current = null;
+      setAccumulatedSeconds(0);
+      setIsExpired(false);
+      isExpiredRef.current = false;
+
+      if (broadcastChannelRef.current) {
+        try {
+          broadcastChannelRef.current.postMessage({ type: "RESET_STATE" });
+        } catch {
+          // Channel closed
+        }
+      }
+    };
+
+    // 2. Check if the page was reloaded (F5, Cmd+R, Cmd+Shift+R).
+    // In TradingView-style soft gate, a page reload resets the active session so the visitor can browse again.
+    // Guarded by reloadResetHandled to prevent client-side SPA route transitions between layouts
+    // from repeatedly resetting allowance on remount.
+    let reloaded = false;
+    if (!reloadResetHandled) {
+      reloadResetHandled = true;
+      reloaded = isPageReload();
+    }
+
+    if (reloaded) {
+      resetVisitorSession();
+    } else {
+      syncFromStorage();
+    }
+
+    // Check debug trigger in development/staging
+    if (isGateDebugAllowed()) {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get("gate_debug") === "open" || urlParams.get("gate") === "open") {
+        setIsExpired(true);
+        isExpiredRef.current = true;
+        persistState(limitSeconds, true);
+      } else if (
+        urlParams.get("gate_debug") === "reset" ||
+        urlParams.get("gate") === "reset" ||
+        urlParams.get("reset_gate") === "1"
+      ) {
+        resetVisitorSession();
+      }
+
+      (window as unknown as {
+        __WOWS_TRIGGER_VISITOR_GATE__?: () => void;
+        __WOWS_RESET_VISITOR_GATE__?: () => void;
+      }).__WOWS_TRIGGER_VISITOR_GATE__ = () => {
+        setIsExpired(true);
+        isExpiredRef.current = true;
+        persistState(limitSeconds, true);
+      };
+
+      (window as unknown as {
+        __WOWS_TRIGGER_VISITOR_GATE__?: () => void;
+        __WOWS_RESET_VISITOR_GATE__?: () => void;
+      }).__WOWS_RESET_VISITOR_GATE__ = () => {
+        reloadResetHandled = false;
+        resetVisitorSession();
       };
     }
 
     // Storage event for cross-origin or cross-tab synchronization
     const handleStorageEvent = (event: StorageEvent) => {
-      if (event.key === VISITOR_GATE_STORAGE_KEY && event.newValue) {
+      if (event.key === VISITOR_GATE_STORAGE_KEY) {
+        if (!event.newValue) {
+          startedAtRef.current = null;
+          setAccumulatedSeconds(0);
+          setIsExpired(false);
+          isExpiredRef.current = false;
+          return;
+        }
         const parsed = parseStoredVisitorState(event.newValue);
         if (parsed) {
-          setAccumulatedSeconds(parsed.accumulatedSeconds);
-          if (parsed.isExpired || parsed.accumulatedSeconds >= limitSeconds) {
-            setIsExpired(true);
+          if (parsed.startedAt) {
+            startedAtRef.current = parsed.startedAt;
           }
+          setAccumulatedSeconds(parsed.accumulatedSeconds);
+          const finalExpired = parsed.isExpired || parsed.accumulatedSeconds >= limitSeconds;
+          setIsExpired(finalExpired);
+          isExpiredRef.current = finalExpired;
         }
       }
     };
@@ -167,14 +291,13 @@ export function useVisitorGate({
     };
   }, [hydrated, syncFromStorage, persistState, limitSeconds]);
 
-  // Leadership & Active Timer Tick
+  // Continuous Wall-Clock Countdown & Leadership Coordination
   useEffect(() => {
     if (!hydrated || isAuthenticated || isExpired) {
       setLeadership(false);
       return;
     }
 
-    const isCurrentRouteEligible = isEligibleTerminalRoute(pathname);
     if (!isCurrentRouteEligible) {
       setLeadership(false);
       return;
@@ -183,41 +306,53 @@ export function useVisitorGate({
     let isRunning = true;
     let timerInterval: ReturnType<typeof setInterval> | null = null;
     let leaseInterval: ReturnType<typeof setInterval> | null = null;
-    let lastMono = performance.now();
+
+    // Evaluates real-world wall clock elapsed time.
+    // Counts continuously regardless of user idle state or tab backgrounding.
+    const evaluateWallClock = (): boolean => {
+      if (!isRunning || isExpiredRef.current) return true;
+
+      if (!startedAtRef.current) {
+        startedAtRef.current = Date.now();
+        persistState(0, false);
+      }
+
+      const { elapsedSeconds, isExpired: expired } = calculateWallClockElapsed(
+        startedAtRef.current,
+        limitSeconds
+      );
+
+      setAccumulatedSeconds(elapsedSeconds);
+
+      if (expired) {
+        isExpiredRef.current = true;
+        setIsExpired(true);
+        persistState(elapsedSeconds, true);
+        return true;
+      }
+
+      return false;
+    };
 
     const startTicking = () => {
       if (timerInterval) return;
-      lastMono = performance.now();
+      if (evaluateWallClock()) return;
+
       timerInterval = setInterval(() => {
-        if (!isRunning || !isLeaderRef.current) return;
-
-        // Verify active foreground and route conditions
-        if (
-          document.visibilityState !== "visible" ||
-          !isEligibleTerminalRoute(pathname)
-        ) {
-          lastMono = performance.now();
-          return;
+        if (!isRunning) return;
+        const expired = evaluateWallClock();
+        if (expired) {
+          if (timerInterval) {
+            clearInterval(timerInterval);
+            timerInterval = null;
+          }
+        } else if (isLeaderRef.current && startedAtRef.current) {
+          // Leader tab periodically updates storage
+          const { elapsedSeconds } = calculateWallClockElapsed(startedAtRef.current, limitSeconds);
+          if (Math.floor(elapsedSeconds) % 2 === 0) {
+            persistState(elapsedSeconds, false);
+          }
         }
-
-        const nowMono = performance.now();
-        const deltaSec = Math.min(Math.max((nowMono - lastMono) / 1000, 0), 2.0);
-        lastMono = nowMono;
-
-        setAccumulatedSeconds((prev) => {
-          const next = prev + deltaSec;
-          if (next >= limitSeconds) {
-            setIsExpired(true);
-            persistState(next, true);
-            if (timerInterval) clearInterval(timerInterval);
-            return next;
-          }
-          // Batch persist every full second
-          if (Math.floor(next) !== Math.floor(prev)) {
-            persistState(next, false);
-          }
-          return next;
-        });
       }, 1000);
     };
 
@@ -228,17 +363,25 @@ export function useVisitorGate({
       }
     };
 
-    // Web Locks API coordination
+    // Immediate check on tab visibility or window focus changes:
+    // If the user was on another tab / window or idle, switching back immediately updates to real elapsed time!
+    const handleVisibilityOrFocus = () => {
+      if (!isRunning || isExpiredRef.current) return;
+      evaluateWallClock();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    window.addEventListener("blur", handleVisibilityOrFocus);
+
+    // Web Locks API coordination for clean single-leader storage persistence
     const acquireLock = () => {
       if (!isRunning || typeof navigator === "undefined" || !("locks" in navigator)) return;
-      if (lockAbortControllerRef.current) return; // Already requested or holding
+      if (lockAbortControllerRef.current) return;
 
       const abortController = new AbortController();
       lockAbortControllerRef.current = abortController;
 
-      // Notice: Do NOT pass { ifAvailable: true }.
-      // Allowing requests to queue ensures smooth, instantaneous handover when
-      // another active leader tab closes, background hides, or navigates away.
       navigator.locks
         .request(
           VISITOR_GATE_LOCK_NAME,
@@ -252,7 +395,6 @@ export function useVisitorGate({
             setLeadership(true);
             startTicking();
 
-            // Hold lock until aborted by route exit, unmount, or tab backgrounding
             return new Promise<void>((resolve) => {
               abortController.signal.addEventListener("abort", () => {
                 stopTicking();
@@ -263,7 +405,6 @@ export function useVisitorGate({
           }
         )
         .catch(() => {
-          // Lock aborted or cancelled
           setLeadership(false);
         });
     };
@@ -277,17 +418,9 @@ export function useVisitorGate({
       setLeadership(false);
     };
 
-    // Fallback: Heartbeat lease coordination in localStorage (for environments without Web Locks)
+    // Heartbeat lease fallback
     const claimOrRenewLease = () => {
       if (!isRunning) return;
-      if (document.visibilityState !== "visible") {
-        if (isLeaderRef.current) {
-          setLeadership(false);
-          stopTicking();
-        }
-        return;
-      }
-
       const now = Date.now();
       try {
         const rawLease = localStorage.getItem(VISITOR_GATE_LEADER_KEY);
@@ -301,7 +434,6 @@ export function useVisitorGate({
           currentLeader.expiresAt < now ||
           currentLeader.tabId === tabIdRef.current
         ) {
-          // Claim or renew lease
           localStorage.setItem(
             VISITOR_GATE_LEADER_KEY,
             JSON.stringify({ tabId: tabIdRef.current, expiresAt: now + 3500 })
@@ -310,14 +442,8 @@ export function useVisitorGate({
             setLeadership(true);
             startTicking();
           }
-        } else {
-          if (isLeaderRef.current) {
-            setLeadership(false);
-            stopTicking();
-          }
         }
       } catch {
-        // Fallback single tab
         if (!isLeaderRef.current) {
           setLeadership(true);
           startTicking();
@@ -325,49 +451,22 @@ export function useVisitorGate({
       }
     };
 
-    // Tab visibility handling:
-    // When a tab becomes hidden, it yields leadership so a visible tab immediately leads.
-    // When it becomes visible, it acquires or queues for leadership.
-    const handleVisibilityChange = () => {
-      if (!isRunning) return;
-      if (document.visibilityState === "visible") {
-        lastMono = performance.now();
-        if (typeof navigator !== "undefined" && "locks" in navigator) {
-          acquireLock();
-        } else {
-          claimOrRenewLease();
-        }
-      } else {
-        if (typeof navigator !== "undefined" && "locks" in navigator) {
-          releaseLock();
-        } else {
-          if (isLeaderRef.current) {
-            setLeadership(false);
-            stopTicking();
-          }
-        }
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    // Initial coordination kickoff
-    if (document.visibilityState === "visible") {
-      if (typeof navigator !== "undefined" && "locks" in navigator) {
-        acquireLock();
-      } else {
-        claimOrRenewLease();
-        leaseInterval = setInterval(claimOrRenewLease, 1500);
-      }
+    // Coordination kickoff
+    if (typeof navigator !== "undefined" && "locks" in navigator) {
+      acquireLock();
     } else {
-      if (typeof navigator === "undefined" || !("locks" in navigator)) {
-        leaseInterval = setInterval(claimOrRenewLease, 1500);
-      }
+      claimOrRenewLease();
+      leaseInterval = setInterval(claimOrRenewLease, 1500);
     }
+
+    // Always start continuous ticker for the current tab
+    startTicking();
 
     return () => {
       isRunning = false;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.removeEventListener("blur", handleVisibilityOrFocus);
       if (leaseInterval) clearInterval(leaseInterval);
       releaseLock();
     };
@@ -375,7 +474,7 @@ export function useVisitorGate({
     hydrated,
     isAuthenticated,
     isExpired,
-    pathname,
+    isCurrentRouteEligible,
     limitSeconds,
     persistState,
     setLeadership,
@@ -392,7 +491,7 @@ export function useVisitorGate({
     !authPending &&
     !isAuthenticated &&
     isExpired &&
-    isEligibleTerminalRoute(pathname);
+    isCurrentRouteEligible;
 
   return {
     isGated,

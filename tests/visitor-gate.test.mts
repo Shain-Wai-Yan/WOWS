@@ -8,6 +8,10 @@ import {
   isEligibleTerminalRoute,
   getSafeInternalRedirect,
   parseStoredVisitorState,
+  isVisitorSessionExpiredByTTL,
+  isPageReloadNavigation,
+  calculateWallClockElapsed,
+  GUEST_SESSION_MAX_AGE_MS,
 } from "../lib/config/visitor-gate.ts";
 import {
   VISITOR_GATE_VIDEOS,
@@ -164,6 +168,40 @@ describe("Visitor Gate — Persisted Storage Validation", () => {
       ),
       null
     );
+    assert.equal(
+      parseStoredVisitorState(
+        JSON.stringify({ version: 1, accumulatedSeconds: 10, isExpired: false, updatedAt: NaN })
+      ),
+      null,
+      "rejects NaN updatedAt"
+    );
+    assert.equal(
+      parseStoredVisitorState(
+        JSON.stringify({ version: 1, accumulatedSeconds: 10, isExpired: false, updatedAt: 1, startedAt: "not-a-number" })
+      ),
+      null,
+      "rejects string startedAt"
+    );
+    assert.equal(
+      parseStoredVisitorState(
+        JSON.stringify({ version: 1, accumulatedSeconds: 10, isExpired: false, updatedAt: 1, startedAt: -500 })
+      ),
+      null,
+      "rejects negative startedAt"
+    );
+
+    // Valid payload with startedAt
+    const withStarted = parseStoredVisitorState(
+      JSON.stringify({
+        version: 1,
+        accumulatedSeconds: 50,
+        isExpired: false,
+        updatedAt: 1729000000000,
+        startedAt: 1728999950000,
+      })
+    );
+    assert.ok(withStarted);
+    assert.equal(withStarted.startedAt, 1728999950000);
   });
 });
 
@@ -412,5 +450,148 @@ describe("Visitor Gate — Multi-Tab & Clock Invariants", () => {
     releaseLock(tabs[1]);
     assert.equal(tabs[1].hasLock, false);
     assert.equal(activeLockHolder, null);
+  });
+
+  test("TradingView soft-lock reload reset resets allowance on refresh", () => {
+    // 1. Tests pure navigation detector with W3C PerformanceNavigationTiming entries
+    assert.equal(
+      isPageReloadNavigation([{ type: "reload" } as unknown as PerformanceNavigationTiming]),
+      true,
+      "Expected reload navigation type to be recognized"
+    );
+    assert.equal(
+      isPageReloadNavigation([{ type: "navigate" } as unknown as PerformanceNavigationTiming]),
+      false,
+      "Expected navigate navigation type not to be treated as reload"
+    );
+    assert.equal(
+      isPageReloadNavigation([{ type: "back_forward" } as unknown as PerformanceNavigationTiming]),
+      false,
+      "Expected back_forward navigation type not to be treated as reload"
+    );
+    assert.equal(
+      isPageReloadNavigation(null, { type: 1 }),
+      true,
+      "Expected legacy navigation type 1 (TYPE_RELOAD) to be recognized"
+    );
+    assert.equal(
+      isPageReloadNavigation(null, { type: 0 }),
+      false,
+      "Expected legacy navigation type 0 (TYPE_NAVIGATE) not to be treated as reload"
+    );
+
+    // 2. Tests SPA reload guard invariant (reload reset is consumed exactly once,
+    // so navigating between (root) and (workstation) layouts does not continuously wipe allowance)
+    let reloadResetHandled = false;
+    let storedSession: { accumulatedSeconds: number; isExpired: boolean; updatedAt: number } | null = {
+      accumulatedSeconds: 300,
+      isExpired: true,
+      updatedAt: Date.now() - 5000,
+    };
+
+    const handleMountInLayout = (isReload: boolean) => {
+      let reloaded = false;
+      if (!reloadResetHandled) {
+        reloadResetHandled = true;
+        reloaded = isReload;
+      }
+
+      if (reloaded) {
+        storedSession = null;
+        return { accumulatedSeconds: 0, isExpired: false };
+      }
+      return storedSession ?? { accumulatedSeconds: 0, isExpired: false };
+    };
+
+    // First mount upon F5 / reload -> consumes reload, resets session
+    const firstMount = handleMountInLayout(true);
+    assert.equal(firstMount.isExpired, false);
+    assert.equal(firstMount.accumulatedSeconds, 0);
+
+    // Visitor uses terminal on /markets for 60 seconds
+    storedSession = { accumulatedSeconds: 60, isExpired: false, updatedAt: Date.now() };
+
+    // Visitor navigates to /workstation (remounts layout, performance entry still reports 'reload')
+    const secondMount = handleMountInLayout(true);
+    assert.equal(
+      secondMount.accumulatedSeconds,
+      60,
+      "Second layout mount must NOT wipe accumulated allowance"
+    );
+    assert.equal(secondMount.isExpired, false);
+  });
+
+  test("stale session TTL resets past visits older than 30 minutes", () => {
+    const now = Date.now();
+
+    // Stale session from 2 hours ago
+    const staleTime = now - 2 * 60 * 60 * 1000;
+    assert.equal(
+      isVisitorSessionExpiredByTTL(staleTime, GUEST_SESSION_MAX_AGE_MS, now),
+      true,
+      "Session from 2 hours ago should be expired by TTL"
+    );
+
+    // Stale session just past 30 minutes (30m + 1s)
+    const justPast30m = now - (30 * 60 * 1000 + 1000);
+    assert.equal(
+      isVisitorSessionExpiredByTTL(justPast30m, GUEST_SESSION_MAX_AGE_MS, now),
+      true,
+      "Session just over 30 minutes must expire"
+    );
+
+    // Active session from 2 minutes ago
+    const activeTime = now - 2 * 60 * 1000;
+    assert.equal(
+      isVisitorSessionExpiredByTTL(activeTime, GUEST_SESSION_MAX_AGE_MS, now),
+      false,
+      "Session from 2 minutes ago must remain valid"
+    );
+
+    // Boundary: 29 minutes ago
+    const boundaryTime = now - 29 * 60 * 1000;
+    assert.equal(
+      isVisitorSessionExpiredByTTL(boundaryTime, GUEST_SESSION_MAX_AGE_MS, now),
+      false,
+      "Session from 29 minutes ago must remain valid"
+    );
+
+    // Invalid / NaN timestamp
+    assert.equal(
+      isVisitorSessionExpiredByTTL(NaN, GUEST_SESSION_MAX_AGE_MS, now),
+      true,
+      "Corrupted or NaN timestamp must be treated as expired"
+    );
+  });
+
+  test("calculateWallClockElapsed counts continuously across idle and background tabs", () => {
+    const startedAt = 1_000_000;
+    const limitSeconds = 300; // 5 minutes
+
+    // 1. Initial zero state
+    const t0 = calculateWallClockElapsed(startedAt, limitSeconds, startedAt);
+    assert.equal(t0.elapsedSeconds, 0);
+    assert.equal(t0.isExpired, false);
+
+    // 2. Active browsing for 120 seconds
+    const t120 = calculateWallClockElapsed(startedAt, limitSeconds, startedAt + 120_000);
+    assert.equal(t120.elapsedSeconds, 120);
+    assert.equal(t120.isExpired, false);
+
+    // 3. User goes idle or switches to another tab for remaining 180 seconds
+    // Real-world clock advances to startedAt + 300s
+    const t300 = calculateWallClockElapsed(startedAt, limitSeconds, startedAt + 300_000);
+    assert.equal(t300.elapsedSeconds, 300);
+    assert.equal(t300.isExpired, true, "When 5 minutes arrive, isExpired must be true immediately");
+
+    // 4. User returns to tab 10 minutes later (startedAt + 600s)
+    const t600 = calculateWallClockElapsed(startedAt, limitSeconds, startedAt + 600_000);
+    assert.equal(t600.elapsedSeconds, 600);
+    assert.equal(t600.isExpired, true, "Returning to tab later immediately evaluates as expired");
+
+    // 5. Corrupted or invalid startedAt gracefully defaults
+    const invalid = calculateWallClockElapsed(0, limitSeconds, startedAt + 10_000);
+    assert.equal(invalid.elapsedSeconds, 0);
+    assert.equal(invalid.isExpired, false);
   });
 });

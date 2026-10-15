@@ -6,11 +6,16 @@ import InputField from '@/components/forms/InputField';
 import FooterLink from '@/components/forms/FooterLink';
 import { signInWithEmail } from '@/lib/actions/auth.actions';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { getSafeInternalRedirect } from '@/lib/config/visitor-gate';
 
 const SignInPage = () => {
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const redirectParam = searchParams?.get('redirect');
+    const safeRedirect = getSafeInternalRedirect(redirectParam, '/');
+
     const {
         register,
         handleSubmit,
@@ -28,11 +33,12 @@ const SignInPage = () => {
             const result = await signInWithEmail(data);
             if (!result.success) {
                 if (result.error.toLowerCase().includes('verify your email')) {
+                    const redirectSuffix = redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : '';
                     toast.error(result.error, {
                         duration: 10000,
                         action: {
                             label: 'Verify email',
-                            onClick: () => router.push(`/verify-email?email=${encodeURIComponent(data.email)}`),
+                            onClick: () => router.push(`/verify-email?email=${encodeURIComponent(data.email)}${redirectSuffix}`),
                         },
                     });
                     return;
@@ -43,7 +49,7 @@ const SignInPage = () => {
             // Start a fresh document request so the root Server Component sees
             // the Set-Cookie response from sign-in instead of reusing a
             // prefetched signed-out router entry.
-            window.location.replace('/');
+            window.location.replace(safeRedirect);
         } catch (err) {
             toast.error('Sign in failed', {
                 description: err instanceof Error ? err.message : 'Something went wrong — try again.',
@@ -86,7 +92,11 @@ const SignInPage = () => {
                     {isSubmitting ? 'Signing in…' : 'Sign in'}
                 </Button>
 
-                <FooterLink text="Don't have an account?" linkText="Create an account" href="/sign-up" />
+                <FooterLink
+                    text="Don't have an account?"
+                    linkText="Create an account"
+                    href={redirectParam ? `/sign-up?redirect=${encodeURIComponent(safeRedirect)}` : "/sign-up"}
+                />
             </form>
         </>
     );

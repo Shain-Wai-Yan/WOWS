@@ -6,6 +6,8 @@ import { getMyWatchlistSymbols } from "@/lib/actions/watchlist.actions";
 import { WatchlistProvider } from "@/components/WatchlistProvider";
 import { PaperTradingProvider } from "@/components/PaperTradingProvider";
 import useHydrated from "@/hooks/useHydrated";
+import { useVisitorGate } from "@/hooks/useVisitorGate";
+import VisitorGateModal from "@/components/gate/VisitorGateModal";
 
 /**
  * Session-aware client providers live below the static app shell. This lets
@@ -19,6 +21,12 @@ export default function AppProviders({ children }: { children: React.ReactNode }
   const hydratedUserId = hydrated ? userId : undefined;
   const [watchlistSymbols, setWatchlistSymbols] = useState<string[]>([]);
   const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
+
+  const { isGated } = useVisitorGate({
+    isAuthenticated: Boolean(hydratedUserId),
+    authPending: sessionPending,
+    hydrated,
+  });
 
   useEffect(() => {
     let current = true;
@@ -50,6 +58,7 @@ export default function AppProviders({ children }: { children: React.ReactNode }
     >
       <PaperTradingProvider authenticated={Boolean(hydratedUserId)} userId={hydratedUserId}>
         {children}
+        <VisitorGateModal isOpen={isGated} />
       </PaperTradingProvider>
     </WatchlistProvider>
   );

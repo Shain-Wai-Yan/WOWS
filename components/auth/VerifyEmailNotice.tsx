@@ -6,10 +6,12 @@ import { Mail, ShieldCheck, TrendingUp, RefreshCw, ExternalLink, ArrowRight, Che
 import { Button } from '@/components/ui/button';
 import { resendVerificationEmail } from '@/lib/actions/auth.actions';
 import { toast } from 'sonner';
+import { getSafeInternalRedirect } from '@/lib/config/visitor-gate';
 
 type VerifyEmailNoticeProps = {
   email?: string;
   name?: string;
+  redirect?: string;
   onEditEmail?: () => void;
   compact?: boolean;
 };
@@ -46,9 +48,13 @@ function detectWebmail(emailAddress: string): WebmailInfo | null {
 export default function VerifyEmailNotice({
   email: initialEmail = '',
   name,
+  redirect,
   onEditEmail,
   compact = false,
 }: VerifyEmailNoticeProps) {
+  const safeSignInHref = redirect
+    ? `/sign-in?redirect=${encodeURIComponent(getSafeInternalRedirect(redirect, '/'))}`
+    : '/sign-in';
   const [email, setEmail] = useState(initialEmail);
   const [isResending, setIsResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -320,7 +326,7 @@ export default function VerifyEmailNotice({
               </Link>
             )}
             <span>•</span>
-            <Link href="/sign-in" className="text-gray-400 hover:text-gray-200 underline transition-colors">
+            <Link href={safeSignInHref} className="text-gray-400 hover:text-gray-200 underline transition-colors">
               Already verified? Sign in
             </Link>
           </div>

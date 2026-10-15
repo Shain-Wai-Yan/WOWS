@@ -11,7 +11,8 @@ import { signUpWithEmail } from "@/lib/actions/auth.actions";
 import { toast } from "sonner";
 import Turnstile, { type TurnstileHandle } from "@/components/forms/Turnstile";
 import { useCallback, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { getSafeInternalRedirect } from "@/lib/config/visitor-gate";
 
 const DEFAULT_VALUES: SignUpFormData = {
     fullName: '',
@@ -25,6 +26,10 @@ const DEFAULT_VALUES: SignUpFormData = {
 
 const SignUpPage = () => {
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const redirectParam = searchParams?.get('redirect');
+    const safeRedirect = getSafeInternalRedirect(redirectParam, '/');
+
     const [captchaToken, setCaptchaToken] = useState<string | null>(null);
     const [signupSubmitted, setSignupSubmitted] = useState(false);
     const turnstileRef = useRef<TurnstileHandle>(null);
@@ -50,7 +55,8 @@ const SignUpPage = () => {
             created = true;
             setSignupSubmitted(true);
             toast.success('Account created! Check your email to verify.');
-            router.push(`/verify-email?email=${encodeURIComponent(data.email)}&name=${encodeURIComponent(data.fullName)}`);
+            const redirectSuffix = redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : '';
+            router.push(`/verify-email?email=${encodeURIComponent(data.email)}&name=${encodeURIComponent(data.fullName)}${redirectSuffix}`);
         } catch (err) {
             toast.error('Sign up failed', {
                 description: err instanceof Error ? err.message : 'Something went wrong — try again.',
@@ -138,7 +144,11 @@ const SignUpPage = () => {
                     {signupSubmitted ? 'Redirecting to verification…' : isSubmitting ? 'Creating account…' : 'Create account'}
                 </Button>
 
-                <FooterLink text="Already have an account?" linkText="Sign in" href="/sign-in" />
+                <FooterLink
+                    text="Already have an account?"
+                    linkText="Sign in"
+                    href={redirectParam ? `/sign-in?redirect=${encodeURIComponent(safeRedirect)}` : "/sign-in"}
+                />
             </form>
         </>
     );

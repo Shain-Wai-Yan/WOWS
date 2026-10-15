@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { GoogleAnalytics } from '@next/third-parties/google';
+import MicrosoftClarity from "@/components/MicrosoftClarity";
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
@@ -16,6 +17,13 @@ import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL, TITLE_SUFFIX, PARENT_SITE_URL
 const GA_MEASUREMENT_ID =
   process.env.VERCEL_ENV === "production"
     ? process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
+    : undefined;
+
+// Microsoft Clarity: Production telemetry only. Keeps preview builds and local
+// development out of the production Clarity project.
+const CLARITY_PROJECT_ID =
+  process.env.VERCEL_ENV === "production"
+    ? process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID
     : undefined;
 
 const geistSans = localFont({
@@ -161,6 +169,7 @@ export default function RootLayout({
         <Analytics />
         <SpeedInsights />
         {GA_MEASUREMENT_ID ? <GoogleAnalytics gaId={GA_MEASUREMENT_ID} /> : null}
+        {CLARITY_PROJECT_ID ? <MicrosoftClarity projectId={CLARITY_PROJECT_ID} /> : null}
       </body>
     </html>
   );

@@ -5,8 +5,8 @@ import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import MarketTicker from "@/components/markets/MarketTicker";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
+import StockHeatmap from "@/components/markets/StockHeatmap";
 import {
-  HEATMAP_WIDGET_CONFIG,
   MARKET_DATA_WIDGET_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
 } from "@/lib/constants";
@@ -144,12 +144,10 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
             <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
               <PanelBody height="lg" className="pt-1.5 sm:pt-2">
-                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
-                  <TradingViewWidget
-                    scriptUrl={`${scriptUrl}stock-heatmap.js`}
-                    config={HEATMAP_WIDGET_CONFIG}
-                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
-                    hideAttribution
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-0.5 sm:p-1 shadow-inner">
+                  <StockHeatmap
+                    hideHeaderTitle
+                    className="h-full border-0 bg-transparent rounded-lg sm:rounded-xl"
                   />
                 </div>
               </PanelBody>

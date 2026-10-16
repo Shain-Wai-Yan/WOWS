@@ -6,6 +6,7 @@ export interface YahooFundamentals {
   eps: number | null;
   dividendPerShare: number | null;
   currency: string | null;
+  epsGrowthYoY: number | null;
 }
 
 interface ReportedPoint {
@@ -29,6 +30,29 @@ function latestMetric(result: unknown[], type: string): { value: number | null; 
   };
 }
 
+function computeYoYEpsGrowth(result: unknown[]): number | null {
+  const series = result.find((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const types = (item as { meta?: { type?: unknown } }).meta?.type;
+    return Array.isArray(types) && types.includes('trailingDilutedEPS');
+  }) as Record<string, unknown> | undefined;
+  const points = series?.trailingDilutedEPS;
+  if (!Array.isArray(points) || points.length < 5) return null;
+
+  const validPoints = points
+    .map((p) => (p as ReportedPoint)?.reportedValue?.raw)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
+  if (validPoints.length < 5) return null;
+
+  const latest = validPoints[validPoints.length - 1];
+  const prior = validPoints[validPoints.length - 5];
+  if (prior == null || prior === 0) return null;
+
+  const growth = ((latest - prior) / Math.abs(prior)) * 100;
+  return Number.isFinite(growth) ? Math.round(growth * 100) / 100 : null;
+}
+
 export function parseYahooFundamentals(payload: unknown): YahooFundamentals | null {
   if (!payload || typeof payload !== 'object') return null;
   const result = (payload as { timeseries?: { result?: unknown } }).timeseries?.result;
@@ -43,6 +67,7 @@ export function parseYahooFundamentals(payload: unknown): YahooFundamentals | nu
     eps: eps.value,
     dividendPerShare: dividend.value,
     currency: marketCap.currency ?? eps.currency ?? dividend.currency,
+    epsGrowthYoY: computeYoYEpsGrowth(result),
   };
   return Object.values(parsed).some((value) => value != null) ? parsed : null;
 }

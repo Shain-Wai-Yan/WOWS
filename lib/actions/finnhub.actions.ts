@@ -431,6 +431,7 @@ export interface KeyMetrics {
   peTTM?: number;
   epsTTM?: number;
   dividendYieldAnnual?: number;
+  epsGrowthYoY?: number;
 }
 
 /**
@@ -461,6 +462,12 @@ export const getKeyMetrics = cache(async (symbol: string): Promise<KeyMetrics | 
         typeof metric.dividendYieldIndicatedAnnual === 'number'
           ? metric.dividendYieldIndicatedAnnual
           : undefined,
+      epsGrowthYoY:
+        typeof metric.epsGrowthTTMYoy === 'number'
+          ? metric.epsGrowthTTMYoy
+          : typeof metric.epsGrowthQuarterlyYoy === 'number'
+            ? metric.epsGrowthQuarterlyYoy
+            : undefined,
     };
   } catch {
     return null;

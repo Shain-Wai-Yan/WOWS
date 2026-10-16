@@ -9,7 +9,7 @@ export function parseScreenerSymbols(raw: string, max = 100): string[] | null {
   return symbols.every((symbol) => SCREENER_SYMBOL.test(symbol)) ? symbols : null;
 }
 
-export function chunkScreenerSymbols(symbols: string[], size = SCREENER_BATCH_SIZE): string[][] {
+export function chunkScreenerSymbols(symbols: readonly string[] | string[], size = SCREENER_BATCH_SIZE): string[][] {
   const unique = Array.from(new Set(symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean)));
   if (!Number.isInteger(size) || size < 1) return [];
   return Array.from({ length: Math.ceil(unique.length / size) }, (_, index) =>

@@ -19,8 +19,8 @@ import InflationMap, { InflationMapSkeleton } from "@/components/markets/Inflati
 import { getGlobalInflation } from "@/lib/markets/inflation";
 import {
   MARKET_OVERVIEW_WIDGET_CONFIG,
-  HEATMAP_WIDGET_CONFIG,
 } from "@/lib/constants";
+import StockHeatmap from "@/components/markets/StockHeatmap";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
 import MarketTicker from "@/components/markets/MarketTicker";
 
@@ -347,12 +347,10 @@ const LandingHome = () => {
             <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-2xl sm:rounded-3xl overflow-hidden">
               <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
               <PanelBody height="lg" className="pt-1.5 sm:pt-2">
-                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
-                  <TradingViewWidget
-                    scriptUrl={`${scriptUrl}stock-heatmap.js`}
-                    config={HEATMAP_WIDGET_CONFIG}
-                    className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
-                    hideAttribution
+                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-0.5 sm:p-1 shadow-inner">
+                  <StockHeatmap
+                    hideHeaderTitle
+                    className="h-full border-0 bg-transparent rounded-lg sm:rounded-xl"
                   />
                 </div>
               </PanelBody>

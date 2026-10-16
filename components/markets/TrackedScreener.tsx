@@ -39,6 +39,7 @@ import { exchangeCodeFor } from '@/lib/seo/symbol-format';
 import { normalizeExchange } from '@/lib/exchange-metadata';
 import { COMMODITY_FUTURES_BY_SYMBOL } from '@/lib/markets/commodity-futures';
 import { SCREENER_CURATED_SYMBOLS } from '@/lib/markets/screener-universe';
+import { normalizeStockSector } from '@/lib/market-engine/stock-heatmap-engine';
 import {
   instrumentClassification,
   classifyInstrument,
@@ -46,6 +47,7 @@ import {
 } from '@/lib/markets/instrument-classification';
 import { chunkScreenerSymbols } from '@/lib/markets/screener-symbols';
 import { SECTORS as DIRECTORY_SECTORS, SYMBOL_DIRECTORY } from '@/lib/seo/symbol-universe';
+import { CURATED_BASELINE_MARKET_CAPS } from '@/lib/markets/screener-universe';
 import {
   calculateScreenerTechnicals,
   isCryptoTicker,
@@ -116,7 +118,7 @@ function emptyRow(symbol: string, name: string, source: ScreenerResult['source']
     relativeVolume: null, rsi14: null, sma50: null, sma200: null,
     smaRelationship: 'unavailable', freshCrossover: null,
     distanceFrom52WeekHigh: null, distanceFrom52WeekLow: null,
-    marketCap: null, peRatio: null, eps: null, epsGrowthYoY: null, dividendYield: null,
+    marketCap: CURATED_BASELINE_MARKET_CAPS[symbol] ?? null, peRatio: null, eps: null, epsGrowthYoY: null, dividendYield: null,
     sector: directory ? SECTOR_MAP[directory.sector] ?? 'Unknown' : fallbackSector(symbol, resolvedName, instrumentType),
     exchange: directory?.exchange ?? inferredExchange(symbol, instrumentType),
     currency: currencyForSymbol(symbol, instrumentType === 'crypto' ? 'crypto' : 'stock'),
@@ -141,6 +143,7 @@ interface ScreenerFundamentals {
   eps: number | null;
   dividendYield: number | null;
   industry: string | null;
+  epsGrowthYoY?: number | null;
 }
 
 const INDEX_FUTURE_NAMES: Record<string, { name: string; sector: string }> = {
@@ -454,7 +457,25 @@ export default function TrackedScreener({
         allSymbols,
         signal,
         forceRefresh,
-      ).catch((error): Record<string, ScreenerFundamentals> => {
+      ).then((fundamentals) => {
+        if (signal?.aborted || generation !== loadGenerationRef.current) return fundamentals;
+        setRows((current) => current.map((row) => {
+          const fund = fundamentals[row.symbol];
+          if (!fund) return row;
+          return {
+            ...row,
+            marketCap: fund.marketCap ?? row.marketCap,
+            peRatio: fund.peRatio ?? row.peRatio,
+            eps: fund.eps ?? row.eps,
+            epsGrowthYoY: fund.epsGrowthYoY ?? row.epsGrowthYoY,
+            dividendYield: fund.dividendYield ?? row.dividendYield,
+            sector: row.sector && row.sector !== 'Unknown'
+              ? row.sector
+              : (fund.industry ? normalizeStockSector(fund.industry) : row.sector),
+          };
+        }));
+        return fundamentals;
+      }).catch((error): Record<string, ScreenerFundamentals> => {
         if (signal?.aborted) return {};
         console.warn('[TrackedScreener] fundamentals unavailable', error);
         if (generation === loadGenerationRef.current) toast.warning('Some screener fundamentals could not be loaded.');
@@ -476,8 +497,8 @@ export default function TrackedScreener({
       if (signal.aborted || generation !== loadGenerationRef.current) return;
       setChartHistory(new Map(warmHistory));
 
-      // Keep provider pressure bounded while reducing the number of sequential waves.
-      const batchSize = 10;
+      // Fast in-memory calculation from warm history in 4 waves rather than 22 serial waves.
+      const batchSize = 60;
       for (let i = 0; i < symbolEntries.length; i += batchSize) {
         if (signal.aborted || generation !== loadGenerationRef.current) return;
         const batch = symbolEntries.slice(i, i + batchSize);
@@ -524,7 +545,7 @@ export default function TrackedScreener({
                 freshCrossover: tech.freshCrossover,
                 distanceFrom52WeekHigh: tech.distanceFrom52WeekHigh,
                 distanceFrom52WeekLow: tech.distanceFrom52WeekLow,
-                marketCap: null,
+                marketCap: CURATED_BASELINE_MARKET_CAPS[sym] ?? null,
                 peRatio: null,
                 eps: null,
                 epsGrowthYoY: null,
@@ -555,7 +576,14 @@ export default function TrackedScreener({
             if (averageVolume20 != null) averageVolumesRef.current.set(row.symbol, averageVolume20);
             const existing = next.get(row.symbol);
             if (!existing || !liveQuoteSymbolsRef.current.has(row.symbol)) {
-              next.set(row.symbol, row);
+              next.set(row.symbol, {
+                ...row,
+                marketCap: existing?.marketCap ?? row.marketCap,
+                peRatio: existing?.peRatio ?? row.peRatio,
+                eps: existing?.eps ?? row.eps,
+                epsGrowthYoY: existing?.epsGrowthYoY ?? row.epsGrowthYoY,
+                dividendYield: existing?.dividendYield ?? row.dividendYield,
+              });
               return;
             }
             next.set(row.symbol, {
@@ -567,6 +595,11 @@ export default function TrackedScreener({
               currency: existing.currency,
               exchange: existing.exchange,
               name: existing.name,
+              marketCap: existing.marketCap ?? row.marketCap,
+              peRatio: existing.peRatio ?? row.peRatio,
+              eps: existing.eps ?? row.eps,
+              epsGrowthYoY: existing.epsGrowthYoY ?? row.epsGrowthYoY,
+              dividendYield: existing.dividendYield ?? row.dividendYield,
               sector: row.sector === 'Unknown' && existing.sector !== 'Unknown'
                 ? existing.sector
                 : row.sector,
@@ -593,11 +626,14 @@ export default function TrackedScreener({
         if (!fund) return row;
         return {
           ...row,
-          marketCap: fund.marketCap,
-          peRatio: fund.peRatio,
-          eps: fund.eps,
-          dividendYield: fund.dividendYield,
-          sector: fund.industry || row.sector,
+          marketCap: fund.marketCap ?? row.marketCap,
+          peRatio: fund.peRatio ?? row.peRatio,
+          eps: fund.eps ?? row.eps,
+          epsGrowthYoY: fund.epsGrowthYoY ?? row.epsGrowthYoY,
+          dividendYield: fund.dividendYield ?? row.dividendYield,
+          sector: row.sector && row.sector !== 'Unknown'
+            ? row.sector
+            : (fund.industry ? normalizeStockSector(fund.industry) : row.sector),
         };
       }));
     } catch (err) {
@@ -713,13 +749,13 @@ export default function TrackedScreener({
       className={`flex w-full flex-col overflow-hidden ${
         isFullscreen
           ? 'h-dvh rounded-none bg-background p-2 sm:p-4'
-          : 'neu-card border border-[var(--neu-rim)] rounded-2xl sm:rounded-3xl shadow-2xl bg-[var(--neu-surface)]'
+          : 'neu-card border-x-0 sm:border border-[var(--neu-rim)] rounded-none sm:rounded-3xl shadow-2xl bg-[var(--neu-surface)]'
       }`}
     >
       {/* ─────────────────────────────────────────────────────────────
           1. TOP NAVIGATION BAR (TradingView View Toggles & Tabs)
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-2 py-2 sm:px-4 sm:py-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3 rounded-t-xl sm:rounded-t-2xl shadow-xs">
+      <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-2 py-2 sm:px-4 sm:py-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3 rounded-none sm:rounded-t-2xl shadow-xs">
         <div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center">
           {/* View Toggles (Table / Chart / Heatmap) */}
           <div className="flex items-center justify-between gap-2 lg:contents">
@@ -1343,13 +1379,18 @@ export default function TrackedScreener({
       )}
 
       {viewMode === 'heatmap' && (
-        <ScreenerHeatmap rows={filtered} onOpen={handleRowClick} metric="overview" />
+        <ScreenerHeatmap
+          rows={filtered}
+          onOpen={handleRowClick}
+          metric={activeTab}
+          onMetricChange={(newMetric) => setActiveTab(newMetric)}
+        />
       )}
 
       {/* ─────────────────────────────────────────────────────────────
           6. FOOTER BAR
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-1 border-t border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] px-3 py-2 text-[10px] text-text-muted sm:px-4 sm:text-xs lg:flex-row lg:items-center lg:justify-between rounded-b-xl sm:rounded-b-2xl">
+      <div className="flex flex-col gap-1 border-t border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] px-3 py-2 text-[10px] text-text-muted sm:px-4 sm:text-xs lg:flex-row lg:items-center lg:justify-between rounded-none sm:rounded-b-2xl">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span>Showing {filtered.length} tracked and curated symbols</span>
           {enriching && <span className="text-amber-500 font-medium">· Loading indicators and fundamentals…</span>}

@@ -16,6 +16,24 @@ test('takes the newest Yahoo international fundamental observations', () => {
     eps: 364.51,
     dividendPerShare: null,
     currency: 'JPY',
+    epsGrowthYoY: null,
   });
+});
+
+test('calculates YoY EPS growth when trailing Diluted EPS history is available', () => {
+  const point = (raw: number) => ({ reportedValue: { raw } });
+  const parsed = parseYahooFundamentals({ timeseries: { result: [
+    {
+      meta: { type: ['trailingDilutedEPS'] },
+      trailingDilutedEPS: [
+        point(6.0), // 4 quarters ago
+        point(6.5),
+        point(7.0),
+        point(7.5),
+        point(8.4), // latest: (8.4 - 6.0) / 6.0 * 100 = 40%
+      ],
+    },
+  ] } });
+  assert.equal(parsed?.epsGrowthYoY, 40);
 });
 

@@ -1,420 +1,840 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  Search,
+  X,
+  Layers,
+} from 'lucide-react';
 import SymbolIcon from '@/components/trade/SymbolIcon';
-import type { ScreenerResult } from '@/lib/markets/tracked-screener';
+import useResolvedTheme from '@/hooks/useResolvedTheme';
+import { isCryptoTicker, type ScreenerResult } from '@/lib/markets/tracked-screener';
+import {
+  type HeatmapMetric,
+  type HeatmapSizeMetric,
+  type MetricConfig,
+  STOCK_METRICS,
+  getStockMetricColor,
+  formatCompactUSD,
+  formatVolume,
+  buildHeatmapLayout,
+  computeTileContentStack,
+  getContrastingTextColor,
+} from '@/lib/market-engine/stock-heatmap-engine';
 
-type Rect = { x: number; y: number; width: number; height: number };
-type Weighted<T> = { item: T; weight: number };
-type Positioned<T> = Weighted<T> & Rect;
-type SectorGroup = { name: string; rows: Weighted<ScreenerResult>[]; weight: number };
-type HeatmapMetric = 'overview' | 'performance' | 'technicals' | 'valuation' | 'dividends';
-type LegendBand = {
-  id: string;
-  color: string;
-  label: string;
-  matches: (value: number | null) => boolean;
-};
-type MetricConfig = {
-  label: string;
-  description: string;
-  value: (row: ScreenerResult) => number | null;
-  format: (value: number | null) => string;
-  bands: LegendBand[];
-};
+export type HeatmapUniverseSize = 50 | 100 | 200 | 'all';
 
-const GAP = 3;
-const TILE_GAP = 1;
-const SECTOR_HEADER = 27;
+/**
+ * Renders tile contents according to TradingView's exact adaptive hierarchy (Module 539570 / fe):
+ * Evaluates visibility and discrete sizes for Logo, Symbol, and Metric Value.
+ * Applies vertical centering (yCenter = centerY - totalHeight / 2) and contrast luminance.
+ */
+function renderStockTileInner(
+  row: ScreenerResult,
+  value: number | null,
+  metricConfig: MetricConfig,
+  tileW: number,
+  tileH: number,
+  bgColor: string,
+) {
+  const formattedVal = metricConfig.format(value);
+  const stack = computeTileContentStack(tileW, tileH, row.symbol, formattedVal);
+  const textColor = getContrastingTextColor(bgColor);
 
-function splitTreemap<T>(items: Weighted<T>[], rect: Rect): Positioned<T>[] {
-  if (items.length === 0 || rect.width <= 0 || rect.height <= 0) return [];
-  if (items.length === 1) return [{ ...items[0], ...rect }];
-
-  const total = items.reduce((sum, entry) => sum + entry.weight, 0);
-  let running = 0;
-  let splitAt = 1;
-  let closest = Number.POSITIVE_INFINITY;
-
-  for (let index = 1; index < items.length; index += 1) {
-    running += items[index - 1].weight;
-    const distance = Math.abs(total / 2 - running);
-    if (distance < closest) {
-      closest = distance;
-      splitAt = index;
-    }
+  if (!stack.showLogo && !stack.showSymbol && !stack.showValue) {
+    return null;
   }
 
-  const first = items.slice(0, splitAt);
-  const second = items.slice(splitAt);
-  const firstWeight = first.reduce((sum, entry) => sum + entry.weight, 0);
-  const ratio = Math.max(0.08, Math.min(0.92, firstWeight / total));
+  let iconSize: 'xs' | 'sm' | 'md' | 'lg' = 'xs';
+  let iconClass = '!h-3.5 !w-3.5 rounded-full bg-white ring-1 ring-white/30 shadow-2xs shrink-0 pointer-events-none';
 
-  if (rect.width >= rect.height) {
-    const firstWidth = Math.max(0, (rect.width - GAP) * ratio);
-    return [
-      ...splitTreemap(first, { ...rect, width: firstWidth }),
-      ...splitTreemap(second, {
-        x: rect.x + firstWidth + GAP,
-        y: rect.y,
-        width: Math.max(0, rect.width - firstWidth - GAP),
-        height: rect.height,
-      }),
-    ];
+  if (stack.logoSize >= 56) {
+    iconSize = 'lg';
+    iconClass = '!h-9 !w-9 sm:!h-10 sm:!w-10 rounded-full bg-white ring-2 ring-white/60 shadow-md shrink-0 pointer-events-none';
+  } else if (stack.logoSize >= 36) {
+    iconSize = 'md';
+    iconClass = '!h-7 !w-7 rounded-full bg-white ring-1 ring-white/50 shadow-sm shrink-0 pointer-events-none';
+  } else if (stack.logoSize >= 22) {
+    iconSize = 'sm';
+    iconClass = '!h-5 !w-5 sm:!h-5.5 sm:!w-5.5 rounded-full bg-white ring-1 ring-white/40 shadow-xs shrink-0 pointer-events-none';
+  } else if (stack.logoSize >= 14) {
+    iconSize = 'xs';
+    iconClass = '!h-3.5 !w-3.5 rounded-full bg-white ring-1 ring-white/30 shadow-2xs shrink-0 pointer-events-none';
   }
 
-  const firstHeight = Math.max(0, (rect.height - GAP) * ratio);
-  return [
-    ...splitTreemap(first, { ...rect, height: firstHeight }),
-    ...splitTreemap(second, {
-      x: rect.x,
-      y: rect.y + firstHeight + GAP,
-      width: rect.width,
-      height: Math.max(0, rect.height - firstHeight - GAP),
-    }),
-  ];
+  return (
+    <span
+      className="flex h-full w-full min-w-0 flex-col items-center justify-center overflow-hidden px-1 py-0.5 text-center select-none"
+      style={{
+        color: textColor,
+        textShadow: textColor === '#ffffff' ? '0 1px 2px rgba(0,0,0,0.75)' : 'none',
+      }}
+    >
+      {stack.showLogo && (
+        <SymbolIcon
+          symbol={row.symbol}
+          type="stock"
+          size={iconSize}
+          className={`${iconClass} ${stack.showSymbol || stack.showValue ? 'mb-1' : ''}`}
+        />
+      )}
+      {stack.showSymbol && (
+        <span
+          className="font-bold tracking-tight leading-none font-sans truncate max-w-full"
+          style={{ fontSize: `${stack.symbolFontSize}px` }}
+        >
+          {stack.truncatedSymbol}
+        </span>
+      )}
+      {stack.showValue && (
+        <span
+          className="font-semibold font-mono mt-0.5 leading-none opacity-95 truncate max-w-full"
+          style={{ fontSize: `${stack.valueFontSize}px` }}
+        >
+          {stack.truncatedValue}
+        </span>
+      )}
+    </span>
+  );
 }
 
-function formatChange(change: number | null): string {
-  if (change == null || !Number.isFinite(change)) return '—';
-  return `${change > 0 ? '+' : ''}${change.toFixed(2)}%`;
-}
-
-const percentBands: LegendBand[] = [
-  { id: 'deep-loss', color: '#a61b29', label: '≤ −3%', matches: (value) => value != null && value <= -3 },
-  { id: 'loss', color: '#e33d4e', label: '−3% to −0.5%', matches: (value) => value != null && value > -3 && value <= -0.5 },
-  { id: 'flat', color: '#9699a1', label: '−0.5% to +0.5%', matches: (value) => value != null && value > -0.5 && value < 0.5 },
-  { id: 'gain', color: '#43bd8b', label: '+0.5% to +3%', matches: (value) => value != null && value >= 0.5 && value < 3 },
-  { id: 'deep-gain', color: '#056636', label: '≥ +3%', matches: (value) => value != null && value >= 3 },
-];
-
-const METRICS: Record<HeatmapMetric, MetricConfig> = {
-  overview: {
-    label: 'Daily change',
-    description: 'Daily performance',
-    value: (row) => row.changePercent,
-    format: formatChange,
-    bands: percentBands,
-  },
-  performance: {
-    label: '1 month',
-    description: 'One-month performance',
-    value: (row) => row.perf1M,
-    format: formatChange,
-    bands: percentBands,
-  },
-  technicals: {
-    label: 'RSI 14',
-    description: '14-day relative strength',
-    value: (row) => row.rsi14,
-    format: (value) => value == null ? '—' : value.toFixed(1),
-    bands: [
-      { id: 'oversold', color: '#a61b29', label: '< 30', matches: (value) => value != null && value < 30 },
-      { id: 'weak', color: '#e33d4e', label: '30–45', matches: (value) => value != null && value >= 30 && value < 45 },
-      { id: 'neutral', color: '#9699a1', label: '45–55', matches: (value) => value != null && value >= 45 && value < 55 },
-      { id: 'strong', color: '#43bd8b', label: '55–70', matches: (value) => value != null && value >= 55 && value <= 70 },
-      { id: 'overbought', color: '#056636', label: '> 70', matches: (value) => value != null && value > 70 },
-    ],
-  },
-  valuation: {
-    label: 'EPS growth',
-    description: 'Diluted EPS growth, year over year',
-    value: (row) => row.epsGrowthYoY,
-    format: formatChange,
-    bands: [
-      { id: 'deep-loss', color: '#a61b29', label: '≤ −20%', matches: (value) => value != null && value <= -20 },
-      { id: 'loss', color: '#e33d4e', label: '−20% to 0%', matches: (value) => value != null && value > -20 && value < 0 },
-      { id: 'flat', color: '#9699a1', label: '0% to 5%', matches: (value) => value != null && value >= 0 && value < 5 },
-      { id: 'gain', color: '#43bd8b', label: '5% to 20%', matches: (value) => value != null && value >= 5 && value < 20 },
-      { id: 'deep-gain', color: '#056636', label: '≥ 20%', matches: (value) => value != null && value >= 20 },
-    ],
-  },
-  dividends: {
-    label: 'Dividend yield',
-    description: 'Trailing twelve-month dividend yield',
-    value: (row) => row.dividendYield,
-    format: (value) => value == null ? '—' : `${value.toFixed(2)}%`,
-    bands: [
-      { id: 'none', color: '#787b86', label: 'None', matches: (value) => value != null && value <= 0 },
-      { id: 'low', color: '#7a9f96', label: '0–1%', matches: (value) => value != null && value > 0 && value < 1 },
-      { id: 'medium', color: '#43bd8b', label: '1–3%', matches: (value) => value != null && value >= 1 && value < 3 },
-      { id: 'high', color: '#0aa15a', label: '3–5%', matches: (value) => value != null && value >= 3 && value < 5 },
-      { id: 'very-high', color: '#056636', label: '≥ 5%', matches: (value) => value != null && value >= 5 },
-    ],
-  },
-};
-
-function metricColor(config: MetricConfig, value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '#787b86';
-  return config.bands.find((band) => band.matches(value))?.color ?? '#9699a1';
-}
-
-function formatMarketCap(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return 'Unavailable';
-  if (value >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
-  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
-  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-  return value.toLocaleString();
-}
-
-function rowWeight(row: ScreenerResult, fallback: number): number {
-  if (row.marketCap != null && Number.isFinite(row.marketCap) && row.marketCap > 0) return row.marketCap;
-  return fallback;
-}
-
-export default function ScreenerHeatmap({ rows, onOpen, metric }: {
+export interface ScreenerHeatmapProps {
   rows: ScreenerResult[];
   onOpen: (symbol: string) => void;
-  metric: HeatmapMetric;
-}) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(960);
-  const [hovered, setHovered] = useState<{ row: ScreenerResult; x: number; y: number } | null>(null);
-  const [selectedBand, setSelectedBand] = useState<string | null>(null);
-  const [selectedSector, setSelectedSector] = useState<string | null>(null);
-  const metricConfig = METRICS[metric];
+  metric?: HeatmapMetric;
+  initialMetric?: HeatmapMetric;
+  onMetricChange?: (metric: HeatmapMetric) => void;
+  initialSizeBy?: HeatmapSizeMetric;
+  initialUniverseSize?: HeatmapUniverseSize;
+  customHeight?: number;
+  hideHeaderTitle?: boolean;
+  hideFullscreenButton?: boolean;
+  className?: string;
+}
 
+export default function ScreenerHeatmap({
+  rows,
+  onOpen,
+  metric: controlledMetric,
+  initialMetric,
+  onMetricChange,
+  initialSizeBy = 'marketCap',
+  initialUniverseSize = 'all',
+  customHeight,
+  hideHeaderTitle = false,
+  hideFullscreenButton = false,
+  className,
+}: ScreenerHeatmapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const resolvedTheme = useResolvedTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Theme resolution: checks hook result and DOM class
+  const isLight = mounted
+    ? resolvedTheme === 'light' ||
+      (typeof document !== 'undefined' &&
+        !document.documentElement.classList.contains('dark'))
+    : false;
+
+  // Toolbar & Filter states
+  const [metric, setMetric] = useState<HeatmapMetric>(controlledMetric ?? initialMetric ?? 'overview');
+  const [sizeBy, setSizeBy] = useState<HeatmapSizeMetric>(initialSizeBy);
+  const [universeSize, setUniverseSize] = useState<HeatmapUniverseSize>(initialUniverseSize);
+  const [groupMode, setGroupMode] = useState<'sector' | 'flat'>('sector');
+  const [selectedSector, setSelectedSector] = useState<string | null>(null);
+  const [selectedBand, setSelectedBand] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Native HTML5 Fullscreen Handler (CryptoHeatmap & TradingView standard)
+  const toggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current
+        .requestFullscreen?.()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {
+          setIsFullscreen((prev) => !prev);
+        });
+    } else {
+      document
+        .exitFullscreen?.()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {
+          setIsFullscreen(false);
+        });
+    }
+  };
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  // Dynamic measured dimensions matching parent container (CryptoHeatmap/TradingView standard)
+  const [dimensions, setDimensions] = useState<{ width: number; height: number }>({
+    width: 960,
+    height: customHeight ?? 560,
+  });
+
+  // Floating hover tooltip
+  const [hovered, setHovered] = useState<{
+    row: ScreenerResult;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  // Sync controlled metric from parent (e.g. Screener tab)
+  useEffect(() => {
+    if (controlledMetric) {
+      setMetric(controlledMetric);
+      setSelectedBand(null);
+    }
+  }, [controlledMetric]);
+
+  const handleMetricSelect = (newMetric: HeatmapMetric) => {
+    setMetric(newMetric);
+    setSelectedBand(null);
+    onMetricChange?.(newMetric);
+  };
+
+  // ResizeObserver for dynamic width AND height directly on host workspace
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const update = () => setWidth(Math.max(280, Math.round(host.getBoundingClientRect().width)));
+    const update = () => {
+      const rect = host.getBoundingClientRect();
+      if (rect.width > 0) {
+        const w = Math.max(260, Math.floor(rect.width));
+        const defaultH = isFullscreen
+          ? (typeof window !== 'undefined' ? window.innerHeight - 110 : 700)
+          : (customHeight ?? (w < 640 ? 460 : 540));
+        const h = Math.max(260, Math.floor(rect.height || defaultH));
+        setDimensions((curr) => (curr.width === w && curr.height === h ? curr : { width: w, height: h }));
+      }
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(host);
     return () => observer.disconnect();
-  }, []);
+  }, [isFullscreen, customHeight]);
 
-  useEffect(() => {
-    setSelectedBand(null);
-  }, [metric]);
+  const { width, height } = dimensions;
+  const metricConfig = STOCK_METRICS[metric] ?? STOCK_METRICS.overview;
 
-  const height = width < 520 ? Math.max(620, Math.round(width * 1.65)) : width < 900 ? 620 : 690;
-  const groups = useMemo(() => {
-    const marketCaps = rows
-      .map((row) => row.marketCap)
-      .filter((value): value is number => value != null && Number.isFinite(value) && value > 0)
+  // Search query sanitization
+  const cleanQuery = searchQuery.trim().toLowerCase();
+
+  // Strictly filter for stocks only (guarantees zero crypto and zero futures in stock heatmap)
+  const stockOnlyRows = useMemo(() => {
+    return rows.filter((r) => {
+      if (r.instrumentType === 'crypto' || isCryptoTicker(r.symbol)) return false;
+      if (r.instrumentType === 'future' || r.symbol.endsWith('=F')) return false;
+      return true;
+    });
+  }, [rows]);
+
+  // Universe size slicing (Top 50 / 100 / 200 / All) with stable tie-break
+  const activeRows = useMemo(() => {
+    if (universeSize === 'all' || stockOnlyRows.length <= universeSize) return stockOnlyRows;
+    const sorted = [...stockOnlyRows].sort((a, b) => {
+      const wa = sizeBy === 'volume' ? (a.volume ?? 0) * (a.price ?? 1) : (a.marketCap ?? 0);
+      const wb = sizeBy === 'volume' ? (b.volume ?? 0) * (b.price ?? 1) : (b.marketCap ?? 0);
+      return (wb - wa) || a.symbol.localeCompare(b.symbol);
+    });
+    return sorted.slice(0, universeSize);
+  }, [stockOnlyRows, universeSize, sizeBy]);
+
+  // Sizing fallback for flat layout
+  const fallbackWeight = useMemo(() => {
+    const weights = activeRows
+      .map((r) =>
+        sizeBy === 'volume'
+          ? (r.volume ?? 0) * (r.price ?? 1)
+          : sizeBy === 'equal'
+            ? 1
+            : (r.marketCap ?? 0)
+      )
+      .filter((w) => w > 0)
       .sort((a, b) => a - b);
-    const median = marketCaps.length > 0 ? marketCaps[Math.floor(marketCaps.length / 2)] : 1e9;
-    const fallback = Math.max(1, median * 0.12);
-    const bySector = new Map<string, Weighted<ScreenerResult>[]>();
+    const median = weights.length > 0 ? weights[Math.floor(weights.length / 2)] : 1e9;
+    return Math.max(1, median * 0.15);
+  }, [activeRows, sizeBy]);
 
-    for (const row of rows) {
-      const sector = row.sector && row.sector !== 'Unknown' ? row.sector : 'Other';
-      if (selectedSector && sector !== selectedSector) continue;
-      const entries = bySector.get(sector) ?? [];
-      entries.push({ item: row, weight: rowWeight(row, fallback) });
-      bySector.set(sector, entries);
-    }
-
-    return [...bySector.entries()]
-      .map(([name, sectorRows]) => ({
-        name,
-        rows: sectorRows.sort((a, b) => b.weight - a.weight),
-        weight: sectorRows.reduce((sum, entry) => sum + entry.weight, 0),
-      }))
-      .sort((a, b) => b.weight - a.weight);
-  }, [rows, selectedSector]);
-
-  const positionedGroups = useMemo(
-    () => splitTreemap<SectorGroup>(groups.map((group) => ({ item: group, weight: group.weight })), {
-      x: 0,
-      y: 0,
+  // TradingView 2-Level Hierarchical Layout Engine (Module 895838)
+  const layout = useMemo(() => {
+    return buildHeatmapLayout({
+      rows: activeRows,
       width,
       height,
-    }),
-    [groups, height, width],
-  );
+      sizeBy,
+      fallbackWeight,
+      grouped: groupMode === 'sector' && !selectedSector,
+      isolatedSector: selectedSector,
+      monoSize: sizeBy === 'equal',
+    });
+  }, [activeRows, width, height, sizeBy, fallbackWeight, groupMode, selectedSector]);
 
-  const metricValues = rows.map((row) => metricConfig.value(row));
-  const positive = metricValues.filter((value) => (value ?? 0) > 0).length;
-  const negative = metricValues.filter((value) => (value ?? 0) < 0).length;
+  // Color band counters
+  const metricValues = activeRows.map((r) => metricConfig.value(r));
+  const positiveCount = metricValues.filter((v) => (v ?? 0) > 0).length;
+  const negativeCount = metricValues.filter((v) => (v ?? 0) < 0).length;
+
   const selectedBandConfig = selectedBand
-    ? metricConfig.bands.find((band) => band.id === selectedBand) ?? null
+    ? metricConfig.bands.find((b) => b.id === selectedBand) ?? null
     : null;
 
   return (
-    <section className="bg-surface-1" aria-label="Market performance heatmap">
-      <div className="flex flex-col gap-2 border-b border-hairline px-3 py-2.5 sm:flex-row sm:items-center sm:px-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="text-xs font-semibold text-text-primary sm:text-sm">Market heatmap</h2>
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[9px] font-semibold text-text-muted sm:text-[10px]">
-              {rows.length} symbols
+    <section
+      ref={containerRef}
+      className={`relative bg-surface-1 border-x-0 sm:border border-hairline rounded-none sm:rounded-xl w-full h-full min-h-[380px] sm:min-h-[480px] overflow-hidden flex flex-col transition-all duration-200 ${
+        isFullscreen
+          ? 'fixed inset-0 z-50 overflow-hidden bg-surface-1 p-3 sm:p-5 rounded-none border-0'
+          : 'w-full'
+      } ${className ?? ''}`}
+      aria-label="Stock market performance heatmap"
+    >
+      {/* ── 1. ULTRA-COMPACT RESPONSIVE TOOLBAR (TradingView High-Density Polish) ── */}
+      <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-1.5 border-b border-hairline px-2 sm:px-3 py-1 sm:py-1.5 bg-surface-1 shrink-0">
+        {/* Left: Sector Isolation Breadcrumb or Optional Compact Title */}
+        {(selectedSector || !hideHeaderTitle) && (
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
+            {selectedSector ? (
+              <div className="flex items-center gap-1 text-[10px] sm:text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSector(null)}
+                  className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-medium text-text-secondary hover:text-text-primary hover:bg-surface-3 transition-colors shadow-2xs"
+                >
+                  All
+                </button>
+                <ChevronRight className="h-2.5 w-2.5 text-text-muted shrink-0" />
+                <span className="rounded-md bg-blue-500/10 px-1.5 py-0.5 font-semibold text-blue-600 dark:text-blue-400 border border-blue-500/20 truncate max-w-[90px] sm:max-w-[140px]">
+                  {selectedSector}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSector(null)}
+                  className="text-text-muted hover:text-text-primary text-[10px] ml-0.5"
+                  title="Clear sector filter"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <h2 className="text-xs sm:text-sm font-bold text-text-primary flex items-center gap-1.5">
+                <span>Heatmap</span>
+                <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold text-text-muted">
+                  {activeRows.length}
+                </span>
+              </h2>
+            )}
+          </div>
+        )}
+
+        {/* Right / Main: Compact Segmented Controls (Always 1 single row on >= 520px) */}
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 ml-auto">
+          {/* Metric Switcher (1D | 1M | RSI | EPS | Div) */}
+          <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[10px] sm:text-xs shadow-2xs shrink-0">
+            {(Object.keys(STOCK_METRICS) as HeatmapMetric[]).map((mKey) => {
+              const conf = STOCK_METRICS[mKey];
+              const active = metric === mKey;
+              return (
+                <button
+                  key={mKey}
+                  type="button"
+                  onClick={() => handleMetricSelect(mKey)}
+                  className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap text-[10px] sm:text-xs ${
+                    active
+                      ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
+                      : 'text-text-muted hover:text-text-primary hover:bg-surface-3/60'
+                  }`}
+                  title={conf.description}
+                >
+                  <span className={width < 1180 ? 'hidden' : 'inline'}>{conf.shortLabel}</span>
+                  <span className={width < 1180 ? 'inline font-semibold' : 'hidden'}>{conf.ultraShortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Universe Size Selector (50 / 100 / 200 / All) */}
+          <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[10px] sm:text-xs shadow-2xs shrink-0">
+            <span className={`px-1.5 py-0.5 sm:py-1 text-[9px] font-semibold text-text-muted uppercase tracking-wider ${width < 1180 ? 'hidden' : 'inline'}`}>
+              Qty
             </span>
-            <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-blue-600 dark:text-blue-400 sm:text-[10px]">
-              {metricConfig.label}
-            </span>
-            {selectedSector && (
+            {([50, 100, 200, 'all'] as HeatmapUniverseSize[]).map((sz) => {
+              if (width < 540 && sz === 200) return null;
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setUniverseSize(sz)}
+                  className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
+                    universeSize === sz
+                      ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                  title={`Show top ${sz} stocks`}
+                >
+                  {sz === 'all' ? 'All' : sz}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Sizing Metric Selector (Cap / Vol / Equal) */}
+          <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[10px] sm:text-xs shadow-2xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setSizeBy('marketCap')}
+              className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
+                sizeBy === 'marketCap'
+                  ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Size blocks by Market Capitalization"
+            >
+              Cap
+            </button>
+            <button
+              type="button"
+              onClick={() => setSizeBy('volume')}
+              className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
+                sizeBy === 'volume'
+                  ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Size blocks by Traded Dollar Volume"
+            >
+              Vol
+            </button>
+            {width >= 860 && (
               <button
                 type="button"
-                onClick={() => setSelectedSector(null)}
-                className="truncate rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-[9px] font-medium text-text-secondary transition-colors hover:bg-surface-3 sm:text-[10px]"
-                title="Return to all sectors"
+                onClick={() => setSizeBy('equal')}
+                className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
+                  sizeBy === 'equal'
+                    ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+                title="Equal block sizing"
               >
-                {selectedSector} ×
+                Equal
               </button>
             )}
           </div>
-          <p className="mt-0.5 text-[9px] text-text-muted sm:text-[11px]">
-            {metricConfig.description} · grouped by sector · sized by available market cap
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-[9px] text-text-muted sm:ml-auto sm:text-[10px]">
-          {(metric === 'overview' || metric === 'performance' || metric === 'valuation') && (
-            <>
-              <span className="text-emerald-500">{positive} positive</span>
-              <span className="text-rose-500">{negative} negative</span>
-            </>
-          )}
-          <div className="ml-auto flex items-center gap-0.5 sm:ml-2" aria-label={`${metricConfig.label} color filters`}>
-            {metricConfig.bands.map((band) => (
-              <button
-                key={band.id}
-                type="button"
-                onClick={() => setSelectedBand((current) => current === band.id ? null : band.id)}
-                className={`h-3 w-7 border transition-[transform,opacity,box-shadow] duration-150 first:rounded-l-sm last:rounded-r-sm hover:-translate-y-0.5 sm:w-9 ${
-                  selectedBand === band.id
-                    ? 'z-10 scale-110 border-white shadow-md ring-1 ring-blue-500'
-                    : selectedBand ? 'border-transparent opacity-35' : 'border-transparent'
-                }`}
-                style={{ backgroundColor: band.color }}
-                title={`${band.label} · click to highlight`}
-                aria-label={`Highlight ${band.label}`}
-                aria-pressed={selectedBand === band.id}
-              />
-            ))}
-          </div>
-          {selectedBandConfig && (
+
+          {/* Grouping Mode Toggle (Sector vs Flat) */}
+          {!selectedSector && (
             <button
               type="button"
-              onClick={() => setSelectedBand(null)}
-              className="max-w-28 truncate text-[9px] font-medium text-text-secondary hover:text-text-primary"
-              title="Clear color filter"
+              onClick={() => setGroupMode((prev) => (prev === 'sector' ? 'flat' : 'sector'))}
+              className={`rounded-lg border px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10px] sm:text-xs font-medium flex items-center gap-1 transition-colors shadow-2xs shrink-0 whitespace-nowrap ${
+                groupMode === 'sector'
+                  ? 'bg-surface-2 border-line text-text-primary font-semibold'
+                  : 'border-line/70 bg-surface-2/60 text-text-muted hover:text-text-primary hover:bg-surface-2'
+              }`}
+              title={groupMode === 'sector' ? 'Grouped by Sector (Click for flat view)' : 'Flat view (Click to group by sector)'}
             >
-              {selectedBandConfig.label} ×
+              <Layers className="h-3 w-3 text-text-muted" />
+              <span className={width < 960 ? 'hidden' : 'inline'}>{groupMode === 'sector' ? 'Sector' : 'Flat'}</span>
+            </button>
+          )}
+
+          {/* Quick Spotlight Search */}
+          <div className="relative shrink-0">
+            <Search className="h-3 w-3 absolute left-1.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+            <input
+              type="text"
+              placeholder={width < 640 ? 'Find...' : 'Find ticker...'}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-6 sm:h-6.5 w-18 xs:w-22 sm:w-26 rounded-lg border border-line bg-surface-2 pl-5 sm:pl-5.5 pr-4 text-[10px] sm:text-[11px] text-text-primary placeholder:text-text-muted outline-none focus:border-line-strong focus:bg-surface-1 focus:w-32 transition-all shadow-2xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Fullscreen Expand / Collapse Button */}
+          {!hideFullscreenButton && (
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="h-6 sm:h-6.5 w-6 sm:w-6.5 rounded-lg border border-line bg-surface-2 hover:bg-surface-3 flex items-center justify-center text-text-muted hover:text-text-primary transition-colors shadow-2xs shrink-0 cursor-pointer"
+              title={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'}
+            >
+              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
             </button>
           )}
         </div>
       </div>
 
-      <div ref={hostRef} className="relative w-full overflow-hidden bg-white dark:bg-[#111318]" style={{ height }}>
-        {positionedGroups.map((groupRect) => {
-          const group = groupRect.item;
-          const headerHeight = Math.min(SECTOR_HEADER, Math.max(20, groupRect.height * 0.16));
-          const tileRect: Rect = {
-            x: groupRect.x,
-            y: groupRect.y + headerHeight,
-            width: groupRect.width,
-            height: Math.max(0, groupRect.height - headerHeight),
-          };
-          const tiles = splitTreemap(group.rows, tileRect);
+      {/* ── 2. SQUARIFIED TREEMAP WORKSPACE (TradingView Visual Polish) ── */}
+      <div
+        ref={hostRef}
+        className="relative flex-1 w-full min-h-[280px] overflow-hidden bg-[#eef1f6] dark:bg-[#0b0e14] border-x-0 sm:border border-hairline rounded-none sm:rounded-lg select-none transition-colors duration-200"
+        style={customHeight ? { minHeight: customHeight } : undefined}
+      >
+        {/* A. Sector Grouped View */}
+        {layout.groups &&
+          Object.values(layout.groups).map((group) => {
+            const headerHeight = group.headerHeight ?? (width >= 768 ? 24 : 18);
+            const symbolTiles = Object.values(group.symbols);
+
+            return (
+              <div
+                key={group.id}
+                className="absolute overflow-hidden rounded-none sm:rounded-xs border border-[#e1e4ea] dark:border-[#2a2e39] bg-[#f8f9fc] dark:bg-[#12151c] transition-all duration-200"
+                style={{
+                  left: group.x,
+                  top: group.y,
+                  width: group.width,
+                  height: group.height,
+                }}
+              >
+                {/* Sector Header: Clean Minimal TradingView Typography with Chevron */}
+                <div
+                  className="w-full flex items-center justify-between px-1.5 py-0.5 select-none"
+                  style={{ height: headerHeight }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSector(group.name)}
+                    className="flex items-center gap-1 min-w-0 max-w-full text-left cursor-pointer group hover:opacity-80 transition-opacity"
+                    title={`Isolate sector: ${group.name}`}
+                  >
+                    <span className={`${headerHeight <= 16 ? 'text-[9px]' : 'text-[10px] sm:text-[11px]'} font-semibold text-text-primary tracking-tight truncate group-hover:text-blue-500 dark:group-hover:text-blue-400 transition-colors`}>
+                      {group.name}
+                    </span>
+                    {headerHeight > 16 && (
+                      <ChevronRight className="h-2.5 w-2.5 sm:h-3 sm:w-3 text-text-muted group-hover:text-blue-500 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Inner Stock Tiles (Calculated by TradingView buildHeatmapLayout) */}
+                {symbolTiles.map((tile) => {
+                  const row = tile.data;
+                  const value = metricConfig.value(row);
+                  const isBandMatch = selectedBandConfig
+                    ? selectedBandConfig.matches(value)
+                    : true;
+                  const isSearchMatch = cleanQuery
+                    ? row.symbol.toLowerCase().includes(cleanQuery) ||
+                      row.name.toLowerCase().includes(cleanQuery)
+                    : true;
+                  const isSpotlight = cleanQuery && isSearchMatch;
+                  const isDimmed = !isBandMatch || (cleanQuery && !isSearchMatch);
+                  const bgColor = getStockMetricColor(metricConfig, value, isLight);
+
+                  return (
+                    <button
+                      key={row.symbol}
+                      type="button"
+                      onClick={() => onOpen(row.symbol)}
+                      onPointerEnter={(e) => {
+                        const bounds = hostRef.current?.getBoundingClientRect();
+                        if (!bounds) return;
+                        setHovered({
+                          row,
+                          x: e.clientX - bounds.left,
+                          y: e.clientY - bounds.top,
+                        });
+                      }}
+                      onPointerLeave={() => setHovered(null)}
+                      onFocus={() =>
+                        setHovered({
+                          row,
+                          x: tile.x + tile.width / 2,
+                          y: tile.y + tile.height / 2,
+                        })
+                      }
+                      onBlur={() => setHovered(null)}
+                      className={`absolute overflow-hidden rounded-none text-white outline-none ring-1 ring-black/15 dark:ring-black/35 transition-[background-color,filter,opacity,box-shadow,transform] duration-200 ease-out hover:z-30 hover:scale-[1.015] hover:brightness-110 hover:shadow-lg hover:ring-2 hover:ring-white/90 ${
+                        isSpotlight
+                          ? 'z-30 ring-2 ring-blue-400 scale-[1.02] shadow-xl brightness-110'
+                          : isDimmed
+                            ? 'opacity-20 grayscale-[40%]'
+                            : 'opacity-100'
+                      }`}
+                      style={{
+                        left: tile.x - group.x,
+                        top: tile.y - group.y,
+                        width: tile.width,
+                        height: tile.height,
+                        backgroundColor: bgColor,
+                      }}
+                      aria-label={`${row.symbol}, ${row.name}, ${metricConfig.label} ${metricConfig.format(value)}`}
+                    >
+                      {renderStockTileInner(row, value, metricConfig, tile.width, tile.height, bgColor)}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+
+        {/* B. Flat or Isolated Sector Layout */}
+        {layout.symbols &&
+          Object.values(layout.symbols).map((tile) => {
+            const row = tile.data;
+            const value = metricConfig.value(row);
+            const isBandMatch = selectedBandConfig
+              ? selectedBandConfig.matches(value)
+              : true;
+            const isSearchMatch = cleanQuery
+              ? row.symbol.toLowerCase().includes(cleanQuery) ||
+                row.name.toLowerCase().includes(cleanQuery)
+              : true;
+            const isSpotlight = cleanQuery && isSearchMatch;
+            const isDimmed = !isBandMatch || (cleanQuery && !isSearchMatch);
+            const bgColor = getStockMetricColor(metricConfig, value, isLight);
+
+            return (
+              <button
+                key={row.symbol}
+                type="button"
+                onClick={() => onOpen(row.symbol)}
+                onPointerEnter={(e) => {
+                  const bounds = hostRef.current?.getBoundingClientRect();
+                  if (!bounds) return;
+                  setHovered({
+                    row,
+                    x: e.clientX - bounds.left,
+                    y: e.clientY - bounds.top,
+                  });
+                }}
+                onPointerLeave={() => setHovered(null)}
+                className={`absolute overflow-hidden rounded-none text-white outline-none ring-1 ring-black/15 dark:ring-black/35 transition-[background-color,filter,opacity,box-shadow,transform] duration-200 ease-out hover:z-30 hover:scale-[1.015] hover:brightness-110 hover:shadow-lg hover:ring-2 hover:ring-white/90 ${
+                  isSpotlight
+                    ? 'z-30 ring-2 ring-blue-400 scale-[1.02] shadow-xl brightness-110'
+                    : isDimmed
+                      ? 'opacity-20 grayscale-[40%]'
+                      : 'opacity-100'
+                }`}
+                style={{
+                  left: tile.x,
+                  top: tile.y,
+                  width: tile.width,
+                  height: tile.height,
+                  backgroundColor: bgColor,
+                }}
+                aria-label={`${row.symbol}, ${row.name}, ${metricConfig.label} ${metricConfig.format(value)}`}
+              >
+                {renderStockTileInner(row, value, metricConfig, tile.width, tile.height, bgColor)}
+              </button>
+            );
+          })}
+
+        {/* ── 3. FLOATING RICH HOVER TOOLTIP (Smart Viewport Boundary Flipping) ── */}
+        {hovered && (() => {
+          const TOOLTIP_WIDTH = 224;
+          const TOOLTIP_HEIGHT = 188;
+
+          // Flip horizontally if tooltip would overflow right edge
+          const flipX = hovered.x + 16 + TOOLTIP_WIDTH > width - 12;
+          const left = flipX
+            ? Math.max(10, hovered.x - TOOLTIP_WIDTH - 12)
+            : Math.max(10, Math.min(hovered.x + 16, width - TOOLTIP_WIDTH - 10));
+
+          // Flip vertically if tooltip would overflow bottom edge
+          const flipY = hovered.y + 16 + TOOLTIP_HEIGHT > height - 12;
+          const top = flipY
+            ? Math.max(10, hovered.y - TOOLTIP_HEIGHT - 12)
+            : Math.max(10, Math.min(hovered.y + 16, height - TOOLTIP_HEIGHT - 10));
 
           return (
-            <div key={group.name}>
-              <button
-                type="button"
-                onClick={() => setSelectedSector((current) => current === group.name ? null : group.name)}
-                className="absolute flex items-center overflow-hidden bg-white px-1.5 text-left text-[10px] font-medium text-[#131722] transition-[left,top,width,height,background-color] duration-300 ease-out hover:bg-[#f0f3fa] dark:bg-[#111318] dark:text-[#d1d4dc] dark:hover:bg-[#1e222d] sm:text-xs"
-                style={{
-                  left: groupRect.x,
-                  top: groupRect.y,
-                  width: groupRect.width,
-                  height: Math.max(0, headerHeight - TILE_GAP),
-                }}
-                title={group.name}
-              >
-                <span className="truncate">{group.name}</span>
-                {groupRect.width > 90 && !selectedSector && <ChevronRight className="h-3 w-3 shrink-0" />}
-              </button>
-
-              {tiles.map((tile) => {
-                const row = tile.item;
-                const tileWidth = Math.max(0, tile.width - TILE_GAP);
-                const tileHeight = Math.max(0, tile.height - TILE_GAP);
-                const area = tileWidth * tileHeight;
-                const showSymbol = tileWidth >= 46 && tileHeight >= 34;
-                const showChange = tileWidth >= 58 && tileHeight >= 48;
-                const showLogo = area >= 7_500 && tileWidth >= 78 && tileHeight >= 76;
-                const prominent = area >= 22_000;
-                const value = metricConfig.value(row);
-                const deemphasized = selectedBandConfig ? !selectedBandConfig.matches(value) : false;
-
-                return (
-                  <button
-                    key={row.symbol}
-                    type="button"
-                    onClick={() => onOpen(row.symbol)}
-                    onPointerEnter={(event) => {
-                      const bounds = hostRef.current?.getBoundingClientRect();
-                      if (!bounds) return;
-                      setHovered({ row, x: event.clientX - bounds.left, y: event.clientY - bounds.top });
-                    }}
-                    onPointerLeave={() => setHovered(null)}
-                    onFocus={() => setHovered({ row, x: tile.x + tileWidth / 2, y: tile.y + tileHeight / 2 })}
-                    onBlur={() => setHovered(null)}
-                    className={`absolute overflow-hidden border-0 text-white outline-none transition-[left,top,width,height,background-color,filter,opacity,box-shadow] duration-300 ease-out hover:z-20 hover:brightness-110 focus-visible:z-20 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white ${deemphasized ? 'opacity-20 grayscale-[35%]' : 'opacity-100'}`}
-                    style={{
-                      left: tile.x,
-                      top: tile.y,
-                      width: tileWidth,
-                      height: tileHeight,
-                      backgroundColor: metricColor(metricConfig, value),
-                    }}
-                    aria-label={`${row.symbol}, ${row.name}, ${metricConfig.label} ${metricConfig.format(value)}`}
-                  >
-                    <span className="flex h-full min-w-0 flex-col items-center justify-center overflow-hidden px-1 text-center [text-shadow:0_1px_2px_rgb(0_0_0/0.28)]">
-                      {showLogo && (
-                        <SymbolIcon
-                          symbol={row.symbol}
-                          type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'}
-                          size={prominent ? 'lg' : 'sm'}
-                          className={`${prominent ? '!h-12 !w-12' : '!h-7 !w-7'} mb-1 rounded-full bg-white/95 ring-1 ring-white/30`}
-                        />
-                      )}
-                      {showSymbol && (
-                        <span className={`${prominent ? 'text-xl sm:text-2xl' : area >= 9_000 ? 'text-sm' : 'text-[10px]'} max-w-full truncate font-semibold leading-tight`}>
-                          {row.symbol}
-                        </span>
-                      )}
-                      {showChange && (
-                        <span className={`${prominent ? 'mt-1 text-lg sm:text-xl' : 'mt-0.5 text-[10px] sm:text-xs'} font-medium leading-none`}>
-                          {metricConfig.format(value)}
-                        </span>
-                      )}
+            <div
+              className="pointer-events-none absolute z-50 min-w-[220px] rounded-2xl border border-line bg-surface-1/95 p-3.5 text-text-primary shadow-2xl backdrop-blur-md transition-all duration-75 animate-in fade-in"
+              style={{ left, top }}
+            >
+              {/* Header: Logo, Symbol, Name, Sector */}
+              <div className="flex items-center gap-2.5 pb-2.5 border-b border-line">
+                <SymbolIcon
+                  symbol={hovered.row.symbol}
+                  type={hovered.row.instrumentType === 'crypto' ? 'crypto' : 'stock'}
+                  size="sm"
+                  className="rounded-full bg-white shadow-xs shrink-0 ring-1 ring-line"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-sm text-text-primary tracking-tight">
+                      {hovered.row.symbol}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+                    {hovered.row.exchange && (
+                      <span className="rounded bg-surface-3 px-1.5 py-0.2 text-[8px] font-mono text-text-muted">
+                        {hovered.row.exchange}
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-[10px] text-text-muted max-w-[150px]">
+                    {hovered.row.name}
+                  </div>
+                </div>
+              </div>
 
-        {hovered && (
-          <div
-            className="pointer-events-none absolute z-50 min-w-[178px] rounded-md border border-white/10 bg-[#1e222d]/95 px-3 py-2 text-white shadow-xl backdrop-blur"
-            style={{
-              left: Math.min(Math.max(8, hovered.x + 14), Math.max(8, width - 194)),
-              top: Math.min(Math.max(8, hovered.y + 14), Math.max(8, height - 104)),
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <SymbolIcon symbol={hovered.row.symbol} type={hovered.row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="xs" className="rounded-full bg-white" />
-              <div className="min-w-0">
-                <div className="font-semibold">{hovered.row.symbol}</div>
-                <div className="max-w-[150px] truncate text-[10px] text-white/65">{hovered.row.name}</div>
+              {/* Metrics Grid */}
+              <div className="mt-2.5 space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-text-muted">Price</span>
+                  <span className="font-mono font-semibold text-text-primary">
+                    {hovered.row.price != null ? `$${hovered.row.price.toFixed(2)}` : '—'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-text-muted">{metricConfig.label}</span>
+                  <span
+                    className={`font-mono font-bold ${
+                      (metricConfig.value(hovered.row) ?? 0) >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {metricConfig.format(metricConfig.value(hovered.row))}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-text-muted">Market Cap</span>
+                  <span className="font-mono text-text-secondary">
+                    {formatCompactUSD(hovered.row.marketCap)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-text-muted">Volume</span>
+                  <span className="font-mono text-text-secondary">
+                    {formatVolume(hovered.row.volume)}
+                  </span>
+                </div>
+
+                {hovered.row.sector && (
+                  <div className="flex items-center justify-between gap-4 pt-1.5 border-t border-line text-[10px]">
+                    <span className="text-text-muted">Sector</span>
+                    <span className="truncate max-w-[130px] font-medium text-text-secondary">
+                      {hovered.row.sector}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
-            <div className="mt-2 flex items-center justify-between gap-5 text-[11px]">
-              <span className="text-white/60">{metricConfig.label}</span>
-              <span className="font-mono font-semibold">{metricConfig.format(metricConfig.value(hovered.row))}</span>
-            </div>
-            <div className="mt-0.5 flex items-center justify-between gap-5 text-[11px]">
-              <span className="text-white/60">Market cap</span>
-              <span className="font-mono">{formatMarketCap(hovered.row.marketCap)}</span>
-            </div>
+          );
+        })()}
+      </div>
+
+      {/* ── 4. TRADINGVIEW SIGNATURE CONTINUOUS SPECTRUM BOTTOM BAR (Module 276275) ── */}
+      <div className="flex items-center justify-between gap-y-1.5 gap-x-2 sm:gap-x-3 px-2 sm:px-3 py-1 sm:py-1.5 border-t border-hairline bg-surface-1/95 text-[10px] text-text-muted select-none shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto no-scrollbar">
+          {/* Continuous Connected Spectrum Bar */}
+          <div
+            className="flex items-stretch rounded-md p-0.5 bg-surface-2/80 border border-line shadow-2xs"
+            role="toolbar"
+            aria-label="Filter heatmap by performance spectrum"
+          >
+            {metricConfig.bands.map((band, idx) => {
+              const isSelected = selectedBand === band.id;
+              const isFirst = idx === 0;
+              const isLast = idx === metricConfig.bands.length - 1;
+              const bandColor = isLight ? band.colorLight : band.colorDark;
+              const shortLabel = band.shortLabel ?? band.label;
+
+              return (
+                <button
+                  key={band.id}
+                  type="button"
+                  onClick={() =>
+                    setSelectedBand((curr) => (curr === band.id ? null : band.id))
+                  }
+                  className={`group relative flex flex-col items-center justify-center min-w-[26px] sm:min-w-[36px] transition-all cursor-pointer ${
+                    selectedBand && !isSelected
+                      ? 'opacity-30 hover:opacity-75'
+                      : 'opacity-100'
+                  }`}
+                  title={`${band.label} · Click to isolate`}
+                  aria-pressed={isSelected}
+                >
+                  {/* Tick label above the segment */}
+                  <span
+                    className={`text-[8px] sm:text-[9px] font-mono leading-tight mb-0.5 transition-colors ${
+                      isSelected
+                        ? 'text-text-primary font-bold'
+                        : 'text-text-muted group-hover:text-text-primary'
+                    }`}
+                  >
+                    {shortLabel}
+                  </span>
+
+                  {/* Connected bar segment */}
+                  <span
+                    className={`h-1.5 sm:h-2 w-full transition-all ${
+                      isFirst ? 'rounded-l-xs' : ''
+                    } ${isLast ? 'rounded-r-xs' : ''} ${
+                      isSelected
+                        ? 'ring-2 ring-blue-500 scale-y-125 z-10 shadow-xs'
+                        : 'group-hover:brightness-110'
+                    }`}
+                    style={{ backgroundColor: bandColor }}
+                  />
+                </button>
+              );
+            })}
           </div>
-        )}
+
+          {/* Quick Clear Band Filter Button */}
+          {selectedBandConfig && (
+            <button
+              type="button"
+              onClick={() => setSelectedBand(null)}
+              className="text-[9px] sm:text-[10px] font-semibold text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 px-1.5 py-0.5 rounded-md border border-line transition-colors shadow-2xs whitespace-nowrap"
+              title="Reset band filter"
+            >
+              Reset ✕
+            </button>
+          )}
+        </div>
+
+        {/* Advance/Decline Counts & Universe Stock Count */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto text-[9px] sm:text-[10px] text-text-muted shrink-0">
+          {(metric === 'overview' || metric === 'performance' || metric === 'valuation') && (
+            <div className="flex items-center gap-1 sm:gap-1.5 font-medium px-1.5 py-0.5 rounded-md bg-surface-2/60 border border-line/50">
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block shadow-xs" />
+                {positiveCount} <span className="hidden xs:inline">gain</span>
+              </span>
+              <span className="text-text-muted/40">/</span>
+              <span className="text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 inline-block shadow-xs" />
+                {negativeCount} <span className="hidden xs:inline">loss</span>
+              </span>
+            </div>
+          )}
+
+          <div className={`items-center gap-1 font-mono ${width < 440 ? 'hidden' : 'flex'}`}>
+            <span>{activeRows.length} stocks</span>
+            {width >= 720 && <span className="text-text-muted/60">· Squarified</span>}
+          </div>
+        </div>
       </div>
     </section>
   );

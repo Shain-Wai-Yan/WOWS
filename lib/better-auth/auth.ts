@@ -21,8 +21,19 @@ import { userIdFilter } from '../user-store.ts';
 import { TraderProfileModel } from '../../database/models/traderProfile.model.ts';
 import { createPublicTraderId } from '../trader-profile/identity.ts';
 import { TRADER_PROFILE_RULES_VERSION } from '../trader-profile/constants.ts';
+import { getGoogleOAuthConfig } from './google-oauth.ts';
+import { planRegistrationCreation } from './registration-lifecycle.ts';
+
+type RegistrationUser = {
+    id: string;
+    email: string;
+    name: string;
+    emailVerified?: boolean;
+    [key: string]: unknown;
+};
 
 async function createDefaultTraderProfile(userId: string) {
+    if (await TraderProfileModel.exists({ userId })) return;
     for (let attempt = 0; attempt < 5; attempt += 1) {
         try {
             await TraderProfileModel.create({
@@ -42,6 +53,55 @@ async function createDefaultTraderProfile(userId: string) {
     }
 }
 
+async function finalizeVerifiedRegistration(db: any, user: RegistrationUser) {
+    // Claim this once before sending: verification links can be clicked more
+    // than once, and provider callbacks can be retried, but welcome work must
+    // only be enqueued once.
+    const claim = await withWritePermit<{ modifiedCount: number }>('better-auth.registration-finalization', async () => db.collection('user').updateOne(
+        // Better Auth's Mongo adapter persists its public `id` as `_id`.
+        { $and: [await userIdFilter(user.id), { welcomeEmailSent: { $ne: true } }] },
+        { $set: { welcomeEmailSent: true } },
+    ));
+    if (claim.modifiedCount !== 1) return;
+
+    try {
+        await inngest.send({
+            id: `registration-welcome-${user.id}`,
+            name: 'app/user.created',
+            data: {
+                id: user.id,
+                email: user.email,
+                name: user.name,
+                country: typeof user.country === 'string' ? user.country : '',
+                investmentGoals: typeof user.investmentGoals === 'string' ? user.investmentGoals : '',
+                riskTolerance: typeof user.riskTolerance === 'string' ? user.riskTolerance : '',
+                preferredIndustry: typeof user.preferredIndustry === 'string' ? user.preferredIndustry : '',
+            },
+        });
+        await withWritePermit('better-auth.registration-finalization-complete', async () => db.collection('user').updateOne(
+            await userIdFilter(user.id),
+            { $set: { registrationFinalizationPending: false } },
+        ));
+    } catch (error) {
+        // Restore the claim so a still-valid verification link or a later
+        // provider retry can enqueue the welcome work after a transient error.
+        await withWritePermit('better-auth.registration-finalization-retry', async () => db.collection('user').updateOne(
+            await userIdFilter(user.id),
+            { $set: { welcomeEmailSent: false } },
+        ));
+        console.error('[auth] could not enqueue welcome email', error);
+        return;
+    }
+
+    const telemetry = await Promise.allSettled([
+        incrementDurableCounter('wows_registrations_total'),
+        recordActivity({ actorId: user.id, feature: 'authentication', action: 'registration_verified' }),
+    ]);
+    for (const result of telemetry) {
+        if (result.status === 'rejected') console.error('[auth] failed to record verified registration telemetry', result.reason);
+    }
+}
+
 /**
  * Built through a named factory rather than inline in `getAuth` so the instance
  * type is inferred from these exact options. Annotating the cache as
@@ -51,6 +111,11 @@ async function createDefaultTraderProfile(userId: string) {
  */
 const createAuth = (db: any) => {
     const signupSecurity = getSignupSecurityConfig();
+    const googleOAuth = getGoogleOAuthConfig();
+
+    if (!googleOAuth && (process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_SECRET)) {
+        console.error('[auth] Google OAuth requires both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET');
+    }
 
     return betterAuth({
         // Better Auth owns direct MongoDB mutations (users, sessions,
@@ -59,6 +124,20 @@ const createAuth = (db: any) => {
         database: mongodbAdapter(guardedDb(db)),
         secret: process.env.BETTER_AUTH_SECRET,
         baseURL: resolveAuthBaseURL(),
+        socialProviders: googleOAuth ? {
+            google: {
+                ...googleOAuth,
+            },
+        } : {},
+        account: {
+            accountLinking: {
+                enabled: true,
+                disableImplicitLinking: false,
+                requireLocalEmailVerified: true,
+                allowDifferentEmails: false,
+                updateUserInfoOnLink: false,
+            },
+        },
         emailAndPassword: {
             enabled: true,
             disableSignUp: false,
@@ -83,44 +162,7 @@ const createAuth = (db: any) => {
                 await sendVerificationEmail({ email: user.email, name: user.name, verificationUrl: url });
             },
             afterEmailVerification: async (user) => {
-                // Claim this once before sending: verification links can be
-                // clicked more than once, but a welcome message must not be.
-                const claim = await withWritePermit<{ modifiedCount: number }>('better-auth.email-verification', async () => db.collection('user').updateOne(
-                    // Better Auth's Mongo adapter persists its public `id`
-                    // field as MongoDB's native `_id` field.
-                    { $and: [await userIdFilter(user.id), { welcomeEmailSent: { $ne: true } }] },
-                    { $set: { welcomeEmailSent: true } },
-                ));
-                if (claim.modifiedCount !== 1) return;
-
-                await Promise.all([
-                    incrementDurableCounter('wows_registrations_total'),
-                    recordActivity({ actorId: user.id, feature: 'authentication', action: 'registration_verified' }),
-                ]);
-
-                const profile = user as typeof user & Record<string, unknown>;
-                try {
-                    await inngest.send({
-                        name: 'app/user.created',
-                        data: {
-                            id: user.id,
-                            email: user.email,
-                            name: user.name,
-                            country: typeof profile.country === 'string' ? profile.country : '',
-                            investmentGoals: typeof profile.investmentGoals === 'string' ? profile.investmentGoals : '',
-                            riskTolerance: typeof profile.riskTolerance === 'string' ? profile.riskTolerance : '',
-                            preferredIndustry: typeof profile.preferredIndustry === 'string' ? profile.preferredIndustry : '',
-                        },
-                    });
-                } catch (error) {
-                    // Let a user retry a still-valid verification link if the
-                    // scheduler was temporarily unavailable.
-                    await withWritePermit('better-auth.email-verification-retry', async () => db.collection('user').updateOne(
-                        await userIdFilter(user.id),
-                        { $set: { welcomeEmailSent: false } },
-                    ));
-                    console.error('[email-verification] could not enqueue welcome email', error);
-                }
+                await finalizeVerifiedRegistration(db, user as RegistrationUser);
             },
         },
         rateLimit: {
@@ -129,6 +171,7 @@ const createAuth = (db: any) => {
             storage: 'database',
             customRules: {
                 '/sign-up/email': { window: 60, max: 5 },
+                '/sign-in/social': { window: 60, max: 10 },
                 '/send-verification-email': { window: 60, max: 3 },
                 '/request-password-reset': RESET_REQUEST_RATE_LIMIT,
                 '/reset-password': RESET_SUBMISSION_RATE_LIMIT,
@@ -142,36 +185,83 @@ const createAuth = (db: any) => {
             },
         },
         databaseHooks: {
+            session: {
+                create: {
+                    after: async (session) => {
+                        // A transient creation-hook failure must be recoverable
+                        // on the next login. Profile creation is idempotent.
+                        try {
+                            await createDefaultTraderProfile(session.userId);
+                        } catch (error) {
+                            console.error('[auth] failed to ensure trader profile at sign-in', error);
+                        }
+                        try {
+                            const user = await db.collection('user').findOne({
+                                $and: [await userIdFilter(session.userId), {
+                                    emailVerified: true,
+                                    registrationFinalizationPending: true,
+                                    welcomeEmailSent: { $ne: true },
+                                }],
+                            });
+                            if (user) await finalizeVerifiedRegistration(db, { ...user, id: session.userId } as RegistrationUser);
+                        } catch (error) {
+                            console.error('[auth] failed to retry registration finalization', error);
+                        }
+                    },
+                },
+            },
             user: {
                 create: {
                     before: async (user) => {
-                        const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+                        const lifecycle = planRegistrationCreation(user.emailVerified);
                         return {
                             data: {
                                 ...user,
-                                verificationExpiresAt,
+                                registrationFinalizationPending: true,
+                                ...(lifecycle.verificationExpiresAt
+                                    ? { verificationExpiresAt: lifecycle.verificationExpiresAt }
+                                    : {}),
                             },
                         };
                     },
                     after: async (user) => {
                         try {
                             const rawUser = user as typeof user & { verificationExpiresAt?: Date };
-                            const expiresAt = rawUser.verificationExpiresAt ? new Date(rawUser.verificationExpiresAt).toISOString() : null;
-                            if (!expiresAt) {
-                                console.error('[auth] missing verificationExpiresAt after user creation');
-                                return;
-                            }
+                            const lifecycle = planRegistrationCreation(rawUser.emailVerified);
 
-                            await createDefaultTraderProfile(user.id);
-                            const telemetryResults = await Promise.allSettled([
-                                inngest.send({ name: 'app/registration.started', data: { id: user.id, expiresAt } }),
+                            try {
+                                await createDefaultTraderProfile(user.id);
+                            } catch (error) {
+                                console.error('[auth] failed to create default trader profile', error);
+                            }
+                            const telemetryTasks: Promise<unknown>[] = [
                                 recordActivity({ actorId: user.id, feature: 'authentication', action: 'registration_started' }),
                                 incrementDurableCounter('wows_registration_starts_total'),
-                            ]);
+                            ];
+
+                            if (!lifecycle.finalizeImmediately) {
+                                const expiresAt = rawUser.verificationExpiresAt
+                                    ? new Date(rawUser.verificationExpiresAt).toISOString()
+                                    : null;
+                                if (!expiresAt) {
+                                    console.error('[auth] missing verificationExpiresAt after email registration');
+                                    return;
+                                }
+                                telemetryTasks.push(inngest.send({
+                                    name: 'app/registration.started',
+                                    data: { id: user.id, expiresAt },
+                                }));
+                            }
+
+                            const telemetryResults = await Promise.allSettled(telemetryTasks);
                             for (const result of telemetryResults) {
                                 if (result.status === 'rejected') {
                                     console.error('[auth] failed to record registration telemetry', result.reason);
                                 }
+                            }
+
+                            if (lifecycle.finalizeImmediately) {
+                                await finalizeVerifiedRegistration(db, rawUser as RegistrationUser);
                             }
                         } catch (error) {
                             console.error('[auth] failed to record registration start event or telemetry', error);
@@ -214,6 +304,13 @@ const createAuth = (db: any) => {
                     type: 'boolean',
                     required: false,
                     defaultValue: false,
+                    input: false,
+                },
+                // Marks only registrations created by this lifecycle; legacy
+                // users must not receive a new welcome flow during sign-in.
+                registrationFinalizationPending: {
+                    type: 'boolean',
+                    required: false,
                     input: false,
                 },
                 // Expiry deadline for unverified account deletion.

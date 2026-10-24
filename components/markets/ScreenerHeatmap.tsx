@@ -131,18 +131,8 @@ export default function ScreenerHeatmap({
   const containerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const resolvedTheme = useResolvedTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Theme resolution: checks hook result and DOM class
-  const isLight = mounted
-    ? resolvedTheme === 'light' ||
-      (typeof document !== 'undefined' &&
-        !document.documentElement.classList.contains('dark'))
-    : false;
+  const mounted = resolvedTheme !== null;
+  const isLight = resolvedTheme === 'light';
 
   // Toolbar & Filter states
   const [metric, setMetric] = useState<HeatmapMetric>(controlledMetric ?? initialMetric ?? 'overview');
@@ -496,7 +486,7 @@ export default function ScreenerHeatmap({
         style={customHeight ? { minHeight: customHeight } : undefined}
       >
         {/* A. Sector Grouped View */}
-        {layout.groups &&
+        {mounted && layout.groups &&
           Object.values(layout.groups).map((group) => {
             const headerHeight = group.headerHeight ?? (width >= 768 ? 24 : 18);
             const symbolTiles = Object.values(group.symbols);
@@ -595,7 +585,7 @@ export default function ScreenerHeatmap({
           })}
 
         {/* B. Flat or Isolated Sector Layout */}
-        {layout.symbols &&
+        {mounted && layout.symbols &&
           Object.values(layout.symbols).map((tile) => {
             const row = tile.data;
             const value = metricConfig.value(row);

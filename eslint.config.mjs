@@ -26,6 +26,9 @@ const eslintConfig = defineConfig([
       "next-env.d.ts",
       "lib/datafeeds/**",
       "public/charting_library/**",
+      // Local extracted reference bundles and incomplete scratch snippets are
+      // not application source and may not contain standalone valid syntax.
+      "scratch/**",
   ]),
 ]);
 

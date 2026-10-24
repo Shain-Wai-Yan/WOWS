@@ -1,5 +1,30 @@
 import type { Filter, Document, WithId, Condition, ObjectId } from 'mongodb';
 
+export const REGISTRATION_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+export type RegistrationCreationPlan =
+  | { finalizeImmediately: true; verificationExpiresAt: null }
+  | { finalizeImmediately: false; verificationExpiresAt: Date };
+
+/**
+ * Decide whether a newly created user needs the email-verification expiry flow.
+ * OAuth providers such as Google can create an already-verified user; those
+ * users must be finalized immediately and must never receive an expiry job.
+ */
+export function planRegistrationCreation(
+  emailVerified: boolean | null | undefined,
+  now = new Date(),
+): RegistrationCreationPlan {
+  if (emailVerified === true) {
+    return { finalizeImmediately: true, verificationExpiresAt: null };
+  }
+
+  return {
+    finalizeImmediately: false,
+    verificationExpiresAt: new Date(now.getTime() + REGISTRATION_VERIFICATION_TTL_MS),
+  };
+}
+
 export type ExpirationCheckResult =
   | { eligible: true; reason: 'expired' }
   | { eligible: false; reason: 'verified' | 'legacy_account' | 'superseded' | 'not_expired' };

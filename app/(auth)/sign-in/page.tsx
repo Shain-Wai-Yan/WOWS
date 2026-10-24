@@ -9,12 +9,16 @@ import { toast } from 'sonner';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { getSafeInternalRedirect } from '@/lib/config/visitor-gate';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 
 const SignInPage = () => {
     const router = useRouter();
     const searchParams = useSearchParams();
     const redirectParam = searchParams?.get('redirect');
     const safeRedirect = getSafeInternalRedirect(redirectParam, '/');
+    const oauthErrorURL = redirectParam
+        ? `/sign-in?redirect=${encodeURIComponent(safeRedirect)}`
+        : '/sign-in';
 
     const {
         register,
@@ -91,6 +95,8 @@ const SignInPage = () => {
                 <Button type="submit" disabled={isSubmitting} className="auth-submit-btn mt-6 w-full">
                     {isSubmitting ? 'Signing in…' : 'Sign in'}
                 </Button>
+
+                <GoogleSignInButton callbackURL={safeRedirect} errorCallbackURL={oauthErrorURL} />
 
                 <FooterLink
                     text="Don't have an account?"

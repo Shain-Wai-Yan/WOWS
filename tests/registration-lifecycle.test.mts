@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   evaluateRegistrationExpiration,
+  planRegistrationCreation,
   registrationExpirationFilter,
 } from '../lib/better-auth/registration-lifecycle.ts';
 
@@ -11,6 +12,24 @@ describe('Registration lifecycle & expiration boundaries', () => {
   const t24h = new Date('2026-09-02T12:00:00.000Z');
   const t25h = new Date('2026-09-02T13:00:00.000Z');
   const t47h = new Date('2026-09-03T11:00:00.000Z');
+
+  test('verified provider users finalize immediately without an expiry deadline', () => {
+    assert.deepEqual(planRegistrationCreation(true, t0), {
+      finalizeImmediately: true,
+      verificationExpiresAt: null,
+    });
+  });
+
+  test('email registrations retain the 24-hour verification window', () => {
+    assert.deepEqual(planRegistrationCreation(false, t0), {
+      finalizeImmediately: false,
+      verificationExpiresAt: t24h,
+    });
+    assert.deepEqual(planRegistrationCreation(undefined, t0), {
+      finalizeImmediately: false,
+      verificationExpiresAt: t24h,
+    });
+  });
 
   test('1. expired unverified user whose deadline has elapsed is eligible for deletion', () => {
     const user = {

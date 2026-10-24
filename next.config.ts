@@ -46,6 +46,14 @@ const nextConfig: NextConfig = {
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 60,
   },
+  async rewrites() {
+    return [
+      // Safari and some password-manager browsers still probe the legacy
+      // filenames instead of following Next's generated apple-icon metadata.
+      { source: '/apple-touch-icon.png', destination: '/apple-icon.png' },
+      { source: '/apple-touch-icon-precomposed.png', destination: '/apple-icon.png' },
+    ];
+  },
   async headers() {
     return [
       {

@@ -161,7 +161,7 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
             <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Top Stories" subtitle="Latest market headlines" />
               <PanelBody height="lg" className="overflow-hidden p-1 sm:p-1.5 pt-1.5 sm:pt-2">
-                <DashboardTopStories articles={newsArticles} />
+                <DashboardTopStories articles={newsArticles} initialNow={Date.now()} />
               </PanelBody>
             </Panel>
 

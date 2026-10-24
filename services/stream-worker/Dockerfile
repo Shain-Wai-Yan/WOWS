@@ -3,7 +3,7 @@
 # disagree about how a symbol is routed or which shard owns it.
 #
 #   docker build -f services/stream-worker/Dockerfile -t wows-stream-worker .
-FROM node:22-alpine
+FROM node:22.23.4-alpine
 
 WORKDIR /app
 

@@ -2,7 +2,7 @@
   "name": "wows-database-backup-job",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.6" },
+  "engines": { "node": ">=22.23.4 <23" },
   "scripts": {
     "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.ts",
     "watchdog": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/watchdog.ts"

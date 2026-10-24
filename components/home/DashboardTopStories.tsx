@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Clock, ExternalLink, TrendingUp, TrendingDown, Activity, Newspaper } from 'lucide-react';
 import MediaLogo from '@/components/MediaLogo';
@@ -11,10 +11,11 @@ import type { NewsArticleItem } from '@/components/NewsSection';
 
 interface DashboardTopStoriesProps {
   articles?: NewsArticleItem[];
+  initialNow: number;
 }
 
-function formatTimeAgo(timestamp: number): string {
-  const diffSec = Math.floor(Date.now() / 1000 - timestamp);
+function formatTimeAgo(timestamp: number, now: number): string {
+  const diffSec = Math.floor(now / 1000 - timestamp);
   if (diffSec < 60) return 'Just now';
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
@@ -24,8 +25,18 @@ function formatTimeAgo(timestamp: number): string {
   return `${diffDays}d ago`;
 }
 
-export default function DashboardTopStories({ articles = [] }: DashboardTopStoriesProps) {
+export default function DashboardTopStories({ articles = [], initialNow }: DashboardTopStoriesProps) {
   const [selectedArticleIndex, setSelectedArticleIndex] = useState<number | null>(null);
+  // Hydration must use the same clock snapshot as the server, even if the
+  // browser receives the page across a minute boundary.
+  const [now, setNow] = useState(initialNow);
+
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   // Take the most recent top 12 institutional stories
   const topArticles = articles.slice(0, 12);
@@ -120,7 +131,7 @@ export default function DashboardTopStories({ articles = [] }: DashboardTopStori
                 <div className="flex shrink-0 items-center gap-1.5 text-zinc-500 text-[10px]">
                   <span className="flex items-center gap-1">
                     <Clock className="h-2.5 w-2.5 text-zinc-500" />
-                    {formatTimeAgo(article.datetime)}
+                    {formatTimeAgo(article.datetime, now)}
                   </span>
                   <a
                     href={article.url}

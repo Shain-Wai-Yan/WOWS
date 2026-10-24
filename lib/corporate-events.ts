@@ -19,3 +19,8 @@ export interface CorporateEventsResponse {
   events: CorporateEvent[];
   fetchedAt: string;
 }
+
+/** Finnhub's company calendar does not support futures tickers such as CL=F. */
+export function supportsCorporateEvents(symbol: string): boolean {
+  return !/=F$/i.test(symbol.trim());
+}

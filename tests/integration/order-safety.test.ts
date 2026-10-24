@@ -193,6 +193,10 @@ describe('transactional order receipts', () => {
     expect(restingOrder).not.toBeNull();
     expect(restingOrder?.status).toBe('open');
 
+    // Mongoose timestamps use the real clock; align placement with the
+    // simulated session so this fixture remains valid after October 2026.
+    await PaperOrderModel.collection.updateOne({ _id: restingOrder!._id }, { $set: { createdAt: weekendDate } });
+
     // Sweep on weekend: must remain open
     await evaluateUserOpenOrders(userId, undefined, { AAPL: 140 }, { referenceDate: weekendDate, allowOffHours: false });
     const stillResting = await PaperOrderModel.findById(restingOrder?._id);
@@ -225,6 +229,9 @@ describe('transactional order receipts', () => {
 
     const restingOrder = await PaperOrderModel.findOne({ userId, symbol: 'GOOGL', status: 'open' });
     expect(restingOrder?.status).toBe('open');
+    await PaperOrderModel.collection.updateOne({ _id: restingOrder!._id }, {
+      $set: { createdAt: new Date(mondayDate.getTime() - 60_000) },
+    });
 
     // Case A: Quote timestamp is undefined (omitted) -> must NOT fill
     await evaluateUserOpenOrders(
@@ -281,6 +288,7 @@ describe('transactional order receipts', () => {
 
     const restingOrder = await PaperOrderModel.findOne({ userId, symbol: 'MSFT', status: 'open' });
     expect(restingOrder?.status).toBe('open');
+    await PaperOrderModel.collection.updateOne({ _id: restingOrder!._id }, { $set: { createdAt: weekendDate } });
 
     // Monday session is open, but incoming quote is still the Friday close: order must NOT fill
     await evaluateUserOpenOrders(

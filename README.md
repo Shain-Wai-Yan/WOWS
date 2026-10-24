@@ -93,7 +93,7 @@ Aggregated financial news, plus an economic and earnings calendar.
 **Prerequisites**
 
 - [Git](https://git-scm.com/)
-- [Node.js](https://nodejs.org/en)
+- [Node.js](https://nodejs.org/en) 22.23.4 or a newer patched 22.x release (`.nvmrc` pins the tested version)
 - npm
 
 **Install**
@@ -101,8 +101,19 @@ Aggregated financial news, plus an economic and earnings calendar.
 ```bash
 git clone <repository-url>
 cd WOWS
-npm install
+nvm install
+nvm use
+npm ci
 ```
+
+Worker Dockerfiles pin the same security release. After a runtime update,
+rebuild and redeploy every worker image, and redeploy the web app so running
+processes pick up the patched dependencies. Updating these files does not
+restart an existing production deployment.
+
+The Inngest Zod override uses the patched root Zod package, which retains
+the `zod/v3` entry point required by Inngest 3. Recheck that compatibility when
+updating Inngest or Zod.
 
 **Environment variables**
 
@@ -127,6 +138,10 @@ MONGODB_URI=
 BETTER_AUTH_SECRET=
 # Must be an absolute origin with a hostname (no path or trailing auth route).
 BETTER_AUTH_URL=http://localhost:3000
+
+# GOOGLE SIGN-IN — OAuth 2.0 Web application credentials, server-only
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
 
 # PUBLIC SIGN-UP PROTECTION — both required in Production
 # Create the widget in Cloudflare Turnstile for your production hostname.
@@ -171,6 +186,16 @@ STREAM_WORKER_URL=
 TURSO_DATABASE_URL=
 TURSO_AUTH_TOKEN=
 ```
+
+For Google sign-in, create an OAuth 2.0 **Web application** client in Google
+Cloud Console and add these exact Authorized redirect URIs:
+
+- Development: `http://localhost:3000/api/auth/callback/google`
+- Production: `https://woww.tech/api/auth/callback/google`
+
+`BETTER_AUTH_URL` must use the matching origin. Google sign-in requests only
+the standard OpenID, email, and profile identity scopes; both Google variables
+must be present before the provider is enabled.
 
 Get credentials from: [MongoDB Atlas](https://www.mongodb.com/products/platform/atlas-database), [Google AI Studio](https://aistudio.google.com/) (Gemini), [Groq](https://console.groq.com/), [Inngest](https://www.inngest.com/), [Finnhub](https://finnhub.io), [Turso](https://turso.tech/).
 

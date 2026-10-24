@@ -13,6 +13,7 @@ import Turnstile, { type TurnstileHandle } from "@/components/forms/Turnstile";
 import { useCallback, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSafeInternalRedirect } from "@/lib/config/visitor-gate";
+import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 
 const DEFAULT_VALUES: SignUpFormData = {
     fullName: '',
@@ -29,6 +30,9 @@ const SignUpPage = () => {
     const searchParams = useSearchParams();
     const redirectParam = searchParams?.get('redirect');
     const safeRedirect = getSafeInternalRedirect(redirectParam, '/');
+    const oauthErrorURL = redirectParam
+        ? `/sign-up?redirect=${encodeURIComponent(safeRedirect)}`
+        : '/sign-up';
 
     const [captchaToken, setCaptchaToken] = useState<string | null>(null);
     const [signupSubmitted, setSignupSubmitted] = useState(false);
@@ -143,6 +147,8 @@ const SignUpPage = () => {
                 <Button type="submit" disabled={isSubmitting || signupSubmitted} className="auth-submit-btn mt-6 w-full">
                     {signupSubmitted ? 'Redirecting to verification…' : isSubmitting ? 'Creating account…' : 'Create account'}
                 </Button>
+
+                <GoogleSignInButton callbackURL={safeRedirect} errorCallbackURL={oauthErrorURL} />
 
                 <FooterLink
                     text="Already have an account?"

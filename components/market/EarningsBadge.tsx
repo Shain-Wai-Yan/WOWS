@@ -1,13 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { CorporateEvent, CorporateEventsResponse } from "@/lib/corporate-events";
+import {
+  supportsCorporateEvents,
+  type CorporateEvent,
+  type CorporateEventsResponse,
+} from "@/lib/corporate-events";
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 100;
 const requests = new Map<string, { expiresAt: number; request: Promise<CorporateEventsResponse> }>();
 const load = (symbol: string) => {
   const key = symbol.toUpperCase();
+  if (!supportsCorporateEvents(key)) {
+    return Promise.resolve({
+      available: false,
+      events: [],
+      fetchedAt: new Date().toISOString(),
+    });
+  }
   const cached = requests.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     requests.delete(key);

@@ -212,7 +212,7 @@ export async function readSeries(symbol: string, resolution: string): Promise<Wa
     };
   } catch (error) {
     if (error instanceof WarmStoreTimeoutError) discardClient(db);
-    if (process.env.NODE_ENV !== 'production') {
+    if (process.env.NODE_ENV !== 'production' && !(error instanceof WarmStoreTimeoutError)) {
       console.warn(`[warm-cache] read error for ${symbol}:${resolution}:`, error);
     }
     return null;
@@ -268,7 +268,7 @@ export async function readSeriesBatch(
     return series;
   } catch (error) {
     if (error instanceof WarmStoreTimeoutError) discardClient(db);
-    if (process.env.NODE_ENV !== 'production') {
+    if (process.env.NODE_ENV !== 'production' && !(error instanceof WarmStoreTimeoutError)) {
       console.warn('[warm-cache] batch read error:', error);
     }
     return {};

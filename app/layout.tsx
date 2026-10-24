@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/sonner"
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
 import ThemeProvider from "@/components/ThemeProvider";
+import InterfaceStyleBoot from "@/components/InterfaceStyleBoot";
 import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL, TITLE_SUFFIX, PARENT_SITE_URL, PERSON } from "@/lib/seo";
 
 // Vercel sets NODE_ENV=production for preview deployments too, so use
@@ -139,12 +140,7 @@ export default function RootLayout({
         {/* Anti-Flicker Boot Script for Interface Style (Tactile vs Tactical vs Standard):
             Reads cookie / localStorage and stamps `data-style` onto <html> prior to first paint.
             Follows Next.js preventing-flash-before-hydration documentation. */}
-        <script
-          id="wows-interface-style-boot"
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var m=document.cookie.match(/(?:^|; )wows-interface-style=([^;]*)/);var s=m?decodeURIComponent(m[1]):localStorage.getItem('wows-interface-style');var style=(s==='tactical'||s==='standard'||s==='tactile')?s:'tactile';document.documentElement.setAttribute('data-style',style);}catch(e){document.documentElement.setAttribute('data-style','tactile');}})();`,
-          }}
-        />
+        <InterfaceStyleBoot />
       </head>
       <body
         className={`${geistSans.variable} min-h-dvh antialiased`}

@@ -158,6 +158,12 @@ charts for that first minute.
 docker build -f services/stream-worker/Dockerfile -t wows-stream-worker .
 ```
 
+The image also includes `lib/market-engine/types.ts`: the shared symbol router
+uses its runtime venue registry. The Docker build validates these imports.
+`tests/stream-worker-image.test.mts` stages the Dockerfile's copied files in an
+isolated directory, starts the real worker entry point and probes `/health`.
+This catches dependencies available in a checkout but missing from the image.
+
 ## Note on multiple keys
 
 Running several free keys to raise the symbol ceiling may conflict with

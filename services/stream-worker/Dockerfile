@@ -14,8 +14,13 @@ COPY services/stream-worker/package.json ./services/stream-worker/package.json
 COPY services/stream-worker/src ./services/stream-worker/src
 COPY lib/stream ./lib/stream
 COPY lib/observability ./lib/observability
+COPY lib/market-engine/types.ts ./lib/market-engine/types.ts
 
 WORKDIR /app/services/stream-worker
+
+# Validate the shared runtime import graph during the build, before a broken
+# image can reach the platform and repeatedly crash on startup.
+RUN node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --input-type=module -e "await import('../../lib/stream/symbols.ts'); await import('../../lib/observability/prometheus.ts'); await import('./src/upstream.ts')"
 
 # No dependency install step: the worker is deliberately dependency-free. Node 22
 # supplies both the WebSocket client and the TypeScript stripping it needs, so

@@ -601,6 +601,55 @@ describe('UDFDatafeed series cache', () => {
     df.destroy();
   });
 
+  test('a one-day stock view follows the last session past an empty weekend window', async () => {
+    const day = 86400;
+    const monday = Date.UTC(2026, 9, 26, 2, 30) / 1000;
+    const fridayClose = Date.UTC(2026, 9, 23, 20) / 1000;
+    const times = Array.from({ length: 390 }, (_, i) => fridayClose - (390 - i) * 60);
+    const urls: URL[] = [];
+    const realNow = Date.now;
+    Date.now = () => monday * 1000;
+    globalThis.fetch = (async (input: string) => {
+      const url = new URL(input, 'http://localhost'); urls.push(url);
+      const from = Number(url.searchParams.get('from')); const to = Number(url.searchParams.get('to'));
+      const inRange = times.filter((time) => time >= from && time < to);
+      return Response.json(inRange.length ? {
+        s: 'ok', t: inRange, coveredFrom: inRange[0],
+        o: inRange.map(() => 10), h: inRange.map(() => 11), l: inRange.map(() => 9),
+        c: inRange.map(() => 10.5), v: inRange.map(() => 1),
+      } : { s: 'no_data', nextTime: times.at(-1) });
+    }) as typeof fetch;
+    const df = new UDFDatafeed('/api');
+    try {
+      const result = await page(df, { from: monday - day, to: monday, countBack: 390, firstDataRequest: true }, '1');
+      assert.equal(result.bars.length, 390, '1D must show the last trading session, not keep returning the empty weekend');
+      assert.equal(result.meta?.noData, false);
+      assert.equal(urls.length, 2, 'follow the server cursor once rather than repeating the weekend URL');
+      assert.ok(Number(urls[1].searchParams.get('to')) <= fridayClose);
+    } finally { df.destroy(); Date.now = realNow; }
+  });
+
+  test('a fresh intraday history request ending in the past is anchored to its requested end', async () => {
+    const end = Math.floor(Date.now() / 60000) * 60 - 5 * 86400;
+    const urls: URL[] = [];
+    globalThis.fetch = (async (input: string) => {
+      const url = new URL(input, 'http://localhost'); urls.push(url);
+      const from = Number(url.searchParams.get('from')); const to = Number(url.searchParams.get('to'));
+      const times = Array.from({ length: 400 }, (_, i) => end - (400 - i) * 60).filter((time) => time >= from && time < to);
+      return Response.json(times.length ? {
+        s: 'ok', t: times, coveredFrom: times[0],
+        o: times.map(() => 1), h: times.map(() => 1), l: times.map(() => 1), c: times.map(() => 1), v: times.map(() => 1),
+      } : { s: 'no_data' });
+    }) as typeof fetch;
+    const df = new UDFDatafeed('/api');
+    try {
+      const result = await page(df, { from: end - 390 * 60, to: end, countBack: 390, firstDataRequest: true }, '1');
+      assert.equal(result.bars.length, 390);
+      assert.equal(urls.length, 1);
+      assert.equal(Number(urls[0].searchParams.get('to')), end, 'do not reload today while the library is requesting Friday');
+    } finally { df.destroy(); }
+  });
+
   test('does not duplicate the boundary bar when extending', async () => {
     const min = 60;
     const end = Math.floor(Date.now() / 1000 / min) * min;

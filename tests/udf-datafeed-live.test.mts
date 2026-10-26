@@ -196,10 +196,12 @@ describe('datafeed live ticks — folding', () => {
    */
   test('a tick reaches the chart before the first poll, folding into loaded history', async () => {
     const df = new UDFDatafeed('/api/tradingview');
-    serverBars = [{ t: 0, o: 100, h: 105, l: 99, c: 102, v: 5000 }];
+    const to = Math.floor(Date.now() / MIN_MS) * 60;
+    const barTime = to - 60;
+    serverBars = [{ t: barTime, o: 100, h: 105, l: 99, c: 102, v: 5000 }];
 
     await new Promise<void>((resolve) => {
-      df.getBars(symbolInfo, '1', { from: 0, to: 3600, countBack: 10, firstDataRequest: true },
+      df.getBars(symbolInfo, '1', { from: to - 3600, to, countBack: 10, firstDataRequest: true },
         () => resolve(), () => resolve());
     });
 
@@ -207,7 +209,7 @@ describe('datafeed live ticks — folding', () => {
     df.subscribeBars(symbolInfo, '1', (b: Bar) => emitted.push(b), 'uid-1');
     await settle();
 
-    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: 30_000 }]);
+    live().emit('ticks', [{ symbol: 'AAPL', price: 107, timeMs: barTime * 1000 + 30_000 }]);
 
     assert.equal(emitted.length, 1, 'the tick must not wait out the 60s poll interval');
     assert.equal(emitted[0].close, 107, 'the price must follow the stream');

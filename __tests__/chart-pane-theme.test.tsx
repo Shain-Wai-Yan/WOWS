@@ -31,6 +31,7 @@ class TestWidget {
     dataReady: vi.fn(async () => true), resetData: vi.fn(),
     symbol: () => this.currentSymbol, resolution: () => "1D", setChartType: vi.fn(),
     setSymbol: vi.fn(async (symbol: string) => { this.currentSymbol = symbol; }),
+    setTimeFrame: vi.fn(),
     setVisibleRange: vi.fn(async () => {}), setResolution: vi.fn(async () => {}),
     getTimeScale: () => ({ barSpacingChanged: events, rightOffsetChanged: events }),
     onSymbolChanged: () => this.symbolEvents, onIntervalChanged: () => this.intervalEvents,
@@ -65,7 +66,7 @@ it("switches light/dark on the same live chart without resetting studies, drawin
   const widget = TestWidget.instances[0];
   const studies = widget.studies; const drawings = widget.drawings; const range = widget.range;
   const readyCalls = callbacks.onReady.mock.calls.length;
-  const rangeCalls = widget.chart.setVisibleRange.mock.calls.length;
+  const rangeCalls = widget.chart.setTimeFrame.mock.calls.length;
   await render('light'); await render('dark');
   expect(TestWidget.instances).toHaveLength(1);
   expect(ref.current?.getWidget()).toBe(widget);
@@ -74,7 +75,7 @@ it("switches light/dark on the same live chart without resetting studies, drawin
   expect(widget.studies[0].inputs.length).toBe(21);
   expect(widget.remove).not.toHaveBeenCalled(); expect(widget.unsubscribe).not.toHaveBeenCalled(); expect(callbacks.onRemoved).not.toHaveBeenCalled();
   expect(callbacks.onReady).toHaveBeenCalledTimes(readyCalls);
-  expect(widget.chart.setVisibleRange).toHaveBeenCalledTimes(rangeCalls);
+  expect(widget.chart.setTimeFrame).toHaveBeenCalledTimes(rangeCalls);
 });
 
 it("uses the latest theme when the user switches before the widget is ready", async () => {
@@ -124,16 +125,18 @@ it("sets the minute viewport before native data loading and ignores duplicate in
   expect(explicit.timeframe.value).toBe('5D');
 });
 
-it("waits for the minute series to be ready before forcing its visible range", async () => {
+it("sets the one-day range and minute resolution together before waiting for data", async () => {
   await render('dark');
   const widget = TestWidget.instances[0];
-  const before = widget.chart.setVisibleRange.mock.calls.length;
   let loaded!: (ready: boolean) => void;
   widget.chart.dataReady.mockImplementation(() => new Promise<boolean>((resolve) => { loaded = resolve; }));
   await render('dark', '1', 1);
-  expect(widget.chart.setVisibleRange).toHaveBeenCalledTimes(before);
+  expect(widget.chart.setTimeFrame).toHaveBeenLastCalledWith({ val: { type: 'period-back', value: '1D' }, res: '1' });
+  expect(widget.chart.setTimeFrame.mock.invocationCallOrder.at(-1)).toBeLessThan(widget.chart.dataReady.mock.invocationCallOrder.at(-1)!);
+  expect(widget.chart.setResolution).not.toHaveBeenCalled();
+  expect(widget.chart.setVisibleRange).not.toHaveBeenCalled();
   await act(async () => loaded(true));
-  expect(widget.chart.setVisibleRange).toHaveBeenCalledTimes(before + 1);
+  expect(widget.chart.setVisibleRange).not.toHaveBeenCalled();
   expect(TestWidget.instances).toHaveLength(1);
   expect(widget.studies[0].id).toBe('rsi-custom');
   expect(widget.remove).not.toHaveBeenCalled();
@@ -161,30 +164,41 @@ it("offers data retry for a stuck interval without removing the chart or studies
 it("ignores a superseded minute load when the user switches intervals again", async () => {
   await render('dark');
   const widget = TestWidget.instances[0];
-  const before = widget.chart.setVisibleRange.mock.calls.length;
   let minuteLoaded!: (ready: boolean) => void;
   let fiveMinuteLoaded!: (ready: boolean) => void;
   widget.chart.dataReady
     .mockImplementationOnce(() => new Promise<boolean>((resolve) => { minuteLoaded = resolve; }))
     .mockImplementationOnce(() => new Promise<boolean>((resolve) => { fiveMinuteLoaded = resolve; }));
-  await render('dark', '1', 1);
-  await render('dark', '5', 5);
-  await act(async () => minuteLoaded(true));
-  expect(widget.chart.setVisibleRange).toHaveBeenCalledTimes(before);
-  await act(async () => fiveMinuteLoaded(true));
-  expect(widget.chart.setVisibleRange).toHaveBeenCalledTimes(before + 1);
-  expect(TestWidget.instances).toHaveLength(1);
-});
-
-it("keeps recovery available when data loads but the visible-range update stalls", async () => {
-  await render('dark');
-  const widget = TestWidget.instances[0];
-  widget.chart.setVisibleRange.mockImplementation(() => new Promise<void>(() => {}));
   vi.useFakeTimers();
   try {
     await render('dark', '1', 1);
+    await render('dark', '5', 5);
     await act(async () => vi.advanceTimersByTime(25000));
     expect(host.textContent).toContain('Retry chart data');
-    expect(widget.remove).not.toHaveBeenCalled();
+    await act(async () => minuteLoaded(true));
+    expect(host.textContent).toContain('Retry chart data');
+    await act(async () => fiveMinuteLoaded(true));
+    expect(host.textContent).not.toContain('Retry chart data');
+    expect(widget.chart.setTimeFrame).toHaveBeenLastCalledWith({ val: { type: 'period-back', value: '5D' }, res: '5' });
+    expect(widget.chart.setVisibleRange).not.toHaveBeenCalled();
+    expect(TestWidget.instances).toHaveLength(1);
   } finally { vi.useRealTimers(); }
+});
+
+it("offers recovery when the library rejects a timeframe request", async () => {
+  await render('dark');
+  const widget = TestWidget.instances[0];
+  widget.chart.setTimeFrame.mockImplementation(() => { throw new Error('Data unavailable'); });
+  await render('dark', '1', 1);
+  expect(host.textContent).toContain('Retry chart data');
+  expect(widget.remove).not.toHaveBeenCalled();
+});
+
+it('does not echo a parent-requested interval back into another loading transition', async () => {
+  await render('dark');
+  const widget = TestWidget.instances[0];
+  const announce = widget.intervalEvents.subscribe.mock.calls[0][1];
+  await render('dark', '1', 1);
+  await act(async () => announce('1', {}));
+  expect(callbacks.onIntervalChange).not.toHaveBeenCalled();
 });

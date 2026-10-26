@@ -27,12 +27,6 @@ export interface ChartPaneHandle {
 }
 
 
-/** How many times the opening range is retried before the pane keeps what it has. */
-const RANGE_ATTEMPTS = 5;
-
-/** Base gap between retries; it lengthens with each attempt. */
-const RANGE_RETRY_MS = 400;
-
 /**
  * Stop leaving a genuinely dead pane behind an endless spinner. The timer is
  * armed only after widget construction; later panes in a large grid should not
@@ -118,6 +112,8 @@ function ChartPaneInner(
   const [intervalStalled, setIntervalStalled] = useState(false);
   const [intervalRetry, setIntervalRetry] = useState(0);
   const themeRef = useRef(theme);
+  const intervalRef = useRef(interval);
+  intervalRef.current = interval;
   const liveThemeRef = useRef<ReturnType<typeof createLiveChartTheme> | null>(null);
 
   useEffect(() => {
@@ -422,7 +418,9 @@ function ChartPaneInner(
                   }
                   if (resStr && resStr !== lastInterval) {
                     lastInterval = resStr;
-                    cbRef.current.onIntervalChange?.(index, resStr);
+                    // A programmatic range change already came from the parent.
+                    // Echoing it back restarts the same transition mid-load.
+                    if (resStr !== intervalRef.current) cbRef.current.onIntervalChange?.(index, resStr);
                   }
                 };
                 intervalChanged.subscribe(null, announceInterval);
@@ -533,41 +531,19 @@ function ChartPaneInner(
     return () => { cancelled = true; };
   }, [symbol, readyTick, replayController]);
 
-  // Handle resolution changes cleanly with replay exit
+  // Apply resolution and range together. In particular 1D is the last trading
+  // day at 1m, rather than the last 24 wall-clock hours (empty on a weekend).
   useEffect(() => {
     const chart = chartRef.current;
     if (!readyRef.current || !chart) return;
 
     let cancelled = false;
-    let attempt = 0;
-    let timer = 0;
     setIntervalStalled(false);
     const watchdog = window.setTimeout(() => { if (!cancelled) setIntervalStalled(true); }, 25_000);
     const finished = () => {
       if (cancelled) return;
       window.clearTimeout(watchdog);
       setIntervalStalled(false);
-    };
-
-    const applyRange = () => {
-      if (cancelled) return;
-      const to = Math.floor(Date.now() / 1000);
-      const retry = () => {
-        if (cancelled) return;
-        if (attempt >= RANGE_ATTEMPTS) { finished(); return; }
-        attempt += 1;
-        timer = window.setTimeout(applyRange, RANGE_RETRY_MS * attempt);
-      };
-      try {
-        const pending = chart.setVisibleRange(
-          { from: to - rangeDays * 86_400, to },
-          { applyDefaultRightMargin: true }
-        );
-        if (pending?.then) pending.then(finished, retry);
-        else finished();
-      } catch {
-        retry();
-      }
     };
 
     const applyResolution = async () => {
@@ -577,20 +553,15 @@ function ChartPaneInner(
           await replayController.exitReplay(widget, chart);
         }
         if (cancelled || chartRef.current !== chart) return;
-        const currentRes = chart.resolution?.();
-        if (currentRes !== interval) {
-          try {
-            await chart.setResolution(interval);
-          } catch (error) {
-            console.warn('[charts] resolution change failed', error);
-            throw error;
-          }
-        }
-        // A native toolbar change announces its interval before its new series
-        // is ready. Do not force another range/history pass into that transition.
+        const period = ({ 1825: '60M', 365: '12M', 90: '3M', 30: '1M' } as Record<number, string>)[rangeDays]
+          ?? `${rangeDays}D`;
+        // TradingView's documented timeframe API sets both before requesting
+        // bars. setResolution → await → setVisibleRange first loads the old
+        // viewport at the new interval, then starts a second history pass.
+        chart.setTimeFrame({ val: { type: 'period-back', value: period }, res: interval });
         await chart.dataReady?.();
         if (cancelled || chartRef.current !== chart) return;
-        applyRange();
+        finished();
       } catch {
         if (!cancelled) { window.clearTimeout(watchdog); setIntervalStalled(true); }
       }
@@ -600,7 +571,6 @@ function ChartPaneInner(
 
     return () => {
       cancelled = true;
-      if (timer) window.clearTimeout(timer);
       window.clearTimeout(watchdog);
     };
   }, [interval, rangeDays, readyTick, replayController, timeframeVersion, intervalRetry]);

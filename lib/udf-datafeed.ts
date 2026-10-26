@@ -802,17 +802,20 @@ export class UDFDatafeed {
    * rather than each issuing their own.
    */
   private ensureSeries(key: string, apiSymbol: string, resolution: string,
-                       from: number): Promise<SeriesLoad> {
+                       from: number, to?: number): Promise<SeriesLoad> {
     const inflight = this.pendingSeries.get(key);
     if (inflight) return inflight;
 
-    const windowTo = this.snapUp(Math.floor(Date.now() / 1000));
+    const now = this.snapUp(Math.floor(Date.now() / 1000));
+    // The library may already have moved to the last trading session. Anchoring
+    // every request to now repeats an empty weekend window forever.
+    let windowTo = Math.min(now, this.snapUp(to ?? now));
     // Clamped at the epoch: 60 years back from today is 1966, and a negative
     // `from` would travel through the cache key and out to the provider as a
     // negative Unix timestamp. No free provider serves pre-1970 daily bars, so
     // this costs nothing and keeps every downstream consumer on safe values.
     const retention = this.maxHistorySeconds(resolution);
-    const floor = Number.isFinite(retention) ? Math.max(0, windowTo - retention) : 0;
+    const floor = Number.isFinite(retention) ? Math.max(0, now - retention) : 0;
     // Switching from daily to 1m may initially retain a year-wide viewport.
     // Never send that obsolete range to an intraday endpoint with a hard limit.
     const openingWindow = this.initialWindowSeconds(resolution);
@@ -820,12 +823,29 @@ export class UDFDatafeed {
     // it. Open with a small recent window; older data is paged only on demand.
     const intraday = /^\d+$/.test(resolution);
     const requestLimit = maxHistoryWindowSeconds(this.normalizeResolution(resolution)) ?? Infinity;
-    const windowFrom = Math.max(floor, windowTo - requestLimit, intraday ? windowTo - openingWindow : Math.min(from, windowTo - openingWindow));
+    const startOfWindow = () => Math.max(floor, windowTo - requestLimit,
+      intraday ? windowTo - openingWindow : Math.min(from, windowTo - openingWindow));
+    let windowFrom = startOfWindow();
     const signal = this.newSignal();
 
-    const request: Promise<SeriesLoad> = this.fetchHistory(
-      this.historyUrl(apiSymbol, resolution, windowFrom, windowTo), signal,
-    )
+    const loadOpeningWindow = async () => {
+      // A short intraday window can contain only closed sessions. Follow the
+      // server's cursor internally so countBack can still receive real bars.
+      // Bound gap traversal and require a strictly decreasing end on each step.
+      for (let gaps = 0; ; gaps++) {
+        if (windowFrom >= windowTo) return { s: 'no_data' };
+        const data = await this.fetchHistory(this.historyUrl(apiSymbol, resolution, windowFrom, windowTo), signal);
+        const nextTime = Number(data?.nextTime);
+        if (data?.s !== 'no_data' || !Number.isFinite(nextTime) || nextTime < floor
+          || nextTime >= windowFrom || gaps >= 3) return data;
+        const nextTo = this.snapUp(nextTime + 1); // include the last available bar, even on a minute boundary
+        if (nextTo >= windowTo) return data;
+        windowTo = nextTo;
+        windowFrom = startOfWindow();
+      }
+    };
+
+    const request: Promise<SeriesLoad> = loadOpeningWindow()
       .then((data): SeriesLoad => {
         this.settle(signal);
 
@@ -871,7 +891,7 @@ export class UDFDatafeed {
                      from: number, to: number, countBack: number,
                      onHistoryCallback: (bars: any[], meta: any) => void,
                      onErrorCallback: (reason: string) => void) {
-    this.ensureSeries(key, apiSymbol, resolution, from).then((result) => {
+    this.ensureSeries(key, apiSymbol, resolution, from, to).then((result) => {
       if (this.destroyed || result.kind === 'aborted') return;
 
       if (result.kind === 'series') {

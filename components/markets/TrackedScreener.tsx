@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import {
   Search,
   RefreshCw,
@@ -17,6 +18,9 @@ import {
   BriefcaseBusiness,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SlidersHorizontal } from 'lucide-react';
+import styles from '@/components/workstation/WorkstationPanels.module.css';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -28,8 +32,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import SymbolIcon from '@/components/trade/SymbolIcon';
-import ScreenerChartGrid from '@/components/markets/ScreenerChartGrid';
-import ScreenerHeatmap from '@/components/markets/ScreenerHeatmap';
+const ScreenerChartGrid = dynamic(() => import('@/components/markets/ScreenerChartGrid'), { loading: () => <div role="status" className="p-4 text-xs text-text-muted">Loading chart view…</div> });
+const ScreenerHeatmap = dynamic(() => import('@/components/markets/ScreenerHeatmap'), { loading: () => <div role="status" className="p-4 text-xs text-text-muted">Loading heatmap view…</div> });
 import { addToWatchlist } from '@/lib/actions/watchlist.actions';
 import { fetchBarsCached } from '@/lib/analytics/cache';
 import { normalizeBars } from '@/lib/analytics/normalize';
@@ -45,6 +49,7 @@ import {
   classifyInstrument,
   type InstrumentType,
 } from '@/lib/markets/instrument-classification';
+import { screenerSymbolsKey, normalizeScreenerInChunks, yieldScreenerWork } from '@/lib/markets/screener-work';
 import { chunkScreenerSymbols } from '@/lib/markets/screener-symbols';
 import { SECTORS as DIRECTORY_SECTORS, SYMBOL_DIRECTORY } from '@/lib/seo/symbol-universe';
 import { CURATED_BASELINE_MARKET_CAPS } from '@/lib/markets/screener-universe';
@@ -54,7 +59,6 @@ import {
   type ScreenerResult,
 } from '@/lib/markets/tracked-screener';
 import {
-  listScreenerPresets,
   saveScreenerPreset,
   type ScreenerPreset,
 } from '@/lib/actions/screenerPreset.actions';
@@ -82,6 +86,16 @@ const SECTOR_MAP: Record<string, string> = Object.fromEntries(
 );
 
 
+async function fetchScreenerPresets(signal?: AbortSignal): Promise<ScreenerPreset[]> {
+  const response = await fetch('/api/screener-presets', { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('Saved filters unavailable');
+  return response.json();
+}
+
+const EMPTY_SYMBOLS: string[] = [];
+const TABLE_PAGE_SIZE = 40;
+const DIRECTORY_BY_SYMBOL = new Map(SYMBOL_DIRECTORY.map((entry) => [entry.symbol, entry]));
+
 function formatCompactUSD(val: number | null): string {
   if (val == null || !Number.isFinite(val)) return '—';
   if (val >= 1e12) return `${(val / 1e12).toFixed(2)} T`;
@@ -108,7 +122,7 @@ function formatPercent(val: number | null, withSign = true): { text: string; col
 }
 
 function emptyRow(symbol: string, name: string, source: ScreenerResult['source']): ScreenerResult {
-  const directory = SYMBOL_DIRECTORY.find((entry) => entry.symbol === symbol);
+  const directory = DIRECTORY_BY_SYMBOL.get(symbol);
   const future = futureMetadata(symbol);
   const classification = instrumentClassification(symbol);
   const resolvedName = name === symbol ? future?.name ?? classification?.name ?? name : name;
@@ -222,9 +236,9 @@ function SourceBadge({ source }: { source: Exclude<ScreenerResult['source'], 'cu
   );
 }
 
-async function fetchScreenerQuotes(symbols: string[], signal?: AbortSignal, forceRefresh = false): Promise<Record<string, ScreenerQuote>> {
-  if (symbols.length === 0) return {};
-  const batches = await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
+async function fetchScreenerQuotes(symbols: string[], signal: AbortSignal, forceRefresh: boolean, onBatch: (quotes: Record<string, ScreenerQuote>) => void): Promise<void> {
+  if (symbols.length === 0) return;
+  await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
     if (forceRefresh) params.set('_t', String(Date.now()));
     const response = await fetch(`/api/markets/screener-quotes?${params}`, {
@@ -233,9 +247,8 @@ async function fetchScreenerQuotes(symbols: string[], signal?: AbortSignal, forc
     });
     if (!response.ok) throw new Error(`Screener quotes failed (${response.status})`);
     const payload = await response.json();
-    return payload?.quotes && typeof payload.quotes === 'object' ? payload.quotes : {};
+    if (!signal.aborted) onBatch(payload?.quotes && typeof payload.quotes === 'object' ? payload.quotes : {});
   }));
-  return Object.assign({}, ...batches);
 }
 
 async function fetchWarmScreenerHistory(
@@ -253,7 +266,7 @@ async function fetchWarmScreenerHistory(
   }));
   const entries = payloads.flatMap((payload) => payload?.series && typeof payload.series === 'object'
     ? Object.entries(payload.series as Record<string, unknown>) : []);
-  return new Map(entries.map(([symbol, bars]) => [symbol, normalizeBars(bars)]));
+  return new Map(await normalizeScreenerInChunks(entries, ([symbol, bars]) => [symbol, normalizeBars(bars)] as [string, OHLCV[]], signal));
 }
 
 async function fetchScreenerFundamentals(
@@ -278,13 +291,17 @@ async function fetchScreenerFundamentals(
 }
 
 interface TrackedScreenerProps {
+  embedded?: boolean;
+  onSelectSymbol?: (symbol: string) => void;
   watchlistSymbols?: string[];
   holdingSymbols?: string[];
 }
 
 export default function TrackedScreener({
-  watchlistSymbols = [],
-  holdingSymbols = [],
+  embedded = false,
+  onSelectSymbol,
+  watchlistSymbols = EMPTY_SYMBOLS,
+  holdingSymbols = EMPTY_SYMBOLS,
 }: TrackedScreenerProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<ScreenerTab>('overview');
@@ -296,22 +313,24 @@ export default function TrackedScreener({
   const liveQuoteSymbolsRef = useRef(new Set<string>());
   const averageVolumesRef = useRef(new Map<string, number>());
 
+  const holdingKey = screenerSymbolsKey(holdingSymbols);
+  const watchlistKey = screenerSymbolsKey(watchlistSymbols);
   const initialEntries = useMemo(() => {
     const entries = new Map<string, { name: string; source: ScreenerResult['source'] }>();
     for (const symbol of SCREENER_CURATED_SYMBOLS) {
-      const directory = SYMBOL_DIRECTORY.find((entry) => entry.symbol === symbol);
+      const directory = DIRECTORY_BY_SYMBOL.get(symbol);
       entries.set(symbol, { name: directory?.name ?? symbol, source: 'curated' });
     }
-    for (const symbol of holdingSymbols) {
+    for (const symbol of holdingKey.split(',').filter(Boolean)) {
       const normalized = symbol.toUpperCase();
       entries.set(normalized, { name: normalized, source: 'holding' });
     }
-    for (const symbol of watchlistSymbols) {
+    for (const symbol of watchlistKey.split(',').filter(Boolean)) {
       const normalized = symbol.toUpperCase();
       if (!entries.has(normalized)) entries.set(normalized, { name: normalized, source: 'watchlist' });
     }
     return [...entries.entries()];
-  }, [holdingSymbols, watchlistSymbols]);
+  }, [holdingKey, watchlistKey]);
 
   const [rows, setRows] = useState<ScreenerResult[]>(() =>
     initialEntries.map(([symbol, meta]) => emptyRow(symbol, meta.name, meta.source)),
@@ -320,6 +339,7 @@ export default function TrackedScreener({
   const [loading, setLoading] = useState(true);
   const [enriching, setEnriching] = useState(false);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const [tablePage, setTablePage] = useState(0);
   const [query, setQuery] = useState('');
   const [selectedSector, setSelectedSector] = useState('All sectors');
   const [rsiMax, setRsiMax] = useState(100);
@@ -423,20 +443,20 @@ export default function TrackedScreener({
     }
     try {
       const sourceMap = new Map(initialEntries);
-      setRows((current) => current.length > 0
-        ? current
-        : initialEntries.map(([symbol, meta]) => emptyRow(symbol, meta.name, meta.source)));
 
       const symbolEntries = [...sourceMap.entries()];
       const allSymbols = symbolEntries.map(([symbol]) => symbol);
       const now = Math.floor(Date.now() / 1000);
 
-      const quotesPromise = fetchScreenerQuotes(allSymbols, signal, forceRefresh)
-        .then((quotes) => applyQuotes(quotes, generation))
+      const quotesPromise = fetchScreenerQuotes(allSymbols, signal, forceRefresh, (quotes) => {
+        if (signal.aborted || generation !== loadGenerationRef.current) return;
+        applyQuotes(quotes, generation);
+        setLoading(false);
+      })
         .catch((error) => {
           if (signal?.aborted) return;
           console.warn('[TrackedScreener] quotes unavailable', error);
-          if (generation === loadGenerationRef.current) toast.error('Live screener quotes are temporarily unavailable.');
+          if (generation === loadGenerationRef.current) toast.error('Some live screener quotes could not be loaded.');
         })
         .finally(() => {
           if (!signal.aborted && generation === loadGenerationRef.current) setLoading(false);
@@ -484,10 +504,10 @@ export default function TrackedScreener({
 
       setRows((current) => {
         const next = new Map(current.map((row) => [row.symbol, row]));
-        symbolEntries.forEach(([symbol, meta]) => {
-          if (!next.has(symbol)) next.set(symbol, emptyRow(symbol, meta.name, meta.source));
+        return symbolEntries.map(([symbol, meta]) => {
+          const existing = next.get(symbol);
+          return existing ? { ...existing, source: meta.source } : emptyRow(symbol, meta.name, meta.source);
         });
-        return [...next.values()];
       });
 
       await quotesPromise;
@@ -497,10 +517,11 @@ export default function TrackedScreener({
       if (signal.aborted || generation !== loadGenerationRef.current) return;
       setChartHistory(new Map(warmHistory));
 
-      // Fast in-memory calculation from warm history in 4 waves rather than 22 serial waves.
-      const batchSize = 60;
+      // Keep cached-history calculations and fallback requests bounded per task.
+      const batchSize = 8;
       for (let i = 0; i < symbolEntries.length; i += batchSize) {
         if (signal.aborted || generation !== loadGenerationRef.current) return;
+        await yieldScreenerWork(signal);
         const batch = symbolEntries.slice(i, i + batchSize);
         const batchResults = await Promise.all(
           batch.map(async ([sym, meta]): Promise<{
@@ -523,7 +544,7 @@ export default function TrackedScreener({
               });
               const instrumentType = tech.instrumentType;
               const isCrypto = instrumentType === 'crypto';
-              const dir = SYMBOL_DIRECTORY.find((e) => e.symbol === sym);
+              const dir = DIRECTORY_BY_SYMBOL.get(sym);
               const sector =
                 (dir ? SECTOR_MAP[dir.sector] : null) ||
                 fallbackSector(sym, meta.name || dir?.name || sym, instrumentType);
@@ -570,52 +591,56 @@ export default function TrackedScreener({
         );
         if (signal.aborted || generation !== loadGenerationRef.current) return;
         const completedBatch = batchResults.filter((result): result is NonNullable<typeof result> => result !== null);
-        setRows((current) => {
-          const next = new Map(current.map((row) => [row.symbol, row]));
-          completedBatch.forEach(({ row, averageVolume20 }) => {
-            if (averageVolume20 != null) averageVolumesRef.current.set(row.symbol, averageVolume20);
-            const existing = next.get(row.symbol);
-            if (!existing || !liveQuoteSymbolsRef.current.has(row.symbol)) {
+        startTransition(() => {
+          setRows((current) => {
+            if (signal.aborted || generation !== loadGenerationRef.current) return current;
+            const next = new Map(current.map((row) => [row.symbol, row]));
+            completedBatch.forEach(({ row, averageVolume20 }) => {
+              if (averageVolume20 != null) averageVolumesRef.current.set(row.symbol, averageVolume20);
+              const existing = next.get(row.symbol);
+              if (!existing || !liveQuoteSymbolsRef.current.has(row.symbol)) {
+                next.set(row.symbol, {
+                  ...row,
+                  marketCap: existing?.marketCap ?? row.marketCap,
+                  peRatio: existing?.peRatio ?? row.peRatio,
+                  eps: existing?.eps ?? row.eps,
+                  epsGrowthYoY: existing?.epsGrowthYoY ?? row.epsGrowthYoY,
+                  dividendYield: existing?.dividendYield ?? row.dividendYield,
+                });
+                return;
+              }
               next.set(row.symbol, {
                 ...row,
-                marketCap: existing?.marketCap ?? row.marketCap,
-                peRatio: existing?.peRatio ?? row.peRatio,
-                eps: existing?.eps ?? row.eps,
-                epsGrowthYoY: existing?.epsGrowthYoY ?? row.epsGrowthYoY,
-                dividendYield: existing?.dividendYield ?? row.dividendYield,
+                price: existing.price,
+                change: existing.change,
+                changePercent: existing.changePercent,
+                volume: existing.volume,
+                currency: existing.currency,
+                exchange: existing.exchange,
+                name: existing.name,
+                marketCap: existing.marketCap ?? row.marketCap,
+                peRatio: existing.peRatio ?? row.peRatio,
+                eps: existing.eps ?? row.eps,
+                epsGrowthYoY: existing.epsGrowthYoY ?? row.epsGrowthYoY,
+                dividendYield: existing.dividendYield ?? row.dividendYield,
+                sector: row.sector === 'Unknown' && existing.sector !== 'Unknown'
+                  ? existing.sector
+                  : row.sector,
+                relativeVolume: existing.volume != null && averageVolume20
+                  ? Number((existing.volume / averageVolume20).toFixed(2))
+                  : row.relativeVolume,
               });
-              return;
-            }
-            next.set(row.symbol, {
-              ...row,
-              price: existing.price,
-              change: existing.change,
-              changePercent: existing.changePercent,
-              volume: existing.volume,
-              currency: existing.currency,
-              exchange: existing.exchange,
-              name: existing.name,
-              marketCap: existing.marketCap ?? row.marketCap,
-              peRatio: existing.peRatio ?? row.peRatio,
-              eps: existing.eps ?? row.eps,
-              epsGrowthYoY: existing.epsGrowthYoY ?? row.epsGrowthYoY,
-              dividendYield: existing.dividendYield ?? row.dividendYield,
-              sector: row.sector === 'Unknown' && existing.sector !== 'Unknown'
-                ? existing.sector
-                : row.sector,
-              relativeVolume: existing.volume != null && averageVolume20
-                ? Number((existing.volume / averageVolume20).toFixed(2))
-                : row.relativeVolume,
             });
+            return [...next.values()];
           });
-          return [...next.values()];
-        });
-        setChartHistory((current) => {
-          const next = new Map(current);
-          completedBatch.forEach(({ row, bars }) => {
-            if (bars.length > 0) next.set(row.symbol, bars);
+          setChartHistory((current) => {
+            if (signal.aborted || generation !== loadGenerationRef.current) return current;
+            const next = new Map(current);
+            completedBatch.forEach(({ row, bars }) => {
+              if (bars.length > 0) next.set(row.symbol, bars);
+            });
+            return next;
           });
-          return next;
         });
       }
 
@@ -665,13 +690,16 @@ export default function TrackedScreener({
   }, [loadLiveData, isManualRefreshing]);
 
   useEffect(() => {
-    let active = true;
-    void listScreenerPresets().then((nextPresets) => {
-      if (active) setPresets(nextPresets);
-    });
+    const controller = new AbortController();
+    void fetchScreenerPresets(controller.signal).then((nextPresets) => {
+      if (!controller.signal.aborted) setPresets(nextPresets);
+    }).catch((error) => { if (!controller.signal.aborted) console.warn('[TrackedScreener] saved filters unavailable', error); });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     void loadLiveData();
     return () => {
-      active = false;
       loadGenerationRef.current += 1;
       loadControllerRef.current?.abort();
     };
@@ -717,6 +745,11 @@ export default function TrackedScreener({
       });
   }, [rows, query, selectedSector, rsiMax, sortField, sortAsc]);
 
+  const pageCount = Math.max(1, Math.ceil(filtered.length / TABLE_PAGE_SIZE));
+  const currentPage = Math.min(tablePage, pageCount - 1);
+  const visibleRows = filtered.slice(currentPage * TABLE_PAGE_SIZE, (currentPage + 1) * TABLE_PAGE_SIZE);
+  useEffect(() => { setTablePage(0); }, [query, selectedSector, rsiMax, sortField, sortAsc]);
+
   useEffect(() => {
     const syncFullscreenState = () => {
       setIsFullscreen(document.fullscreenElement === containerRef.current);
@@ -740,13 +773,163 @@ export default function TrackedScreener({
   };
 
   const handleRowClick = (symbol: string) => {
+    if (onSelectSymbol) return onSelectSymbol(symbol);
     router.push(`/stocks/${encodeURIComponent(symbol)}`);
   };
+
+  const filterControls = (<div className="border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {/* Symbol Search */}
+          <div className="relative flex min-w-0 w-full sm:w-56 md:w-64 lg:w-72 items-center">
+            <Search className="absolute left-2.5 h-3.5 w-3.5 text-text-muted" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search ticker or name..."
+              className="h-8.5 w-full rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)] pl-8 pr-2.5 text-[11px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-amber-500/40 sm:text-xs"
+            />
+          </div>
+
+          {/* Sector Selector */}
+          <Select value={selectedSector} onValueChange={(val) => setSelectedSector(val)}>
+            <SelectTrigger
+              className="h-8.5 w-auto inline-flex items-center gap-2 rounded-xl neu-btn border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-3 text-[11px] sm:text-xs font-semibold text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 focus:border-amber-500/40 [&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80"
+              aria-label="Filter by Sector"
+            >
+              <SelectValue placeholder="All sectors" />
+            </SelectTrigger>
+            <SelectContent className="border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[13rem] z-[100] max-h-72">
+              <SelectGroup>
+                <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                  Sectors
+                </SelectLabel>
+                {sectorOptions.map((s) => (
+                  <SelectItem
+                    key={s}
+                    value={s}
+                    className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all"
+                  >
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+
+          {/* Preset Selector */}
+          <Select value={selectedPreset} onValueChange={handlePresetChange}>
+            <SelectTrigger
+              className="h-8.5 w-auto inline-flex items-center gap-2 rounded-xl neu-btn border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-3 text-[11px] sm:text-xs font-semibold text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 focus:border-amber-500/40 [&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80"
+              aria-label="Select Preset Filter"
+            >
+              <SelectValue placeholder="Top Market Cap" />
+            </SelectTrigger>
+            <SelectContent className="border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[14rem] z-[100] max-h-72">
+              <SelectGroup>
+                <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                  Preset Filters
+                </SelectLabel>
+                <SelectItem value="marketcap" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Top Market Cap
+                </SelectItem>
+                <SelectItem value="gainers" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Top Gainers (%)
+                </SelectItem>
+                <SelectItem value="losers" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Top Losers (%)
+                </SelectItem>
+                <SelectItem value="volume" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  Highest Volume
+                </SelectItem>
+                <SelectItem value="relvol" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  High Relative Volume
+                </SelectItem>
+                <SelectItem value="oversold" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  RSI Oversold (&lt;30)
+                </SelectItem>
+                <SelectItem value="dividend" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
+                  High Dividend Yield
+                </SelectItem>
+              </SelectGroup>
+              {presets.length > 0 && (
+                <SelectGroup>
+                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted border-t border-[var(--neu-rim-dark)]/50 mt-1 pt-1.5">
+                    Saved Presets
+                  </SelectLabel>
+                  {presets.map((p) => (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all"
+                    >
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+            </SelectContent>
+          </Select>
+
+          {/* Save Preset Button */}
+          <button
+            type="button"
+            className="h-8.5 min-w-0 px-3 rounded-xl neu-btn border border-[var(--neu-rim-dark)] text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+            onClick={async () => {
+              const name = window.prompt('Name this screener preset:');
+              if (!name) return;
+              const res = await saveScreenerPreset(name, {
+                query,
+                rsiMax,
+                relationship: 'all',
+                sort: String(sortField),
+              });
+              if (res.success) {
+                const nextPresets = await fetchScreenerPresets();
+                setPresets(nextPresets);
+                const created = nextPresets.find((p) => p.name === name);
+                if (created) setSelectedPreset(created.id);
+                toast.success('Preset saved');
+              } else {
+                toast.error(res.error);
+              }
+            }}
+          >
+            <Bookmark className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+            <span className="truncate sm:hidden">Save</span>
+            <span className="hidden truncate sm:inline">Save Preset</span>
+          </button>
+
+          {rsiMax < 100 && (
+            <button
+              type="button"
+              onClick={() => setRsiMax(100)}
+              className="h-8.5 min-w-0 rounded-xl neu-btn border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-bold text-amber-500 active:scale-95 cursor-pointer"
+            >
+              RSI &lt; {rsiMax} ×
+            </button>
+          )}
+
+          {/* Symbol Count Header */}
+          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 sm:ml-auto border-t sm:border-0 border-[var(--neu-rim-dark)]/60 pt-2 sm:pt-0 text-xs font-semibold text-text-muted">
+            <span className="text-[10px] font-normal text-text-muted">
+              <span className="sm:hidden">Swipe for more columns →</span>
+              <span className="hidden sm:inline">Tracked universe</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="uppercase text-[10px] font-mono tracking-wider text-text-muted">Symbols</span>
+              <span className="neu-pill-inset px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold text-accent-ink border border-[var(--neu-rim-dark)]">
+                {filtered.length}
+              </span>
+            </span>
+          </div>
+        </div>
+      </div>);
 
   return (
     <div
       ref={containerRef}
-      className={`flex w-full flex-col overflow-hidden ${
+      className={`${embedded ? styles.screener : ""} flex w-full flex-col overflow-hidden ${
         isFullscreen
           ? 'h-dvh rounded-none bg-background p-2 sm:p-4'
           : 'neu-card border-x-0 sm:border border-[var(--neu-rim)] rounded-none sm:rounded-3xl shadow-2xl bg-[var(--neu-surface)]'
@@ -755,7 +938,13 @@ export default function TrackedScreener({
       {/* ─────────────────────────────────────────────────────────────
           1. TOP NAVIGATION BAR (TradingView View Toggles & Tabs)
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-2 py-2 sm:px-4 sm:py-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3 rounded-none sm:rounded-t-2xl shadow-xs">
+      {embedded ? <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-hairline px-2">
+        <select aria-label="Stock screener metrics" value={activeTab} onChange={(event) => setActiveTab(event.target.value as ScreenerTab)} className="h-6 min-w-0 rounded border border-hairline bg-surface-1 px-1 text-[10px]">{TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}</option>)}</select>
+        <select aria-label="Stock screener display" value={viewMode} onChange={(event) => setViewMode(event.target.value as ViewMode)} className="h-6 min-w-0 rounded border border-hairline bg-surface-1 px-1 text-[10px]"><option value="table">Table</option><option value="chart">Charts</option><option value="heatmap">Heatmap</option></select>
+        <span className="flex-1" />
+        <Popover><PopoverTrigger asChild><button type="button" aria-label="Stock screener filters" className="p-1 text-text-muted"><SlidersHorizontal className="h-3.5 w-3.5" /></button></PopoverTrigger><PopoverContent align="end" className={`max-h-[70dvh] w-[min(380px,calc(100vw-2rem))] overflow-auto bg-surface-1 p-2 ${styles.screenerFilters}`}>{filterControls}</PopoverContent></Popover>
+        <button type="button" aria-label="Refresh stock screener" onClick={() => void handleManualRefresh()} disabled={isManualRefreshing} className="p-1 text-text-muted"><RefreshCw className={`h-3.5 w-3.5 ${isManualRefreshing ? 'animate-spin' : ''}`} /></button>
+      </div> : <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-2 py-2 sm:px-4 sm:py-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3 rounded-none sm:rounded-t-2xl shadow-xs">
         <div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center">
           {/* View Toggles (Table / Chart / Heatmap) */}
           <div className="flex items-center justify-between gap-2 lg:contents">
@@ -887,164 +1076,18 @@ export default function TrackedScreener({
         </div>
       </div>
 
+      }
       {/* ─────────────────────────────────────────────────────────────
           2. FILTER & SEARCH SUBHEADER
           ───────────────────────────────────────────────────────────── */}
-      <div className="border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          {/* Symbol Search */}
-          <div className="relative flex min-w-0 w-full sm:w-56 md:w-64 lg:w-72 items-center">
-            <Search className="absolute left-2.5 h-3.5 w-3.5 text-text-muted" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search ticker or name..."
-              className="h-8.5 w-full rounded-xl neu-inset-sm border border-[var(--neu-rim-dark)] pl-8 pr-2.5 text-[11px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-amber-500/40 sm:text-xs"
-            />
-          </div>
-
-          {/* Sector Selector */}
-          <Select value={selectedSector} onValueChange={(val) => setSelectedSector(val)}>
-            <SelectTrigger
-              className="h-8.5 w-auto inline-flex items-center gap-2 rounded-xl neu-btn border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-3 text-[11px] sm:text-xs font-semibold text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 focus:border-amber-500/40 [&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80"
-              aria-label="Filter by Sector"
-            >
-              <SelectValue placeholder="All sectors" />
-            </SelectTrigger>
-            <SelectContent className="border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[13rem] z-[100] max-h-72">
-              <SelectGroup>
-                <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                  Sectors
-                </SelectLabel>
-                {sectorOptions.map((s) => (
-                  <SelectItem
-                    key={s}
-                    value={s}
-                    className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all"
-                  >
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-
-          {/* Preset Selector */}
-          <Select value={selectedPreset} onValueChange={handlePresetChange}>
-            <SelectTrigger
-              className="h-8.5 w-auto inline-flex items-center gap-2 rounded-xl neu-btn border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-3 text-[11px] sm:text-xs font-semibold text-text-primary hover:text-accent-ink transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 focus:border-amber-500/40 [&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80"
-              aria-label="Select Preset Filter"
-            >
-              <SelectValue placeholder="Top Market Cap" />
-            </SelectTrigger>
-            <SelectContent className="border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[14rem] z-[100] max-h-72">
-              <SelectGroup>
-                <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                  Preset Filters
-                </SelectLabel>
-                <SelectItem value="marketcap" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  Top Market Cap
-                </SelectItem>
-                <SelectItem value="gainers" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  Top Gainers (%)
-                </SelectItem>
-                <SelectItem value="losers" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  Top Losers (%)
-                </SelectItem>
-                <SelectItem value="volume" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  Highest Volume
-                </SelectItem>
-                <SelectItem value="relvol" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  High Relative Volume
-                </SelectItem>
-                <SelectItem value="oversold" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  RSI Oversold (&lt;30)
-                </SelectItem>
-                <SelectItem value="dividend" className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all">
-                  High Dividend Yield
-                </SelectItem>
-              </SelectGroup>
-              {presets.length > 0 && (
-                <SelectGroup>
-                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted border-t border-[var(--neu-rim-dark)]/50 mt-1 pt-1.5">
-                    Saved Presets
-                  </SelectLabel>
-                  {presets.map((p) => (
-                    <SelectItem
-                      key={p.id}
-                      value={p.id}
-                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-[var(--neu-surface-raised)]/70 focus:bg-[var(--neu-surface-raised)] transition-all"
-                    >
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              )}
-            </SelectContent>
-          </Select>
-
-          {/* Save Preset Button */}
-          <button
-            type="button"
-            className="h-8.5 min-w-0 px-3 rounded-xl neu-btn border border-[var(--neu-rim-dark)] text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0"
-            onClick={async () => {
-              const name = window.prompt('Name this screener preset:');
-              if (!name) return;
-              const res = await saveScreenerPreset(name, {
-                query,
-                rsiMax,
-                relationship: 'all',
-                sort: String(sortField),
-              });
-              if (res.success) {
-                const nextPresets = await listScreenerPresets();
-                setPresets(nextPresets);
-                const created = nextPresets.find((p) => p.name === name);
-                if (created) setSelectedPreset(created.id);
-                toast.success('Preset saved');
-              } else {
-                toast.error(res.error);
-              }
-            }}
-          >
-            <Bookmark className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-            <span className="truncate sm:hidden">Save</span>
-            <span className="hidden truncate sm:inline">Save Preset</span>
-          </button>
-
-          {rsiMax < 100 && (
-            <button
-              type="button"
-              onClick={() => setRsiMax(100)}
-              className="h-8.5 min-w-0 rounded-xl neu-btn border border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-bold text-amber-500 active:scale-95 cursor-pointer"
-            >
-              RSI &lt; {rsiMax} ×
-            </button>
-          )}
-
-          {/* Symbol Count Header */}
-          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 sm:ml-auto border-t sm:border-0 border-[var(--neu-rim-dark)]/60 pt-2 sm:pt-0 text-xs font-semibold text-text-muted">
-            <span className="text-[10px] font-normal text-text-muted">
-              <span className="sm:hidden">Swipe for more columns →</span>
-              <span className="hidden sm:inline">Tracked universe</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="uppercase text-[10px] font-mono tracking-wider text-text-muted">Symbols</span>
-              <span className="neu-pill-inset px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold text-accent-ink border border-[var(--neu-rim-dark)]">
-                {filtered.length}
-              </span>
-            </span>
-          </div>
-        </div>
-      </div>
+      {!embedded && filterControls}
 
       {/* ─────────────────────────────────────────────────────────────
           3. SCREENER TABLE (TradingView Layout)
           ───────────────────────────────────────────────────────────── */}
       {viewMode === 'table' && (
-        <div className="custom-scrollbar min-h-[420px] max-h-[72dvh] touch-pan-x touch-pan-y overflow-auto overscroll-contain md:min-h-[500px] md:max-h-[750px]">
-          <table className="w-full min-w-max whitespace-nowrap border-separate border-spacing-0 text-left text-[10px] sm:text-xs [&_tbody_td]:border-b [&_tbody_td]:border-[var(--neu-rim-dark)]/40 [&_td]:px-2 [&_td]:py-2.5 [&_th]:px-2 [&_th]:py-3 sm:[&_td]:px-4 sm:[&_td]:py-3 sm:[&_th]:px-4 sm:[&_th]:py-3.5">
+        <div className={embedded ? styles.screenerBody : "custom-scrollbar min-h-[420px] max-h-[72dvh] touch-pan-x touch-pan-y overflow-auto overscroll-contain md:min-h-[500px] md:max-h-[750px]"}>
+          <table aria-busy={loading} className="w-full min-w-max whitespace-nowrap border-separate border-spacing-0 text-left text-[10px] sm:text-xs [&_tbody_td]:border-b [&_tbody_td]:border-[var(--neu-rim-dark)]/40 [&_td]:px-2 [&_td]:py-2.5 [&_th]:px-2 [&_th]:py-3 sm:[&_td]:px-4 sm:[&_td]:py-3 sm:[&_th]:px-4 sm:[&_th]:py-3.5">
             <thead className="sticky top-0 z-20 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] border-b border-[var(--neu-rim-dark)] text-text-muted font-semibold uppercase tracking-wider text-[11px] select-none shadow-xs">
               <tr>
                 {/* 1. Sticky Symbol Column */}
@@ -1184,7 +1227,7 @@ export default function TrackedScreener({
             </thead>
 
             <tbody className="divide-y divide-[var(--neu-rim-dark)]/40">
-              {filtered.map((row) => {
+              {visibleRows.map((row) => {
                 const chg = formatPercent(row.changePercent);
                 const fundamentalsNotApplicable = row.instrumentType === 'future' || row.symbol.endsWith('=F');
                 return (
@@ -1375,11 +1418,12 @@ export default function TrackedScreener({
       )}
 
       {viewMode === 'chart' && (
-        <ScreenerChartGrid rows={filtered} histories={chartHistory} onOpen={handleRowClick} />
+        <div className={embedded ? styles.screenerBody : ''}><ScreenerChartGrid rows={filtered} histories={chartHistory} onOpen={handleRowClick} /></div>
       )}
 
       {viewMode === 'heatmap' && (
         <ScreenerHeatmap
+          embedded={embedded}
           rows={filtered}
           onOpen={handleRowClick}
           metric={activeTab}
@@ -1390,13 +1434,18 @@ export default function TrackedScreener({
       {/* ─────────────────────────────────────────────────────────────
           6. FOOTER BAR
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-1 border-t border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] px-3 py-2 text-[10px] text-text-muted sm:px-4 sm:text-xs lg:flex-row lg:items-center lg:justify-between rounded-none sm:rounded-b-2xl">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>Showing {filtered.length} tracked and curated symbols</span>
-          {enriching && <span className="text-amber-500 font-medium">· Loading indicators and fundamentals…</span>}
-          <span className="hidden sm:inline">· Click any ticker to open analysis</span>
+      <div className={embedded ? "flex min-h-7 shrink-0 items-center gap-1 border-t border-hairline px-2 text-[9px] text-text-muted" : "flex flex-col gap-1 border-t border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] px-3 py-2 text-[10px] text-text-muted sm:px-4 sm:text-xs lg:flex-row lg:items-center lg:justify-between rounded-none sm:rounded-b-2xl"}>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span>{viewMode === 'table' ? `${filtered.length ? currentPage * TABLE_PAGE_SIZE + 1 : 0}–${Math.min((currentPage + 1) * TABLE_PAGE_SIZE, filtered.length)} of ${filtered.length} symbols` : `${filtered.length} symbols`}</span>
+          {enriching && <span role="status" title="Loading indicators and fundamentals" className="text-accent-ink font-medium">{embedded ? "· Enriching…" : "· Loading indicators and fundamentals…"}</span>}
+          {!embedded && <span className="hidden sm:inline">· Click any ticker to open analysis</span>}
         </div>
-        <div className="hidden text-[11px] text-text-muted sm:inline">
+        {viewMode === 'table' && pageCount > 1 && <div className="ml-auto flex shrink-0 items-center gap-1" aria-label="Stock screener pages">
+          <button type="button" aria-label="Previous stocks" disabled={currentPage === 0} onClick={() => setTablePage(currentPage - 1)} className="rounded px-1.5 py-0.5 hover:bg-surface-3 disabled:opacity-30">‹</button>
+          <span className="font-mono">{currentPage + 1}/{pageCount}</span>
+          <button type="button" aria-label="Next stocks" disabled={currentPage >= pageCount - 1} onClick={() => setTablePage(currentPage + 1)} className="rounded px-1.5 py-0.5 hover:bg-surface-3 disabled:opacity-30">›</button>
+        </div>}
+        <div className={embedded ? "hidden" : "hidden text-[11px] text-text-muted sm:inline"}>
           Technicals use completed daily bars · provider fields may be unavailable
         </div>
       </div>

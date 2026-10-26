@@ -6,6 +6,7 @@ import { useOrderBook } from '../../hooks/useOrderBook';
 import { Zap, ChevronDown } from 'lucide-react';
 
 export interface OrderBookPaneProps {
+  fitHeight?: boolean;
   venue: CryptoVenue;
   symbol: string;
   className?: string;
@@ -45,13 +46,27 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
   symbol,
   className = '',
   depthLimit = 5,
+  fitHeight = false,
 }) => {
   const [grouping, setGrouping] = useState<string>('Auto');
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [visibleLevels, setVisibleLevels] = useState(depthLimit);
 
   const tickSize = grouping === 'Auto' ? null : Number(grouping);
   const { snapshot, status } = useOrderBook({ venue, symbol, depthLimit, tickSize });
+  const bookReady = Boolean(snapshot?.asks.length || snapshot?.bids.length);
+
+  useEffect(() => {
+    if (!fitHeight || !panelRef.current) return;
+    const node = panelRef.current;
+    const measure = () => setVisibleLevels(Math.max(1, Math.min(depthLimit, Math.floor((node.clientHeight - 140) / 40))));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fitHeight, depthLimit, bookReady, status]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -102,7 +117,7 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
   }
 
   return (
-    <div className={`flex flex-col h-full bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none overflow-hidden font-mono text-[11px] ${className}`}>
+    <div ref={panelRef} className={`flex flex-col h-full bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none overflow-hidden font-mono text-[11px] ${className}`}>
       {/* ── Section Title (Clean, with Grouping Dropdown on right) ── */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] shrink-0">
         <span className="font-sans font-semibold text-xs text-text-primary tracking-tight">Order Book</span>
@@ -160,7 +175,7 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col bg-white dark:bg-transparent">
         {/* Asks (Red, highest price at top, lowest ask touching spread) */}
         <div className="flex flex-col shrink-0 divide-y divide-[var(--neu-rim-dark)]/20">
-          {snapshot.asks.map((ask) => (
+          {(fitHeight ? snapshot.asks.slice(-visibleLevels) : snapshot.asks).map((ask) => (
             <div
               key={`ask-${ask.price}`}
               className="relative grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center px-3 py-0.5 hover:bg-rose-500/10 transition-colors"
@@ -197,7 +212,7 @@ export const OrderBookPane: React.FC<OrderBookPaneProps> = ({
 
         {/* ── Bids (Green, highest bid touching spread, lowest bid at bottom) ── */}
         <div className="flex flex-col shrink-0 divide-y divide-[var(--neu-rim-dark)]/20">
-          {snapshot.bids.map((bid) => (
+          {(fitHeight ? snapshot.bids.slice(0, visibleLevels) : snapshot.bids).map((bid) => (
             <div
               key={`bid-${bid.price}`}
               className="relative grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center px-3 py-0.5 hover:bg-emerald-500/10 transition-colors"

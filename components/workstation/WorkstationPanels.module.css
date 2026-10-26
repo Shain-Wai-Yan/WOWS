@@ -1,0 +1,120 @@
+.surface {
+  container: workspace-panel / size;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+
+
+.cell[data-selected="true"] > header { background: color-mix(in srgb, var(--surface-2) 90%, #3b82f6 10%); }
+.cell :global([role="tab"]:focus-visible) { outline: 2px solid #3b82f6; outline-offset: -2px; border-radius: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cell *, .railButton { transition-duration: 0s !important; }
+}
+
+.scroll {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.macro {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* Components keep their page presentation elsewhere. A terminal cell owns its frame. */
+.macro > :first-child {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 12px;
+}
+
+.macro h2 { font-size: 13px; }
+.map { overflow: hidden; }
+.map > :first-child { padding: 0; height: 100%; }
+
+@container workspace-panel (max-width: 620px) {
+  .macro :global(.lg\:grid-cols-12),
+  .macro :global(.lg\:grid-cols-3),
+  .macro :global(.md\:grid-cols-2) { grid-template-columns: minmax(0, 1fr); }
+  .macro :global(.lg\:col-span-5), .macro :global(.lg\:col-span-7) { grid-column: auto; }
+  .macro :global(.grid-cols-5) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .macro :global(.sm\:flex-row) { flex-wrap: wrap; }
+  .macro :global(.sm\:px-6) { padding-inline: 12px; }
+  .macro h2 { font-size: 12px; }
+}
+
+@container workspace-panel (max-height: 260px) {
+  .macro > :first-child { padding: 8px; }
+  .macro h2 + span { display: none; }
+}
+
+.screener.screener {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.screenerBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.screenerBody.screenerBody table { font-size: 10px; }
+.screenerBody.screenerBody th, .screenerBody.screenerBody td { padding: 7px 10px; }
+.screenerBody.screenerBody th:first-child, .screenerBody.screenerBody td:first-child { min-width: 140px; max-width: 190px; }
+.screenerFilters > div > div { flex-wrap: wrap; }
+.screenerFilters input { max-width: 100%; }
+.screenerFilters :global(.sm\:w-56) { width: 100%; }
+.screenerFilters :global(.sm\:w-64) { width: 100%; }
+
+.pulseStats { flex-shrink: 0; padding: 8px; }
+@container workspace-panel (max-width: 620px) {
+  .pulseStats > :global(.grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container workspace-panel (max-height: 440px) {
+  .pulseStats { display: none; }
+}
+
+.pickerCategories { flex-shrink: 0; min-height: 30px; }
+.pickerList { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+
+.rail {
+  display: flex;
+  width: 42px;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border-left: 1px solid var(--neu-rim-dark);
+  padding: 8px 3px;
+  background: var(--surface-1);
+}
+
+.railButton {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+.railButton:hover { color: var(--text-primary); background: var(--surface-2); }
+.railButton[data-active="true"] { color: #3b82f6; background: rgb(59 130 246 / .09); }
+.railButton:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }

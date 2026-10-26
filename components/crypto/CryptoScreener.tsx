@@ -14,6 +14,9 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SlidersHorizontal } from 'lucide-react';
+import styles from '@/components/workstation/WorkstationPanels.module.css';
 import SymbolLogo from '@/components/SymbolLogo';
 import { useWatchlist } from '@/components/WatchlistProvider';
 import {
@@ -58,7 +61,7 @@ type SortField =
   | 'low24h'
   | 'athChangePercent';
 
-export default function CryptoScreener() {
+export default function CryptoScreener({ onSelectSymbol, embedded = false }: { onSelectSymbol?: (symbol: string) => void; embedded?: boolean }) {
   const [rows, setRows] = useState<CryptoScreenerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -293,10 +296,97 @@ export default function CryptoScreener() {
     }
   };
 
+  const filterControls = (<div className="border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2 sm:px-4 py-2 shrink-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 w-full">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
+            {/* 1. Search Input */}
+            <div className="relative flex-1 min-w-[70px] sm:max-w-xs">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search coin..."
+                className="h-7.5 sm:h-8 w-full rounded-xl neu-inset-sm pl-7.5 sm:pl-8 pr-2 text-[11px] sm:text-xs text-text-primary outline-none transition-colors placeholder:text-text-muted border-none truncate"
+              />
+            </div>
+
+            {/* 2. Preset Selector */}
+            <Select value={preset} onValueChange={handlePresetChange}>
+              <SelectTrigger
+                className="h-7.5 sm:h-8 w-auto min-w-[96px] xs:min-w-[114px] sm:min-w-[124px] inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 sm:[&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80 shrink-0"
+                aria-label="Preset filter"
+              >
+                <SelectValue placeholder="Market Cap" />
+              </SelectTrigger>
+              <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[11.5rem] z-[100] max-h-72">
+                <SelectGroup>
+                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                    Preset Filters
+                  </SelectLabel>
+                  {PRESET_OPTIONS.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={opt.value}
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+
+            {/* 3. Category Dropdown */}
+            <Select
+              value={selectedCategory}
+              onValueChange={(val) => {
+                setSelectedCategory(val as CryptoCategory);
+                setCurrentPage(1);
+              }}
+            >
+              <SelectTrigger
+                className="h-7.5 sm:h-8 w-auto min-w-[96px] xs:min-w-[110px] sm:min-w-[126px] inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 sm:[&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80 shrink-0"
+                aria-label="Category filter"
+              >
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[13rem] z-[100] max-h-72">
+                <SelectGroup>
+                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                    Categories
+                  </SelectLabel>
+                  {CRYPTO_CATEGORIES.map((cat) => (
+                    <SelectItem
+                      key={cat}
+                      value={cat}
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
+                    >
+                      {cat}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Match Count Indicator (Desktop) */}
+          <div className="hidden sm:flex items-center gap-1.5 text-xs text-text-muted shrink-0 ml-auto">
+            <span className="text-[10px] text-text-muted hidden md:inline">Universe: 250 Top Assets</span>
+            <span className="font-mono text-[10px] sm:text-[11px] font-semibold text-text-secondary neu-inset-sm px-2 py-0.5 rounded-lg">
+              {totalMatches} {totalMatches === 1 ? 'MATCH' : 'MATCHES'}
+            </span>
+          </div>
+        </div>
+      </div>);
+
   return (
     <div
       ref={containerRef}
-      className={`${
+      className={`${embedded ? styles.screener : ""} ${
         isFullscreen
           ? 'fixed inset-0 z-50 rounded-none bg-[var(--neu-surface)] h-screen max-h-screen overflow-hidden'
           : 'neu-card rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full'
@@ -305,7 +395,12 @@ export default function CryptoScreener() {
       {/* ─────────────────────────────────────────────────────────────
           1. HEADER WITH TABS & TOOLS
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 border-b border-[var(--neu-rim-dark)] px-3.5 py-2.5 sm:px-5 sm:py-3.5 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] shrink-0">
+      {embedded ? <div className="flex h-9 shrink-0 items-center gap-2 border-b border-hairline px-2">
+        <select aria-label="Crypto screener view" value={tab} onChange={(event) => setTab(event.target.value as CryptoScreenerTab)} className="h-6 rounded border border-hairline bg-surface-1 px-1 text-[10px]"><option value="overview">Overview</option><option value="performance">Performance</option><option value="valuation">Valuation</option></select>
+        <span className="min-w-0 flex-1 truncate text-[9px] text-text-muted">{totalMatches} matches</span>
+        <Popover><PopoverTrigger asChild><button type="button" aria-label="Crypto screener filters" className="p-1 text-text-muted"><SlidersHorizontal className="h-3.5 w-3.5" /></button></PopoverTrigger><PopoverContent align="end" className={`w-[min(380px,calc(100vw-2rem))] bg-surface-1 p-2 ${styles.screenerFilters}`}>{filterControls}</PopoverContent></Popover>
+        <button type="button" aria-label="Refresh crypto screener" onClick={() => void loadData(true)} disabled={refreshing} className="p-1 text-text-muted"><RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /></button>
+      </div> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 border-b border-[var(--neu-rim-dark)] px-3.5 py-2.5 sm:px-5 sm:py-3.5 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2">
             <h2 className="text-sm sm:text-base font-bold tracking-tight text-text-primary">
@@ -393,104 +488,21 @@ export default function CryptoScreener() {
         </div>
       </div>
 
+      }
+
       {/* ─────────────────────────────────────────────────────────────
           2. FILTER & SEARCH SUBHEADER (All 3 in one single line on small screen)
           ───────────────────────────────────────────────────────────── */}
-      <div className="border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] px-2 sm:px-4 py-2 shrink-0">
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 w-full">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
-            {/* 1. Search Input */}
-            <div className="relative flex-1 min-w-[70px] sm:max-w-xs">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Search coin..."
-                className="h-7.5 sm:h-8 w-full rounded-xl neu-inset-sm pl-7.5 sm:pl-8 pr-2 text-[11px] sm:text-xs text-text-primary outline-none transition-colors placeholder:text-text-muted border-none truncate"
-              />
-            </div>
-
-            {/* 2. Preset Selector */}
-            <Select value={preset} onValueChange={handlePresetChange}>
-              <SelectTrigger
-                className="h-7.5 sm:h-8 w-auto min-w-[96px] xs:min-w-[114px] sm:min-w-[124px] inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 sm:[&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80 shrink-0"
-                aria-label="Preset filter"
-              >
-                <SelectValue placeholder="Market Cap" />
-              </SelectTrigger>
-              <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[11.5rem] z-[100] max-h-72">
-                <SelectGroup>
-                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                    Preset Filters
-                  </SelectLabel>
-                  {PRESET_OPTIONS.map((opt) => (
-                    <SelectItem
-                      key={opt.value}
-                      value={opt.value}
-                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
-                    >
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-
-            {/* 3. Category Dropdown */}
-            <Select
-              value={selectedCategory}
-              onValueChange={(val) => {
-                setSelectedCategory(val as CryptoCategory);
-                setCurrentPage(1);
-              }}
-            >
-              <SelectTrigger
-                className="h-7.5 sm:h-8 w-auto min-w-[96px] xs:min-w-[110px] sm:min-w-[126px] inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl neu-btn border border-[var(--neu-rim)] bg-[var(--neu-surface)] px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-text-secondary hover:text-text-primary transition-all active:scale-[0.98] shadow-xs cursor-pointer focus:ring-0 [&>svg]:size-3 sm:[&>svg]:size-3.5 [&>svg]:text-text-muted [&>svg]:opacity-80 shrink-0"
-                aria-label="Category filter"
-              >
-                <SelectValue placeholder="All categories" />
-              </SelectTrigger>
-              <SelectContent className="border border-[var(--neu-rim-dark)] bg-surface-1 neu-card rounded-2xl text-text-primary shadow-2xl p-1.5 min-w-[13rem] z-[100] max-h-72">
-                <SelectGroup>
-                  <SelectLabel className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                    Categories
-                  </SelectLabel>
-                  {CRYPTO_CATEGORIES.map((cat) => (
-                    <SelectItem
-                      key={cat}
-                      value={cat}
-                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:bg-surface-2 focus:text-text-primary transition-all"
-                    >
-                      {cat}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Match Count Indicator (Desktop) */}
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-text-muted shrink-0 ml-auto">
-            <span className="text-[10px] text-text-muted hidden md:inline">Universe: 250 Top Assets</span>
-            <span className="font-mono text-[10px] sm:text-[11px] font-semibold text-text-secondary neu-inset-sm px-2 py-0.5 rounded-lg">
-              {totalMatches} {totalMatches === 1 ? 'MATCH' : 'MATCHES'}
-            </span>
-          </div>
-        </div>
-      </div>
+      {!embedded && filterControls}
 
       {/* ─────────────────────────────────────────────────────────────
           3. SCREENER TABLE (Matching TradingView Reference)
           ───────────────────────────────────────────────────────────── */}
-      <div className="p-2 sm:p-3 flex-1 min-h-0 flex flex-col">
-        <div className="neu-well rounded-xl sm:rounded-2xl p-1 overflow-hidden flex-1 min-h-0 flex flex-col">
+      <div className={embedded ? "flex flex-1 min-h-0 flex-col" : "p-2 sm:p-3 flex-1 min-h-0 flex flex-col"}>
+        <div className={embedded ? "flex flex-1 min-h-0 flex-col overflow-hidden" : "neu-well rounded-xl sm:rounded-2xl p-1 overflow-hidden flex-1 min-h-0 flex flex-col"}>
           <div
-            className={`custom-scrollbar touch-pan-x touch-pan-y overflow-auto overscroll-contain rounded-lg sm:rounded-xl ${
-              isFullscreen ? 'flex-1 min-h-0' : 'min-h-[380px] max-h-[72dvh]'
+            className={`${embedded ? styles.screenerBody : ""} custom-scrollbar touch-pan-x touch-pan-y overflow-auto overscroll-contain rounded-lg sm:rounded-xl ${
+              isFullscreen || embedded ? 'flex-1 min-h-0' : 'min-h-[380px] max-h-[72dvh]'
             }`}
           >
             <table className="w-full min-w-max border-separate border-spacing-0 text-left text-xs [&_tbody_td]:border-b [&_tbody_td]:border-[var(--neu-rim-dark)]/30 [&_td]:px-2.5 [&_td]:py-2 sm:[&_td]:px-4 sm:[&_td]:py-2.5 [&_th]:px-2.5 [&_th]:py-2 sm:[&_th]:px-4 sm:[&_th]:py-2.5">
@@ -744,6 +756,7 @@ export default function CryptoScreener() {
                     <td className="sticky left-0 z-10 border-r border-[var(--neu-rim-dark)]/40 bg-[var(--neu-surface)] transition-colors group-hover:bg-[var(--neu-surface-raised)] py-2 px-2.5 sm:px-3">
                       <Link
                         href={`/crypto/${encodeURIComponent(row.symbol.toLowerCase())}`}
+                        onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${row.symbol.toUpperCase()}/USDT`); } }}
                         className="flex items-center gap-2 min-w-0"
                       >
                         <SymbolLogo
@@ -890,7 +903,7 @@ export default function CryptoScreener() {
       {/* ─────────────────────────────────────────────────────────────
           4. PAGINATION FOOTER
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--neu-rim-dark)] px-4 py-3 bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] text-xs text-text-muted shrink-0">
+      {embedded ? <div className="flex h-7 shrink-0 items-center justify-between border-t border-hairline px-2 text-[10px] text-text-muted"><span>{totalMatches} assets · {safeCurrentPage}/{Math.max(1, totalPages)}</span><div className="flex gap-3"><button type="button" aria-label="Previous crypto page" disabled={safeCurrentPage <= 1} onClick={() => setCurrentPage((value) => Math.max(1, value - 1))} className="disabled:opacity-30"><ChevronLeft className="h-3.5 w-3.5" /></button><button type="button" aria-label="Next crypto page" disabled={safeCurrentPage >= totalPages} onClick={() => setCurrentPage((value) => Math.min(totalPages, value + 1))} className="disabled:opacity-30"><ChevronRight className="h-3.5 w-3.5" /></button></div></div> : <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--neu-rim-dark)] px-4 py-3 bg-gradient-to-b from-[var(--neu-surface)] to-[var(--neu-surface-raised)] text-xs text-text-muted shrink-0">
         {/* Page size toggle */}
         <div className="flex items-center gap-2">
           <span className="text-text-muted text-xs">Show rows:</span>
@@ -957,6 +970,7 @@ export default function CryptoScreener() {
           </div>
         )}
       </div>
+      }
     </div>
   );
 }

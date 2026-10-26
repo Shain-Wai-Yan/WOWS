@@ -8,8 +8,11 @@ import {
   Search,
   X,
   Layers,
+  RefreshCw,
 } from 'lucide-react';
 import SymbolIcon from '@/components/trade/SymbolIcon';
+import HeatmapPanelToolbar, { heatmapSelect } from '@/components/workstation/HeatmapPanelToolbar';
+import { heatmapDensity } from '@/lib/workstation/heatmap-density';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import { isCryptoTicker, type ScreenerResult } from '@/lib/markets/tracked-screener';
 import {
@@ -102,6 +105,8 @@ function renderStockTileInner(
 }
 
 export interface ScreenerHeatmapProps {
+  embedded?: boolean;
+  dataStatus?: { message: string; loading: boolean; onRetry?: () => void };
   rows: ScreenerResult[];
   onOpen: (symbol: string) => void;
   metric?: HeatmapMetric;
@@ -116,6 +121,8 @@ export interface ScreenerHeatmapProps {
 }
 
 export default function ScreenerHeatmap({
+  embedded = false,
+  dataStatus,
   rows,
   onOpen,
   metric: controlledMetric,
@@ -206,11 +213,11 @@ export default function ScreenerHeatmap({
     const update = () => {
       const rect = host.getBoundingClientRect();
       if (rect.width > 0) {
-        const w = Math.max(260, Math.floor(rect.width));
+        const w = Math.max(embedded ? 1 : 260, Math.floor(rect.width));
         const defaultH = isFullscreen
           ? (typeof window !== 'undefined' ? window.innerHeight - 110 : 700)
           : (customHeight ?? (w < 640 ? 460 : 540));
-        const h = Math.max(260, Math.floor(rect.height || defaultH));
+        const h = Math.max(embedded ? 1 : 260, Math.floor(embedded ? rect.height : (rect.height || defaultH)));
         setDimensions((curr) => (curr.width === w && curr.height === h ? curr : { width: w, height: h }));
       }
     };
@@ -218,7 +225,7 @@ export default function ScreenerHeatmap({
     const observer = new ResizeObserver(update);
     observer.observe(host);
     return () => observer.disconnect();
-  }, [isFullscreen, customHeight]);
+  }, [isFullscreen, customHeight, embedded]);
 
   const { width, height } = dimensions;
   const metricConfig = STOCK_METRICS[metric] ?? STOCK_METRICS.overview;
@@ -235,16 +242,19 @@ export default function ScreenerHeatmap({
     });
   }, [rows]);
 
+  const density = heatmapDensity(width, height, universeSize === 'all' ? stockOnlyRows.length : universeSize, groupMode === 'sector');
+  const shownCount = embedded && !searchQuery && !selectedSector ? density.count : universeSize;
+
   // Universe size slicing (Top 50 / 100 / 200 / All) with stable tie-break
   const activeRows = useMemo(() => {
-    if (universeSize === 'all' || stockOnlyRows.length <= universeSize) return stockOnlyRows;
+    if (shownCount === 'all' || stockOnlyRows.length <= shownCount) return stockOnlyRows;
     const sorted = [...stockOnlyRows].sort((a, b) => {
       const wa = sizeBy === 'volume' ? (a.volume ?? 0) * (a.price ?? 1) : (a.marketCap ?? 0);
       const wb = sizeBy === 'volume' ? (b.volume ?? 0) * (b.price ?? 1) : (b.marketCap ?? 0);
       return (wb - wa) || a.symbol.localeCompare(b.symbol);
     });
-    return sorted.slice(0, universeSize);
-  }, [stockOnlyRows, universeSize, sizeBy]);
+    return sorted.slice(0, shownCount);
+  }, [stockOnlyRows, shownCount, sizeBy]);
 
   // Sizing fallback for flat layout
   const fallbackWeight = useMemo(() => {
@@ -270,11 +280,11 @@ export default function ScreenerHeatmap({
       height,
       sizeBy,
       fallbackWeight,
-      grouped: groupMode === 'sector' && !selectedSector,
+      grouped: groupMode === 'sector' && (!embedded || density.grouped) && !selectedSector,
       isolatedSector: selectedSector,
       monoSize: sizeBy === 'equal',
     });
-  }, [activeRows, width, height, sizeBy, fallbackWeight, groupMode, selectedSector]);
+  }, [activeRows, width, height, sizeBy, fallbackWeight, groupMode, selectedSector, embedded, density.grouped]);
 
   // Color band counters
   const metricValues = activeRows.map((r) => metricConfig.value(r));
@@ -288,15 +298,30 @@ export default function ScreenerHeatmap({
   return (
     <section
       ref={containerRef}
-      className={`relative bg-surface-1 border-x-0 sm:border border-hairline rounded-none sm:rounded-xl w-full h-full min-h-[380px] sm:min-h-[480px] overflow-hidden flex flex-col transition-all duration-200 ${
+      className={`relative bg-surface-1 border-x-0 sm:border border-hairline rounded-none sm:rounded-xl w-full h-full ${embedded ? 'min-h-0' : 'min-h-[380px] sm:min-h-[480px]'} overflow-hidden flex flex-col transition-all duration-200 ${
         isFullscreen
           ? 'fixed inset-0 z-50 overflow-hidden bg-surface-1 p-3 sm:p-5 rounded-none border-0'
           : 'w-full'
       } ${className ?? ''}`}
       aria-label="Stock market performance heatmap"
+      aria-busy={dataStatus?.loading || undefined}
     >
+      {dataStatus && <span role="status" aria-live="polite" className="sr-only">{dataStatus.message}</span>}
+      {!embedded && dataStatus && <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[10px] text-text-muted"><span>{dataStatus.message}</span>{dataStatus.onRetry && <button type="button" onClick={dataStatus.onRetry} className="text-blue-500">Retry missing data</button>}</div>}
       {/* ── 1. ULTRA-COMPACT RESPONSIVE TOOLBAR (TradingView High-Density Polish) ── */}
-      <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-1.5 border-b border-hairline px-2 sm:px-3 py-1 sm:py-1.5 bg-surface-1 shrink-0">
+      {embedded ? <HeatmapPanelToolbar
+        primary={<select aria-label="Stock heatmap metric" className={heatmapSelect} value={metric} onChange={(event) => handleMetricSelect(event.target.value as HeatmapMetric)}>{(Object.keys(STOCK_METRICS) as HeatmapMetric[]).map((key) => <option key={key} value={key}>{STOCK_METRICS[key].shortLabel}</option>)}</select>}
+        search={searchQuery} onSearch={setSearchQuery}
+        filterLabel={selectedSector}
+        onClearFilter={() => { setSelectedSector(null); setHovered(null); }}
+        summary={dataStatus?.message ?? `${activeRows.length} stocks · ${density.grouped ? 'sectors' : 'flat'}`}
+        trailing={dataStatus?.onRetry ? <button type="button" onClick={dataStatus.onRetry} aria-label="Retry heatmap history" title="Retry missing historical data" className="grid h-6 w-6 shrink-0 place-items-center rounded text-text-muted hover:bg-surface-3"><RefreshCw className="h-3.5 w-3.5" /></button> : undefined}
+      >
+        <label className="flex items-center justify-between gap-3">Size by<select className={heatmapSelect} value={sizeBy} onChange={(event) => setSizeBy(event.target.value as HeatmapSizeMetric)}><option value="marketCap">Market cap</option><option value="volume">Volume</option><option value="equal">Equal weight</option></select></label>
+        <label className="flex items-center justify-between gap-3">Universe<select className={heatmapSelect} value={universeSize} onChange={(event) => setUniverseSize(event.target.value === 'all' ? 'all' : Number(event.target.value) as HeatmapUniverseSize)}>{[50, 100, 200, 'all'].map((value) => <option key={value} value={value}>{value === 'all' ? 'All stocks' : `Top ${value}`}</option>)}</select></label>
+        <label className="flex items-center justify-between gap-3">Group by<select className={heatmapSelect} value={groupMode} onChange={(event) => setGroupMode(event.target.value as 'sector' | 'flat')}><option value="sector">Sector</option><option value="flat">None</option></select></label>
+        {selectedSector && <button type="button" onClick={() => setSelectedSector(null)} className="text-blue-500">Clear {selectedSector} zoom</button>}
+      </HeatmapPanelToolbar> : <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-1.5 border-b border-hairline px-2 sm:px-3 py-1 sm:py-1.5 bg-surface-1 shrink-0">
         {/* Left: Sector Isolation Breadcrumb or Optional Compact Title */}
         {(selectedSector || !hideHeaderTitle) && (
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
@@ -479,10 +504,12 @@ export default function ScreenerHeatmap({
         </div>
       </div>
 
+      }
+
       {/* ── 2. SQUARIFIED TREEMAP WORKSPACE (TradingView Visual Polish) ── */}
       <div
         ref={hostRef}
-        className="relative flex-1 w-full min-h-[280px] overflow-hidden bg-[#eef1f6] dark:bg-[#0b0e14] border-x-0 sm:border border-hairline rounded-none sm:rounded-lg select-none transition-colors duration-200"
+        className={`relative flex-1 w-full ${embedded ? 'min-h-0' : 'min-h-[280px]'} overflow-hidden bg-[#eef1f6] dark:bg-[#0b0e14] border-x-0 sm:border border-hairline rounded-none sm:rounded-lg select-none transition-colors duration-200`}
         style={customHeight ? { minHeight: customHeight } : undefined}
       >
         {/* A. Sector Grouped View */}
@@ -820,6 +847,7 @@ export default function ScreenerHeatmap({
             </div>
           )}
 
+          {metricValues.some((value) => value == null) && <span className={width < 440 ? "hidden" : undefined} title="No data for the selected metric">{metricValues.filter((value) => value == null).length} unavailable</span>}
           <div className={`items-center gap-1 font-mono ${width < 440 ? 'hidden' : 'flex'}`}>
             <span>{activeRows.length} stocks</span>
             {width >= 720 && <span className="text-text-muted/60">· Squarified</span>}

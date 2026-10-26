@@ -6,6 +6,7 @@ import VenueLadder from './VenueLadder';
 import OrderBookPane from './OrderBookPane';
 import { Layers, X } from 'lucide-react';
 import { formatNormalizedSymbol } from '../../lib/market-engine/market-resolver';
+import { detectCryptoVenueAndSymbol } from '../../lib/stream/symbols';
 
 export interface MarketToolPanelProps {
   symbol: string;
@@ -22,6 +23,12 @@ export const MarketToolPanel: React.FC<MarketToolPanelProps> = ({
   onClose,
   className = '',
 }) => {
+  if (!detectCryptoVenueAndSymbol(symbol).isCrypto) {
+    return <div className={`grid h-full place-content-center gap-2 p-5 text-center text-xs text-text-muted ${className}`}>
+      <p>Depth &amp; venues requires a crypto pair.</p>
+      <p>Select a crypto instrument from your watchlist.</p>
+    </div>;
+  }
   const displaySymbol = formatNormalizedSymbol(symbol);
 
   return (

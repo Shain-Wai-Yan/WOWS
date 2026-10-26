@@ -415,6 +415,69 @@ describe('UDFDatafeed series cache', () => {
     df.destroy();
   });
 
+  test('shares one failed older-page request between concurrent consumers without an automatic retry burst', async () => {
+    const { end, day } = dailyBackend(3000);
+    const backend = globalThis.fetch;
+    const df = new UDFDatafeed('/api');
+    try {
+      await page(df, { from: end - 100 * day, to: end, countBack: 100, firstDataRequest: true });
+      let failures = 0;
+      globalThis.fetch = (async () => {
+        failures++;
+        await wait(10);
+        return Response.json({ s: 'error', errmsg: 'temporary provider failure' });
+      }) as typeof fetch;
+      const deep = { from: end - 1200 * day, to: end - 1000 * day, countBack: 100, firstDataRequest: false };
+      const results = await Promise.all([page(df, deep), page(df, deep), page(df, deep)]);
+      assert.equal(failures, 1);
+      assert.ok(results.every((result) => result.error === 'temporary provider failure'));
+      globalThis.fetch = backend;
+      assert.ok((await page(df, deep)).bars.length > 0, 'a later explicit retry must still work');
+    } finally { df.destroy(); }
+  });
+
+  test('an empty older window preserves nextTime and can load history beyond the gap', async () => {
+    const { end, day } = dailyBackend(4000);
+    const backend = globalThis.fetch;
+    const df = new UDFDatafeed('/api');
+    try {
+      await page(df, { from: end - 100 * day, to: end, firstDataRequest: true });
+      const nextTime = end - 2000 * day;
+      globalThis.fetch = (async () => Response.json({ s: 'no_data', nextTime })) as typeof fetch;
+      const gap = { from: end - 1200 * day, to: end - 1000 * day, countBack: 0, firstDataRequest: false };
+      assert.equal((await page(df, gap)).meta?.nextTime, nextTime);
+      assert.equal((await page(df, gap)).meta?.nextTime, nextTime, 'the cached gap must preserve the jump');
+      globalThis.fetch = backend;
+      const earlier = await page(df, { from: nextTime - 100 * day, to: nextTime, countBack: 100, firstDataRequest: false });
+      assert.ok(earlier.bars.length > 0, 'the gap must not become permanent end-of-history');
+    } finally { df.destroy(); }
+  });
+
+  test('large hourly date jumps use bounded API pages until the requested period is reached', async () => {
+    const hour = 3600; const day = 86400;
+    const end = Math.floor(Date.now() / 1000 / hour) * hour;
+    const times = Array.from({ length: 600 * 24 }, (_, index) => end - (600 * 24 - index) * hour);
+    const spans: number[] = [];
+    globalThis.fetch = (async (input: string) => {
+      const url = new URL(input, 'http://localhost');
+      const from = Number(url.searchParams.get('from')); const to = Number(url.searchParams.get('to'));
+      spans.push(to - from);
+      assert.ok(to - from <= 60 * day, 'the hourly history API limits each request to 60 days');
+      const bars = times.filter((time) => time >= from && time < to);
+      return Response.json(bars.length ? {
+        s: 'ok', t: bars, o: bars.map(() => 1), h: bars.map(() => 1), l: bars.map(() => 1), c: bars.map(() => 1), v: bars.map(() => 1),
+      } : { s: 'no_data' });
+    }) as typeof fetch;
+    const df = new UDFDatafeed('/api');
+    try {
+      await page(df, { from: end - 10 * day, to: end, firstDataRequest: true }, '60');
+      const deep = await page(df, { from: end - 190 * day, to: end - 180 * day, countBack: 100, firstDataRequest: false }, '60');
+      assert.ok(deep.bars.length > 0);
+      assert.equal(deep.meta?.noData, false);
+      assert.ok(spans.length >= 4, 'the date jump must continue across multiple bounded pages');
+    } finally { df.destroy(); }
+  });
+
   test('an empty window with older bars reports nextTime, not end-of-history', async () => {
     // A viewport parked on a weekend is empty but is not the start of history.
     // Getting this wrong client-side re-breaks scroll-back exactly as the server
@@ -728,6 +791,40 @@ describe('UDFDatafeed against the library cache contract', () => {
       'the library rejected the response — this is the infinite-loop bug');
   });
 
+  test('cached one-minute paging crosses a task boundary and excludes the next page boundary', async () => {
+    stubMinuteBackend();
+    const df = track(new UDFDatafeed('/api'));
+    await load(df, serverNow - COUNT * MIN, serverNow, true);
+    let returned = false;
+    const result = new Promise<CacheBar[]>((resolve, reject) => {
+      df.getBars(info, '1', { from: serverNow - COUNT * MIN, to: serverNow, countBack: COUNT, firstDataRequest: false },
+        (bars) => {
+          try { assert.equal(returned, true, 'a cache hit must never call TradingView recursively'); resolve(bars); }
+          catch (error) { reject(error); }
+        }, reject);
+    });
+    returned = true;
+    const bars = await result;
+    assert.ok(bars.every((bar) => bar.time < serverNow * 1000), 'to is exclusive');
+    const next = await load(df, bars[0].time / 1000 - COUNT * MIN, bars[0].time / 1000, false);
+    assert.ok(next[next.length - 1].time < bars[0].time, 'pages must not overlap');
+  });
+
+  test('switching from a year-wide viewport to one minute never requests beyond retention', async () => {
+    stubMinuteBackend();
+    const original = globalThis.fetch;
+    const spans: number[] = [];
+    globalThis.fetch = ((input: string) => {
+      const url = new URL(input, 'http://x');
+      spans.push(Number(url.searchParams.get('to')) - Number(url.searchParams.get('from')));
+      return original(input);
+    }) as typeof fetch;
+    const df = track(new UDFDatafeed('/api'));
+    const bars = await load(df, serverNow - 365 * 86400, serverNow, true);
+    assert.ok(bars.length > 0);
+    assert.ok(spans.every((span) => span <= 2 * 86400), 'a resolution switch must open with at most two days of minute candles');
+  });
+
   test('a first-data request with no realtime activity still uses the cache', async () => {
     // The guard must not cost the prefetch its whole purpose: with nothing newer
     // delivered, the cached series is still exactly right.
@@ -739,6 +836,46 @@ describe('UDFDatafeed against the library cache contract', () => {
     await load(df, serverNow - COUNT * MIN, serverNow, true);
 
     assert.equal(requests, before, 'a repeat first-data request should stay free');
+  });
+});
+
+describe('UDFDatafeed bounded exchange pages', () => {
+  afterEach(restoreStubs);
+
+  test('loads earlier candles instead of treating a short exchange page as a whole two-day window', async () => {
+    const minute = 60;
+    const end = Math.floor(Date.now() / 1000 / minute) * minute;
+    const times = Array.from({ length: 2000 }, (_, index) => end - (2000 - index) * minute);
+    let requests = 0;
+    globalThis.fetch = (async (input: string) => {
+      requests++;
+      const url = new URL(input, 'http://localhost');
+      const from = Number(url.searchParams.get('from'));
+      const to = Number(url.searchParams.get('to'));
+      const page = times.filter((time) => time >= from && time < to).slice(-100);
+      return Response.json(page.length ? {
+        s: 'ok', t: page, coveredFrom: page[0],
+        o: page.map(() => 1), h: page.map(() => 1), l: page.map(() => 1), c: page.map(() => 1), v: page.map(() => 1),
+      } : { s: 'no_data' });
+    }) as typeof fetch;
+    const df = new UDFDatafeed('/api');
+    const page = (to: number, firstDataRequest = false) => new Promise<{ bars: { time: number }[]; meta: Record<string, unknown> }>((resolve, reject) => {
+      df.getBars({ ticker: 'OKX:BTCUSDT' }, '1', { from: to - 86400, to, countBack: 100, firstDataRequest },
+        (bars, meta) => resolve({ bars, meta }), reject);
+    });
+    try {
+      let to = end;
+      let previousOldest = Infinity;
+      for (let index = 0; index < 8; index++) {
+        const result = await page(to, index === 0);
+        assert.equal(result.bars.length, 100);
+        assert.equal(result.meta.noData, false, 'a provider page limit is not end-of-history');
+        assert.ok(result.bars.at(-1)!.time < previousOldest, 'no page overlaps the previous page');
+        previousOldest = result.bars[0].time;
+        to = previousOldest / 1000;
+      }
+      assert.equal(requests, 8);
+    } finally { df.destroy(); }
   });
 });
 
@@ -1068,7 +1205,8 @@ describe('UDFDatafeed metrics wiring', () => {
   afterEach(() => { restoreStubs(); chartMetrics.disable(); chartMetrics.reset(); });
 
   const loadBars = (df: UDFDatafeed) => new Promise<void>((resolve) => {
-    df.getBars(symbolInfo, 'D', { from: 1, to: 2, firstDataRequest: true },
+    const now = Math.floor(Date.now() / 1000);
+    df.getBars(symbolInfo, 'D', { from: now - 86400, to: now, firstDataRequest: true },
       () => resolve(), () => resolve());
   });
 

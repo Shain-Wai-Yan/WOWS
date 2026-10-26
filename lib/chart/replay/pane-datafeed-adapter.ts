@@ -24,6 +24,16 @@ import { msToSeconds } from '../chart-time.ts';
  */
 export class PaneDatafeedAdapter implements IDatafeedChartApi {
   private readonly activeSubscribers = new Set<string>();
+  private readonly liveSubscribers = new Set<string>();
+  private readonly onLiveStatusChange?: (live: boolean) => void;
+  private reportedLive = false;
+
+  private reportLiveStatus(): void {
+    const live = !this.replayController.shouldSuppressLiveTicks() && this.liveSubscribers.size > 0;
+    if (live === this.reportedLive) return;
+    this.reportedLive = live;
+    this.onLiveStatusChange?.(live);
+  }
   private readonly paneId: string;
   private readonly sharedDatafeed: UDFDatafeed;
   private readonly replayController: ReplayController;
@@ -31,11 +41,13 @@ export class PaneDatafeedAdapter implements IDatafeedChartApi {
   constructor(
     paneId: string,
     sharedDatafeed: UDFDatafeed,
-    replayController: ReplayController
+    replayController: ReplayController,
+    onLiveStatusChange?: (live: boolean) => void,
   ) {
     this.paneId = paneId;
     this.sharedDatafeed = sharedDatafeed;
     this.replayController = replayController;
+    this.onLiveStatusChange = onLiveStatusChange;
   }
 
   /** Ensures subscription IDs from different widget instances cannot collide */
@@ -152,6 +164,7 @@ export class PaneDatafeedAdapter implements IDatafeedChartApi {
 
     const scopedUid = this.upstreamUid(subscriberUID);
     const wrappedTick: SubscribeBarsCallback = (bar: Bar) => {
+      this.reportLiveStatus();
       // Check the dedicated suppression gate
       if (this.replayController.shouldSuppressLiveTicks()) {
         return;
@@ -177,7 +190,13 @@ export class PaneDatafeedAdapter implements IDatafeedChartApi {
         resolution,
         wrappedTick,
         scopedUid,
-        onResetCacheNeededCallback
+        onResetCacheNeededCallback,
+        (live) => {
+          if (!this.activeSubscribers.has(subscriberUID)) return;
+          if (live) this.liveSubscribers.add(subscriberUID);
+          else this.liveSubscribers.delete(subscriberUID);
+          this.reportLiveStatus();
+        },
       );
     } catch (error) {
       this.activeSubscribers.delete(subscriberUID);
@@ -189,6 +208,8 @@ export class PaneDatafeedAdapter implements IDatafeedChartApi {
   public unsubscribeBars(subscriberUID: string): void {
     const scopedUid = this.upstreamUid(subscriberUID);
     this.activeSubscribers.delete(subscriberUID);
+    this.liveSubscribers.delete(subscriberUID);
+    this.reportLiveStatus();
     this.replayController.unregisterRealtimeCallback(scopedUid);
     this.sharedDatafeed.unsubscribeBars(scopedUid);
   }

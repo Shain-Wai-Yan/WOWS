@@ -10,6 +10,7 @@ import ChartTradeOverlay from '@/components/charts/ChartTradeOverlay';
 import BottomTerminalDock from '@/components/trade/BottomTerminalDock';
 import type { CryptoVenue } from '@/lib/market-engine/types';
 import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
+import { chartVenueSymbol } from '@/lib/chart/venue-symbol';
 import { IndicatorModal } from '@/components/charts/IndicatorModal';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
@@ -24,7 +25,6 @@ import {
 import { RangeSync } from '@/lib/chart-sync';
 import { TradingViewCrosshairSyncEngine } from '@/lib/tradingview-crosshair-sync';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
-import { useTheme } from 'next-themes';
 import useLiveSymbolStatus from '@/hooks/useLiveSymbolStatus';
 import useIsDesktopViewport from '@/hooks/useIsDesktopViewport';
 import useDeviceTier, { DEFAULT_PANES } from '@/hooks/useDeviceTier';
@@ -112,6 +112,8 @@ interface AdvancedChartProps {
    * name and showing three of four would be dropping one.
    */
   defaultPanes?: number;
+  /** A new request object applies a desk's chart arrangement once; later user choices remain editable. */
+  layoutRequest?: { id: string };
   /**
    * Where the layout choice is remembered. Separate keys keep pages from
    * overwriting each other — a two-pane choice on the dashboard should not
@@ -166,6 +168,7 @@ interface AdvancedChartProps {
 const AdvancedChart = ({
   symbols,
   defaultPanes = DEFAULT_PANES,
+  layoutRequest,
   storageKey = DEFAULT_STORAGE_KEY,
   fullscreenTargetRef,
   onVisibleSymbolsChange,
@@ -174,7 +177,7 @@ const AdvancedChart = ({
   isWorkstationRoute = false,
   activeSymbol: controlledActiveSymbol,
   onActiveSymbolChange,
-  primaryVenue: controlledPrimaryVenue = 'okx',
+  primaryVenue: controlledPrimaryVenue,
   onPrimaryVenueChange,
   headerCenterSlot,
   onTerminalShortcut,
@@ -191,6 +194,10 @@ const AdvancedChart = ({
   const [timeframeVersion, setTimeframeVersion] = useState(0);
   const [chartStyle, setChartStyle] = useState(1);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [paneLive, setPaneLive] = useState<Record<number, boolean>>({});
+  const handlePaneLive = useCallback((index: number, live: boolean) => {
+    setPaneLive((previous) => previous[index] === live ? previous : { ...previous, [index]: live });
+  }, []);
   const [layout, setLayout] = useState<ChartLayout | null>(null);
   const [syncSymbol, setSyncSymbol] = useState(false);
   const [syncInterval, setSyncInterval] = useState(false);
@@ -203,13 +210,14 @@ const AdvancedChart = ({
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
   const [internalTapeOpen, setInternalTapeOpen] = useState(false);
   const [tapeHeight, setTapeHeight] = useState<'compact' | 'standard' | 'tall'>('standard');
-  const [internalPrimaryVenue, setInternalPrimaryVenue] = useState<CryptoVenue>(controlledPrimaryVenue);
+  const [internalPrimaryVenue, setInternalPrimaryVenue] = useState<CryptoVenue | undefined>(controlledPrimaryVenue);
 
   useEffect(() => {
     setInternalPrimaryVenue(controlledPrimaryVenue);
   }, [controlledPrimaryVenue]);
 
-  const effectivePrimaryVenue = onPrimaryVenueChange ? controlledPrimaryVenue : internalPrimaryVenue;
+  const selectedChartVenue = controlledPrimaryVenue ?? internalPrimaryVenue;
+  const effectivePrimaryVenue = selectedChartVenue ?? 'okx';
 
   const handlePrimaryVenueChange = (newVenue: CryptoVenue) => {
     setInternalPrimaryVenue(newVenue);
@@ -233,16 +241,11 @@ const AdvancedChart = ({
   );
 
   const theme = useResolvedTheme();
-  const { setTheme, resolvedTheme } = useTheme();
   const desktop = useIsDesktopViewport();
   const isMobileLandscape = useIsMobileLandscape();
   const ceiling = useDeviceTier();
 
-  const isDark = (theme ?? resolvedTheme) === 'dark';
-  const handleToggleTheme = useCallback(() => {
-    const nextTheme = (theme === 'dark' || resolvedTheme === 'dark') ? 'light' : 'dark';
-    setTheme(nextTheme);
-  }, [theme, resolvedTheme, setTheme]);
+
 
 
   /**
@@ -292,6 +295,8 @@ const AdvancedChart = ({
     [desktop, narrowBehaviour],
   );
 
+  const appliedLayoutRequest = useRef<typeof layoutRequest>(undefined);
+
   // Resolves the layout, and re-resolves it whenever the viewport class or the
   // device ceiling changes.
   //
@@ -312,10 +317,15 @@ const AdvancedChart = ({
       return;
     }
 
+    const requested = layoutRequest !== appliedLayoutRequest.current ? layoutById(layoutRequest?.id ?? '') : undefined;
+    if (requested) {
+      appliedLayoutRequest.current = layoutRequest;
+      writeStoredLayout(storageKey, requested.id);
+    }
     const stored = readStoredLayout(storageKey);
-    const wanted = stored ?? arrange(Math.min(defaultPanes, maxPanes));
+    const wanted = requested ?? stored ?? arrange(Math.min(defaultPanes, maxPanes));
     setLayout(wanted.count <= maxPanes ? wanted : arrange(maxPanes));
-  }, [desktop, ceiling, maxPanes, defaultPanes, storageKey, narrowBehaviour, arrange]);
+  }, [desktop, ceiling, maxPanes, defaultPanes, storageKey, narrowBehaviour, arrange, layoutRequest]);
 
   const visible = layout?.count ?? 1;
   const isSplit = visible > 1;
@@ -373,11 +383,11 @@ const AdvancedChart = ({
   }, [controlledActiveSymbol, activeIndex, syncSymbol, visible]);
 
   const shownSymbols = useMemo(
-    () => paneSymbols.slice(0, visible).map((s, i) => overrides[i] ?? s),
+    () => paneSymbols.slice(0, visible).map((s, i) => chartVenueSymbol(overrides[i] ?? s, selectedChartVenue)),
     // `symbolsKey` stands in for `paneSymbols`, which is a new array on every
     // render of the server component above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [symbolsKey, visible, overrides],
+    [symbolsKey, visible, overrides, selectedChartVenue],
   );
 
   // Responsive collapse and a lower device ceiling can reduce the pane count
@@ -518,6 +528,7 @@ const AdvancedChart = ({
   }, [sync, crosshairSync]);
 
   const handleRemoved = useCallback((index: number) => {
+    setPaneLive((previous) => previous[index] ? { ...previous, [index]: false } : previous);
     chartsRef.current.delete(index);
     sync?.detach(index);
     crosshairSync?.detach(index);
@@ -792,7 +803,7 @@ const AdvancedChart = ({
    * crypto pair held it at "Live" while the equity pane it was labelling had
    * not ticked since the closing bell.
    */
-  const live = useLiveSymbolStatus(activeSymbol);
+  const live = useLiveSymbolStatus(activeSymbol, paneLive[activeIndex] ?? false);
   const isCryptoActive = useMemo(() => detectCryptoVenueAndSymbol(activeSymbol).isCrypto, [activeSymbol]);
 
   // Height: one pane keeps the original fixed sizing. A grid grows with its rows
@@ -972,49 +983,15 @@ const AdvancedChart = ({
               })}
             </div>
 
-            {/* Dark Mode Toggle */}
-            <div className={`flex shrink-0 items-center px-2 sm:px-3 h-7 sm:h-7.5 border-l border-r border-[var(--neu-rim-dark)] ${
-              isMobileLandscape ? '!h-5 !px-1.5' : ''
-            }`}>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isDark}
-                onClick={handleToggleTheme}
-                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                className="flex items-center gap-2 sm:gap-2.5 cursor-pointer select-none group focus:outline-none"
-              >
-                <span className={`text-[12px] sm:text-[13px] font-medium leading-none text-[#131722] dark:text-[#f0f3fa] group-hover:opacity-80 transition-opacity whitespace-nowrap ${
-                  isMobileLandscape ? '!text-[10px]' : ''
-                }`}>
-                  Dark Mode
-                </span>
-                <div
-                  className={`relative inline-flex items-center shrink-0 rounded-full transition-colors duration-200 ease-in-out ${
-                    isMobileLandscape ? '!h-4 !w-7 !p-[1.5px]' : 'h-5 w-9 p-0.5'
-                  } ${
-                    isDark ? 'bg-[#2962FF]' : 'bg-[#949aa3] dark:bg-zinc-600'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block rounded-full bg-white shadow-xs transition-transform duration-200 ease-in-out ${
-                      isMobileLandscape
-                        ? `!size-3 ${isDark ? 'translate-x-3' : 'translate-x-0'}`
-                        : `size-4 ${isDark ? 'translate-x-4' : 'translate-x-0'}`
-                    }`}
-                  />
-                </div>
-              </button>
-            </div>
-
             {/* Analysis & Replay tools */}
-            <div role="group" aria-label="Analysis tools" className={`h-7 sm:h-7.5 flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
+            <div role="group" aria-label="Analysis tools" className={`order-first h-7 sm:h-7.5 flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-xl neu-inset-sm p-0.5 sm:p-1 border border-[var(--neu-rim-dark)] ${
               isMobileLandscape ? '!h-5 !gap-0.5 !p-0.5' : ''
             }`}>
               <button
                 type="button"
                 onClick={() => setIndicatorModalOpen(true)}
-                title="Indicators & Presets"
+                title="Indicators & strategies"
+                aria-label="Indicators & strategies"
                 aria-pressed={indicatorModalOpen}
                 className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-md text-[11px] font-semibold leading-none flex items-center gap-1.5 transition-all cursor-pointer ${
                   isMobileLandscape ? '!h-5 !px-1.5 !text-[10px]' : ''
@@ -1025,7 +1002,7 @@ const AdvancedChart = ({
                 }`}
               >
                 <Layers className={`h-3.5 w-3.5 shrink-0 ${indicatorModalOpen ? 'text-accent-ink' : 'text-blue-500 dark:text-blue-400'}`} aria-hidden="true" />
-                <span className={isMobileLandscape ? "inline" : "hidden md:inline"}>Indicators</span>
+                <span>Indicators</span>
               </button>
               <div className="h-3.5 w-px bg-[var(--neu-rim-dark)] shrink-0 my-auto" />
               <button
@@ -1201,6 +1178,7 @@ const AdvancedChart = ({
                         shouldReportRange={shouldReportRange}
                         onSymbolChange={handlePaneSymbolChange}
                         onIntervalChange={handlePaneIntervalChange}
+                        onLiveStatusChange={handlePaneLive}
                         onWorkspaceChange={markWorkspaceChanged}
                         onTerminalShortcut={onTerminalShortcut}
                       />

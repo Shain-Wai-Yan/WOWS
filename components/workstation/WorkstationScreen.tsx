@@ -2,32 +2,38 @@
 
 import React, { useEffect, useState, useMemo, useCallback, useRef, useTransition } from "react";
 import Link from "next/link";
-import AdvancedChart from "@/components/AdvancedChart";
-import OrderTicket from "@/components/trade/OrderTicket";
+import dynamic from "next/dynamic";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import WOWSWatchlist from "@/components/watchlist/WOWSWatchlist";
-import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
-import { PanelRightOpen, PanelRightClose, PanelLeftOpen, PanelLeftClose, ListFilter, ArrowLeft, Maximize2, Minimize2, Bookmark, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Plus, Undo2, Layers, Table2 } from "lucide-react";
-import type { ToolsDockPosition } from "@/lib/workstation/dock-layout";
-import AlertDialog from "@/components/alerts/AlertDialog";
-import WorkstationNews from "@/components/watchlist/WorkstationNews";
-import AIAnalyst from "@/components/AIAnalyst";
+import { ListFilter, ArrowLeft, Maximize2, Minimize2, X, TrendingUp, Bell, Newspaper, BriefcaseBusiness, Layers, Table2 } from "lucide-react";
 import SchemaMark from "@/components/SchemaMark";
 import useIsMobileLandscape from "@/hooks/useIsMobileLandscape";
 import { classifyPaperAsset } from "@/lib/watchlist/format";
 import useIsDesktopViewport from "@/hooks/useIsDesktopViewport";
 import { toChartSymbol } from "@/lib/chart-symbols";
-import WorkstationPortfolio from "@/components/workstation/WorkstationPortfolio";
-import MarketToolPanel from "@/components/market-engine/MarketToolPanel";
 import type { CryptoVenue } from "@/lib/market-engine/types";
 import { formatNormalizedSymbol } from "@/lib/market-engine/market-resolver";
-import BottomTerminalDock from "@/components/trade/BottomTerminalDock";
 import WorkstationDockLayout from "@/components/workstation/WorkstationDockLayout";
-import DataWindow from "@/components/charts/DataWindow";
+import { OverlayContainerProvider } from "@/components/ui/overlay-container";
+import WorkstationPanelBoard, { type WorkstationPanelBoardHandle } from "@/components/workstation/WorkstationPanelBoard";
+import WorkstationMarketPanel from "@/components/workstation/WorkstationMarketPanel";
+import type { WorkspacePanelType } from "@/lib/workstation/panel-layout";
+
+function PanelLoading() { return <div role="status" className="grid h-full min-h-20 place-items-center text-xs text-text-muted">Loading tool…</div>; }
+// Tool bundles are requested when a panel is first opened, rather than all at route entry.
+const AdvancedChart = dynamic(() => import("@/components/AdvancedChart"), { ssr: false, loading: PanelLoading });
+const OrderTicket = dynamic(() => import("@/components/trade/OrderTicket"), { ssr: false, loading: PanelLoading });
+const AlertDialog = dynamic(() => import("@/components/alerts/AlertDialog"), { ssr: false, loading: PanelLoading });
+const WorkstationNews = dynamic(() => import("@/components/watchlist/WorkstationNews"), { ssr: false, loading: PanelLoading });
+const AIAnalyst = dynamic(() => import("@/components/AIAnalyst"), { ssr: false, loading: PanelLoading });
+const WorkstationPortfolio = dynamic(() => import("@/components/workstation/WorkstationPortfolio"), { ssr: false, loading: PanelLoading });
+const MarketToolPanel = dynamic(() => import("@/components/market-engine/MarketToolPanel"), { ssr: false, loading: PanelLoading });
+const BottomTerminalDock = dynamic(() => import("@/components/trade/BottomTerminalDock"), { ssr: false, loading: PanelLoading });
+const DataWindow = dynamic(() => import("@/components/charts/DataWindow"), { ssr: false, loading: PanelLoading });
 
 type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema" | "market" | "datawindow";
 type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market" | "datawindow";
@@ -73,6 +79,7 @@ export default function WorkstationScreen({
     return "AAPL";
   }, [initialTargetSymbol, watchlistItems, chartSymbols, previewMovers]);
 
+  const panelBoardRef = useRef<WorkstationPanelBoardHandle>(null);
   const [activeSymbol, setActiveSymbol] = useState<string>(initialSymbol);
   const [activeChart, setActiveChart] = useState<unknown>(null);
   const [primaryVenue, setPrimaryVenue] = useState<CryptoVenue>("okx");
@@ -84,19 +91,19 @@ export default function WorkstationScreen({
   const [visitedDrawers, setVisitedDrawers] = useState<Record<string, boolean>>({});
   const [, startTransition] = useTransition();
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
-  const [isAddSymbolOpen, setIsAddSymbolOpen] = useState(false);
   const [dismissPill, setDismissPill] = useState(false);
   const hasUserExitedFullscreenRef = useRef(false);
   const isMobileLandscape = useIsMobileLandscape();
   const isDesktop = useIsDesktopViewport();
   const workstationRootRef = useRef<HTMLDivElement>(null);
+  const [chartLayoutRequest, setChartLayoutRequest] = useState<{ id: string }>();
   const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
 
-  const openAddSymbol = useCallback(() => {
-    setPanelOpen(true);
-    setActiveToolTab("watchlist");
-    setIsAddSymbolOpen(true);
+  const handleDesktopPanelsChange = useCallback((types: WorkspacePanelType[]) => {
+    setPanelOpen(types.includes("watchlist"));
+    setTapeOpen(types.includes("tape"));
   }, []);
+
 
   // Helper to ensure order ticket is open for the active symbol
   const ensureOrderTicketOpen = useCallback((side: "buy" | "sell" = "buy") => {
@@ -144,15 +151,6 @@ export default function WorkstationScreen({
     });
   }, [closeTicket, ensureOrderTicketOpen, orderDockOpen]);
 
-  const switchDesktopTool = useCallback((tool: ToolTab) => {
-    if (panelOpen && activeToolTab === tool) {
-      setPanelOpen(false);
-    } else {
-      setPanelOpen(true);
-      setActiveToolTab(tool);
-      setMobileView(tool as MobileView);
-    }
-  }, [panelOpen, activeToolTab]);
 
   const activeStock = useMemo(() => {
     const found = watchlistItems.find(item => item.symbol.toUpperCase() === activeSymbol.toUpperCase());
@@ -242,7 +240,8 @@ export default function WorkstationScreen({
       }
       if (e.key === "\\" || (e.altKey && e.key.toLowerCase() === "w")) {
         e.preventDefault();
-        setPanelOpen((prev) => !prev);
+        if (panelBoardRef.current) panelBoardRef.current.togglePanel("watchlist");
+        else setPanelOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -463,6 +462,7 @@ export default function WorkstationScreen({
   const chartPanel = (
     <AdvancedChart
       symbols={effectiveChartSymbols}
+      layoutRequest={chartLayoutRequest}
       activeSymbol={activeSymbol}
       onActiveSymbolChange={handleActiveSymbolChange}
       onActiveChartChange={setActiveChart}
@@ -475,11 +475,34 @@ export default function WorkstationScreen({
       primaryVenue={primaryVenue}
       onPrimaryVenueChange={handleSelectPrimaryVenue}
       tapeOpen={tapeOpen}
-      onTapeOpenChange={setTapeOpen}
+      onTapeOpenChange={(open) => { if (panelBoardRef.current) panelBoardRef.current.togglePanel("tape", open); else setTapeOpen(open); }}
       renderInternalTape={isDesktop !== true}
       fullscreenTargetRef={workstationRootRef}
     />
   );
+
+  const renderWorkspacePanel = (type: WorkspacePanelType, openChart: () => void, closePanel: () => void) => {
+    const selectSymbol = (symbol: string) => { handleSelectSymbol(symbol); openChart(); };
+    switch (type) {
+      case "chart": return chartPanel;
+      case "stock-heatmap":
+      case "crypto-heatmap":
+      case "screener":
+      case "crypto-screener":
+      case "economy": return <WorkstationMarketPanel type={type} watchlistSymbols={watchlistItems.map((item) => item.symbol)} onSelectSymbol={selectSymbol} symbol={activeSymbol} venue={primaryVenue} isCrypto={activeAssetType === "crypto"} />;
+      case "watchlist": return !isAuthenticated && previewMovers?.length
+        ? <WatchlistPreview movers={previewMovers} activeSymbol={activeSymbol} onSelectSymbol={selectSymbol} className="h-full rounded-none border-0" />
+        : <WOWSWatchlist watchlist={watchlistItems} activeSymbol={activeSymbol} onSelectSymbol={selectSymbol} newsSymbols={visibleChartSymbols} mobileFullBleed hideDockStrip className="h-full rounded-none border-0" />;
+      case "news": return <WorkstationNews symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]} activeSymbol={activeSymbol} className="h-full w-full" />;
+      case "portfolio": return <WorkstationPortfolio compact activeSymbol={activeSymbol} onSelectSymbol={selectSymbol} />;
+      case "market": return <MarketToolPanel symbol={activeSymbol} primaryVenue={primaryVenue} onSelectPrimaryVenue={handleSelectPrimaryVenue} />;
+      case "tape": return <BottomTerminalDock symbol={activeSymbol || "BTC/USDT"} venue={primaryVenue} onVenueChange={handleSelectPrimaryVenue} compact className="h-full rounded-none border-0" />;
+      case "schema": return <AIAnalyst chatOnly activeSymbol={activeSymbol} />;
+      case "datawindow": return <DataWindow activeChart={activeChart} />;
+      case "alerts": return <AlertDialog inline open onOpenChange={(open) => { if (!open) closePanel(); }} symbol={activeStock.symbol} company={activeStock.company} assetType={activeAssetType} />;
+      default: return <WorkstationMarketPanel type={type} watchlistSymbols={watchlistItems.map((item) => item.symbol)} onSelectSymbol={selectSymbol} symbol={activeSymbol} venue={primaryVenue} isCrypto={activeAssetType === "crypto"} />;
+    }
+  };
 
   const toolsPanel = (
     <div className="relative flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden rounded-none">
@@ -580,173 +603,9 @@ export default function WorkstationScreen({
     </div>
   );
 
-  const renderToolsRail = useCallback((position: ToolsDockPosition = "right") => (
-    <div
-      aria-label="Workstation tools rail"
-      className={`hidden lg:flex h-full w-11 shrink-0 flex-col items-center justify-between ${
-        position === "left" ? "border-r" : "border-l"
-      } border-[var(--neu-rim-dark)] neu-surface py-2.5 px-1 rounded-none workstation-landscape-hidden ${
-        isMobileLandscape ? 'hidden' : ''
-      }`}
-    >
-      <div className="flex flex-col items-center gap-2">
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("watchlist")}
-          title="Watchlist"
-          aria-pressed={panelOpen && activeToolTab === "watchlist"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "watchlist"
-              ? "neu-btn-active text-accent-ink"
-              : "neu-btn text-zinc-400 hover:text-gray-100"
-          }`}
-        >
-          <Bookmark className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("alerts")}
-          title="Price Alerts"
-          aria-pressed={panelOpen && activeToolTab === "alerts"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "alerts"
-              ? "neu-btn-active text-yellow-400"
-              : "neu-btn text-zinc-400 hover:text-yellow-400"
-          }`}
-        >
-          <Bell className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("datawindow")}
-          title="Data Window"
-          aria-pressed={panelOpen && activeToolTab === "datawindow"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "datawindow"
-              ? "neu-btn-active text-emerald-400"
-              : "neu-btn text-zinc-400 hover:text-emerald-400"
-          }`}
-        >
-          <Table2 className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("portfolio")}
-          title="Portfolio"
-          aria-pressed={panelOpen && activeToolTab === "portfolio"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "portfolio"
-              ? "neu-btn-active text-blue-400"
-              : "neu-btn text-zinc-400 hover:text-blue-400"
-          }`}
-        >
-          <BriefcaseBusiness className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("news")}
-          title="News"
-          aria-pressed={panelOpen && activeToolTab === "news"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "news"
-              ? "neu-btn-active text-blue-400"
-              : "neu-btn text-zinc-400 hover:text-blue-400"
-          }`}
-        >
-          <Newspaper className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("schema")}
-          title="Schema AI"
-          aria-pressed={panelOpen && activeToolTab === "schema"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "schema"
-              ? "neu-btn-active text-accent-ink"
-              : "neu-btn text-zinc-400 hover:text-accent-ink"
-          }`}
-        >
-          <SchemaMark className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => switchDesktopTool("market")}
-          title="Market Depth & Venues"
-          aria-pressed={panelOpen && activeToolTab === "market"}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            panelOpen && activeToolTab === "market"
-              ? "neu-btn-active text-indigo-400"
-              : "neu-btn text-zinc-400 hover:text-indigo-400"
-          }`}
-        >
-          <Layers className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <div className="flex flex-col items-center gap-2">
-        {isNativeFullscreen && (
-          <Link
-            href="/dashboard"
-            title="Back to dashboard"
-            aria-label="Back to dashboard"
-            className="neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-xl text-blue-400 transition-all hover:text-blue-300"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </Link>
-        )}
-        <button
-          type="button"
-          onClick={openAddSymbol}
-          title="Add symbol"
-          aria-label="Add symbol to watchlist"
-          className="neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-xl text-zinc-400 transition-all hover:text-accent-ink cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={toggleNativeFullscreen}
-          title={isNativeFullscreen ? "Exit fullscreen" : "Fullscreen"}
-          aria-label={isNativeFullscreen ? "Exit fullscreen" : "Open workstation fullscreen"}
-          aria-pressed={isNativeFullscreen}
-          className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            isNativeFullscreen
-              ? "neu-btn-active text-accent-ink font-semibold"
-              : "neu-btn text-zinc-400 hover:text-gray-100"
-          }`}
-        >
-          {isNativeFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-        </button>
-        <div className="neu-groove-h w-5 my-1" />
-        <button
-          type="button"
-          onClick={() => setPanelOpen((open) => !open)}
-          title={panelOpen ? (position === "left" ? "Collapse left panel" : "Collapse side panel") : (position === "left" ? "Expand left panel" : "Expand side panel")}
-          aria-label={panelOpen ? (position === "left" ? "Collapse left panel" : "Collapse side panel") : (position === "left" ? "Expand left panel" : "Expand side panel")}
-          aria-pressed={panelOpen}
-          className={`neu-btn tap-target flex h-8 w-8 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            !panelOpen ? "text-accent-ink hover:text-gray-100" : "text-zinc-400 hover:text-gray-100"
-          }`}
-        >
-          {panelOpen ? (
-            position === "left" ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />
-          ) : (
-            position === "left" ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />
-          )}
-        </button>
-      </div>
-    </div>
-  ), [
-    activeToolTab,
-    isMobileLandscape,
-    isNativeFullscreen,
-    openAddSymbol,
-    panelOpen,
-    switchDesktopTool,
-    toggleNativeFullscreen,
-  ]);
 
   return (
-    <div
+    <OverlayContainerProvider><div
       ref={workstationRootRef}
       className={`relative flex h-full min-h-0 w-full flex-col workstation-landscape-row gap-0 bg-surface-0 overflow-hidden ${
         isMobileLandscape ? 'flex-row' : ''
@@ -755,7 +614,12 @@ export default function WorkstationScreen({
 
       {/* Main workstation area (chart + desktop panels) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 items-stretch gap-0 overflow-hidden lg:flex">
-        <WorkstationDockLayout
+        {isDesktop === null ? <div role="status" className="grid h-full min-h-0 flex-1 place-items-center text-xs text-text-muted">Preparing workspace…</div> : isDesktop === true ? <>
+          <WorkstationPanelBoard ref={panelBoardRef} activeSymbol={activeSymbol} renderPanel={renderWorkspacePanel} onPanelsChange={handleDesktopPanelsChange} onPresetApply={(preset) => { if (preset === "markets") setChartLayoutRequest({ id: "2-rows" }); }}
+            orderTicket={orderDockOpen ? <div className="h-full min-h-0 w-[320px] shrink-0 border-l border-[var(--neu-rim-dark)]"><OrderTicket mode="dock" /></div> : null}
+            controls={<button type="button" onClick={toggleNativeFullscreen} title={isNativeFullscreen ? "Exit fullscreen" : "Fullscreen workspace"} aria-label={isNativeFullscreen ? "Exit fullscreen" : "Fullscreen workspace"} className="rounded p-1.5 text-text-muted hover:text-blue-500">{isNativeFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}</button>}
+          />
+        </> : <WorkstationDockLayout
           chart={chartPanel}
           chartClassName={`min-w-0 flex-1 h-full min-h-0 overflow-hidden ${mobileView === "chart" ? "block" : "hidden lg:block"} workstation-landscape-block ${
             isMobileLandscape ? 'block' : ''
@@ -767,17 +631,17 @@ export default function WorkstationScreen({
               ? "flex"
               : "hidden lg:flex"
           } workstation-landscape-hidden ${isMobileLandscape ? 'hidden' : ''}`}
-          tape={(position) => (
+          tape={(
               <BottomTerminalDock
                 symbol={activeSymbol || "BTC/USDT"}
                 venue={primaryVenue}
                 onVenueChange={handleSelectPrimaryVenue}
                 onClose={() => setTapeOpen(false)}
-                compact={position === "left" || position === "right" || isDesktop !== true || isMobileLandscape}
+                compact
                 className="h-full rounded-none border-0"
               />
             )}
-          tapeOpen={tapeOpen && isDesktop === true}
+          tapeOpen={false}
           tapeHeaderExtra={
             <div className="flex items-center gap-1.5 ml-1">
               <span className="text-[10px] px-2 py-0.5 rounded-md font-mono font-bold neu-inset-sm text-text-primary border border-[var(--neu-rim-dark)]">
@@ -790,7 +654,6 @@ export default function WorkstationScreen({
             </div>
           }
           desktop={isDesktop}
-          rail={renderToolsRail}
           orderTicket={
             (orderDockOpen || mobileView === "trade") ? (
               <div className={`flex min-h-0 h-full w-full shrink-0 flex-col lg:w-[320px] ${mobileView === "trade" ? "flex" : "hidden lg:flex"} workstation-landscape-hidden ${
@@ -800,7 +663,7 @@ export default function WorkstationScreen({
               </div>
             ) : null
           }
-        />
+        />}
       </div>
 
       {/* Mobile Landscape Co-existing Side Panel */}
@@ -1172,8 +1035,7 @@ export default function WorkstationScreen({
         </button>
       </nav>
 
-      <AddSymbolModal open={isAddSymbolOpen} onOpenChange={setIsAddSymbolOpen} />
 
-    </div>
+    </div></OverlayContainerProvider>
   );
 }

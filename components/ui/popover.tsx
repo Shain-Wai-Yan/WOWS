@@ -5,6 +5,8 @@ import * as PopoverPrimitive from "@radix-ui/react-popover"
 
 import { cn } from "@/lib/utils"
 
+import { useOverlayContainer } from "./overlay-container"
+
 function Popover({
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
@@ -23,8 +25,9 @@ function PopoverContent({
   sideOffset = 4,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+  const overlayContainer = useOverlayContainer()
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal container={overlayContainer}>
       <PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}

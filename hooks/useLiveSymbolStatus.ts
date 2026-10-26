@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { liveTicks } from '@/lib/live-ticks';
-import { routeSymbol, type LiveFeed } from '@/lib/stream/symbols';
+import { routeSymbol, detectCryptoVenueAndSymbol, type LiveFeed } from '@/lib/stream/symbols';
 import { getMarketStatus } from '@/lib/exchange-metadata';
 import { exchangeCodeFor } from '@/lib/seo/symbol-format';
 
@@ -98,7 +98,7 @@ function marketIsOpen(chartSymbol: string, feed: LiveFeed): boolean | null {
   return status ? status.isOpen : null;
 }
 
-export function useLiveSymbolStatus(chartSymbol: string): LiveSymbolState {
+export function useLiveSymbolStatus(chartSymbol: string, chartStreamLive?: boolean): LiveSymbolState {
   // Always 'delayed' on the server and for the first client render. Subscribing
   // during render would not hydrate consistently, and a badge that flips from
   // "Live" to something else on hydration is worse than one that arrives a tick
@@ -125,6 +125,15 @@ export function useLiveSymbolStatus(chartSymbol: string): LiveSymbolState {
     const id = setInterval(() => setClockTick((n) => n + 1), RECHECK_MS);
     return () => clearInterval(id);
   }, []);
+
+  // Browser crypto streams bypass the worker. Only the active chart's own
+  // subscription can establish that it is receiving live exchange data.
+  const crypto = detectCryptoVenueAndSymbol(chartSymbol);
+  if (crypto.isCrypto && crypto.supportsDirectMarketData && chartStreamLive !== undefined) {
+    return chartStreamLive
+      ? { status: 'live', label: 'Live', detail: 'Receiving live data from the chart’s exchange. Volume reconciles with exchange OHLCV.' }
+      : { status: 'delayed', label: 'Delayed', detail: 'Waiting for live exchange data. Historical candles refresh every 60 seconds.' };
+  }
 
   // The venue comes first, ahead of both "no feed" and "no slot", because it
   // is the one answer that explains a motionless chart no matter which of

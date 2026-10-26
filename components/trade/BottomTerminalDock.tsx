@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useState } from 'react';
 import type { CryptoVenue, ConnectionState } from '../../lib/market-engine/types';
 import {
@@ -12,7 +13,7 @@ import MarketDataLog from './MarketDataLog';
 import MarketDepthVisualizer from './MarketDepthVisualizer';
 import PairInfoView from './PairInfoView';
 import { X, Maximize2, Minimize2 } from 'lucide-react';
-import { formatNormalizedSymbol } from '../../lib/market-engine/market-resolver';
+import { detectCryptoVenueAndSymbol } from '../../lib/stream/symbols';
 
 export type BottomDockTab = 'trades' | 'datalog' | 'depth' | 'pairinfo';
 
@@ -77,7 +78,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (entry) {
-        setContainerWidth(entry.contentRect.width);
+        setContainerWidth((current) => { const width = Math.round(entry.contentRect.width); return current === width ? current : width; });
       }
     });
     observer.observe(el);
@@ -98,12 +99,19 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
         ? window.innerWidth < 1024
         : false);
 
+  const isNarrowMode = containerWidth === null ? compact : containerWidth < 520;
   const activeStatus = STATUS_CONFIG[tapeStatus] || { color: 'text-text-secondary bg-surface-3 border-hairline', label: tapeStatus };
 
   return (
     <div ref={containerRef} className={`flex flex-col h-full bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none overflow-hidden ${className}`}>
       {/* ── Single Unified Top Navigation Bar (Zero duplicate toolbars) ── */}
-      <div
+      {isNarrowMode ? <div className="flex h-9 min-w-0 shrink-0 items-center gap-1.5 border-b border-hairline bg-surface-1 px-2">
+        <select aria-label="Live tape view" value={activeTab} onChange={(event) => setActiveTab(event.target.value as BottomDockTab)} className="h-6 min-w-0 flex-1 rounded border border-hairline bg-surface-1 px-1 text-[10px]"><option value="trades">Trades</option><option value="datalog">Data log</option><option value="depth">Depth</option><option value="pairinfo">Pair info</option></select>
+        {activeTab !== 'pairinfo' && <select aria-label="Live tape venue" value={activeVenue} onChange={(event) => handleVenueChange(event.target.value as CryptoVenue)} className="h-6 min-w-0 max-w-24 flex-1 rounded border border-hairline bg-surface-1 px-1 text-[10px]">{SUPPORTED_CRYPTO_VENUES.map((venue) => <option key={venue} value={venue}>{CRYPTO_VENUES[venue].shortName}</option>)}</select>}
+        {activeTab === 'trades' && <select aria-label="Filter trade size" value={minNotionalFilter} onChange={(event) => setMinNotionalFilter(Number(event.target.value))} className="h-6 w-14 shrink-0 rounded border border-hairline bg-surface-1 px-1 text-[10px]"><option value={0}>All</option><option value={1000}>&gt;$1K</option><option value={10000}>&gt;$10K</option><option value={50000}>&gt;$50K</option></select>}
+        {activeTab === 'trades' && <span role="status" aria-label={activeStatus.label} title={activeStatus.label} className={`h-1.5 w-1.5 shrink-0 rounded-full ${tapeStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'}`} />}
+        {onClose && <button type="button" onClick={onClose} aria-label="Close tape" className="shrink-0 text-text-muted"><X className="h-3.5 w-3.5" /></button>}
+      </div> : <div
         className={`flex shrink-0 border-b border-[var(--neu-rim-dark)] bg-white dark:bg-gradient-to-b dark:from-[var(--neu-surface-raised)] dark:to-[var(--neu-surface)] font-sans ${
           isCompactMode
             ? 'flex-col items-stretch gap-1.5 px-2 py-1.5'
@@ -210,7 +218,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
                           : 'neu-btn text-text-secondary hover:text-text-primary'
                       }`}
                     >
-                      <img
+                      <Image width={14} height={14} unoptimized
                         src={`/venues/${v}.png`}
                         alt=""
                         className="w-3.5 h-3.5 object-contain rounded-full shrink-0"
@@ -268,8 +276,14 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
         )}
       </div>
 
+      }
+
       {/* ── Active Tab Panel View ── */}
       <div className="flex-1 min-h-0 overflow-hidden bg-white dark:bg-[var(--neu-bg)]">
+        {!detectCryptoVenueAndSymbol(symbol).isCrypto ? <div className="grid h-full place-content-center gap-2 p-4 text-center text-xs text-text-muted">
+          <p>Live tape and market depth require a crypto pair.</p>
+          <p>Select a crypto instrument from your watchlist.</p>
+        </div> : <>
         {activeTab === 'trades' && (
           <TradeTape
             symbol={symbol}
@@ -308,6 +322,7 @@ export const BottomTerminalDock: React.FC<BottomTerminalDockProps> = ({
             className="h-full"
           />
         )}
+        </>}
       </div>
     </div>
   );

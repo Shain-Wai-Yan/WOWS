@@ -121,6 +121,8 @@ export function detectCryptoVenueAndSymbol(raw: string): {
       cleanPair = `${cleanPair.slice(0, -4)}/USDC`;
     } else if (cleanPair.length > 3 && cleanPair.endsWith('USD')) {
       cleanPair = `${cleanPair.slice(0, -3)}/${CRYPTO_VENUES[venue].defaultQuote}`;
+    } else if (cleanPair.length > 3 && (cleanPair.endsWith('EUR') || cleanPair.endsWith('KRW'))) {
+      cleanPair = `${cleanPair.slice(0, -3)}/${cleanPair.slice(-3)}`;
     } else {
       cleanPair = `${cleanPair}/${CRYPTO_VENUES[venue].defaultQuote}`;
     }

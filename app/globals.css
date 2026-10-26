@@ -779,9 +779,7 @@ html[data-style="standard"] .wows-pill {
    Guarantees that dialogs, sheets, dropdowns and popovers NEVER collapse
    or shift out of position in either Tactical or Standard modes.
    ========================================================================= */
-html[data-style="tactical"] [role="dialog"],
 html[data-style="tactical"] [data-slot="dialog-content"],
-html[data-style="standard"] [role="dialog"],
 html[data-style="standard"] [data-slot="dialog-content"] {
   position: fixed !important;
   border: 1px solid var(--hairline) !important;
@@ -798,12 +796,8 @@ html[data-style="standard"] [data-slot="sheet-content"] {
   position: fixed !important;
 }
 
-html[data-style="tactical"] [data-slot="dropdown-menu-content"],
-html[data-style="tactical"] [data-slot="popover-content"],
-html[data-style="standard"] [data-slot="dropdown-menu-content"],
-html[data-style="standard"] [data-slot="popover-content"] {
-  position: absolute !important;
-}
+/* Radix positions floating content inside its own fixed wrapper. Changing
+   content positioning here makes open menus jump when the style changes. */
 
 html[data-style="tactical"] .neu-led-pulse::after,
 html[data-style="standard"] .neu-led-pulse::after {

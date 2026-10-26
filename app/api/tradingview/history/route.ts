@@ -16,6 +16,9 @@ import {
   type ResolutionMaps,
 } from '@/lib/providers/yahoo-history';
 import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
+import { isCryptoVenue } from '@/lib/market-engine/types';
+import { resolveMarketSymbol } from '@/lib/market-engine/market-resolver';
+import { fetchVenueHistory } from '@/lib/providers/venue-history';
 
 /**
  * ============================================================================
@@ -113,6 +116,8 @@ interface HistoryResponse {
   c?: number[];
   v?: number[];
   nextTime?: number;
+  /** Lower coverage boundary in seconds when an exchange returns a bounded page. */
+  coveredFrom?: number;
   errmsg?: string;
 }
 
@@ -345,16 +350,16 @@ async function fetchFromOkx(
     }
     const bar = mapToOkxBar(mapped.binance);
     const after = to * 1000;
-    const before = from * 1000;
-
-    // 1) Try recent candles endpoint
-    let url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&before=${before}&after=${after}&limit=100`;
+    // OKX's `after` cursor means older than this timestamp. Keep the lower
+    // boundary local so each page advances backwards from the actual oldest bar.
+    // The client tracks returned coverage and requests further pages as needed.
+    let url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&after=${after}&limit=300`;
     let res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     let json = res.ok ? await res.json() : null;
 
     // 2) If empty, fall back to deep history endpoint
     if (!json?.data || !Array.isArray(json.data) || json.data.length === 0) {
-      url = `https://www.okx.com/api/v5/market/history-candles?instId=${encodeURIComponent(instId)}&bar=${bar}&after=${after}&limit=100`;
+      url = `https://www.okx.com/api/v5/market/history-candles?instId=${encodeURIComponent(instId)}&bar=${bar}&after=${after}&limit=300`;
       res = await fetch(url, { signal: AbortSignal.timeout(8000) });
       json = res.ok ? await res.json() : null;
     }
@@ -370,7 +375,7 @@ async function fetchFromOkx(
       volume: parseFloat(k[5]),
     }));
 
-    const normalized = normalizeBars(bars);
+    const normalized = normalizeBars(bars).filter((candle) => candle.time >= from && candle.time <= to);
     const latestBarTime = normalized[normalized.length - 1]?.time ?? 0;
     const nowSec = Math.floor(Date.now() / 1000);
     if (to > nowSec - 86400 * 3 && latestBarTime < nowSec - 86400 * 5) {
@@ -707,10 +712,14 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   // Clean up ticker format (remove /, -)
   ticker = ticker.replace(/[\/-]/g, '').toUpperCase();
+  const selectedVenue = exchangePrefix.toLowerCase();
+  const explicitVenue = isCryptoVenue(selectedVenue) ? selectedVenue : undefined;
 
   // If identified as crypto:
   // Normalize stablecoins and bare tickers (e.g. USDC -> USDCUSDT, BTC -> BTCUSDT)
-  if (isCrypto) {
+  if (explicitVenue) {
+    ticker = resolveMarketSymbol(explicitVenue, ticker).replace('/', '');
+  } else if (isCrypto) {
     if (ticker === 'USDC' || ticker === 'USDT') {
       ticker = 'USDCUSDT';
     } else if (
@@ -730,6 +739,12 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   // reported is the real cost of a miss rather than of one lucky provider.
   const upstreamStart = Date.now();
   let bars: BarData[] = [];
+  const fetchSelectedVenue = async (start: number, end: number) => {
+    if (explicitVenue === 'okx') return fetchFromOkx(ticker, mapped, start, end);
+    if (explicitVenue === 'binance') return fetchFromBinance(ticker, mapped, start, end, BINANCE);
+    if (explicitVenue === 'bitget') return fetchFromBitget(ticker, mapped, start, end);
+    return fetchVenueHistory(explicitVenue!, ticker, mapped.binance, start, end);
+  };
 
   // Crypto → Binance/OKX (with Yahoo -USD fallback). Stocks → Yahoo first, then
   // Polygon only if Yahoo came back empty — it is rate-limited on the free tier,
@@ -742,7 +757,15 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
         ? `${ticker.slice(0, -4)}-USD`
         : ticker;
 
-  if (isCrypto) {
+  if (explicitVenue) {
+    try { bars = await fetchSelectedVenue(from, to); }
+    catch (error) {
+      console.warn(`[History] ${explicitVenue} candles unavailable:`, error);
+      return NextResponse.json({ s: 'error', errmsg: `${explicitVenue.toUpperCase()} history unavailable` }, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+  } else if (isCrypto) {
     const venue = exchangePrefix.toUpperCase();
     if (venue === 'BITGET') {
       bars = await fetchFromBitget(ticker, mapped, from, to);
@@ -786,6 +809,9 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
 
   // Build response
   const response = barsToUDF(bars);
+  if (isCrypto && bars.length > 0) {
+    response.coveredFrom = Math.max(from, bars[0].time);
+  }
 
   // An empty window is ambiguous: it can mean "this range happens to hold no
   // trading days" (a weekend, a holiday stretch) or "this symbol has no older
@@ -805,7 +831,9 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
       nextTime = cachedProbe.data.nextTime;
     } else {
       let older: BarData[] = [];
-      if (isCrypto) {
+      if (explicitVenue) {
+        try { older = await fetchSelectedVenue(probeFrom, from); } catch { /* retry on a later request */ }
+      } else if (isCrypto) {
         const venue = exchangePrefix.toUpperCase();
         if (venue === 'BITGET') {
           older = await fetchFromBitget(ticker, mapped, probeFrom, from);
@@ -854,7 +882,7 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   return NextResponse.json(response, {
     headers: {
       'X-Cache': 'MISS',
-      'X-Provider-Status': isCrypto ? 'Binance' : 'Multi-provider',
+      'X-Provider-Status': explicitVenue ?? (isCrypto ? 'Multi-provider' : 'Yahoo'),
       // Only cache successful candle data; let no-data/errors be retried.
       'Cache-Control': response.s === 'ok' ? cacheControlFor(to) : 'no-store',
       'Server-Timing': serverTiming(Date.now() - upstreamStart, 'MISS', response.t?.length ?? 0),

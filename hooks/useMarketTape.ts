@@ -10,6 +10,8 @@ export interface UseMarketTapeOptions {
   symbol: string;
   enabled?: boolean;
   maxVisible?: number;
+  /** Disable the independent price stream for tables that only render snapshots. */
+  includePrice?: boolean;
 }
 
 export interface UseMarketTapeResult {
@@ -30,7 +32,7 @@ const DEFAULT_MAX_VISIBLE = 200;
  * Does NOT double-throttle; subscribes strictly to the 50ms flushed snapshots from TradeStore.
  */
 export function useMarketTape(options: UseMarketTapeOptions): UseMarketTapeResult {
-  const { venue, symbol, enabled = true, maxVisible = DEFAULT_MAX_VISIBLE } = options;
+  const { venue, symbol, enabled = true, maxVisible = DEFAULT_MAX_VISIBLE, includePrice = true } = options;
 
   const [trades, setTrades] = useState<readonly Trade[]>(() => {
     if (!enabled || !symbol) return [];
@@ -43,7 +45,7 @@ export function useMarketTape(options: UseMarketTapeOptions): UseMarketTapeResul
   });
 
   const [latestPrice, setLatestPrice] = useState<number | null>(() => {
-    if (!enabled || !symbol) return null;
+    if (!enabled || !symbol || !includePrice) return null;
     return tradeStore.getLatestPrice(venue, symbol);
   });
 
@@ -81,15 +83,15 @@ export function useMarketTape(options: UseMarketTapeOptions): UseMarketTapeResul
     });
 
     // Subscribe to coalesced price updates
-    const unsubPrice = tradeStore.subscribePrice(venue, symbol, (price) => {
+    const unsubPrice = includePrice ? tradeStore.subscribePrice(venue, symbol, (price) => {
       setLatestPrice(price);
-    });
+    }) : () => {};
 
     return () => {
       unsubTape();
       unsubPrice();
     };
-  }, [venue, symbol, enabled, maxVisible]);
+  }, [venue, symbol, enabled, maxVisible, includePrice]);
 
   return {
     trades,

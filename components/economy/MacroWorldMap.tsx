@@ -14,6 +14,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
 export type MacroMetricType = "gdpGrowth" | "inflation" | "policyRate" | "debtToGDP";
 
 interface MacroWorldMapProps {
+  embedded?: boolean;
   profiles: CountryMacroProfile[];
   onCountrySelect?: (iso3: string) => void;
 }
@@ -221,7 +222,7 @@ const GEO_MAP_METRICS: MacroMetricType[] = [
   "debtToGDP",
 ];
 
-export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldMapProps) {
+export default function MacroWorldMap({ profiles, onCountrySelect, embedded = false }: MacroWorldMapProps) {
   const [metric, setMetric] = useState<MacroMetricType>("gdpGrowth");
   const [hover, setHover] = useState<HoverState | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -236,6 +237,7 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
   // Keyboard Left / Right arrow shortcut navigation: cycles through map metrics
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (embedded && !wrapperRef.current?.parentElement?.contains(document.activeElement)) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -262,7 +264,7 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [metric]);
+  }, [metric, embedded]);
 
   const isDark = mounted ? resolvedTheme !== "light" : true;
 
@@ -358,11 +360,11 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
   ];
 
   return (
-    <div className="wows-card w-full overflow-hidden rounded-none sm:rounded-xl border-x-0 sm:border-x border-y sm:border border-[var(--line)] bg-[var(--surface-1)] transition-all select-none">
+    <div className={embedded ? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface-1" : "wows-card w-full overflow-hidden rounded-none sm:rounded-xl border-x-0 sm:border-x border-y sm:border border-[var(--line)] bg-[var(--surface-1)] transition-all select-none"}>
       {/* ─────────────────────────────────────────────────────────────
           1. MAP HEADER & METRIC TELEMETRY SWITCHER
       ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 border-b border-[var(--line)] bg-[var(--surface-2)]/30">
+      {embedded ? <div className="flex h-9 shrink-0 items-center gap-2 border-b border-hairline px-2"><select aria-label="World map metric" value={metric} onChange={(event) => setMetric(event.target.value as MacroMetricType)} className="h-6 rounded border border-hairline bg-surface-1 px-1 text-[10px]">{METRIC_TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.short}</option>)}</select><span className="ml-auto text-[9px] text-text-muted">{profiles.length} sovereigns</span></div> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 border-b border-[var(--line)] bg-[var(--surface-2)]/30">
         <div className="flex items-center gap-2">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-60" />
@@ -404,12 +406,13 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
         </div>
       </div>
 
+      }
       {/* ─────────────────────────────────────────────────────────────
           2. INTERACTIVE CHOROPLETH SVG VIEWPORT
       ───────────────────────────────────────────────────────────── */}
       <div
         ref={wrapperRef}
-        className="w-full relative overflow-hidden select-none"
+        className={`w-full relative overflow-hidden select-none ${embedded ? "min-h-0 flex-1" : ""}`}
         style={{
           background: isDark
             ? "radial-gradient(ellipse at 50% 50%, #0d121c 0%, #080a0f 100%)"
@@ -418,7 +421,7 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
       >
         <svg
           viewBox={`0 0 ${WORLD_MAP_WIDTH} ${WORLD_MAP_HEIGHT}`}
-          className="w-full h-auto cursor-crosshair block"
+          className={embedded ? "h-full w-full cursor-crosshair" : "w-full h-auto cursor-crosshair block"}
           onPointerMove={handlePointerMove}
           onPointerLeave={() => setHover(null)}
         >
@@ -544,7 +547,7 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
 
             {hover.profile && (
               <div className="mt-1.5 pt-1 border-t border-[var(--line)]/40 flex items-center justify-between text-[8.5px] text-amber-600 dark:text-amber-400 font-sans font-bold">
-                <span>Click to open Sovereign Dossier</span>
+                <span>{embedded ? "Click for country summary" : "Click to open Sovereign Dossier"}</span>
                 <ArrowRight className="h-2.5 w-2.5" />
               </div>
             )}
@@ -555,7 +558,7 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
       {/* ─────────────────────────────────────────────────────────────
           3. COLOR SCALE LEGEND & DATA PROVENANCE STRIP
       ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[9px] font-mono border-t border-[var(--line)] bg-[var(--surface-2)]/20 text-[var(--text-muted)]">
+      <div className={`${embedded ? "shrink-0" : ""} flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[9px] font-mono border-t border-[var(--line)] bg-[var(--surface-2)]/20 text-[var(--text-muted)]`}>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span className="font-bold uppercase tracking-wider opacity-70">SCALE:</span>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -574,11 +577,11 @@ export default function MacroWorldMap({ profiles, onCountrySelect }: MacroWorldM
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+        {!embedded && <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
           <span>FRED • Central Banks • World Bank • IMF SDMX 2.1</span>
           <span>•</span>
           <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Live Telemetry</span>
-        </div>
+        </div>}
       </div>
     </div>
   );

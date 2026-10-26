@@ -6,6 +6,7 @@ import type { ForwardedRef } from 'react';
 import { loadChartingLibrary } from '@/lib/charting-library-loader';
 import { chartingLibraryOverrides } from '@/lib/widget-theme';
 import type { ResolvedTheme } from '@/lib/widget-theme';
+import { createLiveChartTheme } from '@/lib/chart/live-theme';
 import type { ScaleReport } from '@/lib/chart-sync';
 import { ReplayController } from '@/lib/chart/replay/replay-controller';
 import { PaneDatafeedAdapter } from '@/lib/chart/replay/pane-datafeed-adapter';
@@ -13,6 +14,7 @@ import { ChartReplayBar } from '@/components/charts/ChartReplayBar';
 import { ChartError } from '@/components/ChartSkeleton';
 import { getDefaultReplayResolution, type ReplayStateReport } from '@/lib/chart/replay/replay-types';
 import type { UDFDatafeed } from '@/lib/udf-datafeed';
+import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
 import { toast } from 'sonner';
 
 export type { ScaleReport };
@@ -71,6 +73,7 @@ interface ChartPaneProps {
   shouldReportRange: (index: number) => boolean;
   onSymbolChange?: (index: number, symbol: string) => void;
   onIntervalChange?: (index: number, interval: string) => void;
+  onLiveStatusChange?: (index: number, live: boolean) => void;
   onWorkspaceChange?: () => void;
   onTerminalShortcut?: (action: 'next-symbol' | 'previous-symbol') => void;
 }
@@ -95,6 +98,7 @@ function ChartPaneInner(
     shouldReportRange,
     onSymbolChange,
     onIntervalChange,
+    onLiveStatusChange,
     onWorkspaceChange,
     onTerminalShortcut,
   }: ChartPaneProps,
@@ -111,6 +115,15 @@ function ChartPaneInner(
   const [isReady, setIsReady] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [retryGeneration, setRetryGeneration] = useState(0);
+  const [intervalStalled, setIntervalStalled] = useState(false);
+  const [intervalRetry, setIntervalRetry] = useState(0);
+  const themeRef = useRef(theme);
+  const liveThemeRef = useRef<ReturnType<typeof createLiveChartTheme> | null>(null);
+
+  useEffect(() => {
+    themeRef.current = theme;
+    void liveThemeRef.current?.setTheme(theme);
+  }, [theme]);
 
   // Pane-scoped ReplayController & Datafeed Adapter
   const paneId = `pane_${index}`;
@@ -228,10 +241,11 @@ function ChartPaneInner(
   }), [replayController, startReplay]);
 
   // Latest callbacks
-  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onIntervalChange, onWorkspaceChange, onTerminalShortcut });
-  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onIntervalChange, onWorkspaceChange, onTerminalShortcut };
+  const cbRef = useRef({ onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onIntervalChange, onLiveStatusChange, onWorkspaceChange, onTerminalShortcut });
+  cbRef.current = { onReady, onRangeChange, onActivate, onRemoved, shouldReportRange, onSymbolChange, onIntervalChange, onLiveStatusChange, onWorkspaceChange, onTerminalShortcut };
 
-  // Build once per theme and split mode
+  // Theme updates use the live widget API; rebuilding loses unsaved studies,
+  // drawings, viewport, and replay state.
   useEffect(() => {
     let isMounted = true;
     let readyTimer = 0;
@@ -239,12 +253,15 @@ function ChartPaneInner(
     const chartSubscriptions: Array<() => void> = [];
     // TradingView subscriber IDs are only unique inside one widget. Include a
     // generation so delayed teardown from an old iframe cannot unsubscribe a
-    // replacement created for theme/split/retry changes.
+    // replacement created for split/retry changes.
     const widgetGeneration = ++widgetGenerationRef.current;
     const paneDatafeed = new PaneDatafeedAdapter(
       `${paneId}:widget_${widgetGeneration}`,
       datafeed,
       replayController,
+      (live) => {
+        if (isMounted && widgetGenerationRef.current === widgetGeneration) cbRef.current.onLiveStatusChange?.(index, live);
+      },
     );
     readyRef.current = false;
     setIsReady(false);
@@ -283,11 +300,12 @@ function ChartPaneInner(
         const TV = (window as any).TradingView;
         if (!TV?.widget) throw new Error('TradingView unavailable');
 
+        const initialTheme = themeRef.current;
         const widget = new TV.widget({
           symbol,
           interval,
           container: containerRef.current,
-          theme,
+          theme: initialTheme,
           timezone: 'Etc/UTC',
           datafeed: paneDatafeed,
           library_path: '/charting_library/',
@@ -323,7 +341,7 @@ function ChartPaneInner(
             'header_fullscreen_button',
           ],
           overrides: {
-            ...chartingLibraryOverrides(theme),
+            ...chartingLibraryOverrides(initialTheme),
             'mainSeriesProperties.style': chartStyle,
             'mainSeriesProperties.showCountdown': true,
             'paneProperties.legendProperties.showLastDayChange': true,
@@ -345,6 +363,12 @@ function ChartPaneInner(
 
             const chart = widget.activeChart();
             chartRef.current = chart;
+            const liveTheme = createLiveChartTheme(widget, initialTheme, (error) => {
+              console.warn(`[ChartPane ${index}] Theme update failed:`, error);
+              toast.error('Chart theme could not be updated. Try switching the theme again.');
+            });
+            liveThemeRef.current = liveTheme;
+            void liveTheme.setTheme(themeRef.current);
 
             try {
               const scale = chart.getTimeScale();
@@ -375,7 +399,9 @@ function ChartPaneInner(
                   ? symbolInfo
                   : (symbolInfo?.ticker || symbolInfo?.name || symbolInfo?.pro_name || '');
                 if (sym) {
-                  const cleanSym = sym.includes(':') ? sym.split(':')[1] : sym;
+                  // Crypto's prefix owns both its history and live stream.
+                  // Dropping it here sends the next render back to default OKX.
+                  const cleanSym = !detectCryptoVenueAndSymbol(sym).isCrypto && sym.includes(':') ? sym.split(':')[1] : sym;
                   cbRef.current.onSymbolChange?.(index, cleanSym);
                 }
               };
@@ -386,9 +412,16 @@ function ChartPaneInner(
             try {
               const intervalChanged = chart.onIntervalChanged?.();
               if (intervalChanged) {
-                const announceInterval = (res: any) => {
+                let lastInterval = interval;
+                const announceInterval = (res: any, parameters?: { timeframe?: unknown }) => {
                   const resStr = typeof res === 'string' ? res : (res?.interval || res?.value || String(res || ''));
-                  if (resStr) {
+                  // This hook runs BEFORE history loading. Stop a daily/year
+                  // viewport from becoming tens of thousands of minute candles.
+                  if (resStr === '1' && parameters && !parameters.timeframe) {
+                    parameters.timeframe = { value: '1D', type: 'period-back' };
+                  }
+                  if (resStr && resStr !== lastInterval) {
+                    lastInterval = resStr;
                     cbRef.current.onIntervalChange?.(index, resStr);
                   }
                 };
@@ -453,6 +486,8 @@ function ChartPaneInner(
       isMounted = false;
       window.clearTimeout(readyTimer);
       readyRef.current = false;
+      liveThemeRef.current?.dispose();
+      liveThemeRef.current = null;
       removeDocListenersRef.current?.();
       removeDocListenersRef.current = null;
       replayStartGenerationRef.current += 1;
@@ -470,7 +505,7 @@ function ChartPaneInner(
       cbRef.current.onRemoved(index);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, index, isSplit, retryGeneration, datafeed, replayController]);
+  }, [index, isSplit, retryGeneration, datafeed, replayController]);
 
   // Handle symbol changes cleanly with replay exit
   useEffect(() => {
@@ -506,12 +541,20 @@ function ChartPaneInner(
     let cancelled = false;
     let attempt = 0;
     let timer = 0;
+    setIntervalStalled(false);
+    const watchdog = window.setTimeout(() => { if (!cancelled) setIntervalStalled(true); }, 25_000);
+    const finished = () => {
+      if (cancelled) return;
+      window.clearTimeout(watchdog);
+      setIntervalStalled(false);
+    };
 
     const applyRange = () => {
       if (cancelled) return;
       const to = Math.floor(Date.now() / 1000);
       const retry = () => {
-        if (cancelled || attempt >= RANGE_ATTEMPTS) return;
+        if (cancelled) return;
+        if (attempt >= RANGE_ATTEMPTS) { finished(); return; }
         attempt += 1;
         timer = window.setTimeout(applyRange, RANGE_RETRY_MS * attempt);
       };
@@ -520,7 +563,8 @@ function ChartPaneInner(
           { from: to - rangeDays * 86_400, to },
           { applyDefaultRightMargin: true }
         );
-        if (pending?.catch) pending.catch(retry);
+        if (pending?.then) pending.then(finished, retry);
+        else finished();
       } catch {
         retry();
       }
@@ -539,10 +583,17 @@ function ChartPaneInner(
             await chart.setResolution(interval);
           } catch (error) {
             console.warn('[charts] resolution change failed', error);
+            throw error;
           }
         }
+        // A native toolbar change announces its interval before its new series
+        // is ready. Do not force another range/history pass into that transition.
+        await chart.dataReady?.();
+        if (cancelled || chartRef.current !== chart) return;
         applyRange();
-      } catch { /* silent */ }
+      } catch {
+        if (!cancelled) { window.clearTimeout(watchdog); setIntervalStalled(true); }
+      }
     };
 
     void applyResolution();
@@ -550,8 +601,9 @@ function ChartPaneInner(
     return () => {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
+      window.clearTimeout(watchdog);
     };
-  }, [interval, rangeDays, readyTick, replayController, timeframeVersion]);
+  }, [interval, rangeDays, readyTick, replayController, timeframeVersion, intervalRetry]);
 
   useEffect(() => {
     if (!readyRef.current || !chartRef.current) return;
@@ -585,6 +637,14 @@ function ChartPaneInner(
       {loadError && (
         <ChartError onRetry={() => setRetryGeneration((generation) => generation + 1)} />
       )}
+
+      {isReady && intervalStalled && <div role="status" className="absolute right-2 top-14 z-30 max-w-[calc(100%-1rem)] rounded-md border border-amber-500/30 bg-surface-1 px-3 py-2 text-xs shadow-md">
+        <p className="text-text-secondary">Chart data is taking longer than expected.</p>
+        <button type="button" className="mt-1 font-semibold text-blue-500" onClick={() => {
+          try { widgetRef.current?.resetCache(); chartRef.current?.resetData(); } catch { /* retry the readiness check below */ }
+          setIntervalRetry((attempt) => attempt + 1);
+        }}>Retry chart data</button>
+      </div>}
 
       {/* Floating Replay HUD / Selection Banner */}
       <ChartReplayBar

@@ -13,6 +13,8 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import SymbolLogo from '@/components/SymbolLogo';
+import HeatmapPanelToolbar, { heatmapSelect } from '@/components/workstation/HeatmapPanelToolbar';
+import { heatmapDensity } from '@/lib/workstation/heatmap-density';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import {
   CryptoScreenerRow,
@@ -41,7 +43,10 @@ interface CategoryGroup {
   avgChange: number;
 }
 
-export default function CryptoHeatmap() {
+export default function CryptoHeatmap({ embedded = false, onSelectSymbol }: {
+  embedded?: boolean;
+  onSelectSymbol?: (symbol: string) => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const treemapBoxRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -123,16 +128,16 @@ export default function CryptoHeatmap() {
     if (!node) return;
     const updateSize = () => {
       const rect = node.getBoundingClientRect();
-      const w = Math.max(280, Math.floor(rect.width));
+      const w = Math.max(embedded ? 1 : 280, Math.floor(rect.width));
       const defaultHeight = isFullscreen ? window.innerHeight - 110 : 560;
-      const h = Math.max(380, Math.floor(rect.height || defaultHeight));
+      const h = Math.max(embedded ? 1 : 380, Math.floor(embedded ? rect.height : (rect.height || defaultHeight)));
       setDimensions((current) => current.width === w && current.height === h ? current : { width: w, height: h });
     };
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [isFullscreen]);
+  }, [isFullscreen, embedded]);
 
   // Fullscreen Handler
   const toggleFullscreen = () => {
@@ -152,10 +157,13 @@ export default function CryptoHeatmap() {
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
+  const density = heatmapDensity(dimensions.width, dimensions.height, universeSize, groupMode === 'category');
+  const shownCount = embedded && !searchQuery && !selectedCategory ? density.count : universeSize;
+
   // Filter universe by user-selected size (50, 100, 200)
   const universeRows = useMemo(() => {
-    return rows.slice(0, universeSize);
-  }, [rows, universeSize]);
+    return rows.slice(0, shownCount);
+  }, [rows, shownCount]);
 
   // Active rows (filtered by selected category if zoomed in)
   const activeRows = useMemo(() => {
@@ -200,7 +208,7 @@ export default function CryptoHeatmap() {
     }
 
     // Flat mode or isolated single category view
-    if (groupMode === 'flat' || selectedCategory) {
+    if (groupMode === 'flat' || (embedded && !density.grouped) || selectedCategory) {
       const items: Weighted<CryptoScreenerRow>[] = activeRows.map((r) => ({
         item: r,
         weight: getScaledWeight(r),
@@ -250,7 +258,7 @@ export default function CryptoHeatmap() {
     const posGroups = squarifyTreemap(groupWeights, { x: 0, y: 0, width, height }, 4);
 
     return { positionedGroups: posGroups, flatTiles: [] };
-  }, [activeRows, dimensions, groupMode, selectedCategory, getScaledWeight, getMetricValue]);
+  }, [activeRows, dimensions, groupMode, selectedCategory, getScaledWeight, getMetricValue, embedded, density.grouped]);
 
   const selectedBandConfig = useMemo(() => {
     return selectedBand ? BANDS.find((b) => b.id === selectedBand) ?? null : null;
@@ -268,14 +276,27 @@ export default function CryptoHeatmap() {
       className={`neu-card rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full transition-colors duration-200 ${
         isFullscreen
           ? 'fixed inset-0 z-50 rounded-none bg-surface-0 p-3 sm:p-4 overflow-hidden'
-          : 'h-full min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]'
+          : embedded ? 'h-full min-h-0' : 'h-full min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]'
       }`}
       aria-label="Cryptocurrency market performance heatmap"
     >
       {/* ─────────────────────────────────────────────────────────────
           1. HEADER WITH METRIC SUMMARY & SEGMENTED CONTROLS (TV standard)
           ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-2.5 border-b border-[var(--neu-rim-dark)] px-3 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
+      {embedded ? <HeatmapPanelToolbar
+        primary={<select aria-label="Crypto heatmap timeframe" className={heatmapSelect} value={timeframe} onChange={(event) => setTimeframe(event.target.value as HeatmapTimeframe)}>{(['24h', '1h', '7d'] as const).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select>}
+        search={searchQuery} onSearch={setSearchQuery}
+        filterLabel={selectedCategory}
+        onClearFilter={() => { setSelectedCategory(null); setHovered(null); }}
+        summary={`${activeRows.length} assets · ${density.grouped ? 'sectors' : 'flat'}${selectedCategory ? ` · ${selectedCategory}` : ''}`}
+      >
+        <label className="flex items-center justify-between gap-3">Size by<select className={heatmapSelect} value={sizeBy} onChange={(event) => setSizeBy(event.target.value as HeatmapSizeMetric)}><option value="marketCap">Market cap</option><option value="tradedVolume">24h volume</option></select></label>
+        <label className="flex items-center justify-between gap-3">Universe<select className={heatmapSelect} value={universeSize} onChange={(event) => setUniverseSize(Number(event.target.value) as HeatmapUniverseSize)}>{[50, 100, 200].map((count) => <option key={count} value={count}>Top {count}</option>)}</select></label>
+        <label className="flex items-center justify-between gap-3">Group by<select className={heatmapSelect} value={groupMode} onChange={(event) => setGroupMode(event.target.value as HeatmapGroupMode)}><option value="category">Sector</option><option value="flat">None</option></select></label>
+        {selectedCategory && <button type="button" onClick={() => setSelectedCategory(null)} className="text-blue-500">Clear {selectedCategory} zoom</button>}
+        <div className="flex gap-1" aria-label="Crypto performance filters">{BANDS.map((band) => <button type="button" key={band.id} aria-label={`Highlight ${band.label}`} aria-pressed={selectedBand === band.id} title={band.label} onClick={() => setSelectedBand((value) => value === band.id ? null : band.id)} className={`h-4 flex-1 rounded-sm ${selectedBand === band.id ? 'ring-2 ring-blue-500' : ''}`} style={{ backgroundColor: isLight ? band.colorLight : band.colorDark }} />)}</div>
+        <button type="button" disabled={refreshing} onClick={() => void loadData(true)} className="text-blue-500">{refreshing ? 'Refreshing…' : 'Refresh prices'}</button>
+      </HeatmapPanelToolbar> : <div className="flex flex-col gap-2.5 border-b border-[var(--neu-rim-dark)] px-3 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Title, Live Indicator, & Breadcrumb */}
           <div className="flex items-center gap-2 min-w-0">
@@ -489,6 +510,8 @@ export default function CryptoHeatmap() {
         </div>
       </div>
 
+      }
+
       {/* ─────────────────────────────────────────────────────────────
           3. TREEMAP CANVAS (Squarified Layout Engine, Light/Dark Aware)
           ───────────────────────────────────────────────────────────── */}
@@ -608,6 +631,7 @@ export default function CryptoHeatmap() {
                     <Link
                       key={row.symbol}
                       href={`/crypto/${row.symbol.toLowerCase()}`}
+                      onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${row.symbol.toUpperCase()}/USDT`); } }}
                       onPointerEnter={(e) => {
                         const bounds = treemapBoxRef.current?.getBoundingClientRect();
                         if (!bounds) return;
@@ -712,6 +736,7 @@ export default function CryptoHeatmap() {
               <Link
                 key={row.symbol}
                 href={`/crypto/${row.symbol.toLowerCase()}`}
+                onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${row.symbol.toUpperCase()}/USDT`); } }}
                 onPointerEnter={(e) => {
                   const bounds = treemapBoxRef.current?.getBoundingClientRect();
                   if (!bounds) return;
@@ -867,6 +892,7 @@ export default function CryptoHeatmap() {
           </div>
         )}
       </div>
+      {embedded && <div className="flex h-5 shrink-0 items-center gap-2 border-t border-hairline px-2 text-[9px] tabular-nums"><span className="text-emerald-600 dark:text-emerald-400">{positiveCount} up</span><span className="text-rose-600 dark:text-rose-400">{negativeCount} down</span><span className="ml-auto truncate text-text-muted">{sizeBy === 'marketCap' ? 'Market cap' : 'Volume'} · {timeframe.toUpperCase()}</span></div>}
     </section>
   );
 }

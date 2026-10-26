@@ -31,7 +31,7 @@ import type { NormalizedCryptoNews } from "@/lib/market-engine/crypto-news/types
 
 interface WorkstationNewsProps {
   symbols: string[];
-  onClose: () => void;
+  onClose?: () => void;
   activeSymbol?: string;
   className?: string;
 }
@@ -372,7 +372,7 @@ export default function WorkstationNews({
             </button>
 
             {/* Close Button */}
-            <button
+            {onClose && <button
               type="button"
               onClick={onClose}
               title="Close news"
@@ -380,7 +380,7 @@ export default function WorkstationNews({
               className="neu-btn flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--neu-rim-dark)] text-text-secondary hover:text-text-primary transition-all cursor-pointer"
             >
               <X className="h-4 w-4" />
-            </button>
+            </button>}
           </div>
         </div>
 

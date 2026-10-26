@@ -1,0 +1,32 @@
+.tape { container: trade-tape / inline-size; }
+.row {
+  display: grid;
+  grid-template-columns: 28px minmax(70px, 1.4fr) minmax(48px, 1fr) 56px;
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 8px;
+  font-size: 10px;
+  line-height: 16px;
+}
+.row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notional { display: none; }
+.milliseconds { display: none; }
+.sideWord { display: none; }
+.sideLetter { display: inline; }
+.metrics { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; }
+.metrics > * { white-space: nowrap; }
+
+@container trade-tape (min-width: 520px) {
+  .row { grid-template-columns: 44px minmax(76px, 1.3fr) minmax(56px, 1fr) minmax(64px, 1fr) 76px; }
+  .notional, .milliseconds { display: block; }
+  .sideWord { display: inline; }
+  .sideLetter { display: none; }
+  .seconds { display: none; }
+}
+@container trade-tape (max-width: 340px) {
+  .prints { display: none; }
+}
+@container trade-tape (max-width: 299px) {
+  .row { grid-template-columns: 26px minmax(70px, 1.4fr) minmax(48px, 1fr); column-gap: 6px; }
+  .time { display: none; }
+}

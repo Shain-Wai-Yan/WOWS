@@ -6,6 +6,8 @@ import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
+import { useOverlayContainer } from "./overlay-container"
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -21,7 +23,8 @@ function DialogTrigger({
 function DialogPortal({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+  const overlayContainer = useOverlayContainer()
+  return <DialogPrimitive.Portal container={overlayContainer} data-slot="dialog-portal" {...props} />
 }
 
 function DialogClose({

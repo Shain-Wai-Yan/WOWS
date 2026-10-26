@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useId, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import SymbolLogo from '@/components/SymbolLogo';
+import styles from '@/components/workstation/WorkstationPanels.module.css';
 import { usePolledJson } from '@/hooks/usePolledJson';
 import type { CryptoMarketPulseData, MoverItem } from '@/lib/market-engine/crypto-market-pulse';
 import { useMoverSparkline, type SparklineWindow } from '@/hooks/useMoverSparkline';
@@ -134,7 +135,7 @@ function Sparkline({
   );
 }
 
-export default function CryptoMarketOverview() {
+export default function CryptoMarketOverview({ onSelectSymbol, embedded = false }: { onSelectSymbol?: (symbol: string) => void; embedded?: boolean }) {
   const [tab, setTab] = useState<ActiveTab>('gainers');
   const [timeframe, setTimeframe] = useState<Timeframe>('24h');
   const [minVolume, setMinVolume] = useState<number>(0);
@@ -211,12 +212,12 @@ export default function CryptoMarketOverview() {
   }, [currentList, timeframe]);
 
   return (
-    <div className="neu-card rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full h-full">
+    <div className={embedded ? styles.screener : "neu-card rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden flex flex-col w-full h-full"}>
       {/* ────────────────────────────────────────────────────────────────────────
           PART 1: MARKET PULSE (TOP OF CONTAINER)
       ──────────────────────────────────────────────────────────────────────── */}
       {/* Header */}
-      <div className="border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-3.5 py-2 sm:px-4 sm:py-2 flex items-center justify-between">
+      {!embedded && <div className="border-b border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] px-3.5 py-2 sm:px-4 sm:py-2 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <span className="neu-inset-sm h-5 w-1.5 rounded-full bg-brand-400/80 shrink-0 block" aria-hidden="true" />
           <h2 className="text-xs sm:text-sm font-bold text-text-primary tracking-tight">
@@ -226,9 +227,9 @@ export default function CryptoMarketOverview() {
             <span className="h-2 w-2 rounded-full bg-emerald-400 block" />
           </div>
         </div>
-      </div>
+      </div>}
 
-      <div className="p-2 sm:p-2.5">
+      <div className={embedded ? styles.pulseStats : "p-2 sm:p-2.5"}>
         {/* 5-Column Stats Row in tactile inset slots */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 sm:gap-2">
           {/* 1. Total Market Cap */}
@@ -400,9 +401,9 @@ export default function CryptoMarketOverview() {
       {/* ────────────────────────────────────────────────────────────────────────
           PART 2: MOVERS SCREENER TABLE (BOTTOM OF SAME CONTAINER)
       ──────────────────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col">
+      <div className={embedded ? "flex min-h-0 flex-1 flex-col" : "flex flex-col"}>
         {/* Movers Header with Tabs and Timeframe Controls */}
-        <div className="px-3.5 py-1.5 sm:px-4 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-y border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
+        {embedded ? <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline px-2"><select aria-label="Crypto market movers" value={tab} onChange={(event) => setTab(event.target.value as ActiveTab)} className="h-6 rounded border border-hairline bg-surface-1 px-1 text-[10px]"><option value="gainers">Gainers</option><option value="losers">Losers</option><option value="volume">Volume</option><option value="volatility">Volatility</option><option value="newListings">New listings</option><option value="unusual">Unusual turnover</option></select><select aria-label="Crypto pulse timeframe" value={timeframe} onChange={(event) => setTimeframe(event.target.value as Timeframe)} className="h-6 rounded border border-hairline bg-surface-1 px-1 text-[10px]"><option value="1h">1H</option><option value="24h">24H</option><option value="7d">7D</option></select></div> : <div className="px-3.5 py-1.5 sm:px-4 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-y border-[var(--neu-rim-dark)] bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)]">
           <div className="flex items-center gap-2">
             <h3 className="text-xs sm:text-sm font-bold text-text-primary tracking-tight">
               Movers
@@ -513,10 +514,11 @@ export default function CryptoMarketOverview() {
           </div>
         </div>
 
+        }
         {/* Compact Scrollable Screener Table with Crisp Background for Ultimate Visibility */}
-        <div className="p-2 sm:p-2.5">
-          <div className="rounded-xl sm:rounded-2xl p-1 sm:p-1.5 overflow-hidden bg-surface-1 border border-line-soft shadow-xs">
-            <div className="overflow-x-auto overflow-y-auto h-[468px] max-h-[468px] overscroll-contain bg-surface-1 rounded-lg sm:rounded-xl custom-scrollbar">
+        <div className={embedded ? "flex min-h-0 flex-1 flex-col" : "p-2 sm:p-2.5"}>
+          <div className={embedded ? "flex min-h-0 flex-1 flex-col" : "rounded-xl sm:rounded-2xl p-1 sm:p-1.5 overflow-hidden bg-surface-1 border border-line-soft shadow-xs"}>
+            <div className={embedded ? styles.screenerBody : "overflow-x-auto overflow-y-auto h-[468px] max-h-[468px] overscroll-contain bg-surface-1 rounded-lg sm:rounded-xl custom-scrollbar"}>
               <table className="w-full text-left border-collapse bg-surface-1">
                 <thead className="sticky top-0 z-10 bg-surface-1/95 backdrop-blur-xs shadow-xs border-b border-line">
                   <tr className="text-[10px] font-semibold text-text-muted uppercase tracking-wider h-8 bg-surface-1">
@@ -557,6 +559,7 @@ export default function CryptoMarketOverview() {
                       <td className="py-2 px-2.5">
                         <Link
                           href={`/crypto/${encodeURIComponent(item.base.toLowerCase())}`}
+                          onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${item.base}/${item.quote}`); } }}
                           className="flex items-center gap-2 min-w-0"
                         >
                           <SymbolLogo symbol={item.pair} size="xs" circular logoUrl={item.logoUrl} />

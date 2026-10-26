@@ -7,6 +7,31 @@
  * binary, so an unwrapped ArrayBuffer throws before HTX can process its ping.
  */
 
+const CCXT_BROWSER_TIMEOUT_PATCH = Symbol.for('wows.ccxt.browser-timeout-close');
+
+interface TimeoutClient {
+  url: string;
+  isOpen(): boolean;
+  onError(error: Error): void;
+  connection?: { close(code?: number): void };
+}
+
+/** Preserve CCXT's timeout rejection, but never send reserved wire code 1006. */
+export function patchCcxtBrowserTimeout(
+  prototype: Record<PropertyKey, unknown>,
+  TimeoutError: new (message: string) => Error,
+): void {
+  if (prototype[CCXT_BROWSER_TIMEOUT_PATCH]) return;
+  prototype.onConnectionTimeout = function (this: TimeoutClient) {
+    if (this.isOpen()) return;
+    const connection = this.connection;
+    this.onError(new TimeoutError(`Connection to ${this.url} failed due to a connection timeout`));
+    // 1006 describes an abnormal closure locally; browsers forbid transmitting it.
+    connection?.close(1000);
+  };
+  Object.defineProperty(prototype, CCXT_BROWSER_TIMEOUT_PATCH, { value: true });
+}
+
 const CCXT_BROWSER_BINARY_PATCH = Symbol.for('wows.ccxt.browser-binary-frame');
 
 class Utf8BinaryFrame extends Uint8Array {
@@ -54,7 +79,10 @@ export async function installCcxtBrowserWebSocketCompat(): Promise<void> {
       }
     }
 
-    if (!prototype || prototype[CCXT_BROWSER_BINARY_PATCH]) return;
+    if (!prototype) return;
+    const { RequestTimeout } = await import('../../node_modules/ccxt/js/src/base/errors.js');
+    patchCcxtBrowserTimeout(prototype, RequestTimeout);
+    if (prototype[CCXT_BROWSER_BINARY_PATCH]) return;
 
     const originalOnMessage = prototype.onMessage;
     prototype.onMessage = function patchedOnMessage(

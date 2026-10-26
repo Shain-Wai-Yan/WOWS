@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ArrowDown,
@@ -11,12 +12,13 @@ import {
   ShieldAlert,
   Globe2,
 } from 'lucide-react';
-import type { CryptoVenue, ConnectionState } from '../../lib/market-engine/types';
+import type { CryptoVenue, ConnectionState, Trade } from '../../lib/market-engine/types';
 import { CRYPTO_VENUES, SUPPORTED_CRYPTO_VENUES } from '../../lib/market-engine/types';
 import { useMarketTape } from '../../hooks/useMarketTape';
 import { formatNormalizedSymbol } from '../../lib/market-engine/market-resolver';
 import OrderBookPane from '../market-engine/OrderBookPane';
 import { cn } from '@/lib/utils';
+import styles from './TradeTape.module.css';
 
 /** Local high-resolution logos for each supported venue */
 const VENUE_LOGO_MAP: Record<string, string> = {
@@ -113,10 +115,12 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
     setSelectedVenue(initialVenue);
   }, [initialVenue]);
 
-  const { trades, status, latestPrice } = useMarketTape({
+  const { trades, status } = useMarketTape({
     venue: selectedVenue,
     symbol,
-    maxVisible,
+    maxVisible: Math.min(maxVisible, 120),
+    includePrice: false,
+    enabled: activeTab === 'trades',
   });
 
   useEffect(() => {
@@ -170,6 +174,7 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
   return (
     <div
       className={cn(
+        styles.tape,
         "flex flex-col bg-white dark:bg-[var(--neu-bg)] text-text-primary select-none h-full max-h-full min-h-0 overflow-hidden",
         !hideHeader && "border border-[var(--neu-rim-dark)] shadow-2xl rounded-2xl",
         className
@@ -236,7 +241,7 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                 ))}
               </select>
               {/* Exchange logo overlay */}
-              <img
+              <Image width={14} height={14} unoptimized
                 src={VENUE_LOGO_MAP[selectedVenue] ?? ''}
                 alt={CRYPTO_VENUES[selectedVenue]?.name ?? ''}
                 className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full object-cover pointer-events-none"
@@ -291,12 +296,12 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
         <>
           {/* ── Pressure Ratio Bar ── */}
           <div className="flex flex-col border-b border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] px-3 py-1.5 text-[10px] shrink-0">
-            <div className="flex items-center justify-between text-text-secondary mb-1 font-mono">
+            <div className={`${styles.metrics} text-text-secondary mb-1 font-mono`}>
               <span className="text-positive flex items-center gap-0.5 font-bold">
                 <ArrowUp className="w-2.5 h-2.5 stroke-[2.5]" />
                 Buy {metrics.buyPercent.toFixed(1)}%
               </span>
-              <span className="text-text-secondary font-semibold text-[9px] sm:text-[10px]">
+              <span className={`${styles.prints} text-text-secondary font-semibold text-[9px]`}>
                 {metrics.count} prints ({formatNotional(metrics.totalNotional)})
               </span>
               <span className="text-negative flex items-center gap-0.5 font-bold">
@@ -317,12 +322,12 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
           </div>
 
           {/* ── Table Header (Price close to Side, Size/Value/Time with equal 1fr spacing) ── */}
-          <div className="grid grid-cols-[2.6rem_5.2rem_1fr_1fr] min-[520px]:grid-cols-[2.8rem_5.6rem_1fr_1fr_1fr] items-center px-3 py-1.5 text-[9px] sm:text-[10px] font-bold text-zinc-500 uppercase tracking-wider border-b border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] shrink-0">
+          <div className={`${styles.row} !text-[9px] font-bold text-zinc-500 uppercase tracking-wider border-b border-[var(--neu-rim-dark)] bg-white dark:bg-[var(--neu-surface-sunken)] shrink-0`}>
             <div>Side</div>
             <div className="text-right">Price</div>
             <div className="text-right">Size</div>
-            <div className="text-right hidden min-[520px]:block">Value</div>
-            <div className="text-right">Time ∨</div>
+            <div className={`${styles.notional} text-right`}>Value</div>
+            <div className={`${styles.time} text-right`}>Time ∨</div>
           </div>
 
           {/* ── Virtual / Scrollable Full-Width Tinted Trade Rows ── */}
@@ -370,67 +375,7 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
                 </span>
               </div>
             ) : (
-              filteredTrades.map((trade) => {
-                const isBuy = trade.side === 'buy';
-                const isSell = trade.side === 'sell';
-
-                const rowBg = isBuy
-                  ? 'bg-[#22c55e]/12 dark:bg-[#22c55e]/15 hover:bg-[#22c55e]/20'
-                  : isSell
-                  ? 'bg-[#ef4444]/10 dark:bg-[#ef4444]/15 hover:bg-[#ef4444]/20'
-                  : 'bg-white dark:bg-transparent hover:bg-zinc-50 dark:hover:bg-surface-3/30';
-
-                const priceColor = isBuy
-                  ? 'text-[#16a34a] dark:text-[#4ade80] font-bold'
-                  : isSell
-                  ? 'text-[#dc2626] dark:text-[#f87171] font-bold'
-                  : 'text-text-primary font-bold';
-
-                return (
-                  <div
-                    key={trade.id}
-                    className={`grid grid-cols-[2.6rem_5.2rem_1fr_1fr] min-[520px]:grid-cols-[2.8rem_5.6rem_1fr_1fr_1fr] items-center px-3 py-1.5 sm:py-2.5 transition-colors duration-100 ${rowBg}`}
-                  >
-                    {/* Side with clean arrow */}
-                    <div className="flex items-center gap-0.5 font-bold text-[10px]">
-                      {isBuy ? (
-                        <span className="flex items-center text-[#16a34a] dark:text-[#4ade80] gap-0.5">
-                          <ArrowUp className="w-2.5 h-2.5 stroke-[3]" />
-                          <span>Buy</span>
-                        </span>
-                      ) : isSell ? (
-                        <span className="flex items-center text-[#dc2626] dark:text-[#f87171] gap-0.5">
-                          <ArrowDown className="w-2.5 h-2.5 stroke-[3]" />
-                          <span>Sell</span>
-                        </span>
-                      ) : (
-                        <span className="text-text-secondary font-medium">Mid</span>
-                      )}
-                    </div>
-
-                    {/* Price (close to Side) */}
-                    <div className={`text-right tabular-nums truncate ${priceColor}`}>
-                      {formatPrice(trade.price)}
-                    </div>
-
-                    {/* Size (1fr equal spacing) */}
-                    <div className="text-right text-text-primary font-medium tabular-nums truncate">
-                      {formatSize(trade.size)}
-                    </div>
-
-                    {/* Notional Value (1fr equal spacing) */}
-                    <div className="text-right text-text-primary font-medium tabular-nums truncate hidden min-[520px]:block">
-                      {formatNotional(trade.notional, trade.notionalCurrency)}
-                    </div>
-
-                    {/* Timestamp (1fr equal spacing) */}
-                    <div className="text-right text-[9px] sm:text-[10px] text-text-secondary font-medium tabular-nums truncate">
-                      <span className="md:hidden">{formatTimestamp(trade.timestamp, false)}</span>
-                      <span className="hidden md:inline">{formatTimestamp(trade.timestamp, true)}</span>
-                    </div>
-                  </div>
-                );
-              })
+              filteredTrades.map((trade) => <TradeTapeRow key={trade.id} trade={trade} />)
             )}
           </div>
 
@@ -440,5 +385,66 @@ export const TradeTape: React.FC<TradeTapeProps> = ({
     </div>
   );
 };
+
+const TradeTapeRow = React.memo(function TradeTapeRow({ trade }: { trade: Trade }) {
+  const isBuy = trade.side === 'buy';
+  const isSell = trade.side === 'sell';
+
+  const rowBg = isBuy
+    ? 'bg-[#22c55e]/12 dark:bg-[#22c55e]/15 hover:bg-[#22c55e]/20'
+    : isSell
+    ? 'bg-[#ef4444]/10 dark:bg-[#ef4444]/15 hover:bg-[#ef4444]/20'
+    : 'bg-white dark:bg-transparent hover:bg-zinc-50 dark:hover:bg-surface-3/30';
+
+  const priceColor = isBuy
+    ? 'text-[#16a34a] dark:text-[#4ade80] font-bold'
+    : isSell
+    ? 'text-[#dc2626] dark:text-[#f87171] font-bold'
+    : 'text-text-primary font-bold';
+
+  return (
+    <div
+      className={`${styles.row} transition-colors duration-100 ${rowBg}`}
+    >
+      {/* Side with clean arrow */}
+      <div className="flex items-center gap-0.5 font-bold text-[10px]">
+        {isBuy ? (
+          <span className="flex items-center text-[#16a34a] dark:text-[#4ade80] gap-0.5">
+            <ArrowUp className="w-2.5 h-2.5 stroke-[3]" />
+            <span className={styles.sideWord}>Buy</span><span className={styles.sideLetter}>B</span>
+          </span>
+        ) : isSell ? (
+          <span className="flex items-center text-[#dc2626] dark:text-[#f87171] gap-0.5">
+            <ArrowDown className="w-2.5 h-2.5 stroke-[3]" />
+            <span className={styles.sideWord}>Sell</span><span className={styles.sideLetter}>S</span>
+          </span>
+        ) : (
+          <span className="text-text-secondary font-medium">Mid</span>
+        )}
+      </div>
+
+      {/* Price (close to Side) */}
+      <div title={String(trade.price)} className={`text-right tabular-nums truncate ${priceColor}`}>
+        {formatPrice(trade.price)}
+      </div>
+
+      {/* Size (1fr equal spacing) */}
+      <div title={String(trade.size)} className="text-right text-text-primary font-medium tabular-nums truncate">
+        {formatSize(trade.size)}
+      </div>
+
+      {/* Notional Value (1fr equal spacing) */}
+      <div className={`${styles.notional} text-right text-text-primary font-medium tabular-nums truncate`}>
+        {formatNotional(trade.notional, trade.notionalCurrency)}
+      </div>
+
+      {/* Timestamp (1fr equal spacing) */}
+      <div className={`${styles.time} text-right text-[9px] text-text-secondary font-medium tabular-nums truncate`}>
+        <span className={styles.seconds}>{formatTimestamp(trade.timestamp, false)}</span>
+        <span className={styles.milliseconds}>{formatTimestamp(trade.timestamp, true)}</span>
+      </div>
+    </div>
+  );
+});
 
 export default TradeTape;

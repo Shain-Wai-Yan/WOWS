@@ -21,12 +21,15 @@ import { foldTick, rolledPastBar, alignTrailingBar, type LiveBar } from './live-
 import { liveTicks, type LiveTick } from './live-ticks.ts';
 import { maxHistoryWindowSeconds } from './history-chunks.ts';
 import { tradeStore } from './market-engine/trade-store.ts';
+import { cryptoMarketAdapter } from './market-engine/ccxt-runtime.ts';
+import type { Candle } from './market-engine/types.ts';
 import { detectCryptoVenueAndSymbol } from './stream/symbols.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
 /** Gentle on free APIs. The library's own default is 10s. */
 const POLL_INTERVAL_MS = 60_000;
+const HISTORY_TIMEOUT_MS = 20_000;
 /** Floor between polls, so tab-flipping can't spam the upstream provider. */
 const MIN_REFRESH_GAP_MS = 30_000;
 /**
@@ -68,7 +71,7 @@ const YEAR_SECONDS = 365 * DAY_SECONDS;
  */
 interface Series {
   bars: any[];
-  /** Earliest time (seconds) that has actually been requested upstream. */
+  /** Earliest time (seconds) actually covered by the returned bars. Providers may page. */
   coveredFrom: number;
   /** True once the provider is known to have nothing older. */
   complete: boolean;
@@ -79,6 +82,8 @@ interface Series {
    */
   chunkSeconds: number;
   fetchedAt: number;
+  /** The provider knows older bars exist beyond an empty requested window. */
+  nextTime?: number;
 }
 
 /**
@@ -128,6 +133,10 @@ interface Subscription {
   releaseLive: () => void;
   /** Detaches direct crypto trade stream if active. */
   releaseCrypto?: () => void;
+  onLiveStatusChange?: (live: boolean) => void;
+  lastLiveAt?: number;
+  liveStatus?: boolean;
+  liveWatchdog?: ReturnType<typeof setInterval>;
 }
 
 export class UDFDatafeed {
@@ -140,7 +149,7 @@ export class UDFDatafeed {
   private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
   private pendingSymbols: Map<string, Promise<any>> = new Map();
   /** In-flight history pages, one per series, so a fast scroll cannot stack requests. */
-  private pendingExtends: Map<string, Promise<void>> = new Map();
+  private pendingExtends: Map<string, Promise<string | undefined>> = new Map();
 
   /**
    * Newest bar time (ms) handed to the chart by the realtime path, per series.
@@ -290,7 +299,7 @@ export class UDFDatafeed {
     const measuring = chartMetrics.on;
     const started = measuring ? performance.now() : 0;
     try {
-      const res = await fetch(url, { signal });
+      const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(HISTORY_TIMEOUT_MS)]) });
       const data = await res.json();
       if (measuring) {
         chartMetrics.recordHistory({
@@ -710,7 +719,7 @@ export class UDFDatafeed {
     const fromMs = from * 1000;
     const toMs = to * 1000;
     const start = this.lowerBound(series.bars, fromMs);
-    const end = this.lowerBound(series.bars, toMs + 1);
+    const end = this.lowerBound(series.bars, toMs); // TradingView requires [from, to).
 
     let slice = series.bars.slice(start, end);
     if (countBack > 0 && slice.length < countBack) {
@@ -727,12 +736,29 @@ export class UDFDatafeed {
     if (slice.length > 0) return onHistoryCallback(slice, { noData: false });
 
     const older = start > 0 ? series.bars[start - 1] : null;
-    return onHistoryCallback([], older
-      ? { noData: true, nextTime: Math.floor(older.time / 1000) }
+    const nextTime = older ? Math.floor(older.time / 1000) : series.nextTime;
+    return onHistoryCallback([], nextTime != null && nextTime < to
+      ? { noData: true, nextTime }
       : { noData: true });
   }
 
+  private historyCallbacks = new Set<ReturnType<typeof setTimeout>>();
+
   getBars = (symbolInfo: any, resolution: string, periodParams: any, onHistoryCallback: (bars: any[], meta: any) => void, onErrorCallback: (reason: string) => void) => {
+    if (this.destroyed) return;
+    // Even cache hits must cross a task boundary. TradingView can request another
+    // page from inside its callback; synchronous replies recurse and freeze 1m.
+    const historyCallback = onHistoryCallback;
+    const errorCallback = onErrorCallback;
+    const defer = (deliver: () => void) => {
+      const timer = setTimeout(() => {
+        this.historyCallbacks.delete(timer);
+        if (!this.destroyed) deliver();
+      }, 0);
+      this.historyCallbacks.add(timer);
+    };
+    onHistoryCallback = (bars, meta) => defer(() => historyCallback(bars, meta));
+    onErrorCallback = (error) => defer(() => errorCallback(error));
     const { from, to, countBack = 0, firstDataRequest } = periodParams;
     const apiSymbol = symbolInfo.ticker || symbolInfo.name;
     const key = this.seriesKey(apiSymbol, resolution);
@@ -785,7 +811,16 @@ export class UDFDatafeed {
     // `from` would travel through the cache key and out to the provider as a
     // negative Unix timestamp. No free provider serves pre-1970 daily bars, so
     // this costs nothing and keeps every downstream consumer on safe values.
-    const windowFrom = Math.max(0, Math.min(from, windowTo - this.initialWindowSeconds(resolution)));
+    const retention = this.maxHistorySeconds(resolution);
+    const floor = Number.isFinite(retention) ? Math.max(0, windowTo - retention) : 0;
+    // Switching from daily to 1m may initially retain a year-wide viewport.
+    // Never send that obsolete range to an intraday endpoint with a hard limit.
+    const openingWindow = this.initialWindowSeconds(resolution);
+    // Intraday switches inherit the old viewport before the library recalculates
+    // it. Open with a small recent window; older data is paged only on demand.
+    const intraday = /^\d+$/.test(resolution);
+    const requestLimit = maxHistoryWindowSeconds(this.normalizeResolution(resolution)) ?? Infinity;
+    const windowFrom = Math.max(floor, windowTo - requestLimit, intraday ? windowTo - openingWindow : Math.min(from, windowTo - openingWindow));
     const signal = this.newSignal();
 
     const request: Promise<SeriesLoad> = this.fetchHistory(
@@ -795,9 +830,12 @@ export class UDFDatafeed {
         this.settle(signal);
 
         if (data?.s === 'ok' && Array.isArray(data.t)) {
+          const bars = this.mapBars(data);
           const series: Series = {
-            bars: this.mapBars(data),
-            coveredFrom: windowFrom,
+            bars,
+            // A 100/300-candle exchange page is not the whole requested window.
+            // Claiming windowFrom here prevents the next older page from loading.
+            coveredFrom: Number.isFinite(data.coveredFrom) ? Math.max(windowFrom, data.coveredFrom) : windowFrom,
             // Never complete on arrival now. The initial window is a view, not
             // the whole history, so whether anything older exists is a question
             // only the provider can answer — and it answers it by returning an
@@ -837,6 +875,11 @@ export class UDFDatafeed {
       if (this.destroyed || result.kind === 'aborted') return;
 
       if (result.kind === 'series') {
+        // Historical/replay windows entirely left of the small opening window
+        // still page backwards. A recent interval switch does not eagerly do so.
+        if (from < result.series.coveredFrom && to <= result.series.coveredFrom && !result.series.complete) {
+          return this.extendSeries(key, result.series, apiSymbol, resolution, from, to, countBack, onHistoryCallback, onErrorCallback);
+        }
         return this.deliverSlice(result.series, from, to, countBack, onHistoryCallback);
       }
       chartMetrics.markFirstBars();
@@ -867,8 +910,11 @@ export class UDFDatafeed {
     // at ~320ms each — because nothing here was ever registered as in flight.
     const inflight = this.pendingExtends.get(key);
     if (inflight) {
-      inflight.then(() => {
+      inflight.then((error) => {
         if (this.destroyed) return;
+        // Share failures as well as successes. A failed page must not turn each
+        // waiting chart request into a fresh automatic network retry.
+        if (error) return onErrorCallback(error);
         // Re-enter through the front door: the series has grown, so this may now
         // be answerable from memory, and if not it starts the next page itself.
         this.getBars({ ticker: apiSymbol, name: apiSymbol }, resolution,
@@ -879,11 +925,12 @@ export class UDFDatafeed {
     }
 
     const chunkTo = series.coveredFrom;
-    const span = Math.max(series.chunkSeconds, chunkTo - from);
+    const requestLimit = maxHistoryWindowSeconds(this.normalizeResolution(resolution)) ?? Infinity;
+    const span = Math.min(requestLimit, Math.max(series.chunkSeconds, chunkTo - from));
     const floor = this.maxHistorySeconds(resolution) === Infinity
       ? 0
       : Math.max(0, this.snapUp(Math.floor(Date.now() / 1000)) - this.maxHistorySeconds(resolution));
-    const chunkFrom = Math.max(floor, Math.min(from, chunkTo - span));
+    const chunkFrom = Math.max(floor, chunkTo - span);
 
     // Already at the provider's retention edge — asking again returns the same
     // nothing, and the library would page forever on the empty answer.
@@ -894,6 +941,8 @@ export class UDFDatafeed {
     }
 
     const signal = this.newSignal();
+    let failure: string | undefined;
+    const fail = (reason: string) => { failure = reason; onErrorCallback(reason); };
     const request = this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
       .then((data) => {
         this.settle(signal);
@@ -908,10 +957,7 @@ export class UDFDatafeed {
         // to be enough to make a chart look permanently short of data.
         const ok = data?.s === 'ok' && Array.isArray(data.t);
         if (!ok && data?.s !== 'no_data') {
-          if (series.bars.length > 0) {
-            return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
-          }
-          return onErrorCallback(data?.errmsg || 'history request failed');
+          return fail(data?.errmsg || 'history request failed');
         }
 
         const older = ok ? this.mapBars(data) : [];
@@ -921,25 +967,43 @@ export class UDFDatafeed {
         const oldestHeld = series.bars.length ? series.bars[0].time : Infinity;
         const cut = this.lowerBound(older, oldestHeld);
 
+        const boundaryOnly = older.length === 1 && older[0].time === oldestHeld;
+        if (older.length > 0 && cut === 0 && !boundaryOnly) {
+          return fail('History provider returned no older candles. Please retry.');
+        }
+
+        const nextTime = Number.isFinite(data.nextTime) && data.nextTime > 0 && data.nextTime < chunkFrom
+          ? data.nextTime as number : undefined;
+
         const extended: Series = {
           bars: cut > 0 ? older.slice(0, cut).concat(series.bars) : series.bars,
-          coveredFrom: chunkFrom,
+          coveredFrom: Number.isFinite(data.coveredFrom) ? Math.max(chunkFrom, data.coveredFrom) : chunkFrom,
           // Nothing older came back, or we have reached the retention edge.
-          complete: older.length === 0 || chunkFrom <= floor,
-          chunkSeconds: Math.min(span * 2, this.maxHistorySeconds(resolution)),
+          complete: (older.length === 0 && nextTime == null) || boundaryOnly || (Number.isFinite(data.coveredFrom) ? data.coveredFrom <= floor : chunkFrom <= floor),
+          chunkSeconds: Math.min(span * 2, this.maxHistorySeconds(resolution), requestLimit),
           fetchedAt: series.fetchedAt,
+          nextTime,
         };
         this.storeSeries(key, extended);
+        // Large date jumps may need several bounded provider pages. Do not
+        // answer "end of history" merely because the first page is still newer
+        // than the requested viewport. Preserve the in-flight deduplication.
+        if (!extended.complete && nextTime == null && to <= extended.coveredFrom && extended.coveredFrom < series.coveredFrom) {
+          this.pendingExtends.get(key)?.then(() => {
+            if (!this.destroyed) this.extendSeries(key, extended, apiSymbol, resolution, from, to, countBack, onHistoryCallback, onErrorCallback);
+          });
+          return;
+        }
         this.deliverSlice(extended, from, to, countBack, onHistoryCallback);
       })
       .catch((e) => {
         this.settle(signal);
         if (this.destroyed || e?.name === 'AbortError') return;
-        // The already-loaded bars are still valid; serve them rather than failing
-        // the whole pan on one bad chunk.
-        if (series.bars.length > 0) return this.deliverSlice(series, from, to, countBack, onHistoryCallback);
-        onErrorCallback(e?.message || 'history request failed');
+        // Keep the cached series intact, but report the failed page. Replaying
+        // the same overlapping bars can put the library into a retry loop.
+        fail(e?.message || 'history request failed');
       })
+      .then(() => failure)
       .finally(() => { this.pendingExtends.delete(key); });
 
     this.pendingExtends.set(key, request);
@@ -1188,6 +1252,35 @@ export class UDFDatafeed {
       sub.lastBarTime = folded.time;
     }
     this.emit(sub, folded);
+    // Ignore a replayed exchange backlog when deciding whether the feed is live.
+    if (Math.abs(Date.now() - tick.timeMs) < 15_000) this.markStreamLive(sub);
+  }
+
+  private markStreamLive(sub: Subscription) {
+    sub.lastLiveAt = Date.now();
+    if (sub.liveStatus) return;
+    sub.liveStatus = true;
+    sub.onLiveStatusChange?.(true);
+  }
+
+  private handleCryptoCandle(uid: string, candle: Candle) {
+    const sub = this.subscriptions.get(uid);
+    if (!sub || this.destroyed || (typeof document !== 'undefined' && document.hidden)) return;
+    const bar: LiveBar = { time: candle.ts, open: candle.open, high: candle.high,
+      low: candle.low, close: candle.close, volume: candle.volume };
+    if (!Object.values(bar).every(Number.isFinite) || bar.time <= 0 || bar.close <= 0
+      || bar.high < bar.low || bar.volume < 0) return;
+    const seed = sub.lastBar ?? this.newestCachedBar(sub.apiSymbol, sub.resolution);
+    if (bar.time < (sub.lastBarTime ?? seed?.time ?? -Infinity)) return;
+    // Exchange OHLCV is authoritative for this exact pair, including volume.
+    // It also seeds a newly subscribed chart without waiting for the 60s poll
+    // or relying on a history cache that a reset/symbol alias may have evicted.
+    sub.lastBarTime = bar.time;
+    this.emit(sub, bar);
+    const resolution = this.normalizeResolution(sub.resolution);
+    const period = /^\d+$/.test(resolution) ? Number(resolution) * 60_000
+      : ({ D: 86_400_000, W: 604_800_000, M: 2_678_400_000 } as Record<string, number>)[resolution];
+    if (period && bar.time <= Date.now() && Date.now() - bar.time < period + 5_000) this.markStreamLive(sub);
   }
 
   private handlePulse(uid: string, bars: any[]) {
@@ -1312,6 +1405,7 @@ export class UDFDatafeed {
     onRealtimeCallback: (bar: any) => void,
     subscriberUID: string,
     onResetCacheNeededCallback?: () => void,
+    onLiveStatusChange?: (live: boolean) => void,
   ) => {
     if (this.destroyed || this.subscriptions.has(subscriberUID)) return;
 
@@ -1336,16 +1430,28 @@ export class UDFDatafeed {
       // Assigned below: `subscribe` can call back synchronously, and the handler
       // looks the subscription up by uid, so the entry must exist first.
       releaseLive: () => {},
+      onLiveStatusChange,
     });
+    onLiveStatusChange?.(false);
+    const watched = this.subscriptions.get(subscriberUID)!;
+    if (onLiveStatusChange) {
+      watched.liveWatchdog = setInterval(() => {
+        if (watched.liveStatus && Date.now() - (watched.lastLiveAt ?? 0) >= 15_000) {
+          watched.liveStatus = false;
+          watched.onLiveStatusChange?.(false);
+        }
+      }, 5_000);
+    }
 
     // Direct browser-based crypto streaming via TradeStore Tier 1 (immediate unbatched trades)
     let releaseCrypto: (() => void) | undefined;
     const cryptoInfo = detectCryptoVenueAndSymbol(apiSymbol);
     if (cryptoInfo.isCrypto && cryptoInfo.supportsDirectMarketData && typeof window !== 'undefined') {
-      releaseCrypto = tradeStore.subscribeRawTrades(
+      const releaseTrades = tradeStore.subscribeRawTrades(
         cryptoInfo.venue,
         cryptoInfo.symbol,
         (trade) => {
+          if (this.subscriptions.get(subscriberUID) !== watched) return;
           this.handleTick(subscriberUID, {
             symbol: apiSymbol,
             price: trade.price,
@@ -1353,6 +1459,20 @@ export class UDFDatafeed {
           });
         },
       );
+      // Use the venue's candle stream as well as prints: trades can move a
+      // forming close, but cannot recover its open/high/low/volume after a
+      // cache reset. Native candles fill that hole and roll over independently.
+      const normalized = this.normalizeResolution(resolution);
+      const timeframe = /^\d+$/.test(normalized)
+        ? (Number(normalized) % 60 === 0 ? `${Number(normalized) / 60}h` : `${normalized}m`)
+        : ({ D: '1d', W: '1w', M: '1M' } as Record<string, string>)[normalized];
+      const releaseCandles = timeframe ? cryptoMarketAdapter.subscribeCandles(
+        cryptoInfo.venue, cryptoInfo.symbol, timeframe,
+        (candle) => {
+          if (this.subscriptions.get(subscriberUID) === watched) this.handleCryptoCandle(subscriberUID, candle);
+        },
+      ) : () => {};
+      releaseCrypto = () => { releaseTrades(); releaseCandles(); };
     }
 
     // Shared across every chart on the page — see lib/live-ticks.ts. Returns a
@@ -1361,7 +1481,9 @@ export class UDFDatafeed {
     // it was before the stream existed.
     const release = releaseCrypto
       ? () => {}
-      : liveTicks.subscribe(apiSymbol, (tick) => this.handleTick(subscriberUID, tick));
+      : liveTicks.subscribe(apiSymbol, (tick) => {
+        if (this.subscriptions.get(subscriberUID) === watched) this.handleTick(subscriberUID, tick);
+      });
     const sub = this.subscriptions.get(subscriberUID);
     if (sub) {
       sub.releaseLive = release;
@@ -1378,8 +1500,10 @@ export class UDFDatafeed {
     const sub = this.subscriptions.get(subscriberUID);
     if (!sub) return;
     clearInterval(sub.interval);
+    if (sub.liveWatchdog) clearInterval(sub.liveWatchdog);
     // Delete before aborting so a late `.then` sees the identity check fail.
     this.subscriptions.delete(subscriberUID);
+    sub.onLiveStatusChange?.(false);
     sub.controller?.abort();
     this.pendingBars.delete(subscriberUID);
     // Refcounted: the shared source only drops the symbol upstream once every
@@ -1412,6 +1536,8 @@ export class UDFDatafeed {
     this.seriesCache.clear();
     // The requests themselves are already aborted above; drop the promise slots
     // so a rebuilt datafeed cannot inherit a settled load from the old one.
+    for (const timer of this.historyCallbacks) clearTimeout(timer);
+    this.historyCallbacks.clear();
     this.pendingSeries.clear();
     this.pendingSymbols.clear();
     this.pendingExtends.clear();

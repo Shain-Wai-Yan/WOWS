@@ -1,6 +1,23 @@
-import { headers } from 'next/headers';
 import { cache } from 'react';
-import { getAuth } from '../../lib/better-auth/auth.ts';
+import { getSessionCookie } from 'better-auth/cookies';
+import type { getAuth as GetAuthFn } from '../../lib/better-auth/auth.ts';
+
+/**
+ * Fast-path session resolution that checks for Better Auth's session cookie
+ * (both standard `better-auth.session_token` and `__Secure-better-auth.session_token`)
+ * before loading Better Auth or connecting to MongoDB.
+ */
+export async function resolveSessionFromHeaders(
+    reqHeaders: Headers,
+    loadAuth?: typeof GetAuthFn,
+) {
+    if (!getSessionCookie(reqHeaders)) {
+        return null;
+    }
+    const resolveAuth = loadAuth ?? (await import('../../lib/better-auth/auth.ts')).getAuth;
+    const auth = await resolveAuth();
+    return auth.api.getSession({ headers: reqHeaders });
+}
 
 /**
  * Resolve the current Better Auth session once per Server Component render.
@@ -10,8 +27,9 @@ import { getAuth } from '../../lib/better-auth/auth.ts';
  * lifetime past the request or sharing a session between users.
  */
 export const getCurrentSession = cache(async () => {
-    const auth = await getAuth();
-    return auth.api.getSession({ headers: await headers() });
+    const { headers } = await import('next/headers');
+    const reqHeaders = await headers();
+    return resolveSessionFromHeaders(reqHeaders);
 });
 
 /**

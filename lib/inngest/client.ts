@@ -1,4 +1,5 @@
 import { EventSchemas, Inngest } from "inngest";
+import { resolveInngestAppId } from "./scope.ts";
 
 type AppEvents = {
     "app/user.created": {
@@ -26,8 +27,10 @@ type AppEvents = {
     };
 };
 
+export { INNGEST_DEFAULT_APP_ID, resolveInngestAppId } from "./scope.ts";
+
 export const inngest = new Inngest({
-    id: "wows-background-jobs",
+    id: resolveInngestAppId(),
     ai: { gemini: { apiKey: process.env.GEMINI_API_KEY! } },
     schemas: new EventSchemas().fromRecord<AppEvents>(),
 });

@@ -19,7 +19,15 @@ const privacyProcessor = {
   shutdown: async (): Promise<void> => {},
 };
 
+export function shouldEnableOtel(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(
+    env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ||
+    /^(1|true|yes)$/i.test(env.VERCEL_OTEL_ENABLED ?? ''),
+  );
+}
+
 export async function register(): Promise<void> {
+  if (!shouldEnableOtel()) return;
   const { registerOTel } = await import('@vercel/otel');
   registerOTel({
     serviceName: 'wows-nextjs',
@@ -37,6 +45,7 @@ export async function register(): Promise<void> {
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (_error, _request, context) => {
+  if (!shouldEnableOtel()) return;
   const { trace } = await import('@opentelemetry/api');
   const span = trace.getActiveSpan();
   if (!span) return;

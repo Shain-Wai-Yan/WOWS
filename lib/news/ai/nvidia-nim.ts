@@ -69,10 +69,15 @@ export class NvidiaNimProvider implements NewsAIProvider {
     this.baseUrl = (process.env.NEWS_AI_BASE_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, '');
     this.apiKey = process.env.NEWS_AI_API_KEY || process.env.NVIDIA_NIM_API_KEY || '';
 
-    let configuredModel = process.env.NEWS_AI_MODEL || 'meta/llama-3.2-11b-vision-instruct';
-    // nvidia/nemotron-3-super-120b-a12b reached EOL on 2026-10-03 (HTTP 410 Gone)
-    if (configuredModel === 'nvidia/nemotron-3-super-120b-a12b') {
-      configuredModel = 'meta/llama-3.2-11b-vision-instruct';
+    let configuredModel = process.env.NEWS_AI_MODEL || 'nvidia/nemotron-3.5-bolt-e4b';
+    // Retired NVIDIA NIM models (HTTP 410 Gone) automatically upgrade to nvidia/nemotron-3.5-bolt-e4b
+    if (
+      configuredModel === 'nvidia/nemotron-3-super-120b-a12b' ||
+      configuredModel === 'meta/llama-3.2-11b-vision-instruct' ||
+      configuredModel === 'meta/llama-3.1-8b-instruct' ||
+      configuredModel === 'meta/llama-3.3-70b-instruct'
+    ) {
+      configuredModel = 'nvidia/nemotron-3.5-bolt-e4b';
     }
     this.model = configuredModel;
     this.timeoutMs = Number(process.env.NEWS_AI_TIMEOUT_MS) || 12000;

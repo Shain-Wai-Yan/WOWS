@@ -1,0 +1,68 @@
+# Google Cloud Build configuration for deploying the WOWS Inngest worker
+# to Google Cloud Run (us-central1 Always Free tier eligible).
+#
+# Usage:
+#   gcloud builds submit --config=services/inngest-worker/cloudbuild.yaml .
+
+substitutions:
+  _REGION: us-central1
+  _REPOSITORY: wows-workers
+  _SERVICE_NAME: wows-inngest-worker
+  _INNGEST_APP_ID: wows-background-jobs
+  _INNGEST_SERVE_SCOPE: all
+
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-f'
+      - 'services/inngest-worker/Dockerfile'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE_NAME}:latest'
+      - '.'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - '--all-tags'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE_NAME}'
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE_NAME}'
+      - '--image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--cpu-throttling'
+      - '--allow-unauthenticated'
+      - '--min-instances=0'
+      - '--max-instances=2'
+      - '--cpu=1'
+      - '--memory=1Gi'
+      # Capacity = max-instances x concurrency. Inngest can dispatch up to 13
+      # requests at once (sign-up 5 + expire 5 + three crons at 1 each), so a
+      # concurrency of 2 (=4 slots) made Cloud Run 429 bursts and burn step
+      # retries. The work is I/O-bound (Mongo, Resend, Gemini, Yahoo), so 8 per
+      # instance (=16 slots) is safe on 1 vCPU and also means fewer instances
+      # and cold starts, i.e. less billed time.
+      - '--concurrency=8'
+      - '--timeout=900s'
+      - '--port=8080'
+      # --update-env-vars MERGES; --set-env-vars would REPLACE the whole env on
+      # every deploy and wipe MONGODB_URI / INNGEST_SIGNING_KEY / GEMINI_API_KEY
+      # etc. that were configured on the service, crash-looping the worker.
+      # Keep secrets in Secret Manager and attach them once, e.g.:
+      #   gcloud run services update wows-inngest-worker --region=us-central1 \
+      #     --update-secrets=INNGEST_SIGNING_KEY=inngest-signing-key:latest,INNGEST_EVENT_KEY=inngest-event-key:latest,MONGODB_URI=mongodb-uri:latest
+      - '--update-env-vars=NODE_ENV=production,INNGEST_APP_ID=${_INNGEST_APP_ID},INNGEST_SERVE_SCOPE=${_INNGEST_SERVE_SCOPE},RESEND_EMAIL_ENABLED=true,RESEND_EMAIL_FROM_DOMAIN=email.wows.shainwaiyan.com,RESEND_E_MAIL_ENABLED=true,RESEND_E_MAIL_FROM_DOMAIN=e-mail.wows.shainwaiyan.com,RESEND_ACCOUNT_RATE_LIMIT_PER_SECOND=5,WOWS_EMAIL_REPLY_TO=support@wows.shainwaiyan.com,NEWS_AI_ENABLED=true,NEWS_AI_PROVIDER=nvidia,NEWS_AI_BASE_URL=https://integrate.api.nvidia.com/v1,NEWS_AI_MODEL=nvidia/nemotron-3.5-bolt-e4b,NEWS_AI_TIMEOUT_MS=20000,BOT_ACCOUNT_USER_ID=697cae902245dcaa9229b2b2'
+      - '--update-secrets=INNGEST_EVENT_KEY=INNGEST_EVENT_KEY:latest,INNGEST_SIGNING_KEY=INNGEST_SIGNING_KEY:latest,MONGODB_URI=MONGODB_URI:latest,BETTER_AUTH_SECRET=BETTER_AUTH_SECRET:latest,FINNHUB_API_KEY=FINNHUB_API_KEY:latest,TURSO_DATABASE_URL=TURSO_DATABASE_URL:latest,TURSO_AUTH_TOKEN=TURSO_AUTH_TOKEN:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest,UPSTASH_REDIS_REST_URL=UPSTASH_REDIS_REST_URL:latest,UPSTASH_REDIS_REST_TOKEN=UPSTASH_REDIS_REST_TOKEN:latest,RESEND_EMAIL_API_KEY=RESEND_EMAIL_API_KEY:latest,RESEND_EMAIL_WEBHOOK_SECRET=RESEND_EMAIL_WEBHOOK_SECRET:latest,RESEND_E_MAIL_API_KEY=RESEND_E_MAIL_API_KEY:latest,RESEND_E_MAIL_WEBHOOK_SECRET=RESEND_E_MAIL_WEBHOOK_SECRET:latest,NEWS_AI_API_KEY=NEWS_AI_API_KEY:latest,OBSERVABILITY_PSEUDONYM_KEY=OBSERVABILITY_PSEUDONYM_KEY:latest'
+
+images:
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE_NAME}:${BUILD_ID}'
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE_NAME}:latest'
+

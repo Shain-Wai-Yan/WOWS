@@ -9,6 +9,8 @@
 
 # production
 /build
+/services/inngest-worker/dist/
+/services/inngest-worker/node_modules/
 
 # debug
 npm-debug.log*

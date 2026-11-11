@@ -1,0 +1,49 @@
+# Dependencies & build outputs
+node_modules
+**/node_modules
+.next
+out
+build
+coverage
+services/inngest-worker/dist
+
+# Version control & editor metadata
+.git
+.gitignore
+.github
+.vscode
+.idea
+.agents
+
+# Static frontend assets (56 MB+ — not used by backend workers)
+public
+app
+components
+hooks
+styles
+
+# Tests, docs, and local scripts
+tests
+__tests__
+scripts
+docs
+*.md
+
+# Local environment secrets (never bake into images)
+.env
+.env.*
+!.env.example
+*.agekey
+scratch
+.vercel
+.gemini
+.idx
+.cache
+graphify-out
+*.tsbuildinfo
+
+# OS artifacts
+.DS_Store
+*.log
+npm-debug.log*
+

@@ -1,0 +1,39 @@
+#!include:.gitignore
+
+# Google Cloud Build upload exclusions.
+# The include above matters: a .gcloudignore REPLACES .gitignore handling, so
+# without it local DB exports (/scratch/), *.agekey encryption keys, .vercel
+# and other git-ignored files would be uploaded to the Cloud Build bucket.
+node_modules/
+**/node_modules/
+.next/
+out/
+build/
+coverage/
+services/inngest-worker/dist/
+.git/
+.github/
+.vscode/
+.idea/
+.idx/
+.agents/
+.gemini/
+.cache/
+.vercel/
+scratch/
+graphify-out/
+*.agekey
+*.tsbuildinfo
+public/
+app/
+components/
+hooks/
+styles/
+tests/
+__tests__/
+scripts/
+docs/
+.env
+.env.*
+.DS_Store
+*.log

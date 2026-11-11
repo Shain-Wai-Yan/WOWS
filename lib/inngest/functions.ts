@@ -48,7 +48,7 @@ const WARM_CHUNK_SIZE = 25;
 
 
 export const sendSignUpEmail = inngest.createFunction(
-    { id: 'sign-up-email' },
+    { id: 'sign-up-email', concurrency: { limit: 5 } },
     { event: 'app/user.created' },
     async ({ event, step }) => {
         const userProfile = `
@@ -109,7 +109,7 @@ async function fetchNewsForUser(user: UserForNewsEmail): Promise<MarketNewsArtic
 }
 
 export const sendDailyNewsSummary = inngest.createFunction(
-    { id: 'daily-news-summary' },
+    { id: 'daily-news-summary', concurrency: { limit: 1 } },
     [ { event: 'app/send.daily.news' }, { cron: '0 12 * * *' } ],
     async ({ step }) => {
         const users = (await step.run('get-all-users', getAllUsersForNewsEmail)) as UserForNewsEmail[];
@@ -367,7 +367,7 @@ export const expireUnverifiedRegistration = inngest.createFunction(
  * across all active paper trading accounts.
  */
 export const syncCoreRegimeDaily = inngest.createFunction(
-    { id: 'sync-core-macro-regime' },
+    { id: 'sync-core-macro-regime', concurrency: { limit: 1 } },
     [ { event: 'app/portfolio.sync-regime' }, { cron: '0 0 * * *' } ],
     async ({ step }) => {
         const result = await step.run('evaluate-and-sync-core-regime', async () => {

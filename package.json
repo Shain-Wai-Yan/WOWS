@@ -12,6 +12,7 @@
     "start": "next start",
     "worker": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/stream-worker/src/index.ts",
     "worker:paper": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/paper-trading-worker/src/index.ts",
+    "worker:inngest": "node services/inngest-worker/build.mjs && node --env-file=.env --enable-source-maps services/inngest-worker/dist/index.mjs",
     "worker:observability": "node --env-file=.env --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON services/observability-collector/src/index.ts",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mts && vitest run __tests__",
     "test:network": "RUN_NETWORK_TESTS=1 vitest run __tests__/crypto-market-pulse.test.ts",

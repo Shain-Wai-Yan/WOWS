@@ -1,0 +1,40 @@
+{
+  "name": "wows-inngest-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Inngest execution worker for Google Cloud Run.",
+  "engines": {
+    "node": ">=22.23.4 <23"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node dist/index.mjs --check",
+    "start": "node --enable-source-maps dist/index.mjs",
+    "dev:start": "node --env-file=../../.env --enable-source-maps dist/index.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^3.0.10",
+    "@libsql/client": "^0.17.4",
+    "@upstash/redis": "^1.38.2",
+    "ai": "^6.0.42",
+    "clsx": "^2.1.1",
+    "fast-xml-parser": "^5.11.2",
+    "inngest": "^3.54.2",
+    "mongodb": "^6.21.0",
+    "mongoose": "^8.18.0",
+    "react": "^19.0.0",
+    "resend": "^6.20.0",
+    "sanitize-html": "^2.18.1",
+    "tailwind-merge": "^3.3.1",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "inngest": {
+      "zod": "$zod"
+    },
+    "path-to-regexp": "^8.3.0",
+    "undici": "^7.30.1",
+    "tar": "^7.5.4"
+  }
+}

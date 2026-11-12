@@ -2196,3 +2196,270 @@ iframe[src*="tradingview"] {
   border-right: 1px solid var(--neu-rim);
 }
 
+
+/* ── Landing page ─────────────────────────────────────────────────────────
+   Motion and texture for `components/home/LandingHome.tsx`. Plain classes
+   rather than `@utility` because they are only ever used whole, never with
+   variants. Every animation here is decorative and switched off outright for
+   reduced-motion visitors below — the global reduced-motion rule only shortens
+   durations, which would snap the Ken Burns drift to its zoomed end frame. */
+@keyframes landing-kenburns {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.1) translate3d(-1.2%, -0.8%, 0); }
+}
+.landing-kenburns {
+  transform-origin: 70% 30%;
+}
+/* Phones get a gentler, slower drift — still alive, a fraction of the
+   travel, so the GPU is barely touched. */
+@keyframes landing-kenburns-sm {
+  from { transform: scale(1.02); }
+  to { transform: scale(1.07); }
+}
+.landing-kenburns {
+  animation: landing-kenburns-sm 40s ease-in-out infinite alternate;
+}
+@media (min-width: 768px) and (hover: hover) {
+  .landing-kenburns {
+    animation: landing-kenburns 32s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+}
+
+@keyframes landing-marquee {
+  to { transform: translate3d(-50%, 0, 0); }
+}
+.landing-marquee {
+  animation: landing-marquee 45s linear infinite;
+}
+.landing-marquee-pause:hover .landing-marquee {
+  animation-play-state: paused;
+}
+
+@keyframes landing-rise-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: none; }
+}
+.landing-rise {
+  animation: landing-rise-in 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Headline words: each rises out of a soft blur on its own beat. Inline-block
+   so the transform applies, while the text itself stays ordinary text. */
+/* Transform + opacity only — a blur filter per word repainted the whole
+   headline on every frame. */
+@keyframes landing-word-in {
+  from { opacity: 0; transform: translate3d(0, 0.5em, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.landing-word {
+  display: inline-block;
+  animation: landing-word-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Gold that catches the light: a highlight band slides across the gradient
+   text every few seconds. */
+@keyframes landing-shimmer {
+  0%, 55% { background-position: 100% 50%; }
+  100% { background-position: -100% 50%; }
+}
+/* Light mode needs a deeper gold: bright #FDD458 on a pale page is ~1.5:1
+   and the words all but disappear. The highlight stays warm, not white. */
+.landing-shimmer {
+  --shimmer-edge: #8A6100;
+  --shimmer-mid: #B8860B;
+  --shimmer-peak: #E0A82E;
+  background-image: linear-gradient(
+    110deg,
+    var(--shimmer-edge) 0%,
+    var(--shimmer-mid) 30%,
+    var(--shimmer-peak) 45%,
+    var(--shimmer-mid) 60%,
+    var(--shimmer-edge) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: landing-shimmer 6s ease-in-out 1.4s infinite;
+}
+.dark .landing-shimmer {
+  --shimmer-edge: var(--brand-600);
+  --shimmer-mid: var(--brand-400);
+  --shimmer-peak: #fff6d6;
+}
+
+/* Primary button: a diagonal glint that crosses on a slow loop and on hover. */
+@keyframes landing-shine {
+  0%, 70% { transform: translateX(-120%) skewX(-20deg); }
+  100% { transform: translateX(320%) skewX(-20deg); }
+}
+.landing-shine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: landing-shine 5s ease-in-out 2s infinite;
+}
+.group:hover > .landing-shine {
+  animation: landing-shine 0.9s ease-out;
+}
+
+/* Star dust: two sparse tiled layers drifting at different speeds. The layer
+   is oversized by one tile and moved with `transform` — animating
+   `background-position` (the first pass) repaints the full screen each frame.
+   Moving exactly one tile makes the loop seamless. */
+@keyframes landing-stars-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-600px, 300px, 0); }
+}
+.landing-stars {
+  position: absolute;
+  inset: -300px -600px 0 0;
+  pointer-events: none;
+  background-repeat: repeat;
+  will-change: transform;
+}
+.landing-stars-1 {
+  background-image:
+    radial-gradient(1px 1px at 40px 60px, rgb(255 255 255 / 0.8), transparent),
+    radial-gradient(1px 1px at 220px 140px, rgb(255 255 255 / 0.6), transparent),
+    radial-gradient(1.5px 1.5px at 380px 40px, rgb(255 236 180 / 0.9), transparent),
+    radial-gradient(1px 1px at 520px 260px, rgb(255 255 255 / 0.5), transparent);
+  background-size: 600px 300px;
+  animation: landing-stars-drift 90s linear infinite;
+  opacity: 0.7;
+}
+.landing-stars-2 {
+  background-image:
+    radial-gradient(2px 2px at 120px 220px, rgb(255 255 255 / 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 460px 120px, rgb(255 236 180 / 0.7), transparent);
+  background-size: 600px 300px;
+  animation: landing-stars-drift 50s linear infinite;
+  opacity: 0.5;
+}
+
+/* Gold aurora breathing behind the hero copy. */
+@keyframes landing-aurora {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
+  50% { transform: translate3d(6%, -4%, 0) scale(1.12); opacity: 1; }
+}
+.landing-aurora {
+  pointer-events: none;
+  animation: landing-aurora 14s ease-in-out infinite;
+}
+
+/* Scroll cue dot. */
+@keyframes landing-scroll-dot {
+  0% { transform: translateY(0); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(10px); opacity: 0; }
+}
+.landing-scroll-dot {
+  animation: landing-scroll-dot 1.8s ease-in-out infinite;
+}
+
+/* Cursor-following gold spotlight (position set by `SpotlightCard`). */
+.landing-spotlight {
+  position: relative;
+}
+.landing-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    rgb(240 190 60 / 0.14),
+    transparent 45%
+  );
+}
+.landing-spotlight:hover::after {
+  opacity: 1;
+}
+
+/* Connector between loop steps: a light pulse travelling along the line. */
+@keyframes landing-beam {
+  from { background-position: 200% 0; }
+  to { background-position: -100% 0; }
+}
+.landing-beam {
+  background-image: linear-gradient(
+    90deg,
+    rgb(240 190 60 / 0.25) 0%,
+    rgb(240 190 60 / 0.25) 35%,
+    rgb(255 236 180 / 1) 50%,
+    rgb(240 190 60 / 0.25) 65%,
+    rgb(240 190 60 / 0.25) 100%
+  );
+  background-size: 200% 100%;
+  animation: landing-beam 3s linear infinite;
+}
+
+/* Film grain: an inline SVG noise tile, blended so it reads on both the light
+   and the dark art without tinting either. */
+.landing-grain {
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* No blend mode: `overlay` above an animating image forced the browser to
+     re-blend the whole frame on every tick. A low plain opacity looks the
+     same on the dark art. */
+  opacity: 0.05;
+}
+
+/* ── Compositor-driven scroll effects (touch devices) ─────────────────────
+   The phone counterpart of the framer-motion parallax in LandingMotion.tsx.
+   `animation-timeline` ties a plain CSS animation to scroll position and runs
+   it off the main thread, so it never lags the finger. Gated on support:
+   older browsers keep the still frame, which is the correct fallback. */
+@keyframes landing-parallax {
+  from { transform: translate3d(0, calc(var(--px) * -1), 0); }
+  to { transform: translate3d(0, var(--px), 0); }
+}
+@keyframes landing-hero-sink {
+  to { transform: translate3d(0, 140px, 0); }
+}
+@keyframes landing-hero-lift {
+  to { transform: translate3d(0, -48px, 0); opacity: 0.25; }
+}
+.landing-parallax-css {
+  position: absolute;
+  inset: calc(var(--px, 40px) * -1) 0;
+}
+@supports (animation-timeline: view()) {
+  .landing-parallax-css {
+    animation: landing-parallax linear both;
+    animation-timeline: view();
+  }
+  .landing-hero-sink-css {
+    animation: landing-hero-sink linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 800px;
+  }
+  .landing-hero-lift-css {
+    animation: landing-hero-lift linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 520px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-parallax-css,
+  .landing-hero-sink-css,
+  .landing-hero-lift-css,
+  .landing-kenburns,
+  .landing-marquee,
+  .landing-rise,
+  .landing-word,
+  .landing-shimmer,
+  .landing-shine,
+  .landing-stars,
+  .landing-aurora,
+  .landing-scroll-dot,
+  .landing-beam {
+    animation: none !important;
+  }
+}

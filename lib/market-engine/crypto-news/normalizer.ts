@@ -29,6 +29,7 @@ export function getCanonicalUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    if (parsed.username || parsed.password) return '';
     // Remove UTM tracking and referral noise
     const cleanParams = new URLSearchParams();
     for (const [key, value] of parsed.searchParams.entries()) {

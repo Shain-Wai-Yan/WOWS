@@ -9,18 +9,24 @@ import { mapWithConcurrency } from '../async/concurrency.ts';
 const FEED_CONCURRENCY = 8;
 const MAX_AI_ENRICHMENT_BATCH = Number(process.env.NEWS_AI_MAX_BATCH_SIZE) || 4;
 const AI_TIMEOUT_MS = Number(process.env.NEWS_AI_AGGREGATOR_TIMEOUT_MS) || 8000;
+const recentFeeds = new Map<string, { fetchedAt: number; articles: NewsArticle[] }>();
 
 /**
  * Executes a full news collection, entity resolution, and story clustering cycle.
  */
-export async function collectAndClusterNews(): Promise<MarketStory[]> {
+export async function collectAndClusterNews(options: { signal?: AbortSignal; enrich?: boolean; respectSourceIntervals?: boolean } = {}): Promise<MarketStory[]> {
   // 1. Fetch from all registered sources concurrently with bounded concurrency
   const nestedArticles = await mapWithConcurrency(
     NEWS_SOURCES,
     FEED_CONCURRENCY,
     async (source) => {
+      if (options.signal?.aborted) return [];
       try {
-        return await fetchRssFeed(source);
+        const recent = options.respectSourceIntervals ? recentFeeds.get(source.id) : undefined;
+        if (recent && Date.now() - recent.fetchedAt < source.refreshSeconds * 1000) return recent.articles;
+        const articles = await fetchRssFeed(source, options.signal);
+        if (options.respectSourceIntervals && articles.length) recentFeeds.set(source.id, { fetchedAt: Date.now(), articles });
+        return articles;
       } catch (err) {
         console.warn(`[NewsAggregator] Failed to fetch source ${source.id}:`, err);
         return [];
@@ -48,7 +54,7 @@ export async function collectAndClusterNews(): Promise<MarketStory[]> {
   const stories = clusterArticlesIntoStories(enrichedArticles);
 
   // 4. Optional AI Enrichment (Strictly bounded and fail-open)
-  const aiProvider = getNewsAIProvider();
+  const aiProvider = options.enrich === false ? null : getNewsAIProvider();
   if (aiProvider && stories.length > 0) {
     // Select top stories for AI enrichment (prioritizing high/critical importance, but filling with fresh stories)
     const sortedCandidates = [...stories].sort((a, b) => {

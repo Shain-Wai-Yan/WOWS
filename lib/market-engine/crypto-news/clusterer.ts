@@ -43,13 +43,15 @@ export function deduplicateAndClusterArticles(
   // Sort chronologically descending (newest first)
   const sorted = [...rawList].sort((a, b) => b.publishedAt - a.publishedAt);
   const clusters: NormalizedCryptoNews[] = [];
+  const byUrl = new Map<string, NormalizedCryptoNews>();
+  const clusterTokens = new Map<NormalizedCryptoNews, Set<string>>();
 
   for (const item of sorted) {
     const itemTokens = tokenizeHeadline(item.title);
-    let matchedCluster: NormalizedCryptoNews | null = null;
+    let matchedCluster: NormalizedCryptoNews | null = byUrl.get(item.canonicalUrl) ?? null;
 
     // Check if this item belongs to an existing event cluster
-    for (const cluster of clusters) {
+    for (const cluster of matchedCluster ? [] : clusters) {
       // 1. Exact canonical URL match
       if (cluster.url === item.canonicalUrl) {
         matchedCluster = cluster;
@@ -59,8 +61,7 @@ export function deduplicateAndClusterArticles(
       // 2. Published within 24h of each other
       const timeDiff = Math.abs(cluster.publishedAt - item.publishedAt);
       if (timeDiff <= CLUSTER_WINDOW_MS) {
-        const clusterTokens = tokenizeHeadline(cluster.title);
-        const sim = computeHeadlineSimilarity(itemTokens, clusterTokens);
+        const sim = computeHeadlineSimilarity(itemTokens, clusterTokens.get(cluster)!);
 
         if (sim >= SIMILARITY_THRESHOLD) {
           matchedCluster = cluster;
@@ -76,6 +77,7 @@ export function deduplicateAndClusterArticles(
     };
 
     if (matchedCluster) {
+      byUrl.set(item.canonicalUrl, matchedCluster);
       // Add source to cluster if not already present
       if (!matchedCluster.sources.some((s) => s.source.toLowerCase() === item.source.toLowerCase())) {
         matchedCluster.sources.push(currentSource);
@@ -89,7 +91,7 @@ export function deduplicateAndClusterArticles(
       const entities = resolveEntities(item.title, item.summary, item.rawSymbols);
       const taxonomy = tagArticleTaxonomy(item.title, item.summary);
 
-      clusters.push({
+      const cluster: NormalizedCryptoNews = {
         id: item.id,
         title: item.title,
         summary: item.summary,
@@ -104,7 +106,10 @@ export function deduplicateAndClusterArticles(
         sources: [currentSource],
         clusterSize: 1,
         imageUrl: item.imageUrl,
-      });
+      };
+      clusters.push(cluster);
+      byUrl.set(item.canonicalUrl, cluster);
+      clusterTokens.set(cluster, itemTokens);
     }
   }
 

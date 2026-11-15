@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { cache } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -30,7 +29,8 @@ import {
   getMarketStatus,
   normalizeExchange,
 } from "@/lib/exchange-metadata";
-import { getStockQuote, getCompanyProfile, getKeyMetrics, getNews } from "@/lib/actions/finnhub.actions";
+import type { getStockQuote, getCompanyProfile } from "@/lib/actions/finnhub.actions";
+import { getPublicStockPageData as loadSymbolData, getPublicStockPageNews } from "@/lib/stock-page-data";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import StockNews from "@/components/StockNews";
@@ -63,39 +63,13 @@ export async function generateStaticParams() {
   return SYMBOL_UNIVERSE.map((symbol) => ({ symbol }));
 }
 
-/** Best-effort quote + profile fetch shared by `generateMetadata` and the page
- *  body. Both `getStockQuote` and `getCompanyProfile` already degrade to
- *  `null` on failure — Yahoo and Finnhub both go down independently of each
- *  other often enough that the page has to keep working with only one, or
- *  neither.
- *
- *  FINNHUB IS ONLY CONSULTED FOR US LISTINGS. Its `/stock/profile2` is keyed
- *  on bare US tickers, so the previous version — which passed
- *  `tickerFor(apiSymbol)`, i.e. the symbol with its exchange suffix removed —
- *  did not get "no result" for a foreign listing. It got a *different real
- *  company that happens to own that ticker in the US*: `/stocks/MC.PA` (LVMH,
- *  Paris) rendered as Moelis & Co, `/stocks/OR.PA` (L'Oréal) as OR Royalties.
- *  Wrong company name, wrong description, wrong `Corporation` JSON-LD, on a
- *  page whose URL says otherwise.
- *
- *  Yahoo's `longName` is exchange-correct for every symbol it resolves, so it
- *  is the name source for anything suffixed. That costs the Finnhub-only
- *  fields (sector, IPO date, market cap, P/E) on foreign listings — a page
- *  with fewer, right numbers, instead of more, wrong ones — and saves two
- *  upstream requests that could only ever have returned something misleading. */
-const loadSymbolData = cache(async (apiSymbol: string) => {
-  const ticker = tickerFor(apiSymbol);
-  // `tickerFor` strips a recognised exchange suffix; an unchanged symbol means
-  // there was none, which is what "US listing" means everywhere in this app.
-  const isUsListing = ticker === apiSymbol.toUpperCase();
-
-  const [quote, profile, metrics] = await Promise.all([
-    getStockQuote(apiSymbol).catch(() => null),
-    isUsListing ? getCompanyProfile(ticker).catch(() => null) : null,
-    isUsListing ? getKeyMetrics(ticker).catch(() => null) : null,
-  ]);
-  return { quote, profile, metrics };
-});
+// Public SSR output is revalidated every five minutes. All external/storage
+// reads live inside the page-specific data-cache boundaries. Unexpected uncached
+// request data must fail during validation rather than silently making this page
+// dynamic. Keep dynamicParams true for symbols outside the curated prebuild list.
+export const revalidate = 300;
+export const dynamic = 'error';
+export const dynamicParams = true;
 
 export async function generateMetadata({ params }: StockDetailsPageProps): Promise<Metadata> {
   let raw = (await params)?.symbol;
@@ -235,7 +209,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
   const exchangeCode = exchangeCodeFor(apiSymbol);
   const [symbolData, stockNews] = await Promise.all([
     loadSymbolData(apiSymbol),
-    getNews([ticker]).catch(() => []),
+    getPublicStockPageNews(apiSymbol),
   ]);
   const { quote, profile, metrics } = symbolData;
   // Finnhub first for US listings (it carries the fuller legal name), Yahoo

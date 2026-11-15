@@ -1,13 +1,10 @@
 'use server';
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from Finnhub/Yahoo search & quote APIs */
 import { cache } from 'react';
-import { getDateRange, validateArticle, formatArticle } from '../../lib/utils.ts';
 // StockWithWatchlistStatus is a global ambient type (see types/global.d.ts)
 import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
-import { FUTURES_ETF_MAP } from '../../lib/symbol-logo.ts';
 import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
-import { XMLParser } from 'fast-xml-parser';
 import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
 import { isCryptoAsset } from '../instruments/crypto-symbol.ts';
 import { getMarketStories } from '../news/service.ts';
@@ -29,95 +26,6 @@ async function fetchJSON<T>(url: string, revalidateSeconds?: number): Promise<T>
 }
 
 const MAX_NEWS_ARTICLES = 1000;
-
-function cleanRssTitle(raw: string): string {
-  if (!raw) return '';
-  return raw
-    .replace(/<!\[CDATA\[(.*?)\]\]>/gis, '$1')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#039;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-const rssXmlParser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  textNodeName: '#text',
-});
-
-/**
- * Fetches real-time institutional equity news for a specific stock ticker using Google News ticker search.
- * Aggregates coverage from Bloomberg, Reuters, WSJ, CNBC, Yahoo Finance, and Benzinga.
- */
-async function fetchSymbolRssNews(symbol: string): Promise<any[]> {
-  try {
-    const querySymbol = FUTURES_ETF_MAP[symbol] || symbol;
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(querySymbol + ' stock')}+when:7d&hl=en-US&gl=US&ceid=US:en`;
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 WOWS/1.0',
-        Accept: 'application/rss+xml, application/xml, text/xml',
-      },
-      signal: AbortSignal.timeout(6000),
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return [];
-    const xml = await res.text();
-    const parsed = rssXmlParser.parse(xml);
-    const items = parsed?.rss?.channel?.item;
-    const rawList = Array.isArray(items) ? items : (items ? [items] : []);
-
-    return rawList.slice(0, 30).map((item: any, idx: number) => {
-      const fullTitle = cleanRssTitle(String(item.title?.['#text'] || item.title || ''));
-      let headline = fullTitle;
-      let sourceName = cleanRssTitle(String(item.source?.['#text'] || item.source || ''));
-
-      if (!sourceName && fullTitle.includes(' - ')) {
-        const parts = fullTitle.split(' - ');
-        sourceName = parts.pop() || '';
-        headline = parts.join(' - ');
-      } else if (sourceName && headline.endsWith(` - ${sourceName}`)) {
-        headline = headline.slice(0, -(sourceName.length + 3)).trim();
-      }
-
-      const link = String(item.link?.['#text'] || item.link || item.guid?.['#text'] || item.guid || '').trim();
-      const rawParsedTime = item.pubDate ? Date.parse(item.pubDate) : NaN;
-      const pubDate = Number.isFinite(rawParsedTime) ? Math.floor(rawParsedTime / 1000) : Math.floor(Date.now() / 1000);
-
-      return {
-        id: `rss:${symbol}:${idx}:${pubDate}`,
-        category: 'company',
-        datetime: pubDate,
-        headline,
-        image: '',
-        related: symbol,
-        source: String(sourceName || 'Market Wire').trim(),
-        summary: headline,
-        url: link,
-        importance: 'MEDIUM',
-        direction: 'NEUTRAL',
-        status: 'STABLE',
-        tickers: [symbol],
-        macroAssets: [],
-        sources: [{ name: String(sourceName || 'Market Wire').trim(), url: link, tier: 'media', reportedAt: pubDate * 1000 }],
-        sourceCount: 1,
-        primaryAuthority: String(sourceName || 'Market Wire').trim(),
-        isAiEnriched: false,
-      };
-    });
-  } catch (err) {
-    console.warn(`[fetchSymbolRssNews] Error fetching RSS news for ${symbol}:`, err);
-    return [];
-  }
-}
 
 export async function getCorporateEvents(symbol: string, from: string, to: string): Promise<CorporateEventsResponse> {
   const fetchedAt = new Date().toISOString();
@@ -171,17 +79,6 @@ function interleaveBySymbol(bySymbol: Map<string, any[]>, limit: number): { symb
   return picked;
 }
 
-function dedupeArticles(articles: any[], limit: number): any[] {
-  const byKey = new Map<string, any>();
-  for (const article of articles) {
-    if (!validateArticle(article)) continue;
-    const key = `${article.id}|${article.url}|${article.headline}`;
-    if (!byKey.has(key)) byKey.set(key, article);
-    if (byKey.size >= limit) break;
-  }
-  return [...byKey.values()];
-}
-
 function formatStoryAsNewsArticle(story: MarketStory, idx: number): any {
   const primarySource = story.sources[0]?.name || story.primaryAuthority || 'Financial Wire';
   const primaryUrl = story.url || story.sources[0]?.url || '#';
@@ -213,111 +110,27 @@ function formatStoryAsNewsArticle(story: MarketStory, idx: number): any {
   };
 }
 
+/** Public news reads never collect feeds or query upstream news providers. */
 export async function getNews(symbols?: string[]): Promise<any[]> {
-  const cleanSymbols = (symbols ?? [])
-    .map((s) => s?.trim().toUpperCase())
-    .filter((s): s is string => Boolean(s));
-
-  // 1. Specific Ticker News Resolution (e.g. /stocks/NVDA, /stocks/TSLA)
-  if (cleanSymbols.length > 0) {
+  const cleanSymbols = [...new Set((symbols ?? []).map((s) => s?.trim().toUpperCase()).filter(Boolean))];
+  if (cleanSymbols.length) {
     const bySymbol = new Map<string, any[]>();
-
-    await Promise.all(
-      cleanSymbols.map(async (symbolQuery) => {
-        const collectedStories: any[] = [];
-
-        // Step A: Check local clustered news store for verified filings & macro developments
-        try {
-          const stories = await getMarketStories({ symbol: symbolQuery });
-          if (stories && stories.length > 0) {
-            for (const [idx, s] of stories.entries()) {
-              collectedStories.push(formatStoryAsNewsArticle(s, idx));
-            }
-          }
-        } catch (err) {
-          console.warn(`[getNews] Clustered news lookup failed for ${symbolQuery}:`, err);
-        }
-
-        // Step B: Pull real-time institutional ticker RSS if fewer than 10 stories exist
-        if (collectedStories.length < 10) {
-          try {
-            const liveTickerNews = await fetchSymbolRssNews(symbolQuery);
-            if (liveTickerNews.length > 0) {
-              const existingHeadlines = new Set(collectedStories.map((s) => s.headline.toLowerCase().trim()));
-              for (const item of liveTickerNews) {
-                if (!existingHeadlines.has(item.headline.toLowerCase().trim())) {
-                  collectedStories.push(item);
-                  existingHeadlines.add(item.headline.toLowerCase().trim());
-                }
-              }
-            }
-          } catch (err) {
-            console.warn(`[getNews] Live ticker RSS news failed for ${symbolQuery}:`, err);
-          }
-        }
-
-        // Step C: Fallback to Finnhub company-news if still needed and API key is configured
-        // Skip during static production builds so 599 curated pages do not exhaust Finnhub API rate limits
-        if (collectedStories.length < 5 && API_KEY && process.env.NEXT_PHASE !== 'phase-production-build') {
-          try {
-            const range = getDateRange(5);
-            const querySymbol = FUTURES_ETF_MAP[symbolQuery] || symbolQuery;
-            const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(querySymbol)}&from=${range.from}&to=${range.to}&token=${API_KEY}`;
-            const articles = await fetchJSON<any[]>(url, 300);
-            const valid = (articles ?? []).filter(validateArticle);
-            const existingHeadlines = new Set(collectedStories.map((s) => s.headline.toLowerCase().trim()));
-            for (const [idx, art] of valid.entries()) {
-              if (!existingHeadlines.has(art.headline.toLowerCase().trim())) {
-                collectedStories.push(formatArticle(art, true, symbolQuery, collectedStories.length + idx));
-                existingHeadlines.add(art.headline.toLowerCase().trim());
-              }
-            }
-          } catch (e: any) {
-            if (e?.message?.includes('429')) {
-              console.warn(`[getNews] Finnhub rate limit (429) for ${symbolQuery}`);
-            } else {
-              console.error('Error fetching Finnhub company news for', symbolQuery, e);
-            }
-          }
-        }
-
-        collectedStories.sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
-        bySymbol.set(symbolQuery, collectedStories);
+    await Promise.all(cleanSymbols.map(async (symbol) => {
+      const stories = await getMarketStories({ symbol });
+      bySymbol.set(symbol, stories.map(formatStoryAsNewsArticle));
+    }));
+    const seen = new Set<string>();
+    return interleaveBySymbol(bySymbol, MAX_NEWS_ARTICLES)
+      .map(({ article }) => article)
+      .filter((article) => {
+        const key = String(article.id);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
       })
-    );
-
-    const picked = interleaveBySymbol(bySymbol, MAX_NEWS_ARTICLES);
-    if (picked.length > 0) {
-      const collected = picked.map(({ article }) => article);
-      collected.sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
-      return collected;
-    }
+      .sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
   }
-
-  // 2. Global Market Wire Feed (General market terminal view)
-  try {
-    const stories = await getMarketStories({});
-    if (stories && stories.length > 0) {
-      return stories.slice(0, MAX_NEWS_ARTICLES).map((story, idx) => formatStoryAsNewsArticle(story, idx));
-    }
-  } catch (err) {
-    console.warn('[getNews] Global market stories lookup fallback:', err);
-  }
-
-  // 3. Fallback to Finnhub general wire if token is available
-  const token = API_KEY;
-  if (!token) return [];
-
-  try {
-    const generalUrl = `${FINNHUB_BASE_URL}/news?category=general&token=${token}`;
-    const general = await fetchJSON<any[]>(generalUrl, 300);
-    const unique = dedupeArticles(general ?? [], 20);
-
-    return unique.slice(0, MAX_NEWS_ARTICLES).map((article, idx) => formatArticle(article, false, undefined, idx));
-  } catch (err) {
-    console.error('getNews general wire error:', err);
-    return [];
-  }
+  return (await getMarketStories()).slice(0, MAX_NEWS_ARTICLES).map(formatStoryAsNewsArticle);
 }
 
 const YAHOO_SUFFIX_TO_TV: Record<string, string> = {
@@ -607,7 +420,7 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
  * Direct quote fetcher from native crypto venues (OKX, Binance Mirror, Coinbase)
  * Eliminates reliance on Yahoo Finance for cryptocurrency pairs.
  */
-export async function fetchCryptoQuote(symbol: string): Promise<any> {
+export async function fetchCryptoQuote(symbol: string, useMarketPulse = true): Promise<any> {
   const parts = symbol.split(':');
   const venue = parts.length > 1 ? parts[0].toUpperCase() : null;
   const rawSymbol = (parts.length > 1 ? parts[1] : symbol).toUpperCase();
@@ -637,25 +450,27 @@ export async function fetchCryptoQuote(symbol: string): Promise<any> {
   }
 
   // 1. Instant check against Market Pulse multi-exchange engine (Binance, OKX, Bitget, Kraken, Bybit)
-  try {
-    const { findCryptoAsset } = await import('../market-engine/crypto-pulse/aggregator.ts');
-    if (findCryptoAsset) {
-      const pulseAsset = await findCryptoAsset(base);
-      if (pulseAsset && (!venue || pulseAsset.primaryVenue.toUpperCase() === venue || pulseAsset.venues?.some(v => v.toUpperCase() === venue))) {
-        return {
-          symbol,
-          price: pulseAsset.price,
-          change: (pulseAsset.price * pulseAsset.change24h) / 100,
-          changePercent: pulseAsset.change24h,
-          volume: pulseAsset.volume24h,
-          currency: pulseAsset.primaryQuote || quote,
-          dayHigh: pulseAsset.high24h,
-          dayLow: pulseAsset.low24h,
-          fullExchangeName: pulseAsset.primaryVenue,
-        };
+  if (useMarketPulse) {
+    try {
+      const { findCryptoAsset } = await import('../market-engine/crypto-pulse/aggregator.ts');
+      if (findCryptoAsset) {
+        const pulseAsset = await findCryptoAsset(base);
+        if (pulseAsset && (!venue || pulseAsset.primaryVenue.toUpperCase() === venue || pulseAsset.venues?.some(v => v.toUpperCase() === venue))) {
+          return {
+            symbol,
+            price: pulseAsset.price,
+            change: (pulseAsset.price * pulseAsset.change24h) / 100,
+            changePercent: pulseAsset.change24h,
+            volume: pulseAsset.volume24h,
+            currency: pulseAsset.primaryQuote || quote,
+            dayHigh: pulseAsset.high24h,
+            dayLow: pulseAsset.low24h,
+            fullExchangeName: pulseAsset.primaryVenue,
+          };
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   // Helper fetchers
   const tryOkx = async () => {
@@ -855,7 +670,7 @@ export async function fetchCryptoQuote(symbol: string): Promise<any> {
  * Get real-time quote data for watchlist stocks
  * Uses Yahoo Finance for comprehensive international support
  */
-export async function getStockQuote(symbol: string, exchange?: string): Promise<any> {
+export async function getStockQuote(symbol: string, exchange?: string, useMarketPulse = true): Promise<any> {
   try {
     // Build Yahoo symbol with exchange suffix if needed
     let yahooSymbol = symbol;
@@ -881,7 +696,7 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
       : isCryptoAsset(symbol);
 
     if (isCrypto) {
-      const cryptoQuote = await fetchCryptoQuote(symbol);
+      const cryptoQuote = await fetchCryptoQuote(symbol, useMarketPulse);
       if (cryptoQuote) return cryptoQuote;
     }
 
@@ -907,7 +722,7 @@ export async function getStockQuote(symbol: string, exchange?: string): Promise<
     
     if (!res.ok) {
       if (isCrypto) {
-        const fallback = await fetchCryptoQuote(symbol);
+        const fallback = await fetchCryptoQuote(symbol, useMarketPulse);
         if (fallback) return fallback;
       }
       console.error(`[Quote] Yahoo failed for ${yahooSymbol}: ${res.status}`);

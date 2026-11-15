@@ -40,3 +40,6 @@ graphify-out/
 *.agekey
 .cache/
 .agents/
+
+# Local multi-repository editor workspaces
+*.code-workspace

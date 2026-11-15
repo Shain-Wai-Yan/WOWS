@@ -6,6 +6,7 @@ import {
     warmDailyBars,
 } from "./functions.ts";
 import { normalizeInngestScope } from "./scope.ts";
+import { createNewsRefreshFunction } from './news-refresh.ts';
 
 export { normalizeInngestScope, type InngestServeScope } from "./scope.ts";
 
@@ -28,10 +29,11 @@ export const ALL_FUNCTIONS = [
     syncCoreRegimeDaily,
 ] as const;
 
-export function resolveInngestFunctions(rawScope?: string | null) {
+export function resolveInngestFunctions(rawScope?: string | null, env: NodeJS.ProcessEnv = process.env) {
     const scope = normalizeInngestScope(rawScope);
-    if (scope === "cron") return [...CRON_FUNCTIONS];
     if (scope === "auth") return [...AUTH_FUNCTIONS];
     if (scope === "none") return [];
-    return [...ALL_FUNCTIONS];
+    const refresh = createNewsRefreshFunction(env);
+    const functions = scope === 'cron' ? [...CRON_FUNCTIONS] : [...ALL_FUNCTIONS];
+    return refresh ? [...functions, refresh] : functions;
 }

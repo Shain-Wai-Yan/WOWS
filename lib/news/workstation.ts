@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- provider responses are untyped JSON */
-import { getDateRange, validateArticle } from "../utils.ts";
 import type {
   WorkstationNewsArticle,
   WorkstationNewsResponse,
@@ -11,20 +10,9 @@ import { queryCryptoNews } from "../market-engine/crypto-news/index.ts";
 import { getMarketStories } from "./service.ts";
 import { decodeHtmlEntities } from "./html-decode.ts";
 
-const FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
 const MAX_SYMBOLS = 16;
 const MAX_ARTICLES_PER_SYMBOL = 10;
 const MAX_TOTAL_ARTICLES = 50;
-
-async function fetchCompanyNews(symbol: string, token: string): Promise<any[]> {
-  const querySymbol = FUTURES_ETF_MAP[symbol] || symbol;
-  const range = getDateRange(5);
-  const url = `${FINNHUB_BASE_URL}/company-news?symbol=${encodeURIComponent(querySymbol)}&from=${range.from}&to=${range.to}&token=${token}`;
-  const response = await fetch(url, { cache: "force-cache", next: { revalidate: 300 } });
-  if (!response.ok) throw new Error(`Finnhub news request failed: ${response.status}`);
-  const data = await response.json();
-  return Array.isArray(data) ? data : [];
-}
 
 interface ParsedTarget {
   raw: string;
@@ -53,6 +41,7 @@ function parseSymbolTarget(raw: string): ParsedTarget {
 }
 
 export interface GetWorkstationNewsOptions {
+  /** @deprecated Public reads always use stored coverage. */
   allowExternalProvider?: boolean;
 }
 
@@ -60,14 +49,14 @@ export interface GetWorkstationNewsOptions {
  * Intelligent Workstation News Engine:
  * - Detects symbol types (Crypto vs. Broad / Equities / Commodities)
  * - Queries Crypto News Engine for crypto chart symbols with 24h pair performance
- * - Queries Curated Market Stories & Finnhub for equity/broad chart symbols
+ * - Queries stored Market Stories for equity/broad chart symbols
  * - Also provides dedicated broadStories and cryptoStories feeds for distinct views
  */
 export async function getWorkstationNews(
   symbols: string[],
   options: GetWorkstationNewsOptions = {}
 ): Promise<WorkstationNewsResponse> {
-  const { allowExternalProvider = true } = options;
+  void options; // Legacy callers may still pass the old provider permission.
   const uniqueSymbols = Array.from(new Set(
     symbols
       .map((s) => s.trim())
@@ -75,7 +64,6 @@ export async function getWorkstationNews(
   )).slice(0, MAX_SYMBOLS);
 
   const targets = uniqueSymbols.map(parseSymbolTarget);
-  const token = process.env.FINNHUB_API_KEY;
 
   // 1. Concurrently fetch symbol-specific stories across both engines
   const symbolFetchPromises = targets.map(async (target) => {
@@ -124,7 +112,7 @@ export async function getWorkstationNews(
         const mappedSymbol = FUTURES_ETF_MAP[target.clean] || target.clean;
         let broadItems: WorkstationNewsArticle[] = [];
 
-        // Try curated market stories first
+        // Try stored market stories
         try {
           const stories = await getMarketStories({ symbol: mappedSymbol });
           if (stories && stories.length > 0) {
@@ -145,33 +133,6 @@ export async function getWorkstationNews(
           }
         } catch (err) {
           console.warn(`[workstation-news] getMarketStories failed for ${target.clean}:`, err);
-        }
-
-        // If no curated wire stories, fallback to Finnhub company news (only when external provider is authorized)
-        if (broadItems.length === 0 && token && allowExternalProvider) {
-          try {
-            const rawCompanyNews = (await fetchCompanyNews(mappedSymbol, token))
-              .filter(validateArticle)
-              .sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0))
-              .slice(0, MAX_ARTICLES_PER_SYMBOL);
-
-            broadItems = rawCompanyNews.map((art) => ({
-              id: `broad_fh_${target.clean}_${art.id ?? art.datetime}`,
-              symbol: target.raw,
-              headline: decodeHtmlEntities(art.headline.trim()),
-              source: art.source?.trim() || "Market News",
-              url: art.url,
-              publishedAt: art.datetime,
-              summary: decodeHtmlEntities(art.summary?.trim() || ""),
-              imageUrl: art.image || undefined,
-              articleType: "broad",
-              importance: "MEDIUM",
-              direction: "NEUTRAL",
-              category: "CORPORATE",
-            }));
-          } catch (err) {
-            console.warn(`[workstation-news] Finnhub fallback failed for ${target.clean}:`, err);
-          }
         }
 
         return {

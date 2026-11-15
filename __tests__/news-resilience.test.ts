@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as redisCache from '../lib/news/storage/redis-cache.ts';
 import * as tursoStore from '../lib/news/storage/turso-store.ts';
-import * as aggregator from '../lib/news/aggregator.ts';
 import { getMarketStories } from '../lib/news/service.ts';
 import { NvidiaNimProvider } from '../lib/news/ai/nvidia-nim.ts';
 import {
@@ -41,8 +40,11 @@ const mockStory: MarketStory = {
 };
 
 describe('News Engine - Production Fault Tolerance & Concurrency', () => {
+  let now = Date.now();
   beforeEach(() => {
     vi.restoreAllMocks();
+    now += 20_000; // Each scenario starts outside the force-refresh cooldown.
+    vi.spyOn(Date, 'now').mockReturnValue(now);
   });
 
   afterEach(() => {
@@ -50,16 +52,16 @@ describe('News Engine - Production Fault Tolerance & Concurrency', () => {
   });
 
   it('deduplicates 50 concurrent requests during cold start (single-flight execution)', async () => {
-    let aggregationCallCount = 0;
+    let durableReadCount = 0;
 
     // Simulate empty cache
     vi.spyOn(redisCache, 'getCachedStories').mockResolvedValue(null);
     vi.spyOn(redisCache, 'setCachedStories').mockResolvedValue();
     vi.spyOn(tursoStore, 'saveStoriesDurable').mockResolvedValue();
 
-    // Mock live aggregation with realistic network latency (50ms)
-    vi.spyOn(aggregator, 'collectAndClusterNews').mockImplementation(async () => {
-      aggregationCallCount += 1;
+    // Mock durable snapshot read with realistic network latency (50ms)
+    vi.spyOn(tursoStore, 'readNewsSnapshot').mockImplementation(async () => {
+      durableReadCount += 1;
       await new Promise((r) => setTimeout(r, 50));
       return [mockStory];
     });
@@ -78,8 +80,8 @@ describe('News Engine - Production Fault Tolerance & Concurrency', () => {
       expect(res[0].id).toBe('story_test_resilience');
     }
 
-    // Crucial assertion: Despite 50 concurrent callers, the underlying aggregation ran exactly ONCE
-    expect(aggregationCallCount).toBe(1);
+    // Crucial assertion: Despite 50 concurrent callers, the underlying durable read ran exactly ONCE
+    expect(durableReadCount).toBe(1);
   });
 
   it('fails open gracefully when Redis experiences an outage', async () => {
@@ -91,7 +93,7 @@ describe('News Engine - Production Fault Tolerance & Concurrency', () => {
       new Error('ECONNREFUSED: Redis cluster unreachable')
     );
 
-    vi.spyOn(aggregator, 'collectAndClusterNews').mockResolvedValue([mockStory]);
+    vi.spyOn(tursoStore, 'readNewsSnapshot').mockResolvedValue([mockStory]);
     vi.spyOn(tursoStore, 'saveStoriesDurable').mockResolvedValue();
 
     // Call service during Redis outage
@@ -101,24 +103,13 @@ describe('News Engine - Production Fault Tolerance & Concurrency', () => {
     expect(stories[0].headline).toContain('Resilience Test Headline');
   });
 
-  it('fails open gracefully to live aggregation when Turso storage experiences an outage', async () => {
-    vi.spyOn(redisCache, 'getCachedStories').mockResolvedValue(null);
-    vi.spyOn(redisCache, 'setCachedStories').mockResolvedValue();
-
-    // Turso throws HTTP / LibSQL connection error
-    vi.spyOn(tursoStore, 'saveStoriesDurable').mockRejectedValue(
-      new Error('LibSQL connection failed: 503 Service Unavailable')
-    );
-    vi.spyOn(tursoStore, 'getStoriesDurable').mockRejectedValue(
-      new Error('LibSQL connection failed: 503 Service Unavailable')
-    );
-
-    vi.spyOn(aggregator, 'collectAndClusterNews').mockResolvedValue([mockStory]);
-
+  it('serves the last successful read when Turso storage experiences an outage', async () => {
+    const redis = vi.spyOn(redisCache, 'getCachedStories').mockResolvedValue([mockStory]);
+    await getMarketStories({ forceRefresh: true });
+    redis.mockRejectedValue(new Error('Redis unavailable'));
+    vi.spyOn(tursoStore, 'readNewsSnapshot').mockRejectedValue(new Error('Turso unavailable'));
     const stories = await getMarketStories({ forceRefresh: true });
-
-    expect(stories.length).toBe(1);
-    expect(stories[0].id).toBe('story_test_resilience');
+    expect(stories).toEqual([mockStory]);
   });
 
   it('circuit breaker isolates hanging or slow RSS providers across cycles', () => {
@@ -150,14 +141,14 @@ describe('News Engine - Production Fault Tolerance & Concurrency', () => {
   });
 
   it('deduplicates 100 concurrent requests without thread starvation or thundering herd', async () => {
-    let liveFetchCount = 0;
+    let durableReadCount = 0;
 
     vi.spyOn(redisCache, 'getCachedStories').mockResolvedValue(null);
     vi.spyOn(redisCache, 'setCachedStories').mockResolvedValue();
     vi.spyOn(tursoStore, 'saveStoriesDurable').mockResolvedValue();
 
-    vi.spyOn(aggregator, 'collectAndClusterNews').mockImplementation(async () => {
-      liveFetchCount += 1;
+    vi.spyOn(tursoStore, 'readNewsSnapshot').mockImplementation(async () => {
+      durableReadCount += 1;
       await new Promise((r) => setTimeout(r, 40));
       return [mockStory];
     });
@@ -175,7 +166,7 @@ describe('News Engine - Production Fault Tolerance & Concurrency', () => {
       expect(res[0].id).toBe('story_test_resilience');
     }
 
-    expect(liveFetchCount).toBe(1);
+    expect(durableReadCount).toBe(1);
   });
 
   it('handles NIM rate limiting (HTTP 429) gracefully without throwing or crashing the pipeline', async () => {

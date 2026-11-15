@@ -11,6 +11,37 @@ const parser = new XMLParser({
   parseTagValue: false,
 });
 
+const MAX_FEED_BYTES = 2 * 1024 * 1024;
+const MAX_FEED_ITEMS = 100;
+
+async function readBoundedFeed(response: Response): Promise<string> {
+  if (Number(response.headers?.get('content-length')) > MAX_FEED_BYTES) {
+    await response.body?.cancel();
+    throw new Error('RSS feed exceeds size limit');
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > MAX_FEED_BYTES) throw new Error('RSS feed exceeds size limit');
+    return text;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0, text = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_FEED_BYTES) {
+        await reader.cancel();
+        throw new Error('RSS feed exceeds size limit');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally { reader.releaseLock(); }
+}
+
 import { decodeHtmlEntities, isMeaningfulHeadline } from '../html-decode.ts';
 
 /**
@@ -106,7 +137,8 @@ function extractImage(item: Record<string, unknown>): string | undefined {
 /**
  * Fetches and parses a single RSS or Atom news feed.
  */
-export async function fetchRssFeed(source: NewsSourceConfig): Promise<NewsArticle[]> {
+export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSignal): Promise<NewsArticle[]> {
+  if (signal?.aborted) return [];
   if (shouldSkipSource(source.id)) {
     return [];
   }
@@ -123,7 +155,9 @@ export async function fetchRssFeed(source: NewsSourceConfig): Promise<NewsArticl
         'User-Agent': userAgent,
         Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, */*',
       },
-      signal: AbortSignal.timeout(source.timeoutMs || 8000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(source.timeoutMs || 8000)])
+        : AbortSignal.timeout(source.timeoutMs || 8000),
       cache: 'no-store',
     });
 
@@ -131,7 +165,7 @@ export async function fetchRssFeed(source: NewsSourceConfig): Promise<NewsArticl
       throw new Error(`HTTP ${res.status} ${res.statusText}`);
     }
 
-    const xmlText = await res.text();
+    const xmlText = await readBoundedFeed(res);
     const parsed = parser.parse(xmlText);
     const latency = Date.now() - startTime;
     recordSourceSuccess(source.id, latency);
@@ -155,7 +189,7 @@ export async function fetchRssFeed(source: NewsSourceConfig): Promise<NewsArticl
 
     const now = Date.now();
 
-    for (const item of rawList) {
+    for (const item of rawList.slice(0, MAX_FEED_ITEMS)) {
       const rawHeadline = item.title?.['#text'] || item.title || '';
       const headline = cleanText(rawHeadline);
       if (!isMeaningfulHeadline(headline)) {

@@ -1,85 +1,31 @@
-import type {
-  NormalizedCryptoNews,
-  NewsQueryOptions,
-  NewsQueryResponse,
-} from './types.ts';
-import { fetchFinnhubCryptoNews } from './adapters/finnhub-adapter.ts';
-import { fetchPublisherFeeds } from './adapters/publisher-feed-adapter.ts';
-import { normalizeRawItem, type NormalizedIntermediate } from './normalizer.ts';
-import { deduplicateAndClusterArticles } from './clusterer.ts';
-import { getCryptoMarketPulse } from '../crypto-pulse/aggregator.ts';
+import type { NormalizedCryptoNews, NewsQueryOptions, NewsQueryResponse } from './types.ts';
+import { readCryptoNewsSnapshot } from './storage.ts';
 import { state } from '../crypto-pulse/state.ts';
 
-// In-memory archive that continuously accumulates articles as WOWS runs
-const MAX_ARCHIVE_SIZE = 600;
-let archive: NormalizedIntermediate[] = [];
-let clusteredCache: NormalizedCryptoNews[] = [];
-let lastFetchTime = 0;
-const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes background refresh interval
-const MANUAL_REFRESH_COOLDOWN_MS = 15_000;
-let refreshPromise: Promise<NormalizedCryptoNews[]> | null = null;
+const CACHE_TTL_MS = 60_000;
+const FORCE_READ_COOLDOWN_MS = 15_000;
+let lastGood: NormalizedCryptoNews[] = [];
+let lastReadAt = Number.NEGATIVE_INFINITY;
+let reading: Promise<NormalizedCryptoNews[]> | undefined;
 
-/**
- * Ingests from providers, normalizes, appends to growing archive, and re-clusters
- */
+/** Compatibility name: refreshes the stored read cache, never the providers. */
 export async function refreshNewsEngine(force = false): Promise<NormalizedCryptoNews[]> {
-  const now = Date.now();
-  const cacheAge = lastFetchTime > 0 ? now - lastFetchTime : Number.POSITIVE_INFINITY;
-  const shouldForce = force && cacheAge >= MANUAL_REFRESH_COOLDOWN_MS;
-  if (!shouldForce && cacheAge < CACHE_TTL_MS && clusteredCache.length > 0) {
-    return clusteredCache;
-  }
+  const age = Date.now() - lastReadAt;
+  if (age < (force ? FORCE_READ_COOLDOWN_MS : CACHE_TTL_MS)) return lastGood;
+  if (reading) return reading;
+  reading = (async () => {
+    const snapshot = await readCryptoNewsSnapshot().catch(() => null);
+    if (snapshot?.articles.length) lastGood = snapshot.articles;
+    lastReadAt = Date.now();
+    return lastGood;
+  })();
+  try { return await reading; }
+  finally { reading = undefined; }
+}
 
-  if (refreshPromise) return refreshPromise;
-
-  refreshPromise = (async () => {
-    try {
-    // 1. Ingest concurrently from primary API + supplemental feeds
-    const [finnhubItems, publisherItems] = await Promise.all([
-      fetchFinnhubCryptoNews().catch((err) => {
-        console.warn('[NewsEngine] Finnhub fetch error:', err);
-        return [];
-      }),
-      fetchPublisherFeeds().catch((err) => {
-        console.warn('[NewsEngine] Publisher feeds fetch error:', err);
-        return [];
-      }),
-    ]);
-
-    const combinedRaw = [...finnhubItems, ...publisherItems];
-
-    // 2. Normalize raw items
-    const normalizedNew = combinedRaw
-      .map(normalizeRawItem)
-      .filter((item) => item.title.length > 0 && item.canonicalUrl.length > 0);
-
-    // 3. Accumulate into archive (dedupe by ID against existing archive)
-    const existingIds = new Set(archive.map((a) => a.id));
-    for (const item of normalizedNew) {
-      if (!existingIds.has(item.id)) {
-        archive.push(item);
-        existingIds.add(item.id);
-      }
-    }
-
-    // Keep archive sorted and bounded
-    archive.sort((a, b) => b.publishedAt - a.publishedAt);
-    if (archive.length > MAX_ARCHIVE_SIZE) {
-      archive = archive.slice(0, MAX_ARCHIVE_SIZE);
-    }
-
-    // 4. Cluster all articles in the archive
-    clusteredCache = deduplicateAndClusterArticles(archive);
-    lastFetchTime = Date.now();
-    } catch (err) {
-      console.error('[NewsEngine] Refresh error:', err);
-    }
-    return clusteredCache;
-  })().finally(() => {
-    refreshPromise = null;
-  });
-
-  return refreshPromise;
+export function normalizeNewsAsset(symbol: string): string {
+  const base = symbol.trim().toUpperCase().replace(/^[A-Z0-9]+:/, '').replace(/[-/_]/g, '');
+  return base.replace(/USDT$|USDC$|USD$/i, '') || base;
 }
 
 /**
@@ -100,19 +46,9 @@ export async function queryCryptoNews(
 
   const allArticles = await refreshNewsEngine(forceRefresh);
 
-  // Normalize user's watchlist symbols
-  const userSymbols = new Set(
-    watchlist.map((s) => s.trim().toUpperCase()
-      .replace(/^[A-Z0-9]+:/, '')
-      .replace(/[-/_]/g, '')
-      .replace(/USDT$|USDC$|USD$/i, ''))
-  );
+  const userSymbols = new Set(watchlist.slice(0, 50).map(normalizeNewsAsset).filter(Boolean));
 
-  if (!state.compositesByBase || state.compositesByBase.size === 0) {
-    await getCryptoMarketPulse().catch(() => null);
-  }
-
-  // Annotate articles with live price and user pair mentions
+  // Use existing fresh pulse state only. News reads never start a market scan.
   const enrichedArticles = allArticles.map((art) => {
       let mentionsCount = 0;
       if (userSymbols.size > 0) {
@@ -122,7 +58,7 @@ export async function queryCryptoNews(
       }
 
       const priceChange = art.primaryAsset
-        ? state.compositesByBase?.get(art.primaryAsset)?.change24h ?? null
+        ? (Date.now() < state.cacheExpiresAt ? state.compositesByBase?.get(art.primaryAsset)?.change24h : null) ?? null
         : null;
 
       return {
@@ -135,12 +71,17 @@ export async function queryCryptoNews(
   // Compute category tab totals
   let macroCount = 0;
   let yourAssetsCount = 0;
+  const defaultPairs = new Set(['BTC', 'ETH', 'SOL']);
+  const matchesYourAssets = (article: NormalizedCryptoNews) => userSymbols.size > 0
+    ? (article.mentionsCount ?? 0) > 0
+    : Boolean((article.primaryAsset && defaultPairs.has(article.primaryAsset))
+      || article.relatedAssets.some((asset) => defaultPairs.has(asset)));
 
   for (const art of enrichedArticles) {
     if (art.categories.includes('MACRO') || art.categories.includes('CRYPTO_POLICY')) {
       macroCount++;
     }
-    if (art.mentionsCount && art.mentionsCount > 0) {
+    if (matchesYourAssets(art)) {
       yourAssetsCount++;
     }
   }
@@ -150,9 +91,7 @@ export async function queryCryptoNews(
 
   // 1. Symbol filter (e.g. on /crypto/BTC or /crypto/BTC-USDT or BINANCE:BTCUSDT)
   if (symbol) {
-    let cleanSym = symbol.trim().toUpperCase().replace(/^[A-Z0-9]+:/, '');
-    const stripped = cleanSym.replace(/[-/_]/g, '').replace(/USDT$|USD$|USDC$/i, '');
-    cleanSym = stripped || cleanSym.replace(/[-/_]/g, '');
+    const cleanSym = normalizeNewsAsset(symbol);
     filtered = filtered.filter(
       (a) => a.primaryAsset === cleanSym || a.relatedAssets.includes(cleanSym)
     );
@@ -164,17 +103,7 @@ export async function queryCryptoNews(
       (a) => a.categories.includes('MACRO') || a.categories.includes('CRYPTO_POLICY')
     );
   } else if (tab === 'your_assets') {
-    if (userSymbols.size > 0) {
-      filtered = filtered.filter((a) => (a.mentionsCount ?? 0) > 0);
-    } else {
-      // If user has no watchlist items yet, fall back to top liquid pairs (BTC, ETH, SOL)
-      const defaultPairs = new Set(['BTC', 'ETH', 'SOL']);
-      filtered = filtered.filter(
-        (a) =>
-          (a.primaryAsset && defaultPairs.has(a.primaryAsset)) ||
-          a.relatedAssets.some((r) => defaultPairs.has(r))
-      );
-    }
+    filtered = filtered.filter(matchesYourAssets);
   }
 
   // 3. Search query filter
@@ -191,7 +120,9 @@ export async function queryCryptoNews(
   }
 
   const total = filtered.length;
-  const paged = filtered.slice(offset, offset + limit);
+  const safeOffset = Number.isFinite(offset) ? Math.min(10_000, Math.max(0, Math.floor(offset))) : 0;
+  const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 40;
+  const paged = filtered.slice(safeOffset, safeOffset + safeLimit);
   const latestPublishedAt = enrichedArticles.length > 0
     ? enrichedArticles.reduce((latest, article) => Math.max(latest, article.publishedAt), 0)
     : null;

@@ -1,4 +1,5 @@
 import type { RawNewsItem } from '../types.ts';
+import { readBoundedResponseText } from '../../../news/ingestion/bounded-response.ts';
 
 interface FinnhubRawItem {
   id?: number | string;
@@ -14,13 +15,13 @@ interface FinnhubRawItem {
 
 const FINNHUB_BASE = 'https://finnhub.io/api/v1';
 
-export async function fetchFinnhubCryptoNews(apiKey?: string): Promise<RawNewsItem[]> {
+export async function fetchFinnhubCryptoNews(apiKey?: string, signal?: AbortSignal): Promise<RawNewsItem[]> {
   const token =
     apiKey ||
     process.env.FINNHUB_API_KEY ||
     process.env.NEXT_PUBLIC_FINNHUB_API_KEY;
 
-  if (!token) return [];
+  if (!token || signal?.aborted) return [];
 
   const results: RawNewsItem[] = [];
 
@@ -34,15 +35,15 @@ export async function fetchFinnhubCryptoNews(apiKey?: string): Promise<RawNewsIt
         const res = await fetch(url, {
           next: { revalidate: 180 }, // Next.js ISR cache 3 mins
           headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(6000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
         });
 
         if (!res.ok) return;
-        const data: FinnhubRawItem[] = await res.json();
+        const data: FinnhubRawItem[] = JSON.parse(await readBoundedResponseText(res, 2 * 1024 * 1024));
         if (!Array.isArray(data)) return;
 
-        for (const item of data) {
-          if (!item.headline || !item.url) continue;
+        for (const item of data.slice(0, 100)) {
+          if (!item || typeof item.headline !== 'string' || typeof item.url !== 'string' || !item.headline || !item.url) continue;
 
           // Convert unix seconds to milliseconds
           const publishedAt = item.datetime
@@ -53,17 +54,18 @@ export async function fetchFinnhubCryptoNews(apiKey?: string): Promise<RawNewsIt
             id: item.id ? `finnhub-${item.id}` : undefined,
             provider: 'finnhub',
             title: item.headline.trim(),
-            summary: item.summary ? item.summary.trim() : '',
+            summary: typeof item.summary === 'string' ? item.summary.trim() : '',
             url: item.url.trim(),
             publishedAt,
-            source: item.source ? item.source.trim() : 'Finnhub News',
+            source: typeof item.source === 'string' ? item.source.trim() : 'Finnhub News',
             rawCategories: [cat],
-            rawSymbols: item.related ? item.related.split(',').map((s) => s.trim()) : [],
-            imageUrl: item.image,
+            rawSymbols: typeof item.related === 'string' ? item.related.split(',').slice(0, 50).map((s) => s.trim()) : [],
+            imageUrl: typeof item.image === 'string' ? item.image : undefined,
           });
         }
-      } catch (err) {
-        console.warn(`[FinnhubAdapter] Failed to fetch category=${cat}:`, err instanceof Error ? err.message : err);
+      } catch {
+        // Fetch errors can contain the request URL/API key; never log them.
+        console.warn(`[FinnhubAdapter] Failed to fetch category=${cat}`);
       }
     })
   );

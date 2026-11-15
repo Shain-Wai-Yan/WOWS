@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { serve } from "inngest/node";
+import { telemetryIngestEnabled } from '../../../lib/bot-trading/telemetry-policy.ts';
+import { handleTelemetry } from './telemetry.ts';
 import { inngest, resolveInngestAppId } from "../../../lib/inngest/client.ts";
 import {
     normalizeInngestScope,
@@ -18,13 +20,14 @@ export interface InngestWorkerConfig {
     signingKeyFallback?: string;
     nodeEnv: string;
     allowUnsignedInngest: boolean;
+    telemetryEnabled: boolean;
 }
 
 export function resolveWorkerConfig(env: NodeJS.ProcessEnv = process.env): InngestWorkerConfig {
     const port = Number(env.PORT || 8080);
     const appId = resolveInngestAppId(env);
     const scope = normalizeInngestScope(env.INNGEST_SERVE_SCOPE);
-    const functions = resolveInngestFunctions(scope);
+    const functions = resolveInngestFunctions(scope, env);
     const functionIds = functions.map((fn) => fn.id(appId));
     const signingKey = env.INNGEST_SIGNING_KEY?.trim() || undefined;
     const signingKeyFallback = env.INNGEST_SIGNING_KEY_FALLBACK?.trim() || undefined;
@@ -40,6 +43,7 @@ export function resolveWorkerConfig(env: NodeJS.ProcessEnv = process.env): Innge
         signingKeyFallback,
         nodeEnv,
         allowUnsignedInngest,
+        telemetryEnabled: telemetryIngestEnabled(env),
     };
 }
 
@@ -54,7 +58,7 @@ export function assertProductionSigningConfig(config: InngestWorkerConfig): void
 
 export function createInngestWorkerServer(env: NodeJS.ProcessEnv = process.env) {
     const config = resolveWorkerConfig(env);
-    const functions = resolveInngestFunctions(config.scope);
+    const functions = resolveInngestFunctions(config.scope, env);
 
     const inngestHandler = serve({
         client: inngest,
@@ -79,9 +83,15 @@ export function createInngestWorkerServer(env: NodeJS.ProcessEnv = process.env) 
                         functionCount: config.functionIds.length,
                         functions: config.functionIds,
                         signingConfigured: Boolean(config.signingKey),
+                        telemetryEnabled: config.telemetryEnabled,
                         time: new Date().toISOString(),
                     }),
                 );
+                return;
+            }
+
+            if (config.telemetryEnabled && url.pathname === '/api/webhooks/bot/telemetry') {
+                await handleTelemetry(req, res, env.BOT_API_KEY);
                 return;
             }
 

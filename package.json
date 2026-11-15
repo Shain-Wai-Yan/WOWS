@@ -6,6 +6,8 @@
     "node": ">=22.23.4 <23"
   },
   "scripts": {
+    "cost:baseline": "node scripts/cost-baseline.mjs",
+    "cost:reconcile": "node scripts/cost-reconcile.mjs",
     "build": "next build --turbopack",
     "dev": "next dev --turbopack",
     "lint": "eslint",

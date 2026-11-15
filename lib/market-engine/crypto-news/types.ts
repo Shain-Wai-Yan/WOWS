@@ -70,7 +70,7 @@ export interface NewsQueryOptions {
   search?: string;          // Full-text query
   limit?: number;           // Defaults to 40
   offset?: number;          // Pagination
-  forceRefresh?: boolean;   // Manual refresh; server engine applies its own cooldown
+  forceRefresh?: boolean;   // Refresh stored read cache only; never starts provider ingestion
 }
 
 export interface NewsQueryResponse {

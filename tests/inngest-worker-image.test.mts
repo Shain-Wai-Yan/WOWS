@@ -23,6 +23,25 @@ import { INNGEST_DEFAULT_APP_ID, resolveInngestAppId } from '../lib/inngest/clie
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const workerDir = join(repo, 'services/inngest-worker');
 
+test('news refresh is unregistered by default and activates only for an approved Cloud Run configuration', () => {
+  assert.equal(resolveWorkerConfig({}).functionIds.length, 5);
+  const approved = { K_SERVICE: 'worker', NEWS_REFRESH_BUDGET_APPROVED: 'true', NEWS_REFRESH_SCHEDULE: '15m' };
+  assert.equal(resolveWorkerConfig(approved).functionIds.length, 6);
+  assert.ok(resolveWorkerConfig(approved).functionIds.some((id) => id.endsWith('-market-news-refresh')));
+  assert.equal(resolveWorkerConfig({ ...approved, NEWS_REFRESH_SCHEDULE: 'off' }).functionIds.length, 5);
+  assert.equal(resolveInngestFunctions('auth', approved).length, 2);
+  assert.equal(resolveInngestFunctions('none', approved).length, 0);
+  assert.throws(() => resolveWorkerConfig({ ...approved, VERCEL: '1' }), /Cloud Run/);
+});
+
+test('telemetry stays disabled without an explicit approved Cloud Run configuration', () => {
+  assert.equal(resolveWorkerConfig({}).telemetryEnabled, false);
+  const env = { TELEMETRY_INGEST_ENABLED: 'true', TELEMETRY_BUDGET_APPROVED: 'true', K_SERVICE: 'worker', BOT_API_KEY: 'test', BOT_REGISTERED_ID: 'bot-a', MONGODB_URI: 'configured', BACKUP_GATE_ENABLED: 'true' };
+  assert.equal(resolveWorkerConfig(env).telemetryEnabled, true);
+  assert.throws(() => resolveWorkerConfig({ ...env, TELEMETRY_BUDGET_APPROVED: 'false' }), /approved Cloud Run/);
+  assert.throws(() => resolveWorkerConfig({ ...env, BACKUP_GATE_ENABLED: 'false' }), /backup write gate/);
+});
+
 function canonicalizeJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);

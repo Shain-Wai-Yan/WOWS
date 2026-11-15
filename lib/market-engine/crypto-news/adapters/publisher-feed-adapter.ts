@@ -1,4 +1,5 @@
 import type { RawNewsItem } from '../types.ts';
+import { readBoundedResponseText } from '../../../news/ingestion/bounded-response.ts';
 
 interface FeedTarget {
   name: string;
@@ -86,11 +87,12 @@ export function parseRssXml(xml: string, publisherName: string, cryptoOnly = fal
   return items;
 }
 
-export async function fetchPublisherFeeds(): Promise<RawNewsItem[]> {
+export async function fetchPublisherFeeds(signal?: AbortSignal): Promise<RawNewsItem[]> {
   const results: RawNewsItem[] = [];
 
   await Promise.all(
     PUBLISHER_FEEDS.map(async (feed) => {
+      if (signal?.aborted) return;
       try {
         const res = await fetch(feed.url, {
           next: { revalidate: 300 }, // 5 min cache
@@ -98,20 +100,11 @@ export async function fetchPublisherFeeds(): Promise<RawNewsItem[]> {
             'User-Agent': 'Mozilla/5.0 (compatible; WOWSTerminalBot/1.0)',
             Accept: 'application/rss+xml, application/xml, text/xml',
           },
-          signal: AbortSignal.timeout(6000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
         });
 
         if (!res.ok) return;
-        const contentLength = Number(res.headers.get('content-length'));
-        if (Number.isFinite(contentLength) && contentLength > MAX_FEED_BYTES) {
-          console.warn(`[PublisherFeedAdapter] ${feed.name} feed exceeded size limit`);
-          return;
-        }
-        const xml = await res.text();
-        if (xml.length > MAX_FEED_BYTES) {
-          console.warn(`[PublisherFeedAdapter] ${feed.name} feed exceeded size limit`);
-          return;
-        }
+        const xml = await readBoundedResponseText(res, MAX_FEED_BYTES);
         const parsed = parseRssXml(xml, feed.name, feed.cryptoOnly);
         results.push(...parsed);
       } catch (err) {

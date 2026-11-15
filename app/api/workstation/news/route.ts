@@ -39,11 +39,8 @@ export async function GET(request: NextRequest) {
   if (symbols.length === 0) return NextResponse.json({ articles: [], unavailableSymbols: [] });
 
   try {
-    // Dual-Tier Shield: Guests are strictly served from internal cached wire + crypto engines.
-    // External paid API fallbacks (Finnhub) are strictly restricted to authenticated users.
-    const result = await getWorkstationNews(symbols, {
-      allowExternalProvider: isAuthenticated,
-    });
+    // All users read stored coverage. Authentication never enables ingestion.
+    const result = await getWorkstationNews(symbols);
     return NextResponse.json(result, {
       headers: {
         "Cache-Control": isAuthenticated

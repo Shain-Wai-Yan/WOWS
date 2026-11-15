@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { timingSafeEqual, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { verifyBotAuth } from '../../../../lib/bot-trading/auth.ts';
+export { verifyBotAuth } from '../../../../lib/bot-trading/auth.ts';
 import { connectToDatabase } from '../../../../database/mongoose.ts';
 import { PaperAccountModel, PaperPositionModel } from '../../../../database/models/paperTrading.model.ts';
 import { BotQuarantineModel } from '../../../../database/models/botQuarantine.model.ts';
@@ -8,8 +10,6 @@ import { placeOrderForUser } from '../../../../lib/paper-trading/order-engine.ts
 import { formatVenuePair } from '../../../../lib/paper-trading/crypto-pricing.ts';
 import {
   withWritePermit,
-  isBackupWriteBlockedError,
-  BACKUP_MAINTENANCE_MESSAGE,
 } from '../../../../database/backup-gate.ts';
 
 export const dynamic = 'force-dynamic';
@@ -39,21 +39,6 @@ function serializeBotAction<T>(botId: string, action: () => Promise<T>): Promise
   const nextChain = currentChain.then(action);
   botQueueMap.set(botId, nextChain.catch(() => undefined));
   return nextChain;
-}
-
-export function verifyBotAuth(req: NextRequest): boolean {
-  const secret = process.env.BOT_API_KEY;
-  if (!secret) return false;
-
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
-
-  const providedToken = authHeader.slice(7).trim();
-  const expectedBuf = Buffer.from(secret, 'utf-8');
-  const providedBuf = Buffer.from(providedToken, 'utf-8');
-
-  if (expectedBuf.length !== providedBuf.length) return false;
-  return timingSafeEqual(expectedBuf, providedBuf);
 }
 
 /**

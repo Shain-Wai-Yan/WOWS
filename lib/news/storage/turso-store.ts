@@ -1,5 +1,6 @@
 import { createClient, type Client } from '@libsql/client';
 import type { MarketStory } from '../types.ts';
+import { parseStoredStories } from '../snapshot.ts';
 
 let client: Client | null = null;
 let schemaReady: Promise<void> | null = null;
@@ -129,17 +130,17 @@ export async function saveStoriesDurable(stories: MarketStory[]): Promise<void> 
 
 export async function getStoriesDurable(
   limit: number = DEFAULT_RETENTION_LIMIT,
-  maxAgeDays: number = DEFAULT_MAX_AGE_DAYS
+  maxAgeDays: number | null = DEFAULT_MAX_AGE_DAYS
 ): Promise<MarketStory[]> {
   const c = getTursoClient();
   if (!c) return [];
 
   try {
-    await ensureSchema(c);
-    const cutoffMs = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
+    // Reads must never initialize schemas or perform database maintenance.
+    const cutoffMs = maxAgeDays === null ? null : Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
     const result = await c.execute({
-      sql: `SELECT payload FROM news_stories WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT ?`,
-      args: [cutoffMs, limit],
+      sql: `SELECT payload FROM news_stories ${cutoffMs === null ? '' : 'WHERE updated_at >= ?'} ORDER BY updated_at DESC LIMIT ?`,
+      args: cutoffMs === null ? [limit] : [cutoffMs, limit],
     });
 
     const stories: MarketStory[] = [];
@@ -157,4 +158,46 @@ export async function getStoriesDurable(
     console.warn('[TursoNews] Get stories failed (fail-open):', err);
     return [];
   }
+}
+
+/** Atomic last-good snapshot, explicitly invoked by the collection worker only. */
+export async function writeNewsSnapshot(stories: MarketStory[]): Promise<void> {
+  if (!stories.length || !parseStoredStories(stories)) throw new Error('Refusing empty or invalid news snapshot');
+  await writeStoredNewsPayload('latest', stories);
+}
+
+/** A single durable row per pipeline; readers never initialize this schema. */
+export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: unknown): Promise<void> {
+  const c = getTursoClient();
+  if (!c) throw new Error('News snapshot persistence requires Turso configuration');
+  await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshots (
+    id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
+  )`);
+  // One atomic replacement: failed writes leave the preceding snapshot intact.
+  await c.execute({
+    sql: `INSERT INTO news_snapshots (id, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
+    args: [id, JSON.stringify(payload), Date.now()],
+  });
+}
+
+export async function readStoredNewsPayload(id: 'latest' | 'crypto'): Promise<unknown> {
+  const c = getTursoClient();
+  if (!c) return null;
+  const result = await c.execute({ sql: 'SELECT payload FROM news_snapshots WHERE id = ?', args: [id] });
+  return result.rows[0]?.payload ?? null;
+}
+
+/** No TTL cutoff: outages retain the last successful snapshot. No DDL on reads. */
+export async function readNewsSnapshot(): Promise<MarketStory[]> {
+  const c = getTursoClient();
+  if (!c) return [];
+  try {
+    const result = await c.execute({ sql: 'SELECT payload FROM news_snapshots WHERE id = ?', args: ['latest'] });
+    const stories = parseStoredStories(result.rows[0]?.payload);
+    if (stories?.length) return stories;
+  } catch {
+    // Migration compatibility: existing deployments have only news_stories.
+  }
+  return parseStoredStories(await getStoriesDurable(DEFAULT_RETENTION_LIMIT, null)) ?? [];
 }

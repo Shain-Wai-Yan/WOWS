@@ -1,5 +1,6 @@
 import { getRedis } from '../../redis/client.ts';
 import type { MarketStory } from '../types.ts';
+import { parseStoredStories } from '../snapshot.ts';
 
 const STORIES_CACHE_KEY = 'wows:news:stories:latest';
 const DEFAULT_TTL_SECONDS = 180; // 3 minutes
@@ -11,8 +12,7 @@ export async function getCachedStories(): Promise<MarketStory[] | null> {
   try {
     const raw = await redis.get<string | MarketStory[]>(STORIES_CACHE_KEY);
     if (!raw) return null;
-    if (Array.isArray(raw)) return raw;
-    return typeof raw === 'string' ? JSON.parse(raw) : null;
+    return parseStoredStories(raw);
   } catch (err: unknown) {
     const errorObj = err as { digest?: string; message?: string } | null;
     if (errorObj?.digest !== 'DYNAMIC_SERVER_USAGE' && !errorObj?.message?.includes('Dynamic server usage')) {

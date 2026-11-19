@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { NewsArticle, NewsSourceConfig } from '../types.ts';
 import { normalizeUrl, generateArticleId } from '../dedup.ts';
 import { recordSourceSuccess, recordSourceFailure, shouldSkipSource } from '../source-health.ts';
+import { fetchFeedOnce, type FeedCache } from './feed-cache.ts';
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -137,7 +138,7 @@ function extractImage(item: Record<string, unknown>): string | undefined {
 /**
  * Fetches and parses a single RSS or Atom news feed.
  */
-export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSignal): Promise<NewsArticle[]> {
+export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSignal, feedCache?: FeedCache): Promise<NewsArticle[]> {
   if (signal?.aborted) return [];
   if (shouldSkipSource(source.id)) {
     return [];
@@ -150,6 +151,7 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
     const secUserAgent = process.env.SEC_USER_AGENT || 'WOWSTerminal/1.0 (regulatory-ingest@wows.finance)';
     const userAgent = isSecSource ? secUserAgent : defaultUserAgent;
 
+    const xmlText = await fetchFeedOnce(feedCache, source.url, async () => {
     const res = await fetch(source.url, {
       headers: {
         'User-Agent': userAgent,
@@ -165,7 +167,10 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
       throw new Error(`HTTP ${res.status} ${res.statusText}`);
     }
 
-    const xmlText = await readBoundedFeed(res);
+    return readBoundedFeed(res);
+    });
+    signal?.throwIfAborted();
+    if (Buffer.byteLength(xmlText, 'utf8') > MAX_FEED_BYTES) throw new Error('RSS feed exceeds size limit');
     const parsed = parser.parse(xmlText);
     const latency = Date.now() - startTime;
     recordSourceSuccess(source.id, latency);

@@ -5,6 +5,7 @@ import { resolveEntitiesAndTickers, isValidTickerSymbol } from './entity-resolve
 import { clusterArticlesIntoStories } from './clustering.ts';
 import { getNewsAIProvider } from './ai/nvidia-nim.ts';
 import { mapWithConcurrency } from '../async/concurrency.ts';
+import type { FeedCache } from './ingestion/feed-cache.ts';
 
 const FEED_CONCURRENCY = 8;
 const MAX_AI_ENRICHMENT_BATCH = Number(process.env.NEWS_AI_MAX_BATCH_SIZE) || 4;
@@ -14,7 +15,7 @@ const recentFeeds = new Map<string, { fetchedAt: number; articles: NewsArticle[]
 /**
  * Executes a full news collection, entity resolution, and story clustering cycle.
  */
-export async function collectAndClusterNews(options: { signal?: AbortSignal; enrich?: boolean; respectSourceIntervals?: boolean } = {}): Promise<MarketStory[]> {
+export async function collectAndClusterNews(options: { signal?: AbortSignal; enrich?: boolean; respectSourceIntervals?: boolean; feedCache?: FeedCache } = {}): Promise<MarketStory[]> {
   // 1. Fetch from all registered sources concurrently with bounded concurrency
   const nestedArticles = await mapWithConcurrency(
     NEWS_SOURCES,
@@ -24,7 +25,7 @@ export async function collectAndClusterNews(options: { signal?: AbortSignal; enr
       try {
         const recent = options.respectSourceIntervals ? recentFeeds.get(source.id) : undefined;
         if (recent && Date.now() - recent.fetchedAt < source.refreshSeconds * 1000) return recent.articles;
-        const articles = await fetchRssFeed(source, options.signal);
+        const articles = await fetchRssFeed(source, options.signal, options.feedCache);
         if (options.respectSourceIntervals && articles.length) recentFeeds.set(source.id, { fetchedAt: Date.now(), articles });
         return articles;
       } catch (err) {

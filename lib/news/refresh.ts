@@ -2,14 +2,16 @@ import { collectAndClusterNews } from './aggregator.ts';
 import { setCachedStories } from './storage/redis-cache.ts';
 import { writeNewsSnapshot } from './storage/turso-store.ts';
 import { enforcedNewsMode } from '../cost-control/runtime.ts';
+import type { FeedCache } from './ingestion/feed-cache.ts';
 
 /** Worker operation. Never import this module from a public news read path. */
-export async function refreshNewsSnapshot(options: { signal?: AbortSignal } = {}) {
+export async function refreshNewsSnapshot(options: { signal?: AbortSignal; feedCache?: FeedCache } = {}) {
   if (process.env.VERCEL) throw new Error('News collection cannot execute on Vercel');
   if (enforcedNewsMode() === 'off') return { published: false, count: 0 };
   const signal = options.signal ?? AbortSignal.timeout(30_000);
   signal.throwIfAborted();
-  const stories = (await collectAndClusterNews({ signal, enrich: false, respectSourceIntervals: true })).slice(0, 1000);
+  const stories = (await collectAndClusterNews({ signal, enrich: false, respectSourceIntervals: true,
+    ...(options.feedCache ? { feedCache: options.feedCache } : {}) })).slice(0, 1000);
   // Abort network work, rather than racing a timer and abandoning a live collector.
   signal.throwIfAborted();
   if (!stories.length) {

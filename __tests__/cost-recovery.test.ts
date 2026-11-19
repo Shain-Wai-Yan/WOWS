@@ -36,3 +36,13 @@ it('uses measured-through time rather than a fresh retrieval time', () => {
   e.billing.measuredThrough = new Date(+budgetNow - 86400001).toISOString();
   expect(deriveOperatingMode(e, budgetNow).mode).toBe('off');
 });
+it('does not count relabeled forecasts with unchanged measurement time as a recovery cycle', () => {
+  const off = deriveOperatingMode(costEvidence(.9), budgetNow);
+  expect(deriveOperatingMode(costEvidence(.6), budgetNow, off.state).state.recoveryAt).toBeNull();
+});
+it('names the limiting account dimension and distinguishes measured and projected utilization', () => {
+  const e = costEvidence(.5);
+  const row = e.usage.find(row => row.name === 'gcp.egress')!;
+  row.proposedIncrement = 70;
+  expect(deriveOperatingMode(e, budgetNow).limitingResource).toMatchObject({ name: 'gcp.egress', measuredUtilization: .01, projectedUtilization: .8 });
+});

@@ -1,5 +1,6 @@
 import type { RawNewsItem } from '../types.ts';
 import { readBoundedResponseText } from '../../../news/ingestion/bounded-response.ts';
+import { fetchFeedOnce, type FeedCache } from '../../../news/ingestion/feed-cache.ts';
 
 interface FeedTarget {
   name: string;
@@ -87,13 +88,14 @@ export function parseRssXml(xml: string, publisherName: string, cryptoOnly = fal
   return items;
 }
 
-export async function fetchPublisherFeeds(signal?: AbortSignal): Promise<RawNewsItem[]> {
+export async function fetchPublisherFeeds(signal?: AbortSignal, feedCache?: FeedCache): Promise<RawNewsItem[]> {
   const results: RawNewsItem[] = [];
 
   await Promise.all(
     PUBLISHER_FEEDS.map(async (feed) => {
       if (signal?.aborted) return;
       try {
+        const xml = await fetchFeedOnce(feedCache, feed.url, async () => {
         const res = await fetch(feed.url, {
           next: { revalidate: 300 }, // 5 min cache
           headers: {
@@ -103,8 +105,11 @@ export async function fetchPublisherFeeds(signal?: AbortSignal): Promise<RawNews
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
         });
 
-        if (!res.ok) return;
-        const xml = await readBoundedResponseText(res, MAX_FEED_BYTES);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return readBoundedResponseText(res, MAX_FEED_BYTES);
+        });
+        signal?.throwIfAborted();
+        if (Buffer.byteLength(xml, 'utf8') > MAX_FEED_BYTES) throw new Error('Publisher feed exceeds size limit');
         const parsed = parseRssXml(xml, feed.name, feed.cryptoOnly);
         results.push(...parsed);
       } catch (err) {

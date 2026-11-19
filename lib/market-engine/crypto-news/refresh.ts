@@ -4,12 +4,13 @@ import { fetchPublisherFeeds } from './adapters/publisher-feed-adapter.ts';
 import { normalizeRawItem, generateArticleId, type NormalizedIntermediate } from './normalizer.ts';
 import { deduplicateAndClusterArticles } from './clusterer.ts';
 import { MAX_CRYPTO_ARTICLES, type CryptoNewsSnapshot } from './snapshot.ts';
+import type { FeedCache } from '../../news/ingestion/feed-cache.ts';
 import { publishCryptoNewsSnapshot, readCryptoNewsSnapshot } from './storage.ts';
 
 let inflight: Promise<{ published: boolean; count: number }> | undefined;
 
 /** Explicit worker operation; no route or UI query imports this module. */
-export async function refreshCryptoNewsSnapshot(options: { signal?: AbortSignal } = {}) {
+export async function refreshCryptoNewsSnapshot(options: { signal?: AbortSignal; feedCache?: FeedCache } = {}) {
   if (process.env.VERCEL) throw new Error('Crypto news collection cannot execute on Vercel');
   if (enforcedNewsMode() === 'off') return { published: false, count: 0 };
   if (!process.env.TURSO_DATABASE_URL) throw new Error('Crypto news collection requires durable storage configuration');
@@ -20,7 +21,7 @@ export async function refreshCryptoNewsSnapshot(options: { signal?: AbortSignal 
     const previous = await readCryptoNewsSnapshot({ durableOnly: true });
     signal.throwIfAborted();
     const [finnhub, publishers] = await Promise.all([
-      fetchFinnhubCryptoNews(undefined, signal), fetchPublisherFeeds(signal),
+      fetchFinnhubCryptoNews(undefined, signal), fetchPublisherFeeds(signal, options.feedCache),
     ]);
     signal.throwIfAborted();
     const incoming = [...finnhub, ...publishers].map(normalizeRawItem)

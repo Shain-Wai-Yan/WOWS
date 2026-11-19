@@ -13,3 +13,9 @@ it('ignores crypto snapshot clocks but preserves article publication dates', () 
   expect(newsContentHash('crypto', a)).toBe(newsContentHash('crypto', { ...a, publishedAt: 3 }));
   expect(newsContentHash('crypto', a)).not.toBe(newsContentHash('crypto', { ...a, articles: [{ title: 'Bitcoin', publishedAt: 3 }] }));
 });
+it('ignores an ordering-dependent generated cluster index without ignoring actual content', () => {
+  const a = [{ ...storedStory, id: 'story_1700000000000_1_abc123' }];
+  const b = [{ ...storedStory, id: 'story_1700000000000_8_abc123' }];
+  expect(newsContentHash('latest', a)).toBe(newsContentHash('latest', b));
+  expect(newsContentHash('latest', a)).not.toBe(newsContentHash('latest', [{ ...b[0], headline: 'Updated actual news' }]));
+});

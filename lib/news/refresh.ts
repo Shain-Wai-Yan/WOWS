@@ -16,9 +16,9 @@ export async function refreshNewsSnapshot(options: { signal?: AbortSignal } = {}
     console.warn('[news-refresh] empty collection; preserving last successful snapshot');
     return { published: false, count: 0 };
   }
-  await writeNewsSnapshot(stories);
+  const changed = await writeNewsSnapshot(stories);
   // Durable publication must succeed first; Redis is a disposable read cache.
-  await setCachedStories(stories, 3600);
-  console.info(`[news-refresh] published durable snapshot: ${stories.length} stories`);
+  await setCachedStories(stories, 3600, changed === false);
+  console.info(`[news-refresh] snapshot checked stories=${stories.length} changed=${changed !== false} payloadBytes=${Buffer.byteLength(JSON.stringify(stories))}`);
   return { published: true, count: stories.length };
 }

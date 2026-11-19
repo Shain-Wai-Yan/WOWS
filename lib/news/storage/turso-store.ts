@@ -1,6 +1,7 @@
 import { createClient, type Client } from '@libsql/client';
 import type { MarketStory } from '../types.ts';
 import { parseStoredStories } from '../snapshot.ts';
+import { newsContentHash } from '../content-hash.ts';
 
 let client: Client | null = null;
 let schemaReady: Promise<void> | null = null;
@@ -161,24 +162,50 @@ export async function getStoriesDurable(
 }
 
 /** Atomic last-good snapshot, explicitly invoked by the collection worker only. */
-export async function writeNewsSnapshot(stories: MarketStory[]): Promise<void> {
+export async function writeNewsSnapshot(stories: MarketStory[]): Promise<boolean> {
   if (!stories.length || !parseStoredStories(stories)) throw new Error('Refusing empty or invalid news snapshot');
-  await writeStoredNewsPayload('latest', stories);
+  return writeStoredNewsPayload('latest', stories);
 }
 
 /** A single durable row per pipeline; readers never initialize this schema. */
-export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: unknown): Promise<void> {
+export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: unknown): Promise<boolean> {
   const c = getTursoClient();
   if (!c) throw new Error('News snapshot persistence requires Turso configuration');
   await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshots (
     id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
   )`);
-  // One atomic replacement: failed writes leave the preceding snapshot intact.
-  await c.execute({
+  await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshot_checks (
+    id TEXT PRIMARY KEY, content_hash TEXT NOT NULL, checked_at INTEGER NOT NULL
+  )`);
+  const hash = newsContentHash(id, payload);
+  // A write transaction serializes comparison/publication across worker instances.
+  const tx = await c.transaction('write');
+  try {
+    const previous = await tx.execute({
+      sql: 'SELECT content_hash FROM news_snapshot_checks WHERE id = ?', args: [id],
+    });
+    let same = previous.rows[0]?.content_hash === hash;
+    if (!previous.rows.length) {
+      const legacy = await tx.execute({ sql: 'SELECT payload FROM news_snapshots WHERE id = ?', args: [id] });
+      if (typeof legacy.rows[0]?.payload === 'string') {
+        try { same = newsContentHash(id, JSON.parse(legacy.rows[0].payload)) === hash; }
+        catch { /* Replace invalid legacy data with validated content. */ }
+      }
+    }
+    if (!same) await tx.execute({
     sql: `INSERT INTO news_snapshots (id, payload, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
     args: [id, JSON.stringify(payload), Date.now()],
-  });
+    });
+    await tx.execute({ sql: `INSERT INTO news_snapshot_checks (id, content_hash, checked_at) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET content_hash=excluded.content_hash, checked_at=excluded.checked_at`,
+    args: [id, hash, Date.now()] });
+    await tx.commit();
+    return !same;
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  } finally { tx.close(); }
 }
 
 export async function readStoredNewsPayload(id: 'latest' | 'crypto'): Promise<unknown> {

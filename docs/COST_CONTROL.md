@@ -1,8 +1,18 @@
 # WOWS cost-control rollout
 
-## Current state: Phase 0 gate is CLOSED
+## Current state — November 19, 2026
 
-No scheduled workload, endpoint, traffic migration, secret rotation, or deployment has been enabled by this change. Production activation depends on verified account-wide capacity and the owner's decision to deploy. All functional checks run locally first; there is no 48-hour waiting period for local validation. Any post-deployment measurement window is for checking actual usage after a deployment the owner chooses, not for discovering whether the code works. Free plan membership is not evidence of remaining capacity.
+The owner-authorized news/telemetry cutover and stock caching were deployed on November 15. Vercel reads stored news; the bot sends telemetry directly to Cloud Run. Historical Active CPU savings remain unverified because the current Vercel plan restricts metric history. Free plan membership is not proof of remaining capacity. The account-wide financial gate remains closed and automated reconciliation remains disabled pending complete billing/provider evidence.
+
+The November 19 implementation adds deterministic snapshot comparison with atomic check metadata, cache-expiry renewal without redundant payload uploads, security-boundary secret bundles, persistent controller hysteresis, conditional service updates, standardized evidence artifacts, and an external bot soak observer. See [execution requirements](COST_CONTROL_EXECUTION.md). Bot OOMs were confirmed through Northflank health history; the outbox's SQLite context manager committed transactions without closing connections. The fix explicitly closes connections on every path. No trading rule or numerical precision change is required.
+
+Current controller recovery requires two complete measurements at least one hour apart: off recovers only to hourly below 80%; hourly recovers to normal below 65%. Degradation remains immediate at 70%/85%, with unknown/stale evidence selecting off when enforcement is enabled. Observation failures interrupt the stability window; they do not stop trading. `scripts/cost-report.mjs` emits before/after JSON and Markdown with explicit confidence and coverage. `scripts/bot-soak.mjs <commit> <private-output-prefix>` observes resource logs and restart history without modifying production.
+
+Worker startup loads six allowlisted JSON bundles before importing application modules. Legacy individual bindings remain compatible for rollback; conflicting values or cross-boundary fields fail startup without printing credentials. Deployment preserves the existing news cadence and enforcement state instead of resetting them on every build. Disable superseded secret versions only after the replacement revision handles real telemetry/news successfully; never destroy them. Rollback re-enables the recorded old versions before restoring the saved service configuration.
+
+The following sections retain the original pre-deployment design and baseline for reference; statements about local-only work or absent deployment describe that historical stage.
+
+## Historical implementation and baseline (before the November 15 rollout)
 
 ## Phase 1 local implementation (not activated)
 

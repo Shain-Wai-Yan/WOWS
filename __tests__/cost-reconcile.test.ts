@@ -3,16 +3,20 @@ import { deriveOperatingMode } from '../lib/cost-control/budget.mjs';
 import { enforcedNewsMode } from '../lib/cost-control/runtime.ts';
 import { reconcileCostControls } from '../scripts/cost-reconcile.mjs';
 import { costEvidence, budgetNow } from './fixtures/cost-evidence.ts';
+import { readFile } from 'node:fs/promises';
 
 afterEach(() => vi.useRealTimers());
 const mandatory = ['sign-up-email', 'daily-news-summary', 'warm-daily-bars', 'expire-unverified-registration', 'sync-core-macro-regime'].map((id) => ({ id }));
 
 function io(schedule: string, operator = 'true') {
+  let replaced: unknown;
   const run = vi.fn(async (args: string[]) => {
     if (args[2] === 'describe') return JSON.stringify({
+      metadata: { resourceVersion: 'test-version' },
       status: { url: 'https://worker-test.a.run.app', traffic: [{ latestRevision: true, percent: 100 }] },
       spec: { template: { spec: { containers: [{ env: [{ name: 'NEWS_REFRESH_OPERATOR_ENABLED', value: operator }, { name: 'NEWS_REFRESH_BUDGET_APPROVED', value: 'true' }] }] } } },
     });
+    if (args[2] === 'replace') replaced = JSON.parse(await readFile(args[3], 'utf8'));
     return '';
   });
   let lists = 0;
@@ -23,7 +27,7 @@ function io(schedule: string, operator = 'true') {
     }
     return Response.json({ data: { status: 'success', id: 'sync-id' } });
   });
-  return { run, fetch: fetcher, now: budgetNow, apply: true, env: { COST_CONTROL_INITIAL_GATE_PASSED: 'true', INNGEST_API_KEY: 'test-credential' } };
+  return { run, fetch: fetcher, now: budgetNow, apply: true, replacement: () => replaced, env: { COST_CONTROL_INITIAL_GATE_PASSED: 'true', INNGEST_API_KEY: 'test-credential' } };
 }
 
 it('uses account-wide forecasts at exact thresholds and turns off optional work for missing/stale evidence', () => {
@@ -57,7 +61,9 @@ it('merges only cost controls, syncs Inngest and verifies the new cadence while 
   const result = await reconcileCostControls(costEvidence(0.7), mocks);
   expect(result).toMatchObject({ applied: true, synced: true, schedule: 'hourly' });
   const args = mocks.run.mock.calls[1][0];
-  expect(args.find((arg) => arg.startsWith('--update-env-vars='))).toContain('NEWS_REFRESH_SCHEDULE=hourly,');
+  expect(args[2]).toBe('replace');
+  expect(JSON.stringify(mocks.replacement())).toContain('test-version');
+  expect(JSON.stringify(mocks.replacement())).toContain('COST_CONTROL_STATE_B64');
   expect(args.some((arg) => arg.startsWith('--set-env-vars') || arg.startsWith('--env-vars-file'))).toBe(false);
   expect(mocks.fetch.mock.calls.some(([url]) => url.endsWith('/syncs'))).toBe(true);
 });

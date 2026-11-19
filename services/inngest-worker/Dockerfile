@@ -32,6 +32,7 @@ COPY --from=builder /app/services/inngest-worker/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY --from=builder /app/services/inngest-worker/dist ./dist
+COPY services/inngest-worker/bootstrap.mjs ./bootstrap.mjs
 
 # Build-time validation: verifies the compiled ESM bundle and all 5 Inngest
 # function registrations load cleanly without requiring production secrets.
@@ -47,5 +48,5 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "--enable-source-maps", "dist/index.mjs"]
+CMD ["node", "--enable-source-maps", "bootstrap.mjs"]
 

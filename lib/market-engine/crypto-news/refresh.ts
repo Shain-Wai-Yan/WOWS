@@ -46,7 +46,8 @@ export async function refreshCryptoNewsSnapshot(options: { signal?: AbortSignal 
     while (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > 750_000 && articles.length) articles.pop();
     if (!articles.length) throw new Error('Crypto snapshot could not fit its storage budget');
     signal.throwIfAborted();
-    await publishCryptoNewsSnapshot(snapshot);
+    const changed = await publishCryptoNewsSnapshot(snapshot);
+    console.info(`[crypto-news-refresh] snapshot checked articles=${articles.length} changed=${changed} payloadBytes=${Buffer.byteLength(JSON.stringify(snapshot))}`);
     return { published: true, count: articles.length };
   })();
   try { return await inflight; }

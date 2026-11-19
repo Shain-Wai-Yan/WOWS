@@ -21,10 +21,15 @@ export async function readCryptoNewsSnapshot(options: { durableOnly?: boolean } 
   }
 }
 
-export async function publishCryptoNewsSnapshot(input: CryptoNewsSnapshot): Promise<void> {
+export async function publishCryptoNewsSnapshot(input: CryptoNewsSnapshot): Promise<boolean> {
   const snapshot = parseCryptoSnapshot(input);
   if (!snapshot?.articles.length) throw new Error('Refusing empty or invalid crypto snapshot');
-  await writeStoredNewsPayload('crypto', snapshot);
-  try { await getRedis()?.set(KEY, JSON.stringify(snapshot), { ex: 3600 }); }
+  const changed = await writeStoredNewsPayload('crypto', snapshot);
+  try {
+    const redis = getRedis();
+    if (changed === false && await redis?.expire(KEY, 3600)) return changed;
+    await redis?.set(KEY, JSON.stringify(snapshot), { ex: 3600 });
+  }
   catch { /* Successful durable publication remains authoritative. */ }
+  return changed;
 }

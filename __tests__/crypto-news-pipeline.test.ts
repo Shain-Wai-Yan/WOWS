@@ -1,19 +1,25 @@
 import { createClient, type Client } from '@libsql/client';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { storedStory } from './fixtures/news-story.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const redis = vi.hoisted(() => ({ getClient: vi.fn() }));
 vi.mock('../lib/redis/client.ts', () => ({ getRedis: redis.getClient }));
 let db: Client;
+let directory: string;
 beforeEach(() => {
   vi.resetModules();
   redis.getClient.mockReset().mockReturnValue(null);
-  db = createClient({ url: 'file::memory:' });
+  directory = mkdtempSync(join(tmpdir(), 'wows-crypto-'));
+  const databaseUrl = 'file:' + join(directory, 'test.db');
+  db = createClient({ url: databaseUrl });
   vi.doMock('@libsql/client', () => ({ createClient: () => db }));
-  vi.stubEnv('TURSO_DATABASE_URL', 'file::memory:'); vi.stubEnv('FINNHUB_API_KEY', 'test-only-key');
+  vi.stubEnv('TURSO_DATABASE_URL', databaseUrl); vi.stubEnv('FINNHUB_API_KEY', 'test-only-key');
   vi.stubEnv('VERCEL', ''); vi.stubEnv('COST_CONTROL_ENFORCEMENT', 'false');
 });
-afterEach(() => { db.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.doUnmock('@libsql/client'); });
+afterEach(() => { db.close(); rmSync(directory, { recursive: true, force: true }); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.doUnmock('@libsql/client'); });
 
 const rss = (title: string, path: string) => `<rss><channel><item><title>${title}</title><link>https://news.test/${path}</link><description>${title}</description><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
 const providers = () => vi.fn(async (input: RequestInfo | URL) => {
@@ -108,11 +114,8 @@ it('aborted and failed durable publications leave the preceding crypto snapshot 
   const before = await store.readCryptoNewsSnapshot();
   const controller = new AbortController(); controller.abort();
   await expect(refreshCryptoNewsSnapshot({ signal: controller.signal })).rejects.toThrow();
-  const execute = db.execute.bind(db);
-  vi.spyOn(db, 'execute').mockImplementation(async (query) => {
-    if (typeof query !== 'string' && (query as { sql: string }).sql.startsWith('INSERT')) throw new Error('Write failed');
-    return execute(query);
-  });
+  await db.execute(`CREATE TRIGGER reject_write BEFORE INSERT ON news_snapshot_checks
+    BEGIN SELECT RAISE(ABORT, 'Write failed'); END`);
   await expect(refreshCryptoNewsSnapshot()).rejects.toThrow('Write failed');
   expect(await store.readCryptoNewsSnapshot()).toEqual(before);
 });

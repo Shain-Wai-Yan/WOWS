@@ -3,7 +3,7 @@ import type { MarketStory } from '../types.ts';
 import { parseStoredStories } from '../snapshot.ts';
 
 const STORIES_CACHE_KEY = 'wows:news:stories:latest';
-const DEFAULT_TTL_SECONDS = 180; // 3 minutes
+const DEFAULT_TTL_SECONDS = 3600;
 
 export async function getCachedStories(): Promise<MarketStory[] | null> {
   const redis = getRedis();
@@ -22,11 +22,12 @@ export async function getCachedStories(): Promise<MarketStory[] | null> {
   }
 }
 
-export async function setCachedStories(stories: MarketStory[], ttlSeconds: number = DEFAULT_TTL_SECONDS): Promise<void> {
+export async function setCachedStories(stories: MarketStory[], ttlSeconds: number = DEFAULT_TTL_SECONDS, unchanged = false): Promise<void> {
   const redis = getRedis();
   if (!redis || !stories || stories.length === 0) return;
 
   try {
+    if (unchanged && await redis.expire(STORIES_CACHE_KEY, ttlSeconds)) return;
     await redis.set(STORIES_CACHE_KEY, JSON.stringify(stories), { ex: ttlSeconds });
   } catch (err: unknown) {
     const errorObj = err as { digest?: string; message?: string } | null;

@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deriveOperatingMode } from '../lib/cost-control/budget.mjs';
@@ -13,7 +15,8 @@ const matches = (fn, id) => [fn.id, fn.slug].some((value) => typeof value === 's
 /** All external mutations are explicit and opt-in; default execution is a plan. */
 export async function reconcileCostControls(evidence, options = {}) {
   const env = options.env ?? process.env;
-  const decision = deriveOperatingMode(evidence, options.now ?? new Date());
+  const now = options.now ?? new Date();
+  const decision = deriveOperatingMode(evidence, now, options.previousState);
   const result = { ...decision, applied: false, synced: false, schedule: decision.mode === 'normal' ? '15m' : decision.mode === 'hourly' ? 'hourly' : 'off' };
   if (!options.apply) return result;
   if (env.COST_CONTROL_INITIAL_GATE_PASSED !== 'true') throw new Error('Initial Phase 0 review is required before automated configuration changes');
@@ -44,16 +47,34 @@ export async function reconcileCostControls(evidence, options = {}) {
   const traffic = service.status?.traffic;
   if (!Array.isArray(traffic) || traffic.length !== 1 || !traffic[0].latestRevision || traffic[0].percent !== 100) throw new Error('Refusing to interrupt split or pinned revision traffic');
   const vars = Object.fromEntries((service.spec?.template?.spec?.containers?.[0]?.env ?? []).map((v) => [v.name, v.value]));
+  let previous = null;
+  try { if (vars.COST_CONTROL_STATE_B64) previous = JSON.parse(Buffer.from(vars.COST_CONTROL_STATE_B64, 'base64').toString('utf8')); }
+  catch { previous = { mode: 'invalid' }; }
+  const persisted = deriveOperatingMode(evidence, now, previous);
+  Object.assign(result, persisted, { schedule: persisted.mode === 'normal' ? '15m' : persisted.mode === 'hourly' ? 'hourly' : 'off' });
   if ((vars.INNGEST_SERVE_SCOPE || 'all') !== 'all' || (vars.INNGEST_APP_ID || APP) !== APP) throw new Error('Unexpected Inngest app identity or scope');
   const url = new URL(service.status.url);
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.run.app')) throw new Error('Unexpected Cloud Run serve URL');
   // Never override an operator's explicit stop while automatically recovering.
   if (vars.NEWS_REFRESH_OPERATOR_ENABLED !== 'true' || vars.NEWS_REFRESH_BUDGET_APPROVED !== 'true') result.schedule = 'off';
   const encoded = Buffer.from(JSON.stringify(evidence ?? null)).toString('base64');
-  const patch = `NEWS_REFRESH_SCHEDULE=${result.schedule},COST_CONTROL_ENFORCEMENT=true,COST_CONTROL_EVIDENCE_B64=${encoded}`;
-  // update-env-vars merges only these controls; it preserves secret bindings,
-  // image, resource limits and the rest of the service configuration.
-  await run(['run', 'services', 'update', SERVICE, `--project=${PROJECT}`, `--region=${REGION}`, `--update-env-vars=${patch}`, '--quiet']);
+  const state = Buffer.from(JSON.stringify(result.state)).toString('base64');
+  if (!service.metadata?.resourceVersion) throw new Error('Missing service resourceVersion; refusing an unguarded controller update');
+  const patch = { NEWS_REFRESH_SCHEDULE: result.schedule, COST_CONTROL_ENFORCEMENT: 'true',
+    COST_CONTROL_EVIDENCE_B64: encoded, COST_CONTROL_STATE_B64: state };
+  const containers = service.spec.template.spec.containers;
+  containers[0].env = [...(containers[0].env ?? []).filter(v => !(v.name in patch)),
+    ...Object.entries(patch).map(([name, value]) => ({ name, value }))];
+  // Conditional replacement rejects stale resourceVersion instead of losing a
+  // concurrent operator/controller update. Preserve the complete existing spec.
+  delete service.status;
+  delete service.spec.template.metadata?.name;
+  const directory = await mkdtemp(join(tmpdir(), 'wows-cost-'));
+  try {
+    const path = join(directory, 'service.json');
+    await writeFile(path, JSON.stringify(service), { mode: 0o600 });
+    await run(['run', 'services', 'replace', path, `--project=${PROJECT}`, `--region=${REGION}`, '--quiet']);
+  } finally { await rm(directory, { recursive: true, force: true }); }
   result.applied = true;
   const synced = await api('/syncs', { url: `${url.origin}/api/inngest` });
   let sync = synced.data;

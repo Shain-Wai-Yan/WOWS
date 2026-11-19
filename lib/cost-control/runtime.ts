@@ -4,6 +4,12 @@ export function enforcedNewsMode(env: Record<string, string | undefined> = proce
   if (env.COST_CONTROL_ENFORCEMENT !== 'true') return 'normal';
   try {
     const raw = Buffer.from(env.COST_CONTROL_EVIDENCE_B64 || '', 'base64').toString('utf8');
-    return deriveOperatingMode(JSON.parse(raw)).mode as 'normal' | 'hourly' | 'off';
+    const decision = deriveOperatingMode(JSON.parse(raw));
+    const stored = env.COST_CONTROL_STATE_B64
+      ? JSON.parse(Buffer.from(env.COST_CONTROL_STATE_B64, 'base64').toString('utf8')) : null;
+    const rank: Record<string, number> = { normal: 0, hourly: 1, off: 2 };
+    if (stored && !(stored.mode in rank)) return 'off';
+    // Runtime can degrade immediately, but recovery belongs to the reconciler.
+    return (stored && rank[stored.mode] > rank[decision.mode] ? stored.mode : decision.mode) as 'normal' | 'hourly' | 'off';
   } catch { return 'off'; }
 }

@@ -373,7 +373,6 @@ export async function collectProductMetrics(): Promise<string> {
       const mongoLimit = Number(process.env.WOWS_MONGODB_STORAGE_LIMIT_BYTES ?? 512 * 1024 * 1024); // 512 MB default for Atlas M0 Free Tier
       if (mongoLimit > 0) {
         metrics.metric('wows_capacity_current', 'gauge', 'Current use of a configured capacity.', mongoBytes, { service: 'mongodb', kind: 'storage_bytes' });
-        metrics.metric('wows_capacity_limit', 'gauge', 'Configured capacity limit.', mongoLimit, { service: 'mongodb', kind: 'storage_bytes' });
         metrics.metric('wows_capacity_utilization_ratio', 'gauge', 'Current capacity utilization from zero to one.', mongoBytes / mongoLimit, { service: 'mongodb', kind: 'storage_bytes' });
         const history = await ObservabilityDailyRollupModel.find({ metric: 'wows_storage_bytes', 'labels.service': 'mongodb' })
           .sort({ day: 1 })

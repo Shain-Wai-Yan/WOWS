@@ -10,6 +10,10 @@ Current controller recovery requires two complete measurements at least one hour
 
 Worker startup loads six allowlisted JSON bundles before importing application modules. Legacy individual bindings remain compatible for rollback; conflicting values or cross-boundary fields fail startup without printing credentials. Deployment preserves the existing news cadence and enforcement state instead of resetting them on every build. Disable superseded secret versions only after the replacement revision handles real telemetry/news successfully; never destroy them. Rollback re-enables the recorded old versions before restoring the saved service configuration.
 
+Snapshot readers accept legacy JSON and a bounded versioned gzip storage encoding. Writers remain uncompressed unless `NEWS_SNAPSHOT_COMPRESSION_ENABLED=true` is explicitly set on Cloud Run **after the reader release is live**. Public API shapes are unchanged. Production payload measurements on November 19 showed roughly 402 KB → 118 KB (global) and 545 KB → 197 KB (crypto) using level-one gzip plus base64; these are measured payload sizes, not billed egress savings. Collection was reduced manually to hourly under the owner's $0 preference while complete financial evidence remains unavailable.
+
+Before rolling back to a reader predating compression: set the collection schedule off, re-sync Inngest, verify no news run remains active, and disable the compression flag. With private database/Redis environment credentials, run `node --experimental-strip-types --env-file=.env scripts/news-storage-encoding.mjs` for a dry run, then add `--apply --confirm-writer-paused`. Only after successful durable conversion and deletion of the two news cache keys may legacy readers be restored. The helper is idempotent; it does not alter news content or unrelated Redis keys.
+
 The following sections retain the original pre-deployment design and baseline for reference; statements about local-only work or absent deployment describe that historical stage.
 
 ## Historical implementation and baseline (before the November 15 rollout)

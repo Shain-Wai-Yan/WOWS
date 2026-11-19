@@ -2,6 +2,7 @@ import { createClient, type Client } from '@libsql/client';
 import type { MarketStory } from '../types.ts';
 import { parseStoredStories } from '../snapshot.ts';
 import { newsContentHash } from '../content-hash.ts';
+import { encodeNewsPayload, decodeNewsPayload } from '../snapshot-codec.ts';
 
 let client: Client | null = null;
 let schemaReady: Promise<void> | null = null;
@@ -188,14 +189,14 @@ export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: u
     if (!previous.rows.length) {
       const legacy = await tx.execute({ sql: 'SELECT payload FROM news_snapshots WHERE id = ?', args: [id] });
       if (typeof legacy.rows[0]?.payload === 'string') {
-        try { same = newsContentHash(id, JSON.parse(legacy.rows[0].payload)) === hash; }
+        try { same = newsContentHash(id, JSON.parse(decodeNewsPayload(legacy.rows[0].payload))) === hash; }
         catch { /* Replace invalid legacy data with validated content. */ }
       }
     }
     if (!same) await tx.execute({
     sql: `INSERT INTO news_snapshots (id, payload, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
-    args: [id, JSON.stringify(payload), Date.now()],
+    args: [id, encodeNewsPayload(payload), Date.now()],
     });
     await tx.execute({ sql: `INSERT INTO news_snapshot_checks (id, content_hash, checked_at) VALUES (?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET content_hash=excluded.content_hash, checked_at=excluded.checked_at`,

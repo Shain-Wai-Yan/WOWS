@@ -1,6 +1,7 @@
 import { getRedis } from '../../redis/client.ts';
 import { readStoredNewsPayload, writeStoredNewsPayload } from '../../news/storage/turso-store.ts';
 import { parseCryptoSnapshot, type CryptoNewsSnapshot } from './snapshot.ts';
+import { encodeNewsPayload } from '../../news/snapshot-codec.ts';
 
 const KEY = 'wows:crypto-news:snapshot:v1';
 
@@ -28,7 +29,7 @@ export async function publishCryptoNewsSnapshot(input: CryptoNewsSnapshot): Prom
   try {
     const redis = getRedis();
     if (changed === false && await redis?.expire(KEY, 3600)) return changed;
-    await redis?.set(KEY, JSON.stringify(snapshot), { ex: 3600 });
+    await redis?.set(KEY, encodeNewsPayload(snapshot), { ex: 3600 });
   }
   catch { /* Successful durable publication remains authoritative. */ }
   return changed;

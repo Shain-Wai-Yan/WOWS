@@ -1,9 +1,10 @@
 import type { MarketStory } from './types.ts';
+import { decodeNewsPayload } from './snapshot-codec.ts';
 
 /** Validate stored data before the public read path filters/maps it. */
 export function parseStoredStories(value: unknown): MarketStory[] | null {
   try {
-    const stories: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    const stories: unknown = typeof value === 'string' ? JSON.parse(decodeNewsPayload(value)) : value;
     if (!Array.isArray(stories) || stories.length > 1000) return null;
     if (!stories.every((story) => story && typeof story === 'object'
       && typeof story.id === 'string' && typeof story.headline === 'string'

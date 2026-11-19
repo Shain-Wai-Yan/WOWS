@@ -1,6 +1,7 @@
 import { getRedis } from '../../redis/client.ts';
 import type { MarketStory } from '../types.ts';
 import { parseStoredStories } from '../snapshot.ts';
+import { encodeNewsPayload } from '../snapshot-codec.ts';
 
 const STORIES_CACHE_KEY = 'wows:news:stories:latest';
 const DEFAULT_TTL_SECONDS = 3600;
@@ -28,7 +29,7 @@ export async function setCachedStories(stories: MarketStory[], ttlSeconds: numbe
 
   try {
     if (unchanged && await redis.expire(STORIES_CACHE_KEY, ttlSeconds)) return;
-    await redis.set(STORIES_CACHE_KEY, JSON.stringify(stories), { ex: ttlSeconds });
+    await redis.set(STORIES_CACHE_KEY, encodeNewsPayload(stories), { ex: ttlSeconds });
   } catch (err: unknown) {
     const errorObj = err as { digest?: string; message?: string } | null;
     if (errorObj?.digest !== 'DYNAMIC_SERVER_USAGE' && !errorObj?.message?.includes('Dynamic server usage')) {

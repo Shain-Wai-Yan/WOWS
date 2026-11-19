@@ -1,4 +1,5 @@
 import type { NormalizedCryptoNews, NewsCategory, NewsSentiment } from './types.ts';
+import { decodeNewsPayload } from '../../news/snapshot-codec.ts';
 
 export interface CryptoNewsSnapshot {
   version: 1;
@@ -22,7 +23,8 @@ const url = (value: unknown): value is string => {
 export function parseCryptoSnapshot(raw: unknown): CryptoNewsSnapshot | null {
   try {
     if (typeof raw === 'string' && Buffer.byteLength(raw, 'utf8') > 750_000) return null;
-    const input: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const input: unknown = typeof raw === 'string' ? JSON.parse(decodeNewsPayload(raw)) : raw;
+    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 750_000) return null;
     if (!record(input) || input.version !== 1 || !timestamp(input.publishedAt)
       || !Array.isArray(input.articles) || input.articles.length > MAX_CRYPTO_ARTICLES) return null;
     const articles: NormalizedCryptoNews[] = [];

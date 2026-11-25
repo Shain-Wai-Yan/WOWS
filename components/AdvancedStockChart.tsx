@@ -9,6 +9,8 @@ import ChartTradeOverlay from "@/components/charts/ChartTradeOverlay";
 import useResolvedTheme from "@/hooks/useResolvedTheme";
 import useIsCompactViewport from "@/hooks/useIsCompactViewport";
 import { chartingLibraryOverrides } from "@/lib/widget-theme";
+import { createLiveChartTheme } from "@/lib/chart/live-theme";
+import { getCustomIndicators } from "@/lib/chart/indicators/relative-volume";
 import { cn } from "@/lib/utils";
 
 /**
@@ -50,12 +52,19 @@ const AdvancedStockChart = ({
   const containerRef   = useRef<HTMLDivElement>(null);
   const widgetRef      = useRef<any>(null);
   const datafeedRef    = useRef<UDFDatafeed | null>(null);
-  const chartReadyRef  = useRef<boolean>(false);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const theme = useResolvedTheme();
+  const themeReady = theme !== null;
+  const themeRef = useRef(theme);
+  const liveThemeRef = useRef<ReturnType<typeof createLiveChartTheme> | null>(null);
   const compact = useIsCompactViewport();
+
+  useEffect(() => {
+    themeRef.current = theme;
+    if (theme) void liveThemeRef.current?.setTheme(theme);
+  }, [theme]);
 
   // `useId`, not `Math.random()`. This value is rendered into `data-chart-id`, so
   // a random fallback produced a different string on the server than on the
@@ -68,31 +77,19 @@ const AdvancedStockChart = ({
   );
 
   useEffect(() => {
-    // `theme` and the feature set are baked in at construction, so wait for both
-    // resolved values rather than building one way and rebuilding the whole chart
-    // a tick later.
-    if (!theme || compact === null) return;
+    // Start with the resolved theme and viewport features. Later theme changes
+    // are applied to the existing widget.
+    if (!themeReady || compact === null) return;
 
     let isMounted = true;
     setFailed(false);
     setReady(false);
 
-    const applyStyle = () => {
-      if (!widgetRef.current || !chartReadyRef.current) return;
-      try {
-        const chart = widgetRef.current.chart?.();
-        // Since CL v32 setChartType returns a promise that rejects when the new
-        // type cannot load data; a bare try/catch would leave it unhandled.
-        if (chart && typeof chart.setChartType === "function") {
-          chart.setChartType(style)?.catch?.(() => {});
-        }
-      } catch { /* silent */ }
-    };
-
     const init = async () => {
       try {
         await loadChartingLibrary();
-        if (!isMounted || !containerRef.current) return;
+        const initialTheme = themeRef.current;
+        if (!isMounted || !containerRef.current || !initialTheme) return;
 
         const container = containerRef.current;
 
@@ -102,7 +99,6 @@ const AdvancedStockChart = ({
           widgetRef.current = null;
         }
         container.innerHTML = "";
-        chartReadyRef.current = false;
 
         if (typeof (window as any).TradingView === "undefined") {
           throw new Error("TradingView not available");
@@ -118,7 +114,7 @@ const AdvancedStockChart = ({
           symbol: symbol.toUpperCase(),
           interval: "D",
           container,
-          theme,
+          theme: initialTheme,
           style,
           datafeed,
           library_path: "/charting_library/",
@@ -134,6 +130,7 @@ const AdvancedStockChart = ({
           // Runs indicator calculations off the main thread (CL v32). Falls back
           // to the main thread by itself if the worker fails to start.
           workers: { enabled: true },
+          custom_indicators_getter: getCustomIndicators,
 
           disabled_features: [
             "use_localstorage_for_settings",
@@ -150,6 +147,7 @@ const AdvancedStockChart = ({
             "iframe_loading_same_origin",
             "show_symbol_logos",
             "show_symbol_logo_in_legend",
+            "study_overlay_compare_legend_option",
             // Keep header controls (indicators, chart types, settings) and drawing
             // toolbar visible in fullscreen mode for individual charts.
             "header_in_fullscreen_mode",
@@ -158,7 +156,7 @@ const AdvancedStockChart = ({
           ],
 
           overrides: {
-            ...chartingLibraryOverrides(theme),
+            ...chartingLibraryOverrides(initialTheme),
             "mainSeriesProperties.style": style,
             // v32 extends the bar-close countdown to daily/weekly/monthly.
             "mainSeriesProperties.showCountdown": true,
@@ -177,17 +175,17 @@ const AdvancedStockChart = ({
           ? widget.chartReady()
           : new Promise<void>((resolve) => widget.onChartReady(resolve));
 
-        whenReady
-          .then(() => {
-            if (!isMounted) return;
-            chartReadyRef.current = true;
-            setReady(true);
-            setTimeout(applyStyle, 300);
-          })
-          .catch(() => { /* torn down before ready */ });
+        await whenReady;
+        if (!isMounted) return;
+        const liveTheme = createLiveChartTheme(widget, initialTheme, (error) => {
+          console.warn("Chart theme update failed:", error);
+        });
+        liveThemeRef.current = liveTheme;
+        if (themeRef.current) void liveTheme.setTheme(themeRef.current);
+        setReady(true);
       } catch (e) {
-        console.error("Chart init error:", e);
         if (isMounted) {
+          console.error("Chart init error:", e);
           setReady(false);
           setFailed(true);
         }
@@ -198,7 +196,8 @@ const AdvancedStockChart = ({
 
     return () => {
       isMounted = false;
-      chartReadyRef.current = false;
+      liveThemeRef.current?.dispose();
+      liveThemeRef.current = null;
       if (widgetRef.current) {
         try { widgetRef.current.remove?.(); } catch { /* silent */ }
         widgetRef.current = null;
@@ -210,7 +209,7 @@ const AdvancedStockChart = ({
     // `compact` is in here deliberately: crossing the sm breakpoint changes the
     // feature set, which the library only reads at construction. In practice that
     // fires on orientation change or a desktop window resize, not during scroll.
-  }, [symbol, style, height, stableContainerId, retryKey, theme, compact]);
+  }, [symbol, style, height, stableContainerId, retryKey, themeReady, compact]);
 
   return (
     <div

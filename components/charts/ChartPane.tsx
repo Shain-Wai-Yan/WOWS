@@ -5,6 +5,7 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, 
 import type { ForwardedRef } from 'react';
 import { loadChartingLibrary } from '@/lib/charting-library-loader';
 import { chartingLibraryOverrides } from '@/lib/widget-theme';
+import { getCustomIndicators } from '@/lib/chart/indicators/relative-volume';
 import type { ResolvedTheme } from '@/lib/widget-theme';
 import { createLiveChartTheme } from '@/lib/chart/live-theme';
 import type { ScaleReport } from '@/lib/chart-sync';
@@ -309,6 +310,7 @@ function ChartPaneInner(
           fullscreen: false,
           style: chartStyle,
           workers: { enabled: true },
+          custom_indicators_getter: getCustomIndicators,
           disabled_features: [
             'use_localstorage_for_settings',
             'save_chart_properties_to_local_storage',
@@ -332,12 +334,14 @@ function ChartPaneInner(
             'iframe_loading_same_origin',
             'show_symbol_logos',
             'show_symbol_logo_in_legend',
+            'study_overlay_compare_legend_option',
             'header_in_fullscreen_mode',
             'side_toolbar_in_fullscreen_mode',
             'header_fullscreen_button',
           ],
           overrides: {
             ...chartingLibraryOverrides(initialTheme),
+            ...(isSplit ? { 'mainSeriesProperties.statusViewStyle.symbolTextSource': 'ticker' } : {}),
             'mainSeriesProperties.style': chartStyle,
             'mainSeriesProperties.showCountdown': true,
             'paneProperties.legendProperties.showLastDayChange': true,

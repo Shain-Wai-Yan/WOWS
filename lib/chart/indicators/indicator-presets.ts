@@ -1,4 +1,5 @@
 import type { IndicatorPreset } from './indicator-types';
+import { RELATIVE_VOLUME_STUDY } from './relative-volume';
 
 export const CURATED_INDICATOR_PRESETS: IndicatorPreset[] = [
   // ── Multi-Indicator Suites & Setups ───────────────────────────────────────
@@ -360,7 +361,18 @@ export const CURATED_INDICATOR_PRESETS: IndicatorPreset[] = [
     ],
   },
 
-  // ── Single Built-In Indicators ────────────────────────────────────────────
+  // ── Single Indicators ─────────────────────────────────────────────────────
+  {
+    id: 'single-relative-volume',
+    name: 'Relative Volume',
+    category: 'Volume',
+    type: 'Indicator',
+    author: 'WOWS',
+    description:
+      'Bar volume divided by the average of the preceding 20 bars. A reading of 1.00 matches that average. The current bar updates as volume comes in.',
+    tags: ['RVOL', 'Volume', 'Overlay'],
+    studies: [{ name: RELATIVE_VOLUME_STUDY }],
+  },
   {
     id: 'single-vwap',
     name: 'VWAP',

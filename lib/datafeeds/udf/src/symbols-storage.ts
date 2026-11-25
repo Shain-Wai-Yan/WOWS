@@ -17,9 +17,9 @@ interface SymbolInfoMap {
 }
 
 interface ExchangeDataResponseSymbolData {
-	'type': string;
-	'timezone': LibrarySymbolInfo['timezone'];
-	'description': string;
+	type: string;
+	timezone: LibrarySymbolInfo['timezone'];
+	description: string;
 
 	/**
 	 * @deprecated Use 'exchange_listed_name' instead
@@ -30,23 +30,23 @@ interface ExchangeDataResponseSymbolData {
 	 */
 	'exchange-traded': string;
 
-	'exchange_listed_name': string;
+	exchange_listed_name: string;
 
 	'session-regular': string;
-	'corrections'?: string;
+	corrections?: string;
 	'session-holidays'?: string;
 
-	'fractional': boolean;
+	fractional: boolean;
 
-	'pricescale': number;
+	pricescale: number;
 
-	'ticker'?: string;
+	ticker?: string;
 
-	'minmov2'?: number;
-	'minmove2'?: number;
+	minmov2?: number;
+	minmove2?: number;
 
-	'minmov'?: number;
-	'minmovement'?: number;
+	minmov?: number;
+	minmovement?: number;
 
 	'supported-resolutions'?: ResolutionString[];
 	'intraday-multipliers'?: string[];
@@ -67,7 +67,7 @@ interface ExchangeDataResponseSymbolData {
 
 // Here is some black magic with types to get compile-time checks of names and types
 type PickArrayedObjectFields<T> = Pick<T, {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	// eslint-disable-next-line typescript/no-explicit-any
 	[K in keyof T]-?: NonNullable<T[K]> extends any[] ? K : never;
 }[keyof T]>;
 

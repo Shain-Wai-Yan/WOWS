@@ -706,8 +706,7 @@ export class UDFDatafeed {
    * between "keep paging from here" and "history ends here": a viewport parked on
    * a weekend is empty but is emphatically not the start of history.
    *
-   * `nextTime` is in SECONDS. The library multiplies it by 1000 itself, whatever
-   * datafeed-api.d.ts says about milliseconds.
+   * Keep `nextTime` in UDF seconds while comparing it with the request window.
    */
   private deliverSlice(series: Series, from: number, to: number, countBack: number,
                        onHistoryCallback: (bars: any[], meta: any) => void) {
@@ -743,8 +742,6 @@ export class UDFDatafeed {
     if (this.destroyed) return;
     // Even cache hits must cross a task boundary. TradingView can request another
     // page from inside its callback; synchronous replies recurse and freeze 1m.
-    const historyCallback = onHistoryCallback;
-    const errorCallback = onErrorCallback;
     const defer = (deliver: () => void) => {
       const timer = setTimeout(() => {
         this.historyCallbacks.delete(timer);
@@ -752,10 +749,26 @@ export class UDFDatafeed {
       }, 0);
       this.historyCallbacks.add(timer);
     };
-    onHistoryCallback = (bars, meta) => defer(() => historyCallback(bars, meta));
-    onErrorCallback = (error) => defer(() => errorCallback(error));
-    const { from, to, countBack = 0, firstDataRequest } = periodParams;
-    const apiSymbol = symbolInfo.ticker || symbolInfo.name;
+    this.requestHistory(symbolInfo.ticker || symbolInfo.name, resolution, periodParams,
+      (bars, meta) => {
+        // UDF returns seconds. TradingView 33 expects milliseconds on this callback.
+        const historyMeta = typeof meta.nextTime === 'number'
+          ? { ...meta, nextTime: meta.nextTime * 1000 }
+          : meta;
+        defer(() => onHistoryCallback(bars, historyMeta));
+      },
+      (error) => defer(() => onErrorCallback(error)));
+  };
+
+  private requestHistory(
+    apiSymbol: string,
+    resolution: string,
+    { from, to, countBack = 0, firstDataRequest }: {
+      from: number; to: number; countBack?: number; firstDataRequest?: boolean;
+    },
+    onHistoryCallback: (bars: any[], meta: any) => void,
+    onErrorCallback: (reason: string) => void,
+  ) {
     const key = this.seriesKey(apiSymbol, resolution);
     const series = this.seriesCache.get(key);
 
@@ -785,7 +798,7 @@ export class UDFDatafeed {
 
     this.loadSeries(key, apiSymbol, resolution, from, to, countBack,
                     onHistoryCallback, onErrorCallback);
-  };
+  }
 
   /**
    * First load of a series: fetch the widest window the provider will serve in one
@@ -930,9 +943,8 @@ export class UDFDatafeed {
         // Share failures as well as successes. A failed page must not turn each
         // waiting chart request into a fresh automatic network retry.
         if (error) return onErrorCallback(error);
-        // Re-enter through the front door: the series has grown, so this may now
-        // be answerable from memory, and if not it starts the next page itself.
-        this.getBars({ ticker: apiSymbol, name: apiSymbol }, resolution,
+        // Recheck the cache with the callbacks from the original getBars call.
+        this.requestHistory(apiSymbol, resolution,
           { from, to, countBack, firstDataRequest: false },
           onHistoryCallback, onErrorCallback);
       });

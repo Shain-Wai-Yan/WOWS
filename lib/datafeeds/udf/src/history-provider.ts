@@ -14,7 +14,7 @@ import {
 } from './helpers';
 
 import { IRequester } from './irequester';
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* eslint-disable typescript/no-explicit-any */
 interface HistoryPartialDataResponse extends UdfOkResponse {
 	t: any;
 	c: any;
@@ -32,7 +32,7 @@ interface HistoryFullDataResponse extends UdfOkResponse {
 	l: any;
 	v: any;
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
+/* eslint-enable typescript/no-explicit-any */
 interface HistoryNoDataResponse extends UdfResponse {
 	s: 'no_data';
 	nextTime?: number;
@@ -120,14 +120,16 @@ export class HistoryProvider {
 					}
 					resolve(result);
 				} catch (e: unknown) {
-					if (e instanceof Error || typeof e === 'string') {
-						const reasonString = getErrorMessage(e);
-						// eslint-disable-next-line no-console
-						console.warn(
-							`HistoryProvider: getBars() failed, error=${reasonString}`
-						);
-						reject(reasonString);
-					}
+					// Always settle: the library waits on one of the getBars callbacks forever, so a
+					// swallowed non-Error throw would leave the chart loading indefinitely.
+					const reasonString = e instanceof Error || typeof e === 'string'
+						? getErrorMessage(e)
+						: `Unexpected error: ${String(e)}`;
+					// eslint-disable-next-line no-console
+					console.warn(
+						`HistoryProvider: getBars() failed, error=${reasonString}`
+					);
+					reject(reasonString);
 				}
 			}
 		);
@@ -203,7 +205,9 @@ export class HistoryProvider {
 
 		if (response.s === 'no_data') {
 			meta.noData = true;
-			meta.nextTime = response.nextTime;
+			if (response.nextTime !== undefined) {
+				meta.nextTime = response.nextTime * 1000;
+			}
 		} else {
 			const volumePresent = response.v !== undefined;
 			const ohlPresent = response.o !== undefined;

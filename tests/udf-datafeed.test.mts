@@ -229,7 +229,7 @@ describe('UDFDatafeed history paging', () => {
     const r = await getBars(df, { s: 'no_data', nextTime: 1747353600 });
     assert.equal(r.bars, 0);
     assert.equal(r.meta?.noData, true);
-    assert.equal(r.meta?.nextTime, 1747353600, 'nextTime must reach the library');
+    assert.equal(r.meta?.nextTime, 1747353600000, 'the library receives nextTime in milliseconds');
     df.destroy();
   });
 
@@ -445,11 +445,39 @@ describe('UDFDatafeed series cache', () => {
       const nextTime = end - 2000 * day;
       globalThis.fetch = (async () => Response.json({ s: 'no_data', nextTime })) as typeof fetch;
       const gap = { from: end - 1200 * day, to: end - 1000 * day, countBack: 0, firstDataRequest: false };
-      assert.equal((await page(df, gap)).meta?.nextTime, nextTime);
-      assert.equal((await page(df, gap)).meta?.nextTime, nextTime, 'the cached gap must preserve the jump');
+      assert.equal((await page(df, gap)).meta?.nextTime, nextTime * 1000);
+      assert.equal((await page(df, gap)).meta?.nextTime, nextTime * 1000, 'the cached gap must preserve the jump');
       globalThis.fetch = backend;
       const earlier = await page(df, { from: nextTime - 100 * day, to: nextTime, countBack: 100, firstDataRequest: false });
       assert.ok(earlier.bars.length > 0, 'the gap must not become permanent end-of-history');
+    } finally { df.destroy(); }
+  });
+
+  test('concurrent older-page requests share a single fetch and each receive nextTime in milliseconds', async () => {
+    const { end, day } = dailyBackend(4000);
+    const df = new UDFDatafeed('/api');
+    try {
+      await page(df, { from: end - 100 * day, to: end, firstDataRequest: true });
+      const nextTime = end - 2000 * day;
+      let olderPageRequests = 0;
+      let releasePage!: () => void;
+      const pageReady = new Promise<void>((resolve) => { releasePage = resolve; });
+      globalThis.fetch = (async () => {
+        olderPageRequests++;
+        await pageReady;
+        return Response.json({ s: 'no_data', nextTime });
+      }) as typeof fetch;
+
+      const gap = { from: end - 1200 * day, to: end - 1000 * day, countBack: 0, firstDataRequest: false };
+      const first = page(df, gap);
+      const waiting = page(df, gap);
+      releasePage();
+      const results = await Promise.all([first, waiting]);
+
+      assert.equal(olderPageRequests, 1);
+      for (const result of results) {
+        assert.deepEqual(result, { bars: [], meta: { noData: true, nextTime: nextTime * 1000 } });
+      }
     } finally { df.destroy(); }
   });
 
@@ -490,8 +518,8 @@ describe('UDFDatafeed series cache', () => {
     const r = await page(df, { from: gapStart, to: times[11] - 1, countBack: 0, firstDataRequest: false });
     assert.equal(r.bars.length, 0);
     assert.equal(r.meta?.noData, true);
-    assert.equal(r.meta?.nextTime, times[10],
-      'nextTime must be in SECONDS — the library multiplies by 1000 itself');
+    assert.equal(r.meta?.nextTime, times[10] * 1000,
+      'cached bar times reach the library in milliseconds');
     df.destroy();
   });
 

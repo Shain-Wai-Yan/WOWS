@@ -8,7 +8,7 @@
 			"es2021"
 		],
 		"module": "es6",
-		"moduleResolution": "node",
+		"moduleResolution": "bundler",
 		"noEmitOnError": true,
 		"noFallthroughCasesInSwitch": true,
 		"noImplicitReturns": true,

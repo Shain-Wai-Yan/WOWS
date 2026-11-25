@@ -47,13 +47,22 @@ export function applyLiveTick(previousClose: number, price: number): PriceState 
   };
 }
 
+export function quoteRange(price: number, low?: number, high?: number) {
+  if (low == null || high == null || !Number.isFinite(low) || !Number.isFinite(high) || low <= 0 || high < low) return null;
+  const inRange = Number.isFinite(price) && price >= low && price <= high;
+  const position = inRange ? (low === high ? 50 : (price - low) / (high - low) * 100) : null;
+  return { low, high, position };
+}
+
 /**
  * Matches `lib/actions/watchlist.actions.ts`'s server-side formatting exactly,
  * so a row updated by a live tick is indistinguishable in style from one that
  * just loaded from the server.
  */
-export function formatPrice(currentPrice: number): string {
-  return currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : 'N/A';
+export function formatPrice(currentPrice: number, currency?: string): string {
+  if (!Number.isFinite(currentPrice) || currentPrice <= 0) return 'N/A';
+  const amount = currentPrice.toFixed(2);
+  return currency && currency !== 'USD' ? `${amount} ${currency}` : `$${amount}`;
 }
 
 export function formatChange(changePercent: number): string {

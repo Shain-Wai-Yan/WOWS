@@ -1,3 +1,4 @@
+import QuoteProvenance from "@/components/market/QuoteProvenance";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Scale, ChevronRight } from "lucide-react";
 import { getStockQuote } from "@/lib/actions/finnhub.actions";
@@ -72,13 +73,7 @@ export default async function CompareView({
             <span className="font-mono text-amber-500 font-semibold truncate">{symbols.join(" vs ")}</span>
           </nav>
 
-          <div className="neu-pill-inset px-2.5 sm:px-3 py-1 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono font-medium text-emerald-500 shrink-0">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-            <span>Live Side-by-Side</span>
-          </div>
+
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
@@ -92,7 +87,7 @@ export default async function CompareView({
               </h1>
             </div>
             <p className="mt-2 text-xs sm:text-sm text-[var(--neu-text-secondary)] max-w-2xl leading-relaxed">
-              Multi-asset real-time analysis comparing quotes, synchronized candlestick charts, and rebased percentage performance benchmark across {symbols.length} of {MAX_COMPARE_SYMBOLS} selected assets.
+              Compare reference quotes, synchronized candlestick charts, and rebased performance across {symbols.length} of {MAX_COMPARE_SYMBOLS} selected assets.
             </p>
           </div>
         </div>
@@ -155,7 +150,7 @@ export default async function CompareView({
                   <div className="mb-1.5 sm:mb-4">
                     <div className="flex items-baseline justify-between gap-1 sm:gap-2">
                       <span className="tnum font-mono text-base sm:text-2xl font-extrabold text-[var(--neu-text-primary)] tracking-tight">
-                        ${formatDisplayPrice(quote.price)}
+                        {formatDisplayPrice(quote.price)}
                       </span>
                       <div
                         className={`neu-pill-inset px-1.5 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-xs font-mono font-bold flex items-center gap-0.5 sm:gap-1 shrink-0 ${
@@ -173,13 +168,8 @@ export default async function CompareView({
                       </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="mb-1.5 sm:mb-4">
-                    <p className="neu-pill-inset px-2 py-1 text-[10px] sm:text-xs font-mono text-[var(--neu-text-secondary)] inline-block">
-                      Awaiting live quote...
-                    </p>
-                  </div>
-                )}
+                ) : null}
+                <QuoteProvenance available={Boolean(quote?.price)} source={quote?.source} asOf={quote?.timestamp} />
               </div>
 
               {/* Day Metrics Strip */}
@@ -189,7 +179,7 @@ export default async function CompareView({
                     <span className="text-[9px] sm:text-[10px] text-[var(--neu-text-secondary)] uppercase tracking-wider shrink-0">Range</span>
                     <span className="text-[var(--neu-text-primary)] font-medium truncate">
                       {quote.dayLow != null && quote.dayHigh != null
-                        ? `$${formatDisplayPrice(quote.dayLow)}–$${formatDisplayPrice(quote.dayHigh)}`
+                        ? `${formatDisplayPrice(quote.dayLow)}–${formatDisplayPrice(quote.dayHigh)}`
                         : "—"}
                     </span>
                   </div>

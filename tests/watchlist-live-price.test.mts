@@ -9,7 +9,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  derivePreviousClose, applyLiveTick, formatPrice, formatChange, flashDirection,
+  derivePreviousClose, applyLiveTick, formatPrice, formatChange, flashDirection, quoteRange,
 } from '../lib/watchlist/live-price.ts';
 
 describe('derivePreviousClose', () => {
@@ -76,6 +76,7 @@ describe('formatting — matches the server exactly', () => {
     assert.equal(formatPrice(187.4), '$187.40');
     assert.equal(formatPrice(0), 'N/A');
     assert.equal(formatPrice(-1), 'N/A');
+    assert.equal(formatPrice(187.4, 'GBP'), '187.40 GBP');
   });
 
   test('formatChange mirrors watchlist.actions.ts, including the +/- and N/A-at-zero rules', () => {
@@ -83,6 +84,14 @@ describe('formatting — matches the server exactly', () => {
     assert.equal(formatChange(-2.5), '-2.50%');
     assert.equal(formatChange(0), 'N/A');
   });
+});
+
+test('uses provider range bounds and omits the marker for a price outside the range', () => {
+  assert.deepEqual(quoteRange(15, 10, 20), { low: 10, high: 20, position: 50 });
+  assert.deepEqual(quoteRange(25, 10, 20), { low: 10, high: 20, position: null });
+  assert.deepEqual(quoteRange(15, 15, 15), { low: 15, high: 15, position: 50 });
+  assert.equal(quoteRange(15, undefined, 20), null);
+  assert.equal(quoteRange(15, 20, 10), null);
 });
 
 describe('flashDirection', () => {

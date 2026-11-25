@@ -45,7 +45,7 @@ export default function MarketContext() {
             className="neu-card-sm flex min-w-0 items-center gap-2.5 rounded-xl sm:rounded-2xl border border-[var(--neu-rim)] p-2.5 sm:p-3 shadow-sm hover:translate-y-[-1px] transition-all duration-200"
           >
             <div className="relative flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--neu-rim)] bg-gradient-to-br from-[var(--neu-surface-raised)] to-[var(--neu-surface)] p-1 shadow-xs">
-              <SymbolLogo symbol={instrument.logoSymbol} size="sm" circular className="!h-6 !w-6 sm:!h-7 sm:!w-7" />
+              <SymbolLogo symbol={instrument.logoSymbol} size={24} className="sm:size-7" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[9px] font-bold uppercase tracking-wider text-text-muted sm:text-[10px]">

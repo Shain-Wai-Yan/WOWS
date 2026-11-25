@@ -95,6 +95,7 @@ export default function StockHeatmap({
 }: StockHeatmapProps) {
   const router = useRouter();
   const [rows, setRows] = useState<ScreenerResult[]>(() => createInitialStockRows());
+  const [sampleData, setSampleData] = useState(false);
   const [metric, setMetric] = useState(initialMetric);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyAttempt, setHistoryAttempt] = useState(0);
@@ -143,9 +144,11 @@ export default function StockHeatmap({
     quoteBatches.forEach((batch) => {
       const params = new URLSearchParams({ symbols: batch.join(',') });
       fetch(`/api/markets/screener-quotes?${params}`, { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((payload) => {
+        .then(async (response) => {
+          if (!response.ok) return;
+          const payload = await response.json();
           if (cancelled || !payload?.quotes) return;
+          if (response.headers.get('X-WOWS-Market-Data') === 'sample') setSampleData(true);
           setRows((current) =>
             current.map((row) => {
               const quote = payload.quotes[row.symbol];
@@ -205,6 +208,7 @@ export default function StockHeatmap({
     <ScreenerHeatmap
       embedded={embedded}
       rows={rows}
+      sampleData={sampleData}
       onOpen={handleOpen}
       customHeight={customHeight}
       hideHeaderTitle={hideHeaderTitle}

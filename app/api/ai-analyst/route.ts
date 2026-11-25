@@ -55,7 +55,6 @@ const analystRequestSchema = z.object({
   ]),
   includeContext: z.boolean().optional(),
   contextMode: z.enum(['auto', 'on', 'off']).optional(),
-  clientAnalytics: z.unknown().optional(),
 }).superRefine((value, ctx) => {
   const total = value.messages.reduce((sum, message) => sum + message.content.length, 0);
   if (total > 100_000) {
@@ -178,82 +177,6 @@ async function buildPortfolioContext(userId: string): Promise<string> {
   return block;
 }
 
-function finiteMetric(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function metric(value: unknown, digits: number): string {
-  const number = finiteMetric(value);
-  return number == null ? 'N/A' : number.toFixed(digits);
-}
-
-/** Client-side analytics are appended after the server snapshot is cached. */
-function buildClientAnalyticsContext(clientAnalytics: unknown): string {
-  if (!clientAnalytics || typeof clientAnalytics !== 'object' || Array.isArray(clientAnalytics)) return '';
-  const root = clientAnalytics as Record<string, unknown>;
-  const positions = root.positions && typeof root.positions === 'object' && !Array.isArray(root.positions)
-    ? root.positions as Record<string, unknown>
-    : null;
-
-  let block = '';
-  if (positions) {
-    for (const [rawSymbol, rawAnalytics] of Object.entries(positions).slice(0, 100)) {
-      if (!rawAnalytics || typeof rawAnalytics !== 'object' || Array.isArray(rawAnalytics)) continue;
-      const a = rawAnalytics as Record<string, unknown>;
-      const symbol = rawSymbol.slice(0, 30);
-      const details: string[] = [];
-      const technicals = a.technicals && typeof a.technicals === 'object' && !Array.isArray(a.technicals)
-        ? a.technicals as Record<string, unknown>
-        : null;
-      if (technicals) {
-        const macd = technicals.macd && typeof technicals.macd === 'object' && !Array.isArray(technicals.macd)
-          ? technicals.macd as Record<string, unknown>
-          : null;
-        const trend = typeof technicals.trend === 'string' ? technicals.trend.slice(0, 40) : 'N/A';
-        details.push(`Technicals: Trend=${trend}, RSI=${metric(technicals.rsi14, 1)}, MACD=${metric(macd?.value, 2)}`);
-      }
-      const risk = a.risk && typeof a.risk === 'object' && !Array.isArray(a.risk)
-        ? a.risk as Record<string, unknown>
-        : null;
-      if (risk) {
-        const beta = risk.beta && typeof risk.beta === 'object' && !Array.isArray(risk.beta)
-          ? risk.beta as Record<string, unknown>
-          : null;
-        const var95 = risk.positionVaR95 && typeof risk.positionVaR95 === 'object' && !Array.isArray(risk.positionVaR95)
-          ? risk.positionVaR95 as Record<string, unknown>
-          : null;
-        const varValue = finiteMetric(var95?.value);
-        details.push(`Risk: Beta=${metric(beta?.value, 2)}, VaR(95%)=${varValue == null ? 'N/A' : usd(varValue)}`);
-      }
-      const fundamentals = a.fundamentals && typeof a.fundamentals === 'object' && !Array.isArray(a.fundamentals)
-        ? a.fundamentals as Record<string, unknown>
-        : null;
-      if (fundamentals) {
-        details.push(`Fundamentals: P/E=${metric(fundamentals.peRatio, 1)}, Yield=${metric(fundamentals.dividendYield, 2)}%`);
-      }
-      if (details.length > 0) block += `\n- ${symbol}: ${details.join(' · ')}\n`;
-    }
-  }
-
-  const portfolioRisk = root.portfolioRisk && typeof root.portfolioRisk === 'object' && !Array.isArray(root.portfolioRisk)
-    ? root.portfolioRisk as Record<string, unknown>
-    : null;
-  if (portfolioRisk) {
-    const portfolioVar = portfolioRisk.portfolioVaR95 && typeof portfolioRisk.portfolioVaR95 === 'object' && !Array.isArray(portfolioRisk.portfolioVaR95)
-      ? portfolioRisk.portfolioVaR95 as Record<string, unknown>
-      : null;
-    const portfolioSharpe = portfolioRisk.portfolioSharpe && typeof portfolioRisk.portfolioSharpe === 'object' && !Array.isArray(portfolioRisk.portfolioSharpe)
-      ? portfolioRisk.portfolioSharpe as Record<string, unknown>
-      : null;
-    const varValue = finiteMetric(portfolioVar?.value);
-    block += '\n### Overall Portfolio Risk Analysis:\n';
-    block += `- Portfolio VaR(95%): ${varValue == null ? 'N/A' : usd(varValue)}\n`;
-    block += `- Sharpe Ratio: ${metric(portfolioSharpe?.value, 2)}\n`;
-  }
-
-  return block ? `\n### Client Portfolio Analytics:\n${block}` : '';
-}
-
 export async function POST(req: NextRequest) {
   const requestDeadline = Date.now() + REQUEST_BUDGET_MS;
   // Before the body is even read. `proxy.ts` excludes `/api` and nothing else
@@ -288,7 +211,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid analyst request' }, { status: 400 });
     }
-    const { messages, model, includeContext, contextMode: requestedMode, clientAnalytics } = parsed.data;
+    const { messages, model, includeContext, contextMode: requestedMode } = parsed.data;
 
     // `includeContext` is the legacy boolean used by older browser tabs. A
     // missing value means the new Auto mode; explicit true/false preserves the
@@ -378,9 +301,6 @@ export async function POST(req: NextRequest) {
         if (contextString) void setCachedAiContext(userId, contextPlan, contextString);
       }
 
-      if (contextPlan.includePortfolio) {
-        contextString += buildClientAnalyticsContext(clientAnalytics);
-      }
     }
 
     // Keep the system prompt separate for Google models and prepend it as a

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ExternalLink,
   Clock,
@@ -52,17 +52,21 @@ interface StockNewsProps {
   className?: string;
 }
 
-function formatTimeAgo(timestamp: number): string {
+function formatTimeAgo(timestamp: number, now: number | null): string {
   if (!timestamp || !Number.isFinite(timestamp)) return "Recent";
   const normSeconds = timestamp > 1e11 ? Math.floor(timestamp / 1000) : timestamp;
-  const nowSec = Math.floor(Date.now() / 1000);
+  const published = new Date(normSeconds * 1000);
+  if (!Number.isFinite(published.valueOf())) return "Recent";
+  const date = published.toISOString().slice(0, 10);
+  if (now === null) return date;
+  const nowSec = Math.floor(now / 1000);
   const seconds = Math.max(0, nowSec - normSeconds);
 
   if (seconds < 60) return "Just now";
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`;
-  return new Date(normSeconds * 1000).toLocaleDateString();
+  return date;
 }
 
 /** Check if summary is meaningful and not just a verbatim copy of the headline */
@@ -77,6 +81,13 @@ function shouldShowSummary(headline: string, summary?: string): boolean {
 
 export default function StockNews({ articles, symbol, className }: StockNewsProps) {
   const [selectedArticleIndex, setSelectedArticleIndex] = useState<number | null>(null);
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [activeFilter, setActiveFilter] = useState<"all" | "impact">("all");
 
   // Calculate high-impact articles count
@@ -231,17 +242,8 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
             return (
               <div
                 key={article.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedArticleIndex(idx)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedArticleIndex(idx);
-                  }
-                }}
                 className={cn(
-                  "group relative flex flex-col justify-center px-3.5 py-1.5 sm:py-2 transition-colors cursor-pointer border-l-[3px] bg-white dark:bg-transparent hover:bg-slate-50 dark:hover:bg-[var(--neu-surface-raised)]/70 outline-none focus:outline-none",
+                  "group relative flex flex-col justify-center px-3.5 py-1.5 sm:py-2 transition-colors border-l-[3px] bg-white dark:bg-transparent hover:bg-slate-50 dark:hover:bg-[var(--neu-surface-raised)]/70 outline-none focus:outline-none",
                   railClass
                 )}
               >
@@ -260,7 +262,7 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                     <span className="text-text-muted/60">·</span>
                     <span className="whitespace-nowrap text-text-muted text-[10px] flex items-center gap-0.5">
                       <Clock className="h-2.5 w-2.5 inline" />
-                      {formatTimeAgo(article.datetime)}
+                      {formatTimeAgo(article.datetime, now)}
                     </span>
                     {article.sourceCount && article.sourceCount > 1 ? (
                       <span className="flex items-center gap-0.5 rounded bg-surface-2 px-1 py-0.2 text-[9px] text-text-muted border border-hairline/40">
@@ -309,7 +311,6 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
                       href={article.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
                       title="Open external article in new tab"
                       aria-label="Open external article in new tab"
                       className="text-slate-400 hover:text-slate-800 dark:text-zinc-500 dark:hover:text-zinc-200 p-0.5 transition-all"
@@ -321,7 +322,9 @@ export default function StockNews({ articles, symbol, className }: StockNewsProp
 
                 {/* Headline */}
                 <h3 className="line-clamp-2 min-h-[2rem] text-[12px] sm:text-[12.5px] font-semibold leading-snug text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                  <button type="button" className="text-left font-inherit hover:underline focus-visible:underline" onClick={() => setSelectedArticleIndex(idx)}>
                   {decodeHtmlEntities(article.headline)}
+                </button>
                 </h3>
 
                 {/* Summary snippet */}

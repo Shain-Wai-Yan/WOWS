@@ -32,6 +32,7 @@ import { useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from
  */
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+const showWithReducedMotion = "motion-reduce:opacity-100! motion-reduce:transform-none!";
 
 /* ── Capability gate ──────────────────────────────────────────────────── */
 
@@ -80,7 +81,7 @@ export const Reveal = ({
   variant?: "rise" | "screen";
 }) => (
   <motion.div
-    className={className}
+    className={`${showWithReducedMotion} ${className ?? ""}`}
     variants={revealVariants[variant]}
     initial="hidden"
     whileInView="show"
@@ -135,7 +136,7 @@ export const RevealItem = ({
 }) => {
   const Tag = as === "div" ? motion.div : motion.li;
   return (
-    <Tag className={className} variants={itemVariants}>
+    <Tag className={`${showWithReducedMotion} ${className ?? ""}`} variants={itemVariants}>
       {children}
     </Tag>
   );

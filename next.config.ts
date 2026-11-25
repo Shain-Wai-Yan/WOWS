@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { BUNDLES_DIR, findLibraryBundle } from "./lib/charting-library-manifest.ts";
+import { SITE_URL } from "./lib/seo.ts";
+
+const isPreview = process.env.VERCEL_ENV === 'preview' || process.env.VERCEL_ENV === 'development';
+const canonical = new URL(SITE_URL);
+const canonicalHostPattern = canonical.hostname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * The charting library's main bundle, resolved by its content hash at build time.
@@ -46,6 +51,21 @@ const nextConfig: NextConfig = {
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 60,
   },
+  async redirects() {
+    return [
+      ...(!isPreview ? [{
+        source: '/:path((?!api(?:/|$)|_next(?:/|$)).*)',
+        has: [{ type: 'host' as const, value: `(?!(?:${canonicalHostPattern}|localhost|127\\.0\\.0\\.1|\\[.*)$).+` }],
+        destination: `${canonical.origin}/:path`,
+        permanent: true,
+      }] : []),
+      {
+        source: '/trade/leaderboard/:traderId',
+        destination: '/trader/:traderId',
+        permanent: true,
+      },
+    ];
+  },
   async rewrites() {
     return [
       // Safari and some password-manager browsers still probe the legacy
@@ -64,6 +84,7 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+          ...(isPreview ? [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] : []),
         ],
       },
       {

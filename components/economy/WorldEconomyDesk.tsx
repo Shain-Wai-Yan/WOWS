@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,7 +29,6 @@ import {
   ChevronDown,
   Search,
   RefreshCw,
-  Check,
   ExternalLink,
   TrendingUp,
   TrendingDown,
@@ -136,8 +135,7 @@ export default function WorldEconomyDesk({
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<DeskTabId>("matrix");
   const [currentTime, setCurrentTime] = useState<string>("");
-  const [syncing, setSyncing] = useState<boolean>(false);
-  const [synced, setSynced] = useState<boolean>(false);
+  const [refreshing, startRefresh] = useTransition();
 
   // Table Controls
   const [search, setSearch] = useState<string>("");
@@ -245,24 +243,6 @@ export default function WorldEconomyDesk({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeTab, selectedRegion, selectedCommodityCategory, calCategory]);
-
-  const handleSync = async () => {
-    if (syncing) return;
-    setSyncing(true);
-    setSynced(false);
-    try {
-      const res = await fetch("/api/macro/sync");
-      if (res.ok) {
-        setSynced(true);
-        router.refresh();
-        setTimeout(() => setSynced(false), 3000);
-      }
-    } catch (err) {
-      console.warn("Macro sync failed:", err);
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   // Aggregated Macro KPIs
   const kpiData = useMemo(() => {
@@ -643,29 +623,15 @@ export default function WorldEconomyDesk({
               </span>
             </div>
 
-            {/* Sync Button */}
             <button
               type="button"
-              onClick={handleSync}
-              disabled={syncing}
+              onClick={() => startRefresh(() => router.refresh())}
+              disabled={refreshing}
               className="neu-inset-sm inline-flex items-center gap-1 px-1.5 h-5 text-[8.5px] font-mono font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-primary)] border border-[var(--neu-rim-dark)] rounded transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-              title="Refresh Live Data from External APIs"
+              title="Reload the latest published data"
             >
-              {synced ? (
-                <>
-                  <Check className="h-2.5 w-2.5 text-emerald-500" />
-                  <span className="text-emerald-600 dark:text-emerald-400">SYNCED</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw
-                    className={`h-2.5 w-2.5 text-amber-500 dark:text-amber-400 ${
-                      syncing ? "animate-spin" : ""
-                    }`}
-                  />
-                  <span>{syncing ? "SYNCING..." : "SYNC FEEDS"}</span>
-                </>
-              )}
+              <RefreshCw className={`h-2.5 w-2.5 text-amber-500 dark:text-amber-400 ${refreshing ? "animate-spin" : ""}`} />
+              <span>{refreshing ? "Refreshing…" : "Refresh view"}</span>
             </button>
           </div>
         </div>

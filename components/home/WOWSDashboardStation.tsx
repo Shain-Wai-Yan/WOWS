@@ -1,23 +1,26 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import AdvancedChart from "@/components/AdvancedChart";
-import OrderTicket from "@/components/trade/OrderTicket";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
-import WOWSWatchlist from "@/components/watchlist/WOWSWatchlist";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
-import WorkstationPortfolio from "@/components/workstation/WorkstationPortfolio";
 import AlertDialog from "@/components/alerts/AlertDialog";
-import WorkstationNews from "@/components/watchlist/WorkstationNews";
-import AIAnalyst from "@/components/AIAnalyst";
 import SchemaMark from "@/components/SchemaMark";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import { classifyPaperAsset } from "@/lib/watchlist/format";
 import { PanelRightClose, PanelRightOpen, ListFilter, TrendingUp, BriefcaseBusiness, Bookmark, Bell, Newspaper, Plus, Maximize2 } from "lucide-react";
+
+const panelLoading = () => <div role="status" className="p-3 text-sm text-text-secondary">Loading panel…</div>;
+const OrderTicket = dynamic(() => import("@/components/trade/OrderTicket"), { ssr: false, loading: panelLoading });
+const AIAnalyst = dynamic(() => import("@/components/AIAnalyst"), { ssr: false, loading: panelLoading });
+const WorkstationNews = dynamic(() => import("@/components/watchlist/WorkstationNews"), { ssr: false, loading: panelLoading });
+const WOWSWatchlist = dynamic(() => import("@/components/watchlist/WOWSWatchlist"), { ssr: false, loading: panelLoading });
+const WorkstationPortfolio = dynamic(() => import("@/components/workstation/WorkstationPortfolio"), { ssr: false, loading: panelLoading });
 
 type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema";
 

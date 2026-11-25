@@ -61,14 +61,21 @@ async function monitoring(projectId, token, start, end) {
 
 async function vercelBaseline() {
   const binary = process.env.VERCEL_CLI || 'vercel';
-  const result = { verified: false, note: 'Request volume is not Active CPU attribution' };
+  const now = Date.now();
+  // Hobby exposes recent function metrics. Use the same completed window
+  // for CPU and requests to make the route samples comparable.
+  const start = new Date(now - 27 * 60_000).toISOString();
+  const end = new Date(now - 2 * 60_000).toISOString();
+  const window = ['--since', start, '--until', end];
+  const result = { verified: false, window: { start, end }, note: 'Short project sample. Use team Usage for billing totals.' };
   for (const [name, args] of [
-    ['cpu', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--since', '12h', '--environment', 'production', '--json']],
-    ['requests', ['logs', 'requests', '--since', '12h', '--environment', 'production', '--limit', '10000', '--json']],
+    ['cpu', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--json']],
+    ['cpuByRoute', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--group-by', 'route', '--order-by', 'value', '--limit', '25', '--json']],
+    ['requests', ['logs', 'requests', '--limit', '10000', '--json']],
   ]) {
     try {
-      const { stdout } = await exec(binary, [...args, '--project', 'prj_j1zqH8XiGKeBpTDActeEszcbclTo', '--scope', 'team_K9kTvYwsjjJJXUQavZ5N0YYf'], { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
-      if (name === 'cpu') result.cpu = { available: true, data: JSON.parse(stdout) };
+      const { stdout } = await exec(binary, [...args, ...window, '--environment', 'production', '--project', 'prj_j1zqH8XiGKeBpTDActeEszcbclTo', '--scope', 'team_K9kTvYwsjjJJXUQavZ5N0YYf'], { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
+      if (name !== 'requests') result[name] = { available: true, data: JSON.parse(stdout) };
       else {
         const rows = stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
         const summary = rows.find((r) => r.type === 'summary');

@@ -3,6 +3,7 @@
 import React, { startTransition, useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import MarketPanelFeedback from '@/components/market/MarketPanelFeedback';
 import {
   Search,
   RefreshCw,
@@ -337,6 +338,7 @@ export default function TrackedScreener({
   );
   const [chartHistory, setChartHistory] = useState<Map<string, OHLCV[]>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [quoteLoadFailed, setQuoteLoadFailed] = useState(false);
   const [enriching, setEnriching] = useState(false);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [tablePage, setTablePage] = useState(0);
@@ -436,6 +438,8 @@ export default function TrackedScreener({
     const generation = ++loadGenerationRef.current;
     setLoading(true);
     setEnriching(true);
+    setQuoteLoadFailed(false);
+    let quotesUnavailable = false;
     liveQuoteSymbolsRef.current = new Set();
     averageVolumesRef.current = new Map();
     if (!forceRefresh) {
@@ -456,7 +460,8 @@ export default function TrackedScreener({
         .catch((error) => {
           if (signal?.aborted) return;
           console.warn('[TrackedScreener] quotes unavailable', error);
-          if (generation === loadGenerationRef.current) toast.error('Some live screener quotes could not be loaded.');
+          quotesUnavailable = true;
+          if (generation === loadGenerationRef.current) setQuoteLoadFailed(true);
         })
         .finally(() => {
           if (!signal.aborted && generation === loadGenerationRef.current) setLoading(false);
@@ -662,7 +667,11 @@ export default function TrackedScreener({
         };
       }));
     } catch (err) {
-      if (!signal.aborted) console.warn('[TrackedScreener] background refresh error', err);
+      if (!signal.aborted) {
+        quotesUnavailable = true;
+        if (generation === loadGenerationRef.current) setQuoteLoadFailed(true);
+        console.warn('[TrackedScreener] background refresh error', err);
+      }
     } finally {
       if (!signal.aborted && generation === loadGenerationRef.current) {
         setLoading(false);
@@ -670,6 +679,7 @@ export default function TrackedScreener({
       }
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
     }
+    return !quotesUnavailable;
   }, [applyQuotes, initialEntries]);
 
   const handleManualRefresh = useCallback(async () => {
@@ -677,11 +687,11 @@ export default function TrackedScreener({
     setIsManualRefreshing(true);
     const minSpinPromise = new Promise((resolve) => setTimeout(resolve, 1000));
     try {
-      await Promise.all([
+      const [refreshed] = await Promise.all([
         loadLiveData(true),
         minSpinPromise,
       ]);
-      toast.success('Market data refreshed', { id: 'screener-refresh' });
+      if (refreshed) toast.success('Market data refreshed', { id: 'screener-refresh' });
     } catch {
       toast.error('Failed to refresh market data', { id: 'screener-refresh' });
     } finally {
@@ -935,6 +945,7 @@ export default function TrackedScreener({
           : 'neu-card border-x-0 sm:border border-[var(--neu-rim)] rounded-none sm:rounded-3xl shadow-2xl bg-[var(--neu-surface)]'
       }`}
     >
+      {quoteLoadFailed && <MarketPanelFeedback onRetry={handleManualRefresh}>Some quotes are unavailable. Showing the available data.</MarketPanelFeedback>}
       {/* ─────────────────────────────────────────────────────────────
           1. TOP NAVIGATION BAR (TradingView View Toggles & Tabs)
           ───────────────────────────────────────────────────────────── */}
@@ -1239,7 +1250,7 @@ export default function TrackedScreener({
                     <td className="sticky left-0 z-10 min-w-[160px] border-r border-[var(--neu-rim-dark)]/50 bg-[var(--neu-surface)] transition-colors group-hover:bg-[var(--neu-surface-raised)]/90 sm:min-w-[260px] lg:min-w-[280px]">
                       <div className="flex items-center gap-2.5 sm:gap-3 py-1">
                         <div className="relative flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--neu-rim)] bg-gradient-to-br from-[var(--neu-surface-raised)] to-[var(--neu-surface)] p-0.5 shadow-xs group-hover:scale-105 group-hover:border-accent-ink/40 transition-all">
-                          <SymbolIcon symbol={row.symbol} type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size="sm" className="!h-6 !w-6 sm:!h-7 sm:!w-7 rounded-full shadow-xs" />
+                          <SymbolIcon symbol={row.symbol} type={row.instrumentType === 'crypto' ? 'crypto' : 'stock'} size={24} className="sm:size-7" />
                         </div>
                         <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden">
                           <div className="flex flex-wrap items-center gap-1.5 pr-2">

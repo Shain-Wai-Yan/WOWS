@@ -9,9 +9,14 @@ import {
   X,
   Layers,
   RefreshCw,
+  FlaskConical,
+  SlidersHorizontal,
 } from 'lucide-react';
+import SymbolLogo from '@/components/SymbolLogo';
 import SymbolIcon from '@/components/trade/SymbolIcon';
 import HeatmapPanelToolbar, { heatmapSelect } from '@/components/workstation/HeatmapPanelToolbar';
+import { OverlayContainerProvider } from '@/components/ui/overlay-container';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { heatmapDensity } from '@/lib/workstation/heatmap-density';
 import useResolvedTheme from '@/hooks/useResolvedTheme';
 import { isCryptoTicker, type ScreenerResult } from '@/lib/markets/tracked-screener';
@@ -30,6 +35,39 @@ import {
 
 export type HeatmapUniverseSize = 50 | 100 | 200 | 'all';
 
+const universes = [
+  { value: 50, label: '50' }, { value: 100, label: '100' }, { value: 200, label: '200' }, { value: 'all', label: 'All' },
+] as const;
+const sizes = [
+  { value: 'marketCap', label: 'Cap', title: 'Market capitalization' },
+  { value: 'volume', label: 'Vol', title: 'Trading volume' },
+  { value: 'equal', label: 'Equal', title: 'Equal size' },
+] as const;
+const metrics = (Object.entries(STOCK_METRICS) as [HeatmapMetric, MetricConfig][]).map(([value, config]) => ({
+  value, label: config.ultraShortLabel, title: config.description,
+}));
+
+const toolbarButton = 'inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-1 px-2.5 text-xs font-medium text-text-secondary hover:bg-surface-3 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink';
+
+function HeatmapChoices<T extends string | number>({ label, options, value, onChange, grow = false }: {
+  label: string;
+  options: readonly { value: T; label: string; title?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  grow?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={label} className={`flex shrink-0 items-stretch rounded-lg border border-hairline bg-surface-2 p-0.5 ${grow ? 'min-w-0 grow' : ''}`}>
+      {options.map((option) => (
+        <button key={option.value} type="button" onClick={() => onChange(option.value)} aria-pressed={value === option.value} title={option.title}
+          className="min-h-8 grow rounded-md px-2 text-xs font-medium whitespace-nowrap text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink aria-pressed:bg-surface-1 aria-pressed:font-semibold aria-pressed:text-text-primary aria-pressed:shadow-xs">
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Renders tile contents according to TradingView's exact adaptive hierarchy (Module 539570 / fe):
  * Evaluates visibility and discrete sizes for Logo, Symbol, and Metric Value.
@@ -47,29 +85,29 @@ function renderStockTileInner(
   const stack = computeTileContentStack(tileW, tileH, row.symbol, formattedVal);
   const textColor = getContrastingTextColor(bgColor);
 
+  const visible = [stack.showSymbol && stack.truncatedSymbol, stack.showValue && stack.truncatedValue].filter(Boolean).join(" ");
+  const description = `${row.name} (${row.symbol}), ${metricConfig.label} ${formattedVal}`;
+  const label = visible ? `${visible} · ${description}` : description;
+
   if (!stack.showLogo && !stack.showSymbol && !stack.showValue) {
-    return null;
+    return { label, content: null };
   }
 
-  let iconSize: 'xs' | 'sm' | 'md' | 'lg' = 'xs';
-  let iconClass = '!h-3.5 !w-3.5 rounded-full bg-white ring-1 ring-white/30 shadow-2xs shrink-0 pointer-events-none';
+  let iconSize = 14;
+  let iconClass = '';
 
   if (stack.logoSize >= 56) {
-    iconSize = 'lg';
-    iconClass = '!h-9 !w-9 sm:!h-10 sm:!w-10 rounded-full bg-white ring-2 ring-white/60 shadow-md shrink-0 pointer-events-none';
+    iconSize = 36;
+    iconClass = 'sm:size-10';
   } else if (stack.logoSize >= 36) {
-    iconSize = 'md';
-    iconClass = '!h-7 !w-7 rounded-full bg-white ring-1 ring-white/50 shadow-sm shrink-0 pointer-events-none';
+    iconSize = 28;
   } else if (stack.logoSize >= 22) {
-    iconSize = 'sm';
-    iconClass = '!h-5 !w-5 sm:!h-5.5 sm:!w-5.5 rounded-full bg-white ring-1 ring-white/40 shadow-xs shrink-0 pointer-events-none';
-  } else if (stack.logoSize >= 14) {
-    iconSize = 'xs';
-    iconClass = '!h-3.5 !w-3.5 rounded-full bg-white ring-1 ring-white/30 shadow-2xs shrink-0 pointer-events-none';
+    iconSize = 20;
+    iconClass = 'sm:size-5.5';
   }
 
-  return (
-    <span
+  return { label, content: (
+    <span aria-hidden
       className="flex h-full w-full min-w-0 flex-col items-center justify-center overflow-hidden px-1 py-0.5 text-center select-none"
       style={{
         color: textColor,
@@ -77,11 +115,12 @@ function renderStockTileInner(
       }}
     >
       {stack.showLogo && (
-        <SymbolIcon
+        <SymbolLogo
           symbol={row.symbol}
           type="stock"
           size={iconSize}
-          className={`${iconClass} ${stack.showSymbol || stack.showValue ? 'mb-1' : ''}`}
+          appearance="compact"
+          className={`pointer-events-none ${iconClass} ${stack.showSymbol || stack.showValue ? 'mb-1' : ''}`}
         />
       )}
       {stack.showSymbol && (
@@ -101,12 +140,13 @@ function renderStockTileInner(
         </span>
       )}
     </span>
-  );
+  ) };
 }
 
 export interface ScreenerHeatmapProps {
   embedded?: boolean;
   dataStatus?: { message: string; loading: boolean; onRetry?: () => void };
+  sampleData?: boolean;
   rows: ScreenerResult[];
   onOpen: (symbol: string) => void;
   metric?: HeatmapMetric;
@@ -123,6 +163,7 @@ export interface ScreenerHeatmapProps {
 export default function ScreenerHeatmap({
   embedded = false,
   dataStatus,
+  sampleData = false,
   rows,
   onOpen,
   metric: controlledMetric,
@@ -144,7 +185,7 @@ export default function ScreenerHeatmap({
   // Toolbar & Filter states
   const [metric, setMetric] = useState<HeatmapMetric>(controlledMetric ?? initialMetric ?? 'overview');
   const [sizeBy, setSizeBy] = useState<HeatmapSizeMetric>(initialSizeBy);
-  const [universeSize, setUniverseSize] = useState<HeatmapUniverseSize>(initialUniverseSize);
+  const [selectedUniverse, setUniverseSize] = useState<HeatmapUniverseSize>();
   const [groupMode, setGroupMode] = useState<'sector' | 'flat'>('sector');
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
   const [selectedBand, setSelectedBand] = useState<string | null>(null);
@@ -213,11 +254,11 @@ export default function ScreenerHeatmap({
     const update = () => {
       const rect = host.getBoundingClientRect();
       if (rect.width > 0) {
-        const w = Math.max(embedded ? 1 : 260, Math.floor(rect.width));
+        const w = Math.max(1, Math.floor(rect.width));
         const defaultH = isFullscreen
           ? (typeof window !== 'undefined' ? window.innerHeight - 110 : 700)
           : (customHeight ?? (w < 640 ? 460 : 540));
-        const h = Math.max(embedded ? 1 : 260, Math.floor(embedded ? rect.height : (rect.height || defaultH)));
+        const h = Math.max(1, Math.floor(embedded ? rect.height : (rect.height || defaultH)));
         setDimensions((curr) => (curr.width === w && curr.height === h ? curr : { width: w, height: h }));
       }
     };
@@ -228,10 +269,13 @@ export default function ScreenerHeatmap({
   }, [isFullscreen, customHeight, embedded]);
 
   const { width, height } = dimensions;
+  const compactToolbar = width < 780;
   const metricConfig = STOCK_METRICS[metric] ?? STOCK_METRICS.overview;
 
   // Search query sanitization
   const cleanQuery = searchQuery.trim().toLowerCase();
+  const useSmallUniverse = !embedded && width < 440 && initialUniverseSize === 'all' && !cleanQuery;
+  const universeSize = selectedUniverse ?? (useSmallUniverse ? 50 : initialUniverseSize);
 
   // Strictly filter for stocks only (guarantees zero crypto and zero futures in stock heatmap)
   const stockOnlyRows = useMemo(() => {
@@ -290,6 +334,7 @@ export default function ScreenerHeatmap({
   const metricValues = activeRows.map((r) => metricConfig.value(r));
   const positiveCount = metricValues.filter((v) => (v ?? 0) > 0).length;
   const negativeCount = metricValues.filter((v) => (v ?? 0) < 0).length;
+  const unavailableCount = metricValues.filter((value) => value == null).length;
 
   const selectedBandConfig = selectedBand
     ? metricConfig.bands.find((b) => b.id === selectedBand) ?? null
@@ -298,7 +343,7 @@ export default function ScreenerHeatmap({
   return (
     <section
       ref={containerRef}
-      className={`relative bg-surface-1 border-x-0 sm:border border-hairline rounded-none sm:rounded-xl w-full h-full ${embedded ? 'min-h-0' : 'min-h-[380px] sm:min-h-[480px]'} overflow-hidden flex flex-col transition-all duration-200 ${
+      className={`relative bg-surface-1 rounded-xl border border-hairline w-full h-full ${embedded ? 'min-h-0' : 'min-h-[360px] sm:min-h-[440px]'} overflow-hidden flex flex-col ${
         isFullscreen
           ? 'fixed inset-0 z-50 overflow-hidden bg-surface-1 p-3 sm:p-5 rounded-none border-0'
           : 'w-full'
@@ -306,6 +351,12 @@ export default function ScreenerHeatmap({
       aria-label="Stock market performance heatmap"
       aria-busy={dataStatus?.loading || undefined}
     >
+      {sampleData && (
+        <p className="flex shrink-0 items-center gap-1.5 border-b border-hairline bg-brand-400/10 px-3 py-1.5 text-xs font-medium text-accent-ink">
+          <FlaskConical className="size-3.5 shrink-0" aria-hidden />
+          Sample data for testing
+        </p>
+      )}
       {dataStatus && <span role="status" aria-live="polite" className="sr-only">{dataStatus.message}</span>}
       {!embedded && dataStatus && <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[10px] text-text-muted"><span>{dataStatus.message}</span>{dataStatus.onRetry && <button type="button" onClick={dataStatus.onRetry} className="text-blue-500">Retry missing data</button>}</div>}
       {/* ── 1. ULTRA-COMPACT RESPONSIVE TOOLBAR (TradingView High-Density Polish) ── */}
@@ -321,195 +372,111 @@ export default function ScreenerHeatmap({
         <label className="flex items-center justify-between gap-3">Universe<select className={heatmapSelect} value={universeSize} onChange={(event) => setUniverseSize(event.target.value === 'all' ? 'all' : Number(event.target.value) as HeatmapUniverseSize)}>{[50, 100, 200, 'all'].map((value) => <option key={value} value={value}>{value === 'all' ? 'All stocks' : `Top ${value}`}</option>)}</select></label>
         <label className="flex items-center justify-between gap-3">Group by<select className={heatmapSelect} value={groupMode} onChange={(event) => setGroupMode(event.target.value as 'sector' | 'flat')}><option value="sector">Sector</option><option value="flat">None</option></select></label>
         {selectedSector && <button type="button" onClick={() => setSelectedSector(null)} className="text-blue-500">Clear {selectedSector} zoom</button>}
-      </HeatmapPanelToolbar> : <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-1.5 border-b border-hairline px-2 sm:px-3 py-1 sm:py-1.5 bg-surface-1 shrink-0">
-        {/* Left: Sector Isolation Breadcrumb or Optional Compact Title */}
-        {(selectedSector || !hideHeaderTitle) && (
-          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
-            {selectedSector ? (
-              <div className="flex items-center gap-1 text-[10px] sm:text-xs">
-                <button
-                  type="button"
-                  onClick={() => setSelectedSector(null)}
-                  className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-medium text-text-secondary hover:text-text-primary hover:bg-surface-3 transition-colors shadow-2xs"
-                >
-                  All
+      </HeatmapPanelToolbar> : (
+        <div className="shrink-0 space-y-2 border-b border-hairline bg-surface-1 px-2.5 py-2.5 sm:px-3">
+          {(selectedSector || !hideHeaderTitle) && (
+            <div className="flex min-w-0 items-center gap-2 text-xs">
+              {selectedSector ? (
+                <>
+                  <button type="button" onClick={() => setSelectedSector(null)} className="min-h-7 shrink-0 font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink">All sectors</button>
+                  <ChevronRight className="size-3 shrink-0 text-text-muted" aria-hidden />
+                  <span className="truncate font-semibold text-text-primary">{selectedSector}</span>
+                </>
+              ) : (
+                <h2 className="font-semibold text-text-primary">Heatmap</h2>
+              )}
+            </div>
+          )}
+
+          <div className={compactToolbar ? 'grid gap-2' : 'flex items-center gap-2'}>
+            <div className="flex min-w-0 items-center gap-2">
+              <HeatmapChoices label="Heatmap metric" options={metrics} value={metric} onChange={handleMetricSelect} grow={compactToolbar} />
+              {compactToolbar && !hideFullscreenButton && (
+                <button type="button" onClick={toggleFullscreen} className={toolbarButton + ' w-9 px-0'} aria-label={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'} title={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'}>
+                  {isFullscreen ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
                 </button>
-                <ChevronRight className="h-2.5 w-2.5 text-text-muted shrink-0" />
-                <span className="rounded-md bg-blue-500/10 px-1.5 py-0.5 font-semibold text-blue-600 dark:text-blue-400 border border-blue-500/20 truncate max-w-[90px] sm:max-w-[140px]">
-                  {selectedSector}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSector(null)}
-                  className="text-text-muted hover:text-text-primary text-[10px] ml-0.5"
-                  title="Clear sector filter"
-                >
-                  ✕
-                </button>
+              )}
+            </div>
+
+            {!compactToolbar && (
+              <>
+                <HeatmapChoices label="Number of stocks" options={universes} value={universeSize} onChange={setUniverseSize} />
+                <HeatmapChoices label="Tile size" options={sizes} value={sizeBy} onChange={setSizeBy} />
+                {!selectedSector && (
+                  <button type="button" onClick={() => setGroupMode((prev) => (prev === 'sector' ? 'flat' : 'sector'))} className={toolbarButton} aria-label="Group by sector" aria-pressed={groupMode === 'sector'} title={groupMode === 'sector' ? 'Grouped by sector' : 'Flat view'}>
+                    <Layers className="size-3.5" aria-hidden />
+                    {groupMode === 'sector' ? 'Sector' : 'Flat'}
+                  </button>
+                )}
+              </>
+            )}
+
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="relative flex min-w-0 flex-1 items-center rounded-lg border border-hairline-strong bg-surface-2 focus-within:border-accent-ink">
+                <Search className="pointer-events-none absolute left-2.5 size-3.5 text-text-muted" aria-hidden />
+                <input
+                  type="text"
+                  aria-label="Find a ticker"
+                  placeholder="Find a ticker"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  className="min-h-9 w-full min-w-0 rounded-lg bg-transparent pr-7 pl-8 text-xs text-text-primary outline-none! placeholder:text-text-muted"
+                />
+                {searchQuery && (
+                  <button type="button" onClick={() => setSearchQuery('')} aria-label="Clear ticker search" className="absolute right-0.5 grid size-7 place-items-center rounded-md text-text-muted hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink">
+                    <X className="size-3.5" aria-hidden />
+                  </button>
+                )}
               </div>
-            ) : (
-              <h2 className="text-xs sm:text-sm font-bold text-text-primary flex items-center gap-1.5">
-                <span>Heatmap</span>
-                <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold text-text-muted">
-                  {activeRows.length}
-                </span>
-              </h2>
-            )}
-          </div>
-        )}
-
-        {/* Right / Main: Compact Segmented Controls (Always 1 single row on >= 520px) */}
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 ml-auto">
-          {/* Metric Switcher (1D | 1M | RSI | EPS | Div) */}
-          <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[10px] sm:text-xs shadow-2xs shrink-0">
-            {(Object.keys(STOCK_METRICS) as HeatmapMetric[]).map((mKey) => {
-              const conf = STOCK_METRICS[mKey];
-              const active = metric === mKey;
-              return (
-                <button
-                  key={mKey}
-                  type="button"
-                  onClick={() => handleMetricSelect(mKey)}
-                  className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap text-[10px] sm:text-xs ${
-                    active
-                      ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
-                      : 'text-text-muted hover:text-text-primary hover:bg-surface-3/60'
-                  }`}
-                  title={conf.description}
-                >
-                  <span className={width < 1180 ? 'hidden' : 'inline'}>{conf.shortLabel}</span>
-                  <span className={width < 1180 ? 'inline font-semibold' : 'hidden'}>{conf.ultraShortLabel}</span>
+              {compactToolbar && (
+                <OverlayContainerProvider>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className={toolbarButton} aria-label="Heatmap display options">
+                        <SlidersHorizontal className="size-3.5" aria-hidden />
+                        Display
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" sideOffset={8} aria-label="Heatmap display options" className="w-[min(18rem,calc(100vw-2rem))] space-y-3 rounded-xl border-hairline-strong bg-surface-1 p-3 text-sm shadow-elev-overlay">
+                      <label className="flex items-center justify-between gap-4 font-medium text-text-secondary">
+                        Stocks
+                        <select aria-label="Stocks" value={universeSize} onChange={(event) => setUniverseSize(event.target.value === 'all' ? 'all' : Number(event.target.value) as HeatmapUniverseSize)} className={heatmapSelect + ' h-9 px-2 text-xs'}>
+                          {universes.map((option) => <option key={option.value} value={option.value}>{option.value === 'all' ? 'All stocks' : `Top ${option.value}`}</option>)}
+                        </select>
+                      </label>
+                      <label className="flex items-center justify-between gap-4 font-medium text-text-secondary">
+                        Tile size
+                        <select value={sizeBy} onChange={(event) => setSizeBy(event.target.value as HeatmapSizeMetric)} className={heatmapSelect + ' h-9 px-2 text-xs'}>
+                          {sizes.map((option) => <option key={option.value} value={option.value}>{option.title}</option>)}
+                        </select>
+                      </label>
+                      {!selectedSector && (
+                        <label className="flex items-center justify-between gap-4 font-medium text-text-secondary">
+                          Group by
+                          <select value={groupMode} onChange={(event) => setGroupMode(event.target.value as 'sector' | 'flat')} className={heatmapSelect + ' h-9 px-2 text-xs'}>
+                            <option value="sector">Sector</option>
+                            <option value="flat">None</option>
+                          </select>
+                        </label>
+                      )}
+                    </PopoverContent>
+                  </Popover>
+                </OverlayContainerProvider>
+              )}
+              {!compactToolbar && !hideFullscreenButton && (
+                <button type="button" onClick={toggleFullscreen} className={toolbarButton + ' w-9 px-0'} aria-label={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'} title={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'}>
+                  {isFullscreen ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
-
-          {/* Universe Size Selector (50 / 100 / 200 / All) */}
-          <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[10px] sm:text-xs shadow-2xs shrink-0">
-            <span className={`px-1.5 py-0.5 sm:py-1 text-[9px] font-semibold text-text-muted uppercase tracking-wider ${width < 1180 ? 'hidden' : 'inline'}`}>
-              Qty
-            </span>
-            {([50, 100, 200, 'all'] as HeatmapUniverseSize[]).map((sz) => {
-              if (width < 540 && sz === 200) return null;
-              return (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => setUniverseSize(sz)}
-                  className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
-                    universeSize === sz
-                      ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
-                  title={`Show top ${sz} stocks`}
-                >
-                  {sz === 'all' ? 'All' : sz}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Sizing Metric Selector (Cap / Vol / Equal) */}
-          <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[10px] sm:text-xs shadow-2xs shrink-0">
-            <button
-              type="button"
-              onClick={() => setSizeBy('marketCap')}
-              className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
-                sizeBy === 'marketCap'
-                  ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-              title="Size blocks by Market Capitalization"
-            >
-              Cap
-            </button>
-            <button
-              type="button"
-              onClick={() => setSizeBy('volume')}
-              className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
-                sizeBy === 'volume'
-                  ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-              title="Size blocks by Traded Dollar Volume"
-            >
-              Vol
-            </button>
-            {width >= 860 && (
-              <button
-                type="button"
-                onClick={() => setSizeBy('equal')}
-                className={`rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 font-medium transition-all duration-150 whitespace-nowrap ${
-                  sizeBy === 'equal'
-                    ? 'bg-surface-1 text-text-primary font-bold shadow-xs border border-line/60'
-                    : 'text-text-muted hover:text-text-primary'
-                }`}
-                title="Equal block sizing"
-              >
-                Equal
-              </button>
-            )}
-          </div>
-
-          {/* Grouping Mode Toggle (Sector vs Flat) */}
-          {!selectedSector && (
-            <button
-              type="button"
-              onClick={() => setGroupMode((prev) => (prev === 'sector' ? 'flat' : 'sector'))}
-              className={`rounded-lg border px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10px] sm:text-xs font-medium flex items-center gap-1 transition-colors shadow-2xs shrink-0 whitespace-nowrap ${
-                groupMode === 'sector'
-                  ? 'bg-surface-2 border-line text-text-primary font-semibold'
-                  : 'border-line/70 bg-surface-2/60 text-text-muted hover:text-text-primary hover:bg-surface-2'
-              }`}
-              title={groupMode === 'sector' ? 'Grouped by Sector (Click for flat view)' : 'Flat view (Click to group by sector)'}
-            >
-              <Layers className="h-3 w-3 text-text-muted" />
-              <span className={width < 960 ? 'hidden' : 'inline'}>{groupMode === 'sector' ? 'Sector' : 'Flat'}</span>
-            </button>
-          )}
-
-          {/* Quick Spotlight Search */}
-          <div className="relative shrink-0">
-            <Search className="h-3 w-3 absolute left-1.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-            <input
-              type="text"
-              placeholder={width < 640 ? 'Find...' : 'Find ticker...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-6 sm:h-6.5 w-18 xs:w-22 sm:w-26 rounded-lg border border-line bg-surface-2 pl-5 sm:pl-5.5 pr-4 text-[10px] sm:text-[11px] text-text-primary placeholder:text-text-muted outline-none focus:border-line-strong focus:bg-surface-1 focus:w-32 transition-all shadow-2xs"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
-              >
-                <X className="h-2.5 w-2.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Fullscreen Expand / Collapse Button */}
-          {!hideFullscreenButton && (
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="h-6 sm:h-6.5 w-6 sm:w-6.5 rounded-lg border border-line bg-surface-2 hover:bg-surface-3 flex items-center justify-center text-text-muted hover:text-text-primary transition-colors shadow-2xs shrink-0 cursor-pointer"
-              title={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Expand to full screen'}
-            >
-              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-            </button>
-          )}
         </div>
-      </div>
-
-      }
+      )}
 
       {/* ── 2. SQUARIFIED TREEMAP WORKSPACE (TradingView Visual Polish) ── */}
       <div
         ref={hostRef}
-        className={`relative flex-1 w-full ${embedded ? 'min-h-0' : 'min-h-[280px]'} overflow-hidden bg-[#eef1f6] dark:bg-[#0b0e14] border-x-0 sm:border border-hairline rounded-none sm:rounded-lg select-none transition-colors duration-200`}
+        className={`relative flex-1 w-full ${embedded ? 'min-h-0' : 'min-h-[180px]'} overflow-hidden bg-surface-deep select-none`}
         style={customHeight ? { minHeight: customHeight } : undefined}
       >
         {/* A. Sector Grouped View */}
@@ -563,6 +530,7 @@ export default function ScreenerHeatmap({
                   const isSpotlight = cleanQuery && isSearchMatch;
                   const isDimmed = !isBandMatch || (cleanQuery && !isSearchMatch);
                   const bgColor = getStockMetricColor(metricConfig, value, isLight);
+                  const tileContent = renderStockTileInner(row, value, metricConfig, tile.width, tile.height, bgColor);
 
                   return (
                     <button
@@ -601,9 +569,9 @@ export default function ScreenerHeatmap({
                         height: tile.height,
                         backgroundColor: bgColor,
                       }}
-                      aria-label={`${row.symbol}, ${row.name}, ${metricConfig.label} ${metricConfig.format(value)}`}
+                      aria-label={tileContent.label}
                     >
-                      {renderStockTileInner(row, value, metricConfig, tile.width, tile.height, bgColor)}
+                      {tileContent.content}
                     </button>
                   );
                 })}
@@ -626,6 +594,7 @@ export default function ScreenerHeatmap({
             const isSpotlight = cleanQuery && isSearchMatch;
             const isDimmed = !isBandMatch || (cleanQuery && !isSearchMatch);
             const bgColor = getStockMetricColor(metricConfig, value, isLight);
+            const tileContent = renderStockTileInner(row, value, metricConfig, tile.width, tile.height, bgColor);
 
             return (
               <button
@@ -656,9 +625,9 @@ export default function ScreenerHeatmap({
                   height: tile.height,
                   backgroundColor: bgColor,
                 }}
-                aria-label={`${row.symbol}, ${row.name}, ${metricConfig.label} ${metricConfig.format(value)}`}
+                aria-label={tileContent.label}
               >
-                {renderStockTileInner(row, value, metricConfig, tile.width, tile.height, bgColor)}
+                {tileContent.content}
               </button>
             );
           })}
@@ -691,7 +660,6 @@ export default function ScreenerHeatmap({
                   symbol={hovered.row.symbol}
                   type={hovered.row.instrumentType === 'crypto' ? 'crypto' : 'stock'}
                   size="sm"
-                  className="rounded-full bg-white shadow-xs shrink-0 ring-1 ring-line"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -761,12 +729,12 @@ export default function ScreenerHeatmap({
       </div>
 
       {/* ── 4. TRADINGVIEW SIGNATURE CONTINUOUS SPECTRUM BOTTOM BAR (Module 276275) ── */}
-      <div className="flex items-center justify-between gap-y-1.5 gap-x-2 sm:gap-x-3 px-2 sm:px-3 py-1 sm:py-1.5 border-t border-hairline bg-surface-1/95 text-[10px] text-text-muted select-none shrink-0">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto no-scrollbar">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-hairline bg-surface-1 px-2.5 py-2 text-[11px] text-text-secondary select-none sm:px-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Continuous Connected Spectrum Bar */}
           <div
             className="flex items-stretch rounded-md p-0.5 bg-surface-2/80 border border-line shadow-2xs"
-            role="toolbar"
+            role="group"
             aria-label="Filter heatmap by performance spectrum"
           >
             {metricConfig.bands.map((band, idx) => {
@@ -783,7 +751,7 @@ export default function ScreenerHeatmap({
                   onClick={() =>
                     setSelectedBand((curr) => (curr === band.id ? null : band.id))
                   }
-                  className={`group relative flex flex-col items-center justify-center min-w-[26px] sm:min-w-[36px] transition-all cursor-pointer ${
+                  className={`group relative flex min-h-6 min-w-[26px] flex-col items-center justify-center rounded-sm transition-opacity focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-accent-ink sm:min-w-8 ${
                     selectedBand && !isSelected
                       ? 'opacity-30 hover:opacity-75'
                       : 'opacity-100'
@@ -832,26 +800,21 @@ export default function ScreenerHeatmap({
         </div>
 
         {/* Advance/Decline Counts & Universe Stock Count */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto text-[9px] sm:text-[10px] text-text-muted shrink-0">
-          {(metric === 'overview' || metric === 'performance' || metric === 'valuation') && (
-            <div className="flex items-center gap-1 sm:gap-1.5 font-medium px-1.5 py-0.5 rounded-md bg-surface-2/60 border border-line/50">
-              <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block shadow-xs" />
-                {positiveCount} <span className="hidden xs:inline">gain</span>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+          {(metric === 'overview' || metric === 'performance') && unavailableCount < activeRows.length && (
+            <div className="flex items-center gap-2 font-semibold">
+              <span className="flex items-center gap-1 text-positive">
+                <span className="size-1.5 rounded-full bg-positive" aria-hidden />
+                {positiveCount} up
               </span>
-              <span className="text-text-muted/40">/</span>
-              <span className="text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 inline-block shadow-xs" />
-                {negativeCount} <span className="hidden xs:inline">loss</span>
+              <span className="flex items-center gap-1 text-negative">
+                <span className="size-1.5 rounded-full bg-negative" aria-hidden />
+                {negativeCount} down
               </span>
             </div>
           )}
-
-          {metricValues.some((value) => value == null) && <span className={width < 440 ? "hidden" : undefined} title="No data for the selected metric">{metricValues.filter((value) => value == null).length} unavailable</span>}
-          <div className={`items-center gap-1 font-mono ${width < 440 ? 'hidden' : 'flex'}`}>
-            <span>{activeRows.length} stocks</span>
-            {width >= 720 && <span className="text-text-muted/60">· Squarified</span>}
-          </div>
+          {unavailableCount > 0 && <span title="No data for the selected metric">{unavailableCount} unavailable</span>}
+          <span>{activeRows.length} stocks</span>
         </div>
       </div>
     </section>

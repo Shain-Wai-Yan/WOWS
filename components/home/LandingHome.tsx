@@ -1,3 +1,4 @@
+import { SearchTrigger } from "@/components/MarketSearch";
 import Link from "next/link";
 import Image from "next/image";
 import { Suspense } from "react";
@@ -183,12 +184,12 @@ const SectionHeading = ({
   title,
   body,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: ReactNode;
   body: ReactNode;
 }) => (
   <Reveal className="mx-auto mb-10 max-w-2xl text-center sm:mb-12">
-    <Eyebrow>{eyebrow}</Eyebrow>
+    {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
     <h2 className="text-balance text-3xl font-bold tracking-tight text-gray-100 sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
       {title}
     </h2>
@@ -312,12 +313,12 @@ const HeroArt = () => (
 const HEADLINE_WORDS = ["A", "trading", "desk", "that", "fits", "in", "a"];
 const WORD_STEP_MS = 70;
 
-const Hero = () => (
+const Hero = ({ sampleData }: { sampleData: boolean }) => (
   <section className="relative isolate flex min-h-[calc(100svh-3.5rem)] flex-col overflow-hidden sm:min-h-[calc(100svh-4rem)] lg:max-h-[60rem]">
     <HeroArt />
 
     <HeroContentParallax className="container relative flex flex-1 items-center pb-8 pt-12 sm:pt-16 lg:pt-20">
-      <div className="max-w-xl lg:max-w-2xl">
+      <div className="w-full min-w-0 max-w-xl lg:max-w-2xl">
         <p className="landing-rise mb-6 inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-1/90 py-1 pl-1.5 pr-3.5 text-xs font-medium text-gray-300 shadow-elev-1">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-yellow-400 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink">
             <span className="relative flex h-1.5 w-1.5">
@@ -326,7 +327,7 @@ const Hero = () => (
             </span>
             Beta
           </span>
-          Markets are live · charts open to all
+          {sampleData ? "Local preview with sample data" : "Market data and charts open to all"}
         </p>
 
         {/* Word-by-word entrance. The full sentence stays in the DOM as real
@@ -348,20 +349,20 @@ const Hero = () => (
         </h1>
 
         <p className="landing-rise mt-6 max-w-xl text-pretty text-base leading-relaxed text-gray-300 [animation-delay:700ms] sm:text-lg">
-          Licensed TradingView charts, live global prices, alerts that hold the level
+          Licensed TradingView charts, global market prices, alerts that hold the level
           while you sleep, and Schema AI has already read your watchlist.
           Then place the trade — on a $100,000 account that cannot cost you a thing.
         </p>
 
         <div className="landing-rise mt-9 flex flex-col gap-3 [animation-delay:820ms] sm:flex-row">
-          <PrimaryCta href="/sign-up">Create your free account</PrimaryCta>
+          <SearchTrigger label="Search stocks or crypto" className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 text-sm font-bold text-amber-950 shadow-elev-2 transition-colors hover:bg-amber-300 sm:w-auto" />
           <Button
             asChild
             variant="ghost"
             className="group h-12 w-full rounded-xl border border-hairline-strong bg-surface-1/80 px-7 text-sm font-semibold text-gray-200 shadow-elev-1 transition-all duration-300 hover:-translate-y-0.5 hover:bg-surface-1/80 hover:text-gray-100 sm:w-auto"
           >
-            <Link href="/dashboard">
-              Look around first
+            <Link href="/sign-up">
+              Create a free account
               <ArrowUpRight className="ml-1 h-4 w-4 opacity-70 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
             </Link>
           </Button>
@@ -377,13 +378,13 @@ const Hero = () => (
           {STATS.map((stat, i) => (
             <div
               key={stat.label}
-              className="landing-rise px-4 first:pl-0"
+              className="landing-rise min-w-0 px-2 first:pl-0 sm:px-4"
               style={{ animationDelay: `${1000 + i * 110}ms` }}
             >
               <dt className="sr-only">{stat.label}</dt>
               <dd>
                 <span className="block text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-                  {stat.value}
+                  {sampleData && stat.value === "Live" ? "Sample" : stat.value}
                 </span>
                 <span className="mt-1 block text-[11px] leading-tight text-gray-400 sm:text-xs">
                   {stat.label}
@@ -405,7 +406,7 @@ const Hero = () => (
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500/60" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
         </span>
-        Live right now
+        Market overview
       </div>
       <MarketTicker />
     </div>
@@ -462,52 +463,42 @@ const VenueStrip = () => {
 /* Live product preview                                                      */
 /* ────────────────────────────────────────────────────────────────────────── */
 
-const LivePreview = () => {
+const LivePreview = ({ sampleData }: { sampleData: boolean }) => {
   const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
   return (
-    <div className="container">
+    <div className="mx-auto w-full max-w-[1600px] px-2.5 sm:px-6 lg:px-8">
       <SectionHeading
-        eyebrow="Not a screenshot"
-        title="Keep reading and the prices move"
-        body="The window below is pulling real quotes while you sit on this page. They are the same components the dashboard runs. Nothing here is a mockup."
+        title={sampleData ? "Explore the dashboard with sample prices" : "Explore the market dashboard"}
+        body={sampleData ? "The stock heatmap uses simulated quotes for testing." : "Browse market charts and compare stock performance by sector. Quotes may be delayed."}
       />
 
       <Reveal variant="screen" className="relative">
         {/* Ambient glow so the window sits in light rather than on a flat page. */}
         <div
-          className="pointer-events-none absolute -inset-x-10 -top-10 bottom-10 -z-10 rounded-[3rem] bg-[radial-gradient(60%_60%_at_50%_0%,rgb(240_190_60/0.18),transparent_70%)] blur-2xl"
+          className="pointer-events-none absolute inset-x-0 -top-10 bottom-10 -z-10 rounded-[3rem] bg-[radial-gradient(60%_60%_at_50%_0%,rgb(240_190_60/0.18),transparent_70%)] blur-2xl sm:-inset-x-4"
           aria-hidden
         />
 
-        <div className="overflow-hidden rounded-2xl border border-hairline-strong bg-surface-1 shadow-elev-2 sm:rounded-3xl">
-          {/* Window chrome */}
-          <div className="flex items-center gap-3 border-b border-hairline bg-surface-2 px-4 py-3">
-            <div className="flex gap-1.5" aria-hidden>
-              <span className="h-3 w-3 rounded-full bg-[#FF5F57]" />
-              <span className="h-3 w-3 rounded-full bg-[#FEBC2E]" />
-              <span className="h-3 w-3 rounded-full bg-[#28C840]" />
-            </div>
-            <div className="mx-auto flex min-w-0 items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-3 py-1 text-xs text-gray-400">
-              <span className="relative flex h-1.5 w-1.5 shrink-0">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500/60" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              </span>
-              <span className="truncate">wows · dashboard · live</span>
-            </div>
+        <div className="overflow-hidden rounded-2xl border border-hairline-strong bg-surface-0 shadow-elev-2 sm:rounded-3xl">
+          <div className="flex items-center justify-between gap-2 border-b border-hairline bg-surface-1 px-3 py-2.5 sm:px-5 sm:py-3">
+            <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-text-primary sm:text-sm">
+              <LineChart className="size-4 shrink-0 text-accent-ink" aria-hidden />
+              Dashboard preview
+            </span>
             <Link
               href="/dashboard"
-              className="hidden items-center gap-1 text-xs font-semibold text-accent-ink hover:underline sm:inline-flex"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1 text-right text-xs font-semibold text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-accent-ink"
             >
-              Open full dashboard <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+              Open dashboard <ArrowUpRight className="size-3.5" aria-hidden />
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-4 md:grid-cols-3">
-            <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-2xl overflow-hidden">
+          <div className="grid grid-cols-1 gap-2 p-1.5 sm:gap-4 sm:p-4 lg:grid-cols-3">
+            <Panel className="min-w-0 overflow-hidden rounded-xl bg-surface-1">
               <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
-              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
-                <div className="neu-well h-full w-full overflow-hidden rounded-xl p-1 sm:p-1.5 shadow-inner">
+              <PanelBody className="h-[300px] px-1.5 pb-1.5 sm:px-3.5 sm:pb-3.5 lg:h-[580px]">
+                <div className="h-full w-full overflow-hidden rounded-lg border border-hairline">
                   <TradingViewWidget
                     scriptUrl={`${scriptUrl}market-overview.js`}
                     config={MARKET_OVERVIEW_WIDGET_CONFIG}
@@ -518,15 +509,10 @@ const LivePreview = () => {
               </PanelBody>
             </Panel>
 
-            <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-2xl overflow-hidden">
-              <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
-              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
-                <div className="neu-well h-full w-full overflow-hidden rounded-xl p-0.5 sm:p-1 shadow-inner">
-                  <StockHeatmap
-                    hideHeaderTitle
-                    className="h-full border-0 bg-transparent rounded-lg"
-                  />
-                </div>
+            <Panel className="min-w-0 overflow-hidden rounded-xl bg-surface-1 lg:col-span-2">
+              <PanelHeader title="Stock Heatmap" subtitle="Curated stocks by sector" />
+              <PanelBody height="lg" className="px-1.5 pb-1.5 sm:px-3.5 sm:pb-3.5">
+                <StockHeatmap hideHeaderTitle className="rounded-lg" />
               </PanelBody>
             </Panel>
           </div>
@@ -830,42 +816,46 @@ const ClosingCta = () => (
 /* Page                                                                      */
 /* ────────────────────────────────────────────────────────────────────────── */
 
-const LandingHome = () => (
-  <div className="flex w-full flex-col pb-16 sm:pb-24">
-    <Hero />
-    <Reveal>
-      <VenueStrip />
-    </Reveal>
+const LandingHome = () => {
+  const sampleData = process.env.WOWS_SAMPLE_MARKET_DATA === "1";
 
-    <div className="flex flex-col gap-16 sm:gap-24 lg:gap-28">
-      <section className="w-full">
-        <LivePreview />
-      </section>
+  return (
+    <div className="flex w-full flex-col pb-16 sm:pb-24">
+      <Hero sampleData={sampleData} />
+      <Reveal>
+        <VenueStrip />
+      </Reveal>
 
-      <section className="w-full">
-        <FeatureBento />
-      </section>
+      <div className="flex flex-col gap-16 sm:gap-24 lg:gap-28">
+        <section className="w-full">
+          <LivePreview sampleData={sampleData} />
+        </section>
 
-      {/* Full-bleed: no container, the art runs edge to edge. */}
-      <section className="w-full">
-        <TheLoop />
-      </section>
+        <section className="w-full">
+          <FeatureBento />
+        </section>
 
-      {/* Sits after the feature list and the loop: the features claim the
-          product gives you context, and this is that claim made good. */}
-      <section className="container w-full">
-        <Reveal>
-          <Suspense fallback={<InflationMapSkeleton />}>
-            <MacroSection />
-          </Suspense>
-        </Reveal>
-      </section>
+        {/* Full-bleed: no container, the art runs edge to edge. */}
+        <section className="w-full">
+          <TheLoop />
+        </section>
 
-      <section className="w-full">
-        <ClosingCta />
-      </section>
+        {/* Sits after the feature list and the loop: the features claim the
+            product gives you context, and this is that claim made good. */}
+        <section className="container w-full">
+          <Reveal>
+            <Suspense fallback={<InflationMapSkeleton />}>
+              <MacroSection />
+            </Suspense>
+          </Reveal>
+        </section>
+
+        <section className="w-full">
+          <ClosingCta />
+        </section>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export default LandingHome;

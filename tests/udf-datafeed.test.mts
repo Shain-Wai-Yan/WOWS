@@ -813,13 +813,17 @@ describe('UDFDatafeed against the library cache contract', () => {
     }
   });
 
-  test('a first-data request after realtime ticks is not answered from a stale series', async () => {
+  test('a first-data request after realtime ticks is not answered from a stale series', async (t) => {
     // The regression this exists for. Realtime bars reach the chart through the
     // subscription callback and never enter the datafeed's series cache, so the
     // library ends up holding bars newer than the series knows about. Replying
     // from that series is rejected as an out-of-range overlap — and because the
     // reply is cached, every retry produces the same rejection, forever.
     stubMinuteBackend();
+    // Keep the polling window ahead of the fixture's initial last candle
+    // without advancing the cache clock or depending on the wall-clock minute.
+    const now = (serverNow + MIN + 5) * 1000;
+    t.mock.method(Date, 'now', () => now);
     const df = track(new UDFDatafeed('/api'));
 
     assert.equal(putToCache(await load(df, serverNow - COUNT * MIN, serverNow, true)), true);

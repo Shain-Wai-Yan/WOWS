@@ -37,6 +37,11 @@ export type StockWithData = {
   changePercent?: number;
   priceFormatted?: string;
   changeFormatted?: string;
+  quoteCurrency?: string;
+  quoteTimestamp?: number;
+  dayLow?: number;
+  dayHigh?: number;
+  exchange?: string;
   marketCap?: string;
   peRatio?: string;
   /** User annotations — see `lib/watchlist/format.ts`. */

@@ -1,5 +1,7 @@
 'use client';
 
+import MarketPanelFeedback from '@/components/market/MarketPanelFeedback';
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
@@ -722,12 +724,7 @@ export default function CryptoScreener({ onSelectSymbol, embedded = false }: { o
             ) : loadFailed && rows.length === 0 ? (
               <tr>
                 <td colSpan={9} className="h-48 text-center text-xs text-text-muted">
-                  <div className="flex flex-col items-center gap-3">
-                    <span>Market screener data is temporarily unavailable.</span>
-                    <button type="button" onClick={() => void loadData(true)} className="neu-btn rounded-xl px-3.5 py-1.5 font-semibold text-text-secondary hover:text-text-primary">
-                      Try again
-                    </button>
-                  </div>
+                  <MarketPanelFeedback onRetry={() => void loadData(true)}>Market screener data is temporarily unavailable.</MarketPanelFeedback>
                 </td>
               </tr>
             ) : paginatedRows.length > 0 ? (
@@ -762,7 +759,6 @@ export default function CryptoScreener({ onSelectSymbol, embedded = false }: { o
                         <SymbolLogo
                           symbol={row.symbol}
                           size="sm"
-                          circular
                           logoUrl={row.logoUrl}
                         />
                         <div className="flex flex-col min-w-0">
@@ -890,7 +886,7 @@ export default function CryptoScreener({ onSelectSymbol, embedded = false }: { o
             ) : (
               <tr>
                 <td colSpan={9} className="py-12 text-center text-text-muted text-xs">
-                  No cryptocurrencies match your search filters.
+                  <span role="status">No cryptocurrencies match your search filters.</span>
                 </td>
               </tr>
             )}

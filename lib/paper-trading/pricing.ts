@@ -81,6 +81,8 @@ export interface SymbolQuote {
   change?: number;
   /** Current session volume, when the quote provider supplies it. */
   volume?: number;
+  dayLow?: number;
+  dayHigh?: number;
   currency?: string;
   exchange?: string;
   name?: string;
@@ -162,7 +164,10 @@ export async function getQuotesForSymbols(
                 : undefined,
               changePercent,
               volume: Number.isFinite(Number(quote.volume)) ? Number(quote.volume) : undefined,
+              dayLow: typeof quote.dayLow === 'number' ? quote.dayLow / normalized.minorUnitFactor : undefined,
+              dayHigh: typeof quote.dayHigh === 'number' ? quote.dayHigh / normalized.minorUnitFactor : undefined,
               currency: normalized.accountingCurrency,
+              timestamp: typeof quote.timestamp === 'number' ? quote.timestamp : undefined,
               exchange: quote.fullExchangeName ? String(quote.fullExchangeName) : undefined,
               name: quote.longName ? String(quote.longName) : undefined,
             }] as const;

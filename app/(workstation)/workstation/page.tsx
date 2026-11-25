@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getCurrentSession } from "@/lib/better-auth/session";
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
-import { getMovers } from "@/lib/markets/screener";
+import { getMovers } from "@/lib/markets/movers";
 import { toChartSymbol, toChartSymbols } from "@/lib/chart-symbols";
 import WorkstationScreen from "@/components/workstation/WorkstationScreen";
 import { buildMetadata } from "@/lib/seo";

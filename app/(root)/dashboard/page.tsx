@@ -24,9 +24,30 @@ export const metadata: Metadata = buildMetadata({
 export const dynamic = "force-dynamic";
 
 const DashboardPage = async () => {
-    const session = await getCurrentSession();
+    let authenticated = false;
+    let sessionUnavailable = false;
+    try {
+        authenticated = Boolean((await getCurrentSession())?.user);
+    } catch {
+        sessionUnavailable = true;
+        console.error("[dashboard] Could not verify the session");
+    }
 
-    return <DashboardScreen isAuthenticated={!!session?.user} />;
+    return (
+        <>
+            {sessionUnavailable && (
+                <div className="container pt-4">
+                    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-hairline bg-surface-1 px-4 py-2 text-sm text-text-secondary">
+                        <p>Account data is temporarily unavailable. Public market data is shown below.</p>
+                        <form action="/dashboard" method="get">
+                            <button type="submit" className="font-semibold text-accent-ink hover:underline">Retry</button>
+                        </form>
+                    </div>
+                </div>
+            )}
+            <DashboardScreen isAuthenticated={authenticated} />
+        </>
+    );
 };
 
 export default DashboardPage;

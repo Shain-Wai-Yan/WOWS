@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
 import { getLiveQuoteAndFx } from "@/lib/actions/paperTrading.actions";
+import { signInHref } from "@/lib/config/auth-return";
 import { marketDataHub } from "@/lib/market-engine/market-data-hub";
 import {
   CRYPTO_VENUES,
@@ -15,10 +16,12 @@ import {
   type CryptoVenue,
 } from "@/lib/market-engine/types";
 import { TRADE_NOTE_MAX_LENGTH, canonicalPaperSymbol, computeFillPrice } from "@/lib/paper-trading/engine";
+import type { PlaceOrderInput } from "@/lib/paper-trading/types";
 import type { AssetType, OrderSide, OrderType, TimeInForce } from "@/lib/paper-trading/engine";
 import { calculateRiskSize, type RiskSizingMetadata, type RiskSizingMode } from "@/lib/paper-trading/risk-sizing";
 import { fmtUSD, fmtQty } from "@/components/trade/format";
 import { parseCryptoSymbol } from "@/lib/instruments/crypto-symbol";
+import { sameQuoteUnit } from "@/lib/paper-trading/currency";
 import { isCrypto } from "@/lib/stream/symbols";
 import { getMarketStatus, exchangeForSymbol } from "@/lib/exchange-metadata";
 import {
@@ -111,11 +114,15 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const [liveBid, setLiveBid] = useState<number | null>(null);
   const [liveAsk, setLiveAsk] = useState<number | null>(null);
   const [liveSpread, setLiveSpread] = useState<number | null>(null);
-  const [quoteSource, setQuoteSource] = useState<'stream' | 'server'>('server');
+  const [quoteInfo, setQuoteInfo] = useState<{ asOf?: number; venue?: CryptoVenue; streaming?: boolean }>();
+  const [quoteClock, setQuoteClock] = useState(0);
   const [fxRate, setFxRate] = useState<number>(1.0);
   const [currency, setCurrency] = useState<string>("USD");
   const [loadingPrice, setLoadingPrice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [unconfirmedOrder, setUnconfirmedOrder] = useState<PlaceOrderInput>();
+  const orderFieldsLocked = submitting || Boolean(unconfirmedOrder);
+  const submissionInFlight = useRef(false);
 
   // Exits are submitted as attached native-price bracket orders.
   const [showExits, setShowExits] = useState(false);
@@ -132,6 +139,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
+    setUnconfirmedOrder(undefined);
     if (ticket.open) {
       const canonical = canonicalPaperSymbol(ticket.symbol, ticket.assetType);
       setSymbol(canonical);
@@ -149,73 +157,84 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
       setAmount(""); setLimitPrice(""); setStopPrice(""); setThesis(""); setPercent(""); setRiskValue("");
       setShowExits(false); setTpEnabled(false); setSlEnabled(false); setShowExtra(false); setTif("day");
       setTpMode("Price"); setSlMode("Price"); setTpValue(""); setSlValue("");
-      setLiveBid(null); setLiveAsk(null); setLiveSpread(null); setQuoteSource('server');
-      if (!snapshot) refresh();
     }
-  }, [ticket.open, ticket.symbol, ticket.assetType, ticket.side, ticket.initialQuantity, ticket.initialType, ticket.venue, snapshot, refresh]);
+  }, [ticket.open, ticket.symbol, ticket.assetType, ticket.side, ticket.initialQuantity, ticket.initialType, ticket.venue]);
 
   useEffect(() => {
-    if (!ticket.open || !authenticated || !symbol.trim()) {
-      setLive(null);
-      setLiveBid(null);
-      setLiveAsk(null);
-      setLiveSpread(null);
-      setCurrency("USD");
-      setFxRate(1);
+    if (ticket.open && authenticated && !snapshot) refresh();
+  }, [authenticated, refresh, snapshot, ticket.open]);
+
+  useEffect(() => {
+    if (!ticket.open) return;
+    const tick = () => setQuoteClock(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 5_000);
+    return () => window.clearInterval(timer);
+  }, [ticket.open]);
+
+  useEffect(() => {
+    setLive(null);
+    setLiveBid(null);
+    setLiveAsk(null);
+    setLiveSpread(null);
+    setQuoteInfo(undefined);
+    setCurrency("USD");
+    setFxRate(1);
+    const selectedSymbol = symbol.trim();
+    if (!ticket.open || !authenticated || !selectedSymbol) {
       setLoadingPrice(false);
       return;
     }
-    let active = true;
-    let streamReceived = false;
-    setLoadingPrice(true);
 
-    // Initial server quote fetch for accurate FX rate and currency
-    const t = setTimeout(async () => {
+    let active = true;
+    let referenceCurrency: string | undefined;
+    let streamingQuote: { currency: string; asOf: number } | undefined;
+    const requestedQuote = parseCryptoSymbol(selectedSymbol)?.quote;
+    setLoadingPrice(true);
+    const timeout = setTimeout(async () => {
       try {
-        const quote = await getLiveQuoteAndFx(symbol.trim(), assetType, venue);
-        if (active && quote) {
-          setLive(quote.priceNative ?? null);
-          setCurrency(quote.currency ?? "USD");
-          setFxRate(quote.fxRate ?? 1);
-          if (!streamReceived) {
-            if (quote.bid) setLiveBid(quote.bid);
-            if (quote.ask) setLiveAsk(quote.ask);
-            if (quote.spread != null) setLiveSpread(quote.spread);
-            setQuoteSource('server');
-          }
-        }
+        const quote = await getLiveQuoteAndFx(selectedSymbol, assetType, venue);
+        if (!active || !quote) return;
+        referenceCurrency = quote.quoteCurrency;
+        setCurrency(quote.currency);
+        setFxRate(quote.fxRate);
+        if (streamingQuote && sameQuoteUnit(streamingQuote.currency, quote.quoteCurrency) &&
+            streamingQuote.asOf >= (quote.asOf ?? 0)) return;
+        setLive(quote.priceNative);
+        setLiveBid(quote.bid ?? null);
+        setLiveAsk(quote.ask ?? null);
+        setLiveSpread(quote.spread ?? null);
+        setQuoteInfo({ asOf: quote.asOf, venue: quote.venue });
       } catch {
-        if (active) setLive(null);
+        // An eligible stream can still supply a quote when the REST lookup fails.
       } finally {
         if (active) setLoadingPrice(false);
       }
     }, 200);
 
-    let unsubQuote: (() => void) | null = null;
-    const isBrowser = typeof window !== 'undefined';
-    const streamVenue: CryptoVenue | 'auto' = venue;
-
-    // Browser-restricted venues use the server BBO path instead of opening a broken stream.
-    if (
-      assetType === 'crypto' &&
-      !(streamVenue !== 'auto' && isBrowserMarketDataRestricted(streamVenue) && isBrowser)
-    ) {
-      unsubQuote = marketDataHub.subscribeQuote(streamVenue, symbol.trim(), (quote) => {
-        if (!active) return;
-        streamReceived = true;
-        setLive(quote.ask > 0 && quote.bid > 0 ? (quote.bid + quote.ask) / 2 : quote.ask || quote.bid);
+    const unsubscribe = assetType === "crypto" && (venue === "auto" || !isBrowserMarketDataRestricted(venue))
+      ? marketDataHub.subscribeQuote(venue, selectedSymbol, (quote) => {
+        if (!active || quote.isStale) return;
+        if (referenceCurrency) {
+          if (!sameQuoteUnit(quote.quote, referenceCurrency)) return;
+        } else if (!sameQuoteUnit(quote.quote, "USD") || (requestedQuote && !sameQuoteUnit(quote.quote, requestedQuote))) {
+          return; // Non-USD quotes require the server's FX reference.
+        }
+        const asOf = quote.exchangeTimestamp || quote.receivedAt;
+        streamingQuote = { currency: quote.quote, asOf };
+        setLive((quote.ask + quote.bid) / 2);
         setLiveBid(quote.bid);
         setLiveAsk(quote.ask);
         setLiveSpread(quote.spread);
-        setQuoteSource('stream');
+        setQuoteInfo({ asOf, venue: quote.venue, streaming: true });
         setLoadingPrice(false);
-      });
-    }
+      })
+      : undefined;
 
     return () => {
       active = false;
-      clearTimeout(t);
-      if (unsubQuote) unsubQuote();
+      clearTimeout(timeout);
+      unsubscribe?.();
     };
   }, [authenticated, ticket.open, symbol, assetType, venue]);
 
@@ -231,6 +250,14 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   const isLong = (activePosition?.quantity ?? 0) > 0;
   const isShort = (activePosition?.quantity ?? 0) < 0;
   const posQty = Math.abs(activePosition?.quantity ?? 0);
+
+  const quoteAge = quoteInfo?.asOf ? Math.max(0, quoteClock - quoteInfo.asOf) : null;
+  const recentQuote = !loadingPrice && live !== null && quoteAge !== null && quoteAge <= (assetType === "crypto" ? 15_000 : 60_000);
+  const quoteLabel = loadingPrice ? "Getting quote…" : live === null ? "Quote unavailable"
+    : quoteAge === null ? "Quote time unavailable"
+    : !recentQuote ? "Last available quote"
+    : quoteInfo?.streaming ? "Live quote" : "Recent quote";
+  const quoteVenue = quoteInfo?.venue ? CRYPTO_VENUES[quoteInfo.venue].name : exchangeKey;
 
   const currentSidePrice = side === 'buy' ? (liveAsk ?? live) : (liveBid ?? live);
   const refPrice = type === "limit" ? parseFloat(limitPrice) || currentSidePrice : type === "stop" ? parseFloat(stopPrice) || currentSidePrice : currentSidePrice;
@@ -280,6 +307,31 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
   // WOWS has 1:2 leverage (50% initial margin) for stocks, 1:1 for crypto.
   const estCost = notionalUsd ? notionalUsd + COMMISSION : null;
 
+  const sendOrder = async (input: PlaceOrderInput) => {
+    if (submissionInFlight.current) return;
+    submissionInFlight.current = true;
+    setSubmitting(true);
+    try {
+      const outcome = await submitOrder(input);
+      setUnconfirmedOrder(outcome === "unconfirmed" ? input : undefined);
+      if (outcome !== "accepted") return;
+      if (mode === "modal") {
+        closeTicket();
+        return;
+      }
+      setQuantity("1");
+      setAmount("");
+      setPercent("");
+      setRiskValue("");
+      setLimitPrice("");
+      setStopPrice("");
+      setThesis("");
+    } finally {
+      submissionInFlight.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const executeOrderSubmission = async () => {
     const finalSymbol = canonicalPaperSymbol(symbol.trim(), assetType);
     if (!finalSymbol || effectiveQty <= 0) return;
@@ -303,41 +355,27 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
           fxRate,
         }
       : undefined;
-    setSubmitting(true);
-    try {
-      const resolvedLimitPrice = type === "limit" ? (parseFloat(limitPrice) || (refPrice ?? undefined)) : undefined;
-      const resolvedStopPrice = type === "stop" ? (parseFloat(stopPrice) || (refPrice ?? undefined)) : undefined;
-      const ok = await submitOrder({
-        symbol: finalSymbol, assetType, side, type,
-        quantity: effectiveQty,
-        limitPrice: resolvedLimitPrice,
-        stopPrice: resolvedStopPrice,
-        timeInForce: tif,
-        venue: assetType === 'crypto' ? venue : undefined,
-        takeProfitPrice,
-        stopLossPrice,
-        riskSizing,
-        thesis: thesis.trim() || undefined,
-      });
-      if (ok) {
-        if (mode === "modal") {
-          closeTicket();
-        } else {
-          setQuantity("1");
-          setAmount("");
-          setPercent("");
-          setRiskValue("");
-          setLimitPrice("");
-          setStopPrice("");
-          setThesis("");
-        }
-      }
-    } finally {
-      setSubmitting(false);
-    }
+    const resolvedLimitPrice = type === "limit" ? (parseFloat(limitPrice) || (refPrice ?? undefined)) : undefined;
+    const resolvedStopPrice = type === "stop" ? (parseFloat(stopPrice) || (refPrice ?? undefined)) : undefined;
+    await sendOrder({
+      symbol: finalSymbol, assetType, side, type,
+      quantity: effectiveQty,
+      limitPrice: resolvedLimitPrice,
+      stopPrice: resolvedStopPrice,
+      timeInForce: tif,
+      venue: assetType === "crypto" ? venue : undefined,
+      takeProfitPrice,
+      stopLossPrice,
+      riskSizing,
+      thesis: thesis.trim() || undefined,
+    });
   };
 
   const onSubmit = async () => {
+    if (unconfirmedOrder) {
+      await sendOrder(unconfirmedOrder);
+      return;
+    }
     if (isMarketClosed && type === "market") {
       toast.error(`Market is currently closed for ${symbol.trim()} (${marketStatus?.detail} on ${exchangeKey}). Switched to a Limit order to queue on the order book.`);
       setType("limit");
@@ -446,162 +484,137 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
 
   const body = (
         !authenticated ? (
-          <div className="py-10 text-center px-6">
+          <div className="relative px-5 py-6 text-left sm:px-6">
             {mode === "modal" && (
-              <DialogHeader className="hidden">
-                <DialogTitle>Sign In</DialogTitle>
-              </DialogHeader>
+              <>
+                <DialogTitle className="pr-9 text-lg font-semibold text-text-primary">Sign In</DialogTitle>
+                <button type="button" onClick={closeTicket} aria-label="Close order ticket" className="absolute top-3 right-3 grid size-9 place-items-center rounded-lg text-text-secondary hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-accent-ink"><X className="size-4" aria-hidden /></button>
+              </>
             )}
-            <p className="text-sm text-zinc-300 mb-6">Sign in to start paper trading with real-time market data.</p>
-            <Button asChild className="w-full bg-brand-500 font-bold text-ink hover:bg-brand-600 h-11"><Link href="/sign-in" onClick={closeTicket}>Sign In</Link></Button>
+            {mode === "modal" ? <DialogDescription className="mt-1 text-sm text-text-secondary">Sign in to open the paper order ticket.</DialogDescription> : <p className="text-sm text-text-secondary">Sign in to open the paper order ticket.</p>}
+            <Button asChild className="mt-5 h-11 w-full bg-brand-500 font-semibold text-ink hover:bg-brand-400"><Link href={signInHref(ticket.returnTo)} onClick={closeTicket}>Sign in</Link></Button>
           </div>
         ) : (
           <>
-            {mode === "modal" && (
-              <DialogHeader className="hidden">
-                <DialogTitle>Order Ticket</DialogTitle>
-                <DialogDescription>Place an order</DialogDescription>
-              </DialogHeader>
-            )}
-
-            {/* Custom Header (Pinned) */}
-            <div className={`flex justify-between items-center shrink-0 bg-gradient-to-b from-[var(--neu-surface-raised)] to-[var(--neu-surface)] z-10 border-b border-[var(--neu-rim-dark)] gap-2 ${isMobileLandscape ? "px-3 py-1.5" : "px-3 sm:px-4 py-2.5"}`}>
-              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-                <input
-                  value={symbol}
-                  onChange={(e) => {
-                    const val = e.target.value.toUpperCase();
-                    setSymbol(val);
-                    if (isCrypto(val)) {
-                      setAssetType('crypto');
-                    } else {
-                      setAssetType('stock');
-                    }
-                  }}
-                  onBlur={() => {
-                    if (assetType === 'crypto' && symbol.trim()) {
-                      const canonical = canonicalPaperSymbol(symbol, 'crypto');
-                      if (canonical && canonical !== symbol) {
-                        setSymbol(canonical);
+            <div className={`z-10 shrink-0 border-b border-hairline bg-surface-1 ${isMobileLandscape ? "px-3 py-1.5" : "space-y-2 px-3 py-3 sm:px-4"}`}>
+              {mode === "modal" ? (
+                <>
+                  <DialogTitle className={isMobileLandscape ? "sr-only" : "text-base font-semibold tracking-tight text-text-primary"}>Order Ticket</DialogTitle>
+                  <DialogDescription className="sr-only">Review and place a simulated order.</DialogDescription>
+                </>
+              ) : !isMobileLandscape && <p className="text-sm font-semibold text-text-primary">Order ticket</p>}
+              <div className="flex min-w-0 items-center gap-1.5">
+                <fieldset disabled={orderFieldsLocked} className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <input
+                    value={symbol}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setSymbol(val);
+                      if (isCrypto(val)) {
+                        setAssetType('crypto');
+                      } else {
+                        setAssetType('stock');
                       }
-                    }
-                  }}
-                  placeholder="SYMBOL"
-                  className={`font-bold text-gray-100 neu-inset-sm border border-[var(--neu-rim-dark)] outline-none uppercase placeholder:text-zinc-600 rounded-lg px-2 py-0.5 transition-all min-w-[4.5rem] max-w-[9rem] shrink ${isMobileLandscape ? "text-[12px]" : "text-[13px] sm:text-[14px]"}`}
-                />
-                <select
-                  aria-label="Asset type"
-                  value={assetType}
-                  onChange={(e) => setAssetType(e.target.value as AssetType)}
-                  className={`shrink-0 rounded-lg border border-[var(--neu-rim-dark)] neu-btn font-semibold uppercase text-zinc-300 outline-none ${isMobileLandscape ? "h-5 px-1 text-[9px]" : "h-6 sm:h-7 px-1.5 text-[9px] sm:text-[10px]"}`}
-                >
-                  <option value="stock">Stock</option>
-                  <option value="crypto">Crypto</option>
-                </select>
-
-                {assetType === 'crypto' && (
+                    }}
+                    onBlur={() => {
+                      if (assetType === 'crypto' && symbol.trim()) {
+                        const canonical = canonicalPaperSymbol(symbol, 'crypto');
+                        if (canonical && canonical !== symbol) {
+                          setSymbol(canonical);
+                        }
+                      }
+                    }}
+                    placeholder="SYMBOL"
+                    aria-label="Order symbol"
+                    className={`min-w-0 flex-1 rounded-lg border border-hairline-strong bg-surface-2 px-2 font-mono font-semibold text-text-primary uppercase placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-accent-ink ${isMobileLandscape ? "h-7 text-xs" : "h-9 text-sm"}`}
+                  />
                   <select
-                    aria-label="Execution venue"
-                    value={venue}
-                    onChange={(e) => setVenue(e.target.value as CryptoVenue | 'auto')}
-                    className={`shrink-0 rounded-lg border border-[var(--neu-rim-dark)] neu-btn font-semibold uppercase text-zinc-300 outline-none ${isMobileLandscape ? "h-5 px-1 text-[9px]" : "h-6 sm:h-7 px-1.5 text-[9px] sm:text-[10px]"}`}
+                    aria-label="Asset type"
+                    value={assetType}
+                    onChange={(e) => setAssetType(e.target.value as AssetType)}
+                    className={`shrink-0 rounded-lg border border-hairline-strong bg-surface-2 font-medium text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink ${isMobileLandscape ? "h-7 px-1 text-[10px]" : "h-9 px-1.5 text-xs"}`}
                   >
-                    <option value="auto">Auto</option>
-                    {SUPPORTED_CRYPTO_VENUES.map((candidate) => (
-                      <option key={candidate} value={candidate}>{CRYPTO_VENUES[candidate].name}</option>
-                    ))}
+                    <option value="stock">Stock</option>
+                    <option value="crypto">Crypto</option>
                   </select>
-                )}
 
-                {assetType === 'crypto' && (
-                  <span
-                    className={`shrink-0 inline-flex items-center gap-1 font-mono text-[8px] sm:text-[9px] px-1 sm:px-1.5 py-0.5 rounded-md border ${
-                      venue !== 'auto' && isBrowserMarketDataRestricted(venue) && typeof window !== 'undefined'
-                        ? "bg-amber-500/10 border-amber-500/30 text-amber-400"
-                        : quoteSource === 'stream'
-                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                        : "neu-inset-sm border-[var(--neu-rim-dark)] text-zinc-400"
-                    }`}
-                    title={
-                      venue !== 'auto' && isBrowserMarketDataRestricted(venue) && typeof window !== 'undefined'
-                        ? `${CRYPTO_VENUES[venue].name} browser stream restricted; paper execution quote is fetched fresh by the server.`
-                        : quoteSource === 'stream'
-                        ? "Streaming live exchange BBO"
-                        : "Indicative quote"
-                    }
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${
-                      venue !== 'auto' && isBrowserMarketDataRestricted(venue) && typeof window !== 'undefined'
-                        ? "bg-amber-400"
-                        : quoteSource === 'stream'
-                        ? "bg-emerald-400 animate-pulse"
-                        : "bg-zinc-400"
-                    }`} />
-                    <span>
-                      {venue !== 'auto' && isBrowserMarketDataRestricted(venue) && typeof window !== 'undefined'
-                        ? "SRV"
-                        : quoteSource === 'stream'
-                        ? "LIVE"
-                        : "IND"}
-                    </span>
-                  </span>
-                )}
-
-                {isMobileLandscape && live && (
-                  <div className="flex items-center gap-1.5 ml-1 shrink-0">
-                    <span className="font-mono text-[11px] font-bold text-gray-200">
-                      ${formatPrice(live)}
-                    </span>
-                    <span className="text-[8px] text-zinc-500 uppercase font-medium">{currency}</span>
-                  </div>
-                )}
-              </div>
-              <div className="shrink-0 ml-auto flex gap-1 sm:gap-1.5 text-zinc-400 items-center">
-                {orderDockRegistered && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label="Order panel menu"
-                        title="Order panel menu"
-                        className={`flex items-center justify-center rounded-lg text-zinc-400 neu-btn hover:text-gray-200 transition-colors ${isMobileLandscape ? "h-6 w-6" : "h-7 w-7 sm:h-8 sm:w-8"}`}
-                      >
-                        <MoreHorizontal className={isMobileLandscape ? "h-4 w-4" : "h-4 sm:h-5 w-4 sm:w-5"} aria-hidden="true" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      sideOffset={8}
-                      className="w-56 border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card p-1.5 text-zinc-300 shadow-elev-overlay"
+                  {assetType === 'crypto' && (
+                    <select
+                      aria-label="Execution venue"
+                      value={venue}
+                      onChange={(e) => setVenue(e.target.value as CryptoVenue | 'auto')}
+                      className={`min-w-0 max-w-[34%] shrink-0 truncate rounded-lg border border-hairline-strong bg-surface-2 font-medium text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink ${isMobileLandscape ? "h-7 px-1 text-[10px]" : "h-9 px-1.5 text-xs"}`}
                     >
-                      <DropdownMenuItem
-                        onSelect={() => setTicketPresentation(ticket.presentation === "dock" ? "modal" : "dock")}
-                        className="h-9 cursor-pointer gap-2 text-[13px] rounded-lg neu-btn"
+                      <option value="auto">Auto</option>
+                      {SUPPORTED_CRYPTO_VENUES.map((candidate) => (
+                        <option key={candidate} value={candidate}>{CRYPTO_VENUES[candidate].name}</option>
+                      ))}
+                    </select>
+                  )}
+
+                  {isMobileLandscape && live && (
+                    <div className="flex items-center gap-1.5 ml-1 shrink-0">
+                      <span className="font-mono text-[11px] font-bold text-gray-200">
+                        ${formatPrice(live)}
+                      </span>
+                      <span className="text-[8px] text-zinc-500 uppercase font-medium">{currency}</span>
+                    </div>
+                  )}
+                </fieldset>
+                <div className="shrink-0 ml-auto flex gap-1 sm:gap-1.5 text-zinc-400 items-center">
+                  {orderDockRegistered && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Order panel menu"
+                          title="Order panel menu"
+                          className={`flex items-center justify-center rounded-lg text-zinc-400 neu-btn hover:text-gray-200 transition-colors ${isMobileLandscape ? "h-6 w-6" : "h-7 w-7 sm:h-8 sm:w-8"}`}
+                        >
+                          <MoreHorizontal className={isMobileLandscape ? "h-4 w-4" : "h-4 sm:h-5 w-4 sm:w-5"} aria-hidden="true" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="end"
+                        sideOffset={8}
+                        className="w-56 border border-[var(--neu-rim-dark)] bg-[var(--neu-surface)] neu-card p-1.5 text-zinc-300 shadow-elev-overlay"
                       >
-                        {ticket.presentation === "dock" ? (
-                          <PanelRightClose className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
-                        )}
-                        {ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-                <button
-                  type="button"
-                  onClick={closeTicket}
-                  aria-label="Close order ticket"
-                  title="Close order ticket"
-                  className="flex items-center justify-center rounded-lg text-zinc-400 neu-btn hover:text-gray-200 transition-colors p-1"
-                >
-                  <X className={isMobileLandscape ? "h-4 w-4" : "h-4 sm:h-5 w-4 sm:w-5"} />
-                </button>
+                        <DropdownMenuItem
+                          disabled={orderFieldsLocked}
+                          onSelect={() => setTicketPresentation(ticket.presentation === "dock" ? "modal" : "dock")}
+                          className="h-9 cursor-pointer gap-2 text-[13px] rounded-lg neu-btn"
+                        >
+                          {ticket.presentation === "dock" ? (
+                            <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+                          )}
+                          {ticket.presentation === "dock" ? "Undock order panel" : "Dock order panel"}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                  <button
+                    type="button"
+                    onClick={closeTicket}
+                    aria-label="Close order ticket"
+                    title="Close order ticket"
+                    className={`grid shrink-0 place-items-center rounded-lg text-text-secondary hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-accent-ink ${isMobileLandscape ? "size-7" : "size-9"}`}
+                  >
+                    <X className={isMobileLandscape ? "h-4 w-4" : "h-4 sm:h-5 w-4 sm:w-5"} />
+                  </button>
+                </div>
               </div>
+              {!isMobileLandscape && (
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs text-text-secondary" aria-live="polite">
+                  <span className="flex items-center gap-1.5"><span aria-hidden className={`size-1.5 shrink-0 rounded-full ${recentQuote ? "bg-positive" : "bg-accent-ink"}`} />{[quoteLabel, quoteVenue, live !== null ? currency : undefined].filter(Boolean).join(" · ")}</span>
+                  {quoteInfo?.asOf && <time className="tabular-nums" dateTime={new Date(quoteInfo.asOf).toISOString()} title="Quote time in your local time zone">{new Date(quoteInfo.asOf).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}</time>}
+                </div>
+              )}
             </div>
 
             {/* Scrollable Middle Content */}
-            <div className="flex-1 overflow-y-auto relative bg-[var(--neu-bg)]">
+            <fieldset disabled={orderFieldsLocked} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-surface-0">
               {/* Active Position Badge */}
               {activePosition && Math.abs(activePosition.quantity) > 1e-6 ? (
                 <div className={`${isMobileLandscape ? "mx-3 mt-1.5 p-1.5 text-[11px]" : "mx-4 mt-3 p-2.5 text-[12px]"} rounded-xl border border-[var(--neu-rim-dark)] neu-inset-sm flex items-center justify-between`}>
@@ -674,6 +687,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                         : 'neu-btn border border-[var(--neu-rim-dark)] hover:border-rose-500/60 hover:bg-rose-500/10'
                     }`}
                     onClick={() => setSide('sell')}
+                    aria-pressed={side === 'sell'}
                   >
                     <div className="flex flex-col items-start w-full pr-1.5">
                       <div className="flex items-center gap-1.5">
@@ -695,7 +709,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                       <span className={`tracking-tight font-bold font-mono mt-0.5 ${isMobileLandscape ? "text-[13px]" : "text-[18px]"} ${
                         side === 'sell' ? 'text-white font-extrabold' : 'text-rose-600 dark:text-rose-400 font-bold'
                       }`}>
-                        {liveBid ? formatPrice(liveBid) : (live ? formatPrice(live) : '0.00')}{' '}
+                        {liveBid ? formatPrice(liveBid) : (live ? formatPrice(live) : '—')}{' '}
                         <small className={`${isMobileLandscape ? "text-[8px] font-medium" : "text-[9px] font-medium"} ${
                           side === 'sell' ? 'text-rose-100/90' : 'text-zinc-500 dark:text-zinc-400'
                         }`}>
@@ -726,6 +740,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                         : 'neu-btn border border-[var(--neu-rim-dark)] hover:border-blue-500/60 hover:bg-blue-500/10'
                     }`}
                     onClick={() => setSide('buy')}
+                    aria-pressed={side === 'buy'}
                   >
                     <div className="flex flex-col items-end w-full pl-1.5">
                       <div className="flex items-center gap-1.5">
@@ -747,7 +762,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                       <span className={`tracking-tight font-bold font-mono mt-0.5 ${isMobileLandscape ? "text-[13px]" : "text-[18px]"} ${
                         side === 'buy' ? 'text-white font-extrabold' : 'text-blue-600 dark:text-blue-400 font-bold'
                       }`}>
-                        {liveAsk ? formatPrice(liveAsk) : (live ? formatPrice(live) : '0.00')}{' '}
+                        {liveAsk ? formatPrice(liveAsk) : (live ? formatPrice(live) : '—')}{' '}
                         <small className={`${isMobileLandscape ? "text-[8px] font-medium" : "text-[9px] font-medium"} ${
                           side === 'buy' ? 'text-blue-100/90' : 'text-zinc-500 dark:text-zinc-400'
                         }`}>
@@ -773,6 +788,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                     type="button"
                     className={`flex-1 py-1.5 sm:py-2 text-center transition-all font-semibold rounded-lg cursor-pointer ${isMobileLandscape ? "text-[11px]" : "text-[12px]"} ${type === t ? "neu-btn-active text-accent-ink font-bold shadow-xs" : "neu-btn text-zinc-400 hover:text-gray-200"}`}
                     onClick={() => setType(t)}
+                    aria-pressed={type === t}
                   >
                     {t.charAt(0).toUpperCase() + t.slice(1)}
                   </button>
@@ -780,33 +796,32 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
               </div>
 
               {isMarketClosed && type === "market" && (
-                <div className="mx-3 sm:mx-4 mb-3 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="mx-3 mb-3 flex items-start gap-2 rounded-xl border border-brand-500/35 bg-brand-400/10 p-2.5 text-xs sm:mx-4">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent-ink" aria-hidden />
                   <div className="flex-1">
-                    <p className="font-semibold text-amber-200">
-                      {marketStatus?.label || "Market closed"} ({marketStatus?.detail} on {exchangeKey})
+                    <p className="font-semibold text-text-primary">
+                      {marketStatus?.label || "Market closed"}{exchangeKey ? ` · ${exchangeKey}` : ""}
                     </p>
-                    <p className="text-[11px] text-amber-300/80 mt-0.5 leading-relaxed">
-                      Market orders cannot execute while the exchange is closed. Switch to a{" "}
+                    <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">
+                      {marketStatus?.detail ? `${marketStatus.detail}. ` : ""}Use a{" "}
                       <button
                         type="button"
                         onClick={() => {
                           setType("limit");
                           if (refPrice != null) setLimitPrice(formatPrice(refPrice));
                         }}
-                        className="underline font-bold text-amber-100 hover:text-white cursor-pointer"
+                        className="rounded-sm font-semibold text-accent-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-accent-ink"
                       >
-                        Limit order
+                        limit order
                       </button>{" "}
-                      to queue on the order book for session open.
+                      to queue for the next session.
                     </p>
                   </div>
                 </div>
               )}
               {isMarketClosed && type === "limit" && (
-                <div className="mx-3 sm:mx-4 mb-3 px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/25 text-blue-300 text-[11px] flex items-center justify-between">
-                  <span>Queued for {exchangeKey} open ({marketStatus?.detail})</span>
-                  <span className="font-mono text-blue-200 text-[10px] font-semibold">RESTING BOOK</span>
+                <div className="mx-3 mb-3 rounded-lg border border-blue-500/25 bg-blue-500/8 px-3 py-2 text-xs text-text-secondary sm:mx-4">
+                  If submitted, this order will queue for the {exchangeKey} open.
                 </div>
               )}
 
@@ -822,12 +837,10 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                       value={type === 'market' ? '' : type === 'limit' ? limitPrice : stopPrice}
                       onChange={(e) => type === 'limit' ? setLimitPrice(e.target.value) : setStopPrice(e.target.value)}
                       className={`flex-1 bg-transparent font-mono outline-none text-gray-100 disabled:cursor-not-allowed ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
-                      placeholder={live ? formatPrice(live) : "0.00"}
+                      placeholder={type === "market" ? "Market price" : live ? formatPrice(live) : "Enter price"}
+                      aria-label={type === "stop" ? "Stop price" : "Limit price"}
                     />
                     {loadingPrice && <Loader2 className="mr-1 h-3 w-3 animate-spin text-zinc-500" aria-label="Updating price" />}
-                    <button type="button" className="p-1 neu-btn rounded-md text-zinc-400 hover:text-gray-200 transition-colors" disabled={type === 'market'}>
-                      <ArrowLeftRight className={isMobileLandscape ? "w-3 h-3" : "w-3.5 h-3.5"} />
-                    </button>
                     <span className={`text-zinc-400 text-right font-medium ${isMobileLandscape ? "text-[10px] w-8" : "text-[12px] w-10"}`}>{currency}</span>
                   </div>
                 </div>
@@ -867,6 +880,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                       }}
                       className={`flex-1 bg-transparent font-mono outline-none text-gray-100 ${isMobileLandscape ? "text-[12px]" : "text-[14px]"}`}
                       placeholder="1"
+                      aria-label="Order quantity"
                     />
                     <button
                       type="button"
@@ -1075,26 +1089,43 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                   )}
                 </div>
               )}
-            </div>
+              <label className="mx-3 my-3 block text-xs font-medium text-text-secondary sm:mx-4">
+                Order note <span className="font-normal text-text-muted">(optional)</span>
+                <input value={thesis} onChange={(event) => setThesis(event.target.value)} maxLength={TRADE_NOTE_MAX_LENGTH}
+                  className="mt-1 block h-9 w-full rounded-lg border border-hairline-strong bg-surface-1 px-2.5 text-sm text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink" />
+              </label>
+            </fieldset>
 
-            {/* Pinned Footer (Submit Button & Note) */}
-            <div className={`bg-gradient-to-t from-[var(--neu-surface-raised)] to-[var(--neu-surface)] border-t border-[var(--neu-rim-dark)] shrink-0 z-10 ${isMobileLandscape ? "p-2.5 pt-1.5 space-y-1.5" : "p-4 pt-3 space-y-3"}`}>
+            <div className={`z-10 shrink-0 border-t border-hairline bg-surface-1 ${isMobileLandscape ? "space-y-1.5 p-2.5 pt-1.5" : "space-y-2 px-3 py-3 sm:px-4"}`}>
+              {unconfirmedOrder && <p role="status" className="text-xs text-text-secondary">Order details are locked until you check the original submission.</p>}
+              {isMobileLandscape && <p className="text-[11px] text-text-secondary">{[quoteLabel, quoteVenue, live !== null ? currency : undefined].filter(Boolean).join(" · ")}</p>}
+              {estCost !== null && (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+                  <span className="text-text-secondary">{side === "buy" ? "Estimated cost" : "Estimated value"} <span className="text-text-muted">(USD)</span></span>
+                  <strong className="text-sm tabular-nums text-text-primary">{fmtUSD(side === "buy" ? estCost : (notionalUsd ?? 0))}</strong>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onSubmit}
-                disabled={submitting || !symbol.trim() || effectiveQty <= 0 || (isRiskMode && (!riskResult || !riskResult.affordable))}
-                className={`w-full rounded-xl transition-all cursor-pointer select-none font-bold active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed disabled:grayscale ${
+                aria-label={unconfirmedOrder
+                  ? `Retry order confirmation for ${fmtQty(unconfirmedOrder.quantity)} ${unconfirmedOrder.symbol}`
+                  : `Submit paper order. ${actionTitle} ${getButtonText()} ${actionExplanation}`.trim()}
+                disabled={submitting || (!unconfirmedOrder && (!symbol.trim() || effectiveQty <= 0 || (isRiskMode && (!riskResult || !riskResult.affordable))))}
+                className={`w-full rounded-xl border border-transparent font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink disabled:cursor-not-allowed disabled:opacity-50 ${
                   isMobileLandscape
-                    ? "min-h-[38px] h-9 py-1 px-3 flex items-center justify-between"
-                    : "min-h-[56px] py-2.5 px-3 flex flex-col justify-center items-center"
+                    ? "flex min-h-[38px] items-center justify-between gap-2 px-2.5 py-1 text-xs"
+                    : "flex min-h-12 flex-col items-center justify-center px-3 py-2 text-sm"
                 } ${
                   side === "buy"
-                    ? "bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white border border-blue-400/50 shadow-[4px_4px_12px_var(--neu-shadow-dark),0_4px_16px_rgba(37,99,235,0.45)]"
-                    : "bg-gradient-to-r from-rose-600 via-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/50 shadow-[4px_4px_12px_var(--neu-shadow-dark),0_4px_16px_rgba(244,63,94,0.45)]"
+                    ? "bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+                    : "bg-rose-700 hover:bg-rose-800 dark:bg-rose-600 dark:hover:bg-rose-700"
                 }`}
               >
                 {submitting ? (
                   <Loader2 className="h-4 w-4 animate-spin mx-auto text-white" />
+                ) : unconfirmedOrder ? (
+                  <span>Retry order confirmation for {fmtQty(unconfirmedOrder.quantity)} {unconfirmedOrder.symbol}</span>
                 ) : isMobileLandscape ? (
                   <>
                     <span className="text-[12px] font-bold text-white truncate">{actionTitle}</span>
@@ -1102,26 +1133,12 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
                   </>
                 ) : (
                   <>
-                    <div className="flex flex-col items-center leading-tight w-full px-1">
-                      <span className="text-[15px] font-extrabold text-white text-center truncate w-full tracking-wide">{actionTitle}</span>
-                      <span className={`text-[11px] font-mono mt-0.5 text-center truncate w-full font-semibold ${side === 'buy' ? 'text-blue-100' : 'text-rose-100'}`}>{getButtonText()}</span>
-                    </div>
-                    {actionExplanation && (
-                      <span className={`text-[10px] font-medium tracking-tight mt-1 text-center truncate w-full px-1 ${side === 'buy' ? 'text-blue-200/90' : 'text-rose-200/90'}`}>
-                        {actionExplanation}
-                      </span>
-                    )}
+                    <span className="text-center leading-tight">{actionTitle}</span>
+                    <span className={`mt-0.5 font-mono text-[11px] ${side === 'buy' ? 'text-blue-100' : 'text-rose-100'}`}>{getButtonText()}</span>
                   </>
                 )}
               </button>
-
-              <input
-                value={thesis}
-                onChange={(e) => setThesis(e.target.value)}
-                placeholder="Note (Optional)"
-                className={`w-full neu-inset-sm rounded-lg border border-[var(--neu-rim-dark)] py-1.5 px-3 transition-colors text-gray-200 placeholder:text-zinc-600 outline-none text-center font-medium ${isMobileLandscape ? "py-0.5 text-[11px]" : "py-1.5 text-[12px]"}`}
-                maxLength={TRADE_NOTE_MAX_LENGTH}
-              />
+              {!isMobileLandscape && !unconfirmedOrder && actionExplanation && <p className="text-center text-xs leading-snug text-text-secondary">{actionExplanation}</p>}
             </div>
 
           </>
@@ -1193,7 +1210,7 @@ export default function OrderTicket({ mode = "modal" }: OrderTicketProps) {
       <Dialog open={ticket.open} onOpenChange={(o) => !o && closeTicket()}>
         <DialogContent
           showCloseButton={false}
-          className={`!fixed max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card sm:rounded-2xl overflow-hidden font-sans shadow-elev-overlay ${
+          className={`!fixed max-h-[calc(100dvh-1rem)] flex flex-col w-[calc(100vw-1rem)] p-0 gap-0 bg-[var(--neu-surface)] border border-[var(--neu-rim-dark)] neu-card sm:rounded-2xl overflow-hidden font-sans shadow-elev-overlay motion-reduce:animate-none! ${
             isMobileLandscape ? "max-w-[320px] max-h-[calc(100dvh-0.5rem)]" : "max-w-[360px] sm:max-w-[440px]"
           }`}
         >

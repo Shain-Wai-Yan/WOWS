@@ -1,73 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
-import { CANONICAL_HOST } from "@/lib/seo";
 import { pairSlugFor, parsePairSlug, parseSymbolsParam } from "@/lib/seo/compare-pairs";
 import { isMoverCategory } from "@/lib/markets/screener";
+import { signInHref } from "@/lib/config/auth-return";
 
-/**
- * Route gate. Must live at the project root as `proxy.ts` (Next 16's successor
- * to `middleware.ts`) and export the handler as the default export.
- *
- * It previously sat at `middleware/index.ts`, which Next.js does not recognise
- * as middleware at all: the build emitted no middleware bundle and this gate
- * never ran, leaving every "protected" route reachable while signed out. The
- * app was not wide open — the `(root)` layout resolves the session and server
- * actions re-check it independently — but the coarse redirect was absent, and
- * nothing surfaced that because an inert middleware fails silently.
- *
- * If you move or rename this, confirm `next build` still prints a
- * `ƒ Proxy (Middleware)` entry in its route table. That line is the only
- * feedback that it is wired up at all.
- */
+const protectedRoutes = ['/trade', '/alerts', '/settings'];
 
-/**
- * Routes that require a session. Everything not listed here is public.
- *
- * This list used to be inverted — an allowlist of public routes, with a
- * catch-all `redirect('/sign-in')` for anything absent. That meant every
- * mistyped URL, every dead inbound link and every stale path a crawler still
- * remembered answered `307 → /sign-in` instead of `404`. Google reads a
- * redirect-to-login as a soft 404, so the site was advertising an unbounded
- * space of URLs that all resolved to the same page, and `/sign-in` absorbed
- * crawl budget that belonged to real content. Listing what is actually
- * protected lets everything else fall through to Next's own routing, which
- * knows how to return a real 404.
- */
-const protectedRoutes = [
-    '/trade',
-    '/alerts',
-    '/settings',
-];
-
-export default async function proxy(request: NextRequest) {
+export default function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
-
-    /**
-     * Host canonicalisation.
-     *
-     * `wows-stock-analyzer.vercel.app` served this entire site at HTTP 200 — a
-     * complete, crawlable duplicate competing with the brand domain for every
-     * query. The blog's canonical tags pointed *at* that domain, so Google was
-     * being told the Vercel subdomain was the authoritative copy.
-     *
-     * Preview deployments are exempt (they are supposed to be reachable) but
-     * are marked `noindex` below so they never enter the index either.
-     */
-    const host = request.headers.get('host')?.toLowerCase() ?? '';
-    const isLocal =
-        host.startsWith('localhost') || host.startsWith('127.0.0.1') || host.startsWith('[::1]');
-    const isPreview =
-        process.env.VERCEL_ENV === 'preview' || process.env.VERCEL_ENV === 'development';
-
-    if (host && host !== CANONICAL_HOST && !isLocal && !isPreview) {
-        const target = request.nextUrl.clone();
-        target.protocol = 'https:';
-        target.host = CANONICAL_HOST;
-        target.port = '';
-        // 308 rather than 301: Google treats them identically for
-        // canonicalisation, and 308 cannot silently downgrade a POST to a GET.
-        return NextResponse.redirect(target, 308);
-    }
 
     /**
      * `/compare` canonicalisation.
@@ -118,59 +58,34 @@ export default async function proxy(request: NextRequest) {
         }
     }
 
-    if (pathname.startsWith('/trade/leaderboard/')) {
-        const traderId = pathname.slice('/trade/leaderboard/'.length);
+    if (pathname === '/verify-email' && (request.nextUrl.searchParams.has('email') || request.nextUrl.searchParams.has('name'))) {
         const target = request.nextUrl.clone();
-        target.pathname = `/trader/${traderId}`;
-        return NextResponse.redirect(target, 308);
+        target.searchParams.delete('email');
+        target.searchParams.delete('name');
+        return NextResponse.redirect(target);
     }
 
-    const publicTradeRoute = pathname === '/trade/leaderboard' || pathname.startsWith('/trader/');
-    const isProtected = !publicTradeRoute && protectedRoutes.some(
+    const isProtected = protectedRoutes.some(
         (route) => pathname === route || pathname.startsWith(route + '/'),
     );
 
 
     if (isProtected && !getSessionCookie(request)) {
-        return NextResponse.redirect(new URL('/sign-in', request.url));
+        return NextResponse.redirect(new URL(signInHref(pathname + request.nextUrl.search), request.url));
     }
 
-    const response = NextResponse.next();
-
-    if (isPreview) {
-        response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-    }
-
-    return response;
+    return NextResponse.next();
 }
 
-/**
- * Everything served straight off disk must be listed here.
- *
- * Files in `public/` are reachable at the root, so `public/charting_library/…`
- * is requested as `/charting_library/…` — an ordinary path this gate happily
- * redirects. The browser then receives an HTML sign-in page where it asked for
- * JavaScript and fails with `Unexpected token '<'`, which is a long way from
- * "your middleware ate a static asset".
- *
- * That is exactly what happened to the TradingView charting library: it broke
- * for every signed-out visitor the moment this gate started running, and stayed
- * hidden while the chart pages were themselves auth-gated. `assets` was already
- * excluded; `charting_library` was not.
- *
- * `robots.txt` and `sitemap.xml` are the same trap from the other direction.
- * They are not files in `public/` — Next generates them from `app/robots.ts`
- * and `app/sitemap.ts` — but they still answer at the root, and the gate was
- * redirecting both to `/sign-in`. Crawlers are always signed out, so a sitemap
- * that 307s is a sitemap that does not exist, and every page this branch added
- * to it was being advertised to nobody.
- *
- * `tests/proxy-matcher.test.mts` walks both `public/` and the root of `app/`
- * and fails if anything served from either is left gated, so neither version of
- * this can happen quietly again.
- */
+// Keep public render and asset paths off the Node proxy.
 export const config = {
     matcher: [
-        '/((?!api|_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|opengraph-image|placeholder.svg|robots.txt|sitemap.xml|manifest.webmanifest|sign-in|sign-up|assets|charting_library|readme|venues).*)',
+        '/trade',
+        '/trade/((?!leaderboard(?:/|$)).*)',
+        '/alerts/:path*',
+        '/settings/:path*',
+        '/compare/:pair?',
+        '/markets',
+        '/verify-email',
     ],
 };

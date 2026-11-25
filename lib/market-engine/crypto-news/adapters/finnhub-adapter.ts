@@ -31,10 +31,10 @@ export async function fetchFinnhubCryptoNews(apiKey?: string, signal?: AbortSign
   await Promise.all(
     categories.map(async (cat) => {
       try {
-        const url = `${FINNHUB_BASE}/news?category=${cat}&token=${token}`;
+        const url = `${FINNHUB_BASE}/news?category=${cat}`;
         const res = await fetch(url, {
           next: { revalidate: 180 }, // Next.js ISR cache 3 mins
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', 'X-Finnhub-Token': token },
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
         });
 
@@ -64,7 +64,7 @@ export async function fetchFinnhubCryptoNews(apiKey?: string, signal?: AbortSign
           });
         }
       } catch {
-        // Fetch errors can contain the request URL/API key; never log them.
+        // Provider errors may contain request details; log only the category.
         console.warn(`[FinnhubAdapter] Failed to fetch category=${cat}`);
       }
     })

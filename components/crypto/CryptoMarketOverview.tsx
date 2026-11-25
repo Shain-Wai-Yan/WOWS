@@ -562,7 +562,7 @@ export default function CryptoMarketOverview({ onSelectSymbol, embedded = false 
                           onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${item.base}/${item.quote}`); } }}
                           className="flex items-center gap-2 min-w-0"
                         >
-                          <SymbolLogo symbol={item.pair} size="xs" circular logoUrl={item.logoUrl} />
+                          <SymbolLogo symbol={item.pair} size="xs" logoUrl={item.logoUrl} />
                           <div className="flex items-center gap-1 min-w-0">
                             <span className="font-bold text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors text-xs truncate">
                               {item.base}

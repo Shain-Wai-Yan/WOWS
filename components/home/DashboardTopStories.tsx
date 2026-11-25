@@ -69,16 +69,7 @@ export default function DashboardTopStories({ articles = [], initialNow }: Dashb
           return (
             <div
               key={article.id || idx}
-              role="button"
-              tabIndex={0}
-              onClick={() => setSelectedArticleIndex(idx)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setSelectedArticleIndex(idx);
-                }
-              }}
-              className={`group relative flex flex-col gap-1.5 p-3 rounded-xl neu-card-interactive cursor-pointer border-l-4 ${
+              className={`group relative flex flex-col gap-1.5 p-3 rounded-xl neu-card-interactive border-l-4 ${
                 isCritical
                   ? 'border-l-rose-500'
                   : isHigh
@@ -137,9 +128,8 @@ export default function DashboardTopStories({ articles = [], initialNow }: Dashb
                     href={article.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
                     className="p-1 neu-btn rounded-md text-zinc-400 hover:text-brand-400 transition-colors"
-                    title="Open article in new tab"
+                    aria-label="Open original article in a new tab"
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
                   </a>
@@ -148,7 +138,9 @@ export default function DashboardTopStories({ articles = [], initialNow }: Dashb
 
               {/* Headline */}
               <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-gray-100 group-hover:text-brand-400 transition-colors">
-                {decodeHtmlEntities(article.headline)}
+                <button type="button" className="text-left font-inherit hover:underline focus-visible:underline" onClick={() => setSelectedArticleIndex(idx)}>
+                  {decodeHtmlEntities(article.headline)}
+                </button>
               </h3>
 
               {/* Tickers */}
@@ -158,7 +150,6 @@ export default function DashboardTopStories({ articles = [], initialNow }: Dashb
                     <Link
                       key={t}
                       href={`/stocks/${t}`}
-                      onClick={(e) => e.stopPropagation()}
                       className="neu-inset-sm rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-text-primary hover:text-blue-600 dark:hover:text-blue-400 transition-colors border border-[var(--neu-rim-dark)]"
                     >
                       ${t}

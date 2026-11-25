@@ -16,7 +16,8 @@ export default async function EconomyPage() {
   const data = await getWorldEconomyDashboardData();
 
   return (
-    <main className="w-full min-h-[calc(100vh-4rem)] bg-[var(--surface-0)] text-[var(--text-primary)] px-0 sm:px-4 py-0 sm:py-4 transition-colors">
+    <div className="w-full min-h-[calc(100vh-4rem)] bg-[var(--surface-0)] text-[var(--text-primary)] px-0 sm:px-4 py-0 sm:py-4 transition-colors">
+      <h1 className="sr-only">World Economy</h1>
       <WorldEconomyDesk
         profiles={data.profiles}
         centralBanks={data.centralBanks}
@@ -28,6 +29,6 @@ export default async function EconomyPage() {
         sovereignBonds={data.sovereignBonds}
         commodityFlows={data.commodityFlows}
       />
-    </main>
+    </div>
   );
 }

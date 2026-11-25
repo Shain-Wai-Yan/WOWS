@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { buildMetadata } from "@/lib/seo";
-import {
-  getCountryMacroProfile,
-  getWorldMacroProfiles,
-} from "@/lib/macro/snapshots/world-indicators";
-import { SOVEREIGN_REGISTRY } from "@/lib/macro/registry/sovereigns";
+import { getCountryMacroProfile } from "@/lib/macro/snapshots/world-indicators";
+import { SOVEREIGN_REGISTRY, getSovereign } from "@/lib/macro/registry/sovereigns";
 import { getCentralBank } from "@/lib/macro/registry/central-banks";
-import { getMacroProfilesData, getCentralBanksData, getSovereignDossier } from "@/lib/macro/service";
+import { getCentralBanksData, getPublishedSovereignDossier } from "@/lib/macro/service";
 import { SovereignPolicyDashboard } from "@/components/economy/SovereignPolicyDashboard";
 import {
   Landmark,
@@ -286,42 +283,48 @@ const COMMON_SLUG_MAP: Record<string, string> = {
   pk: "PAK",
 };
 
-function resolveCountryIso(slug: string): string {
-  const normalized = slug.toLowerCase().trim();
-  return COMMON_SLUG_MAP[normalized] ?? normalized.toUpperCase();
+export const revalidate = 300;
+
+function resolveCountry(slug: string) {
+  const normalized = slug.trim().toLowerCase();
+  const alias = Object.hasOwn(COMMON_SLUG_MAP, normalized) ? COMMON_SLUG_MAP[normalized] : normalized;
+  return getSovereign(alias);
 }
 
-export async function generateMetadata({
-  params,
-}: CountryPageProps): Promise<Metadata> {
-  const { country } = await params;
-  const iso = resolveCountryIso(country);
-  const profile = (await getSovereignDossier(iso)) ?? getCountryMacroProfile(iso);
-
-  if (!profile) {
-    return { title: "Sovereign Dossier Not Found" };
-  }
+export async function generateMetadata({ params }: CountryPageProps): Promise<Metadata> {
+  const sovereign = resolveCountry((await params).country);
+  if (!sovereign) return { title: "Sovereign Dossier Not Found" };
 
   return buildMetadata({
-    title: `${profile.name} (${profile.iso3}) — Sovereign Economic Dossier`,
-    description: `Macroeconomic telemetry, GDP growth, inflation, policy rates, sovereign debt, and key domestic equities for ${profile.name}.`,
-    path: `/economy/${country.toLowerCase()}`,
+    title: `${sovereign.name} (${sovereign.iso3}) — Sovereign Economic Dossier`,
+    description: `Macroeconomic telemetry, GDP growth, inflation, policy rates, sovereign debt, and key domestic equities for ${sovereign.name}.`,
+    path: `/economy/${sovereign.iso3.toLowerCase()}`,
   });
 }
 
 export default async function CountryDossierPage({ params }: CountryPageProps) {
   const { country } = await params;
-  const targetIso = resolveCountryIso(country);
-  const profile = (await getSovereignDossier(targetIso)) ?? getCountryMacroProfile(targetIso);
+  const sovereign = resolveCountry(country);
+  if (!sovereign) notFound();
 
+  const canonicalSlug = sovereign.iso3.toLowerCase();
+  if (country !== canonicalSlug) permanentRedirect(`/economy/${canonicalSlug}`);
+
+  const published = await getPublishedSovereignDossier(sovereign.iso3);
+  const profile = published ?? getCountryMacroProfile(sovereign.iso3);
   if (!profile) {
-    notFound();
+    return (
+      <section className="container py-8">
+        <Link href="/economy" className="text-accent-ink">World Economy</Link>
+        <h1 className="mt-4 text-2xl font-bold text-text-primary">{sovereign.name}</h1>
+        <p className="mt-2 text-text-secondary">Economic data is temporarily unavailable.</p>
+      </section>
+    );
   }
 
-  const centralBanks = await getCentralBanksData();
-  const centralBank = profile.centralBankId
-    ? centralBanks.find((cb) => cb.id === profile.centralBankId) ??
-      getCentralBank(profile.centralBankId)
+  const bankId = profile.centralBankId;
+  const centralBank = bankId
+    ? (await getCentralBanksData()).find((bank) => bank.id === bankId) ?? getCentralBank(bankId)
     : undefined;
 
   const domesticEquities = COUNTRY_EQUITIES_MAP[profile.iso3] ?? [];
@@ -442,6 +445,12 @@ export default async function CountryDossierPage({ params }: CountryPageProps) {
           </Link>
         </div>
       </div>
+
+      {!published && (
+        <p className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 text-sm text-text-secondary">
+          Showing the reference snapshot. Some indicators may be older or unavailable.
+        </p>
+      )}
 
       {/* Sovereign Telemetry Matrix Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">

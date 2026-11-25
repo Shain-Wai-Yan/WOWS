@@ -222,7 +222,7 @@ function EpisodeCard({ episode }: { episode: PositionEpisode }) {
     <details className="group overflow-hidden border-b border-hairline bg-surface-1 last:border-b-0 open:bg-surface-2/25">
       <summary className="grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 transition-colors hover:bg-surface-2/55 [&::-webkit-details-marker]:hidden sm:grid-cols-[minmax(180px,1.2fr)_minmax(210px,1fr)_minmax(120px,.7fr)_18px] sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <SymbolLogo symbol={episode.symbol} size="sm" circular className="h-8 w-8 shrink-0" />
+          <SymbolLogo symbol={episode.symbol} size={32} />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h3 className="truncate font-mono text-xs font-bold text-text-primary">{episode.symbol}</h3>
@@ -279,7 +279,7 @@ function FillRow({ trade, tradeNumber }: { trade: TradeDTO; tradeNumber: number 
       <td className="px-3 font-mono text-[10px] text-text-muted sm:px-4">{tradeNumber}</td>
       <td className="px-3 sm:px-4">
         <div className="flex items-center gap-2">
-          <SymbolLogo symbol={trade.symbol} size="xs" circular className="h-5 w-5 shrink-0" />
+          <SymbolLogo symbol={trade.symbol} size="xs" />
           <span className="font-mono text-[11px] font-bold text-text-primary">{trade.symbol}</span>
         </div>
       </td>
@@ -307,7 +307,7 @@ function MobileFillRow({ trade, tradeNumber }: { trade: TradeDTO; tradeNumber: n
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-hairline px-3 py-2.5 last:border-b-0">
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="w-5 shrink-0 font-mono text-[9px] text-text-muted">{tradeNumber}</span>
-        <SymbolLogo symbol={trade.symbol} size="xs" circular className="h-6 w-6 shrink-0" />
+        <SymbolLogo symbol={trade.symbol} size={24} />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="truncate font-mono text-[11px] font-bold text-text-primary">{trade.symbol}</span>

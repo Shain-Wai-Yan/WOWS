@@ -156,14 +156,19 @@ export function getSafeInternalRedirect(
   if (
     !trimmed.startsWith("/") ||
     trimmed.startsWith("//") ||
-    trimmed.startsWith("/\\") ||
+    /[\\\u0000-\u001f\u007f]/.test(trimmed) ||
     trimmed.includes("://") ||
-    trimmed.toLowerCase().startsWith("/api/")
+    trimmed.length > 2_048
   ) {
     return fallback;
   }
 
-  return trimmed;
+  const base = "https://wows.invalid";
+  const url = new URL(trimmed, base);
+  const path = url.pathname.toLowerCase();
+  if (url.origin !== base || path.startsWith("//") ||
+      path === "/api" || path.startsWith("/api/")) return fallback;
+  return url.pathname + url.search + url.hash;
 }
 
 export interface VisitorGatePersistedState {

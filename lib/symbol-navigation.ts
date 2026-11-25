@@ -26,5 +26,5 @@ const US_EXCHANGES = ['NASDAQ', 'NYSE', 'ARCA', 'AMEX', 'BATS', 'OTC'];
 export function toNavigationSymbol(stock: { symbol: string; exchange: string }): string {
   if (US_EXCHANGES.includes(stock.exchange)) return stock.symbol;
   const suffix = TV_TO_YAHOO_SUFFIX[stock.exchange] || '';
-  return `${stock.symbol}${suffix}`;
+  return suffix && !stock.symbol.toUpperCase().endsWith(suffix) ? `${stock.symbol}${suffix}` : stock.symbol;
 }

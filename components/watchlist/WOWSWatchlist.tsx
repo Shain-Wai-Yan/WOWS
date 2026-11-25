@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,7 +28,7 @@ import WatchlistDetailsDialog from "@/components/watchlist/WatchlistDetailsDialo
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
 import { groupByList, targetProgress, classifyAsset, classifyPaperAsset } from "@/lib/watchlist/format";
 import type { AssetType } from "@/types/watchlist.types";
-import { formatPrice, formatChange } from "@/lib/watchlist/live-price";
+import { derivePreviousClose, formatPrice, formatChange, quoteRange } from "@/lib/watchlist/live-price";
 import WatchlistButton from "@/components/WatchlistButton";
 import SymbolLogo from "@/components/SymbolLogo";
 import EarningsBadge from "@/components/market/EarningsBadge";
@@ -45,9 +46,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import AlertDialog from "@/components/alerts/AlertDialog";
-import AIAnalyst from "@/components/AIAnalyst";
-import WorkstationNews from "@/components/watchlist/WorkstationNews";
 import SchemaMark from "@/components/SchemaMark";
+import { getMarketStatus, knownExchangeForSymbol, normalizeExchange } from "@/lib/exchange-metadata";
+import { CRYPTO_VENUES, isCryptoVenue } from "@/lib/market-engine/types";
+import QuoteProvenance from "@/components/market/QuoteProvenance";
+
+const panelLoading = () => <div role="status" className="p-3 text-sm text-text-secondary">Loading panel…</div>;
+const AIAnalyst = dynamic(() => import("@/components/AIAnalyst"), { ssr: false, loading: panelLoading });
+const WorkstationNews = dynamic(() => import("@/components/watchlist/WorkstationNews"), { ssr: false, loading: panelLoading });
 
 interface WOWSWatchlistProps {
   watchlist: StockWithData[];
@@ -73,26 +79,6 @@ function parseMarketCap(value?: string): number {
   return num * multiplier;
 }
 
-function calculateDayRange(price: number, changePercent: number) {
-  if (!price || price <= 0) return { low: 0, high: 0, pos: 50 };
-  const absChange = Math.max(Math.abs(changePercent || 0), 0.8);
-  const factor = (absChange / 100) * 1.25;
-  const low = Number((price * (1 - factor * (changePercent > 0 ? 0.35 : 0.85))).toFixed(2));
-  const high = Number((price * (1 + factor * (changePercent > 0 ? 0.85 : 0.35))).toFixed(2));
-  const range = high - low || 1;
-  const pos = Math.min(Math.max(((price - low) / range) * 100, 5), 95);
-  return { low, high, pos };
-}
-
-function exchangeLabel(symbol: string): string {
-  const suffix = symbol.trim().toUpperCase().match(/\.([A-Z]+)$/)?.[1];
-  const exchanges: Record<string, string> = {
-    HK: "HKEX", T: "TSE", PA: "Euronext", L: "LSE", DE: "Xetra", AS: "Euronext",
-    MI: "Milan", TO: "TSX", AX: "ASX", NS: "NSE", KS: "KRX", TW: "TWSE", SA: "B3",
-  };
-  return suffix && exchanges[suffix] ? exchanges[suffix] : "US equities";
-}
-
 export default function WOWSWatchlist({
   watchlist,
   activeSymbol: controlledActiveSymbol,
@@ -113,6 +99,14 @@ export default function WOWSWatchlist({
   const [editing, setEditing] = useState<StockWithData | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [sessionTime, setSessionTime] = useState<Date>();
+
+  useEffect(() => {
+    const updateSessionTime = () => setSessionTime(new Date());
+    updateSessionTime();
+    const timer = window.setInterval(updateSessionTime, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [internalActiveSymbol, setInternalActiveSymbol] = useState<string>("");
@@ -302,20 +296,27 @@ export default function WOWSWatchlist({
   const activeLive = activeStock ? live[activeStock.symbol] : null;
   const activePrice = activeLive?.currentPrice ?? activeStock?.currentPrice ?? 0;
   const activeChangePercent = activeLive?.changePercent ?? activeStock?.changePercent ?? 0;
-  const activeChangeVal = activeStock?.currentPrice
-    ? ((activeChangePercent / 100) * (activePrice / (1 + activeChangePercent / 100)))
-    : 0;
+  const previousClose = derivePreviousClose({ currentPrice: activePrice, changePercent: activeChangePercent });
+  const activeChangeVal = previousClose == null ? null : activePrice - previousClose;
   const activeIsPositive = activeChangePercent > 0;
   const activeIsNegative = activeChangePercent < 0;
   const activeProgress = activeStock ? targetProgress(activePrice, activeStock.targetPrice) : null;
-  const dayRange = calculateDayRange(activePrice, activeChangePercent);
-
   const activeAssetType = activeStock ? classifyAsset(activeStock) : "stock";
   const isCryptoActive = activeAssetType === "crypto";
+  const useVenueRange = isCryptoActive && activeLive != null;
+  const range = useVenueRange
+    ? quoteRange(activePrice, activeLive.range?.low, activeLive.range?.high)
+    : quoteRange(activePrice, activeStock?.dayLow, activeStock?.dayHigh);
 
-  // TODO: Use instrument provider/venue metadata instead of hardcoding Binance.
-  // TODO: Use actual market status instead of hardcoding "Market open" in the UI.
-  const exchangeDisplay = isCryptoActive ? "Binance / Crypto" : exchangeLabel(activeStock?.symbol ?? "");
+  const [exchangePrefix, listingSymbol] = activeStock?.symbol.includes(":")
+    ? activeStock.symbol.split(":", 2)
+    : ["", activeStock?.symbol];
+  const venuePrefix = exchangePrefix.toLowerCase();
+  const venue = activeLive?.venue ?? (isCryptoVenue(venuePrefix) ? venuePrefix : undefined);
+  const normalizedExchange = normalizeExchange(activeStock?.exchange ?? exchangePrefix);
+  const exchange = normalizedExchange === "DEFAULT" ? knownExchangeForSymbol(listingSymbol) : normalizedExchange;
+  const exchangeDisplay = isCryptoActive ? (venue ? CRYPTO_VENUES[venue].name : "Crypto") : (exchange ?? "Exchange unknown");
+  const session = exchange && sessionTime && !isCryptoActive ? getMarketStatus(exchange, sessionTime) : null;
 
   return (
     <div
@@ -528,8 +529,8 @@ export default function WOWSWatchlist({
                         const currentPrice = liveState?.currentPrice ?? stock.currentPrice ?? 0;
                         const changePercent = liveState?.changePercent ?? stock.changePercent ?? 0;
                         const priceFormatted = liveState
-                          ? formatPrice(liveState.currentPrice)
-                          : stock.priceFormatted ?? "$0.00";
+                          ? formatPrice(liveState.currentPrice, stock.quoteCurrency)
+                          : stock.priceFormatted ?? "—";
                         const changeFormatted = liveState
                           ? formatChange(liveState.changePercent)
                           : stock.changeFormatted ?? "0.00%";
@@ -564,7 +565,7 @@ export default function WOWSWatchlist({
                           >
                             {/* Symbol & Logo */}
                             <div className="flex min-w-0 items-center gap-2 pr-1">
-                              <SymbolLogo symbol={stock.symbol} size="xs" circular className="h-5 w-5" />
+                              <SymbolLogo symbol={stock.symbol} size="xs" />
                               <span className="font-sans text-xs font-bold tracking-tight truncate group-hover:text-accent-ink transition-colors">
                                 {displaySymbol(stock.symbol)}
                                 <EarningsBadge symbol={stock.symbol} className="ml-1" />
@@ -615,7 +616,7 @@ export default function WOWSWatchlist({
             {/* Header info */}
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <SymbolLogo symbol={activeStock.symbol} size="sm" circular className="h-6 w-6" />
+                <SymbolLogo symbol={activeStock.symbol} size={24} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-sans text-sm font-bold text-gray-100">
@@ -667,9 +668,10 @@ export default function WOWSWatchlist({
             {/* Main Price */}
             <div className="flex items-baseline gap-2 pt-0.5">
               <span className="font-sans text-xl font-bold tracking-tight text-gray-100">
-                ${activePrice.toFixed(2)}
+                {activePrice > 0 ? activePrice.toFixed(2) : "—"}
+                {activeStock.quoteCurrency && <span className="ml-1 text-xs text-text-secondary">{activeStock.quoteCurrency}</span>}
               </span>
-              <span
+              {activeChangeVal !== null && <span
                 className={`font-sans text-xs font-semibold ${
                   activeIsPositive ? "text-emerald-500" : activeIsNegative ? "text-rose-500" : "text-zinc-400"
                 }`}
@@ -677,19 +679,19 @@ export default function WOWSWatchlist({
                 {activeIsPositive ? "+" : ""}
                 {activeChangeVal.toFixed(2)} ({activeIsPositive ? "+" : ""}
                 {activeChangePercent.toFixed(2)}%)
-              </span>
+              </span>}
             </div>
 
             {/* Market status & Target if set */}
             <div className="flex items-center justify-between text-[10px] text-zinc-500">
               <div className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Market open</span>
+                <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${session?.isOpen ? "bg-emerald-500" : "bg-current"}`} />
+                <span>{isCryptoActive ? "24/7 session" : session?.label ?? "Session unknown"}</span>
               </div>
               {activeStock.targetPrice != null && (
                 <div className="flex items-center gap-1 font-sans">
                   <Target className="h-3 w-3 text-zinc-500" />
-                  <span>Tgt: ${activeStock.targetPrice.toFixed(2)}</span>
+                  <span>Target {formatPrice(activeStock.targetPrice, activeStock.quoteCurrency)}</span>
                   {activeProgress && (
                     <span
                       className={
@@ -705,27 +707,27 @@ export default function WOWSWatchlist({
               )}
             </div>
 
-            {/* Day's Range Slider (TradingView authentic) */}
-            <div className="space-y-1 pt-1">
-              <div className="relative h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
-                <div
-                  className="absolute top-0 bottom-0 bg-emerald-500/80 rounded-full"
-                  style={{
-                    left: `${Math.max(dayRange.pos - 15, 0)}%`,
-                    width: `${Math.min(30, 100 - Math.max(dayRange.pos - 15, 0))}%`,
-                  }}
-                />
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-2.5 w-2.5 rounded-full bg-accent-ink ring-2 ring-surface-1"
-                  style={{ left: `${dayRange.pos}%` }}
-                />
+            <QuoteProvenance
+              available={activePrice > 0}
+              source={activeLive?.venue ? CRYPTO_VENUES[activeLive.venue].name : activeLive ? "Market data stream" : undefined}
+              asOf={activeLive?.asOf ?? activeStock.quoteTimestamp}
+            />
+
+            {range ? (
+              <div className="space-y-1 pt-1">
+                <div aria-hidden className="relative mx-1 h-1.5 rounded-full bg-surface-3">
+                  {range.position !== null && <div
+                    className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-ink ring-2 ring-surface-1"
+                    style={{ left: `${range.position}%` }}
+                  />}
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] text-text-secondary">
+                  <span className="tabular-nums">{range.low.toFixed(2)}</span>
+                  <span>{useVenueRange ? "24h range" : isCryptoActive ? "Reported range" : "Session range"}</span>
+                  <span className="tabular-nums">{range.high.toFixed(2)}</span>
+                </div>
               </div>
-              <div className="flex items-center justify-between font-sans text-[9px] text-zinc-500">
-                <span>{dayRange.low.toFixed(2)}</span>
-                <span className="uppercase tracking-wider font-sans text-[8px] text-zinc-400">Day&apos;s Range</span>
-                <span>{dayRange.high.toFixed(2)}</span>
-              </div>
-            </div>
+            ) : <p className="text-[10px] text-text-secondary">Price range unavailable</p>}
           </div>
         )}
 

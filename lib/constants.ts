@@ -22,8 +22,6 @@ export type NavLeaf = {
 
 export type NavEntry =
   | { type: "link"; href: string; label: string }
-  /** The ⌘K palette, which `NavItems` swaps in for a real link. */
-  | { type: "search" }
   | { type: "group"; label: string; items: NavLeaf[] };
 
 export const NAV_ITEMS: NavEntry[] = [
@@ -33,6 +31,7 @@ export const NAV_ITEMS: NavEntry[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", description: "Market overview, charts, watchlist & news" },
       { href: "/workstation", label: "Workstation", description: "Immersive multi-chart trading workstation" },
+      { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },
     ],
   },
   {
@@ -42,7 +41,7 @@ export const NAV_ITEMS: NavEntry[] = [
       { href: "/economy", label: "World Economy", description: "Global macro conditions, central banks & economic pulse" },
       { href: "/markets/gainers", label: "Movers", description: "Gainers, losers and most active" },
       { href: "/markets/screener", label: "Stock Screener", description: "Filter tracked and curated symbols by market and technical data" },
-      { href: "/crypto-dashboard", label: "Crypto", description: "Bitcoin and the wider crypto market" },
+      { href: "/stocks", label: "Stock Directory", description: "Browse companies by sector and exchange" },
       { href: "/calendar", label: "Calendar", description: "Earnings and economic events" },
       { href: "/compare", label: "Compare", description: "Put two or more symbols side by side" },
     ],
@@ -63,7 +62,6 @@ export const NAV_ITEMS: NavEntry[] = [
       { href: "/blogs", label: "Blogs", description: "Long-form market writing" },
     ],
   },
-  { type: "search" },
 ];
 
 /**

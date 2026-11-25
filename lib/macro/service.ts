@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getRedis } from "../redis/client.ts";
 import type {
   CentralBank,
@@ -10,7 +11,6 @@ import type {
   CommodityFlow,
 } from "./types.ts";
 import {
-  CENTRAL_BANKS_REGISTRY,
   getCentralBanks,
   getRateDifferentials,
 } from "./registry/central-banks.ts";
@@ -34,6 +34,8 @@ import {
 import {
   getHotTop50Profiles,
   setHotTop50Profiles,
+  MACRO_HOT_PROFILES_KEY,
+  MACRO_HOT_PROFILES_TTL_SECONDS,
 } from "./storage/redis.ts";
 import { macroEngine } from "./providers/index.ts";
 
@@ -117,25 +119,28 @@ export async function getMacroProfilesData(): Promise<CountryMacroProfile[]> {
 /**
  * Retrieve sovereign dossier for a specific country deep-dive page.
  */
-export async function getSovereignDossier(iso3: string): Promise<CountryMacroProfile | null> {
+export async function getPublishedSovereignDossier(iso3: string): Promise<CountryMacroProfile | null> {
   const normalized = iso3.toUpperCase();
+  const signal = AbortSignal.timeout(2_000);
 
-  // 1. Check R2 active release
   try {
-    const pointer = await getLatestReleasePointer();
+    const pointer = await getLatestReleasePointer(signal);
     if (pointer?.activeReleaseId) {
-      const profile = await getCountryProfile(pointer.activeReleaseId, normalized);
-      if (profile) return profile;
+      return await getCountryProfile(pointer.activeReleaseId, normalized, signal);
     }
   } catch (err) {
     console.warn(`[MacroService] R2 dossier read failed for ${normalized}:`, err);
   }
+  return null;
+}
 
-  // 2. Check snapshot baseline
+export async function getSovereignDossier(iso3: string): Promise<CountryMacroProfile | null> {
+  const normalized = iso3.toUpperCase();
+  const published = await getPublishedSovereignDossier(normalized);
+  if (published) return published;
   const snapshot = WORLD_INDICATORS_SNAPSHOT.find((p) => p.iso3 === normalized);
   if (snapshot) return snapshot;
 
-  // 3. Resolve dynamically via macroEngine
   return macroEngine.resolveCountryProfile(normalized);
 }
 
@@ -156,89 +161,94 @@ export async function getCentralBanksData(): Promise<CentralBank[]> {
   return getCentralBanks();
 }
 
-let _lastSyncTimestamp = 0;
-let _lastSyncCachedResult: {
-  success: boolean;
+type MacroSyncResult = {
+  success: true;
   profilesCount: number;
   banksCount: number;
   syncedAt: string;
-} | null = null;
-const SYNC_DEBOUNCE_MS = 30000;
+};
+type MacroSyncOutcome =
+  | { status: "busy" }
+  | { status: "unavailable" }
+  | { status: "updated" | "cached"; result: MacroSyncResult };
+
+const SYNC_RESULT_SECONDS = 30;
+// Longer than the sync route's 300-second maximum invocation duration.
+const SYNC_LOCK_SECONDS = 360;
 const REDIS_SYNC_LOCK_KEY = "wows:macro:sync_lock:v2";
 const REDIS_SYNC_RESULT_KEY = "wows:macro:sync_result:v2";
 
-/**
- * On-demand sync function to immediately invalidate cache and refresh macro state via MacroEngine.
- * Includes in-memory and distributed Redis debounce to prevent concurrent thundering herds against external multilateral APIs.
- */
-export async function syncLiveMacroData(): Promise<{
-  success: boolean;
-  profilesCount: number;
-  banksCount: number;
-  syncedAt: string;
-}> {
-  if (
-    Date.now() - _lastSyncTimestamp < SYNC_DEBOUNCE_MS &&
-    _lastSyncCachedResult
-  ) {
-    return _lastSyncCachedResult;
-  }
+// Only the owner can publish. Redis applies all snapshot writes together.
+const PUBLISH_MACRO_SYNC = `
+  if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+  if ARGV[2] ~= "" then
+    redis.call("SET", KEYS[2], ARGV[2], "EX", ARGV[3])
+  end
+  redis.call("SET", KEYS[3], ARGV[4], "EX", ARGV[5])
+  redis.call("SET", KEYS[4], ARGV[6], "EX", ARGV[7])
+  return 1
+`;
 
+const RELEASE_MACRO_SYNC_LOCK = `
+  if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+  end
+  return 0
+`;
+
+export async function syncLiveMacroData(): Promise<MacroSyncOutcome> {
   const redis = getRedis();
-  if (redis) {
-    try {
-      const cachedRemote = await redis.get<{
-        success: boolean;
-        profilesCount: number;
-        banksCount: number;
-        syncedAt: string;
-      }>(REDIS_SYNC_RESULT_KEY);
-      if (cachedRemote) {
-        _lastSyncCachedResult = cachedRemote;
-        _lastSyncTimestamp = Date.now();
-        return cachedRemote;
-      }
-    } catch {
-      // Continue to live sync if Redis read fails
+  if (!redis) return { status: "unavailable" };
+
+  const token = randomUUID();
+  let ownsLock = false;
+  try {
+    const cached = await redis.get<MacroSyncResult>(REDIS_SYNC_RESULT_KEY);
+    if (cached) return { status: "cached", result: cached };
+
+    ownsLock = (await redis.set(REDIS_SYNC_LOCK_KEY, token, { nx: true, ex: SYNC_LOCK_SECONDS })) === "OK";
+    if (!ownsLock) return { status: "busy" };
+
+    // Another invocation may have finished between our first read and acquiring the lock.
+    const completed = await redis.get<MacroSyncResult>(REDIS_SYNC_RESULT_KEY);
+    if (completed) return { status: "cached", result: completed };
+
+    const provider = macroEngine.getProvider("central_banks") as { hydrateAllCentralBanks?: () => Promise<void> } | undefined;
+    await provider?.hydrateAllCentralBanks?.().catch(() => {});
+    const profiles = await macroEngine.resolveBatch(WORLD_INDICATORS_SNAPSHOT.map((profile) => profile.iso3));
+    const centralBanks = getCentralBanks();
+    const result: MacroSyncResult = {
+      success: true,
+      profilesCount: profiles.length,
+      banksCount: centralBanks.length,
+      syncedAt: new Date().toISOString(),
+    };
+
+    const published = await redis.eval(
+      PUBLISH_MACRO_SYNC,
+      [REDIS_SYNC_LOCK_KEY, MACRO_HOT_PROFILES_KEY, CACHE_KEYS.CENTRAL_BANKS, REDIS_SYNC_RESULT_KEY],
+      [
+        token,
+        profiles.length ? JSON.stringify(profiles) : "",
+        MACRO_HOT_PROFILES_TTL_SECONDS,
+        JSON.stringify(centralBanks),
+        CACHE_TTL_SECONDS,
+        JSON.stringify(result),
+        SYNC_RESULT_SECONDS,
+      ],
+    );
+    return Number(published) === 1 ? { status: "updated", result } : { status: "unavailable" };
+  } catch {
+    console.error("[MacroService] Macro synchronization failed");
+    return { status: "unavailable" };
+  } finally {
+    if (ownsLock) {
+      await redis.eval(RELEASE_MACRO_SYNC_LOCK, [REDIS_SYNC_LOCK_KEY], [token]).catch(() => {
+        console.warn("[MacroService] Macro synchronization lock will expire");
+      });
     }
   }
-  const cbProvider = macroEngine.getProvider("central_banks") as { hydrateAllCentralBanks?: () => Promise<void> } | undefined;
-  if (cbProvider && typeof cbProvider.hydrateAllCentralBanks === "function") {
-    await cbProvider.hydrateAllCentralBanks().catch(() => {});
-  }
-
-  const profiles = await macroEngine.resolveBatch(
-    WORLD_INDICATORS_SNAPSHOT.map((p) => p.iso3)
-  );
-
-  if (profiles.length > 0) {
-    await setHotTop50Profiles(profiles);
-  }
-
-  if (redis) {
-    redis.set(CACHE_KEYS.CENTRAL_BANKS, getCentralBanks(), { ex: CACHE_TTL_SECONDS }).catch(() => {});
-  }
-
-
-  const syncResult = {
-    success: true,
-    profilesCount: profiles.length,
-    banksCount: CENTRAL_BANKS_REGISTRY.length,
-    syncedAt: new Date().toISOString(),
-  };
-
-  _lastSyncTimestamp = Date.now();
-  _lastSyncCachedResult = syncResult;
-
-  if (redis) {
-    redis
-      .set(REDIS_SYNC_RESULT_KEY, syncResult, { ex: Math.round(SYNC_DEBOUNCE_MS / 1000) })
-      .catch(() => {});
-  }
-
-  return syncResult;
 }
-
 
 export async function getGlobalPulseData(): Promise<GlobalPulse> {
   const [profiles, centralBanks] = await Promise.all([

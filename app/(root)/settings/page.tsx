@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { signInHref } from "@/lib/config/auth-return";
 import { getProfile } from "@/lib/actions/profile.actions";
 import SettingsView from "@/components/settings/SettingsView";
 import { buildMetadata } from "@/lib/seo";
@@ -18,7 +19,7 @@ const SettingsPage = async () => {
   // The middleware already gates this route, but actions re-check the session
   // independently and so does this — the two-layer rule the rest of the app
   // follows.
-  if (!profile) redirect("/sign-in");
+  if (!profile) redirect(signInHref("/settings"));
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8 pb-16 sm:px-6 sm:py-10">

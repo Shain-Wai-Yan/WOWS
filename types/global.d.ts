@@ -55,14 +55,6 @@ declare global {
         href: string;
     };
 
-    type SearchCommandProps = {
-        renderAs?: 'button' | 'text' | 'icon';
-        label?: string;
-        showShortcut?: boolean;
-        initialStocks: StockWithWatchlistStatus[];
-        className?: string;
-    };
-
     type WelcomeEmailData = {
         email: string;
         name: string;

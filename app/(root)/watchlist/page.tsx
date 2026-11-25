@@ -36,8 +36,8 @@ const WatchlistPage = async () => {
           </h1>
           <p className="mt-0.5 text-xs text-gray-400">
             {watchlistItems.length > 0
-              ? `${watchlistItems.length} ${watchlistItems.length === 1 ? "asset" : "assets"} tracked · Live quotes active`
-              : "Track your favorite assets in real time"}
+              ? `${watchlistItems.length} ${watchlistItems.length === 1 ? "asset" : "assets"} tracked`
+              : "Follow your favorite assets"}
           </p>
         </div>
 

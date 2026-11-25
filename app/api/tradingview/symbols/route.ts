@@ -7,6 +7,7 @@ import {
   sessionFromTradingPeriod,
 } from '@/lib/exchange-metadata';
 import { TtlCache } from '@/lib/route-cache';
+import { chartInstrumentLogoUrl } from '@/lib/symbol-logo';
 
 const CACHE_TTL = 1 * 60 * 60 * 1000;
 // Symbol metadata is stable — let the browser/CDN cache it so resolveSymbol
@@ -131,10 +132,7 @@ export async function GET(request: Request) {
 
     const pricescale = guessCryptoPriceScale(symbol);
 
-    const logoUrl = `/api/logo?${new URLSearchParams({
-      symbol: base,
-      v: '3',
-    }).toString()}`;
+    const logoUrl = chartInstrumentLogoUrl(base, 'crypto');
 
     const symbolInfo = {
       name: symbol,
@@ -176,8 +174,8 @@ export async function GET(request: Request) {
     // Try all variants in parallel for maximum speed
     const variantPromises = symbolVariants.map(async (variant) => {
         try {
-            const url = `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(variant)}&token=${FINNHUB_KEY}`;
-            const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+            const url = `https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(variant)}`;
+            const res = await fetch(url, { headers: { 'X-Finnhub-Token': FINNHUB_KEY }, signal: AbortSignal.timeout(4000) });
             if (res.ok) {
                 const data = await res.json();
                 if (data && data.ticker) return data;

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search as SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { marketSearchHref, type MarketSearchFilter } from "@/lib/market-search";
 
 /**
  * The query input for `/search`.
@@ -13,14 +14,14 @@ import { Button } from "@/components/ui/button";
  * so the address bar has to be the source of truth. The ⌘K palette is still
  * there for the fast path.
  */
-const SearchForm = ({ initialQuery }: { initialQuery: string }) => {
+const SearchForm = ({ initialQuery, filter }: { initialQuery: string; filter: MarketSearchFilter }) => {
   const router = useRouter();
   const [value, setValue] = useState(initialQuery);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const query = value.trim();
-    router.push(query ? `/search?q=${encodeURIComponent(query)}` : "/search");
+    router.push(marketSearchHref(query, filter));
   };
 
   return (
@@ -35,8 +36,8 @@ const SearchForm = ({ initialQuery }: { initialQuery: string }) => {
           name="q"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="Ticker or company name — AAPL, Siemens, 7203…"
-          aria-label="Search stocks"
+          placeholder="Ticker or name, such as AAPL or Bitcoin"
+          aria-label="Search markets"
           className="h-11 w-full rounded-lg border border-hairline bg-surface-1 pl-9 pr-3 text-sm text-gray-100 outline-none placeholder:text-gray-500 focus:border-hairline-strong"
         />
       </div>

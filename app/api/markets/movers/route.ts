@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getMovers, isMoverCategory } from '@/lib/markets/screener';
+import { getMoversSnapshot } from '@/lib/markets/movers';
+import { isMoverCategory, MOVERS_REFRESH_SECONDS } from '@/lib/markets/screener';
 
 /**
  * Movers for the markets page and the crypto dashboard.
  *
- * Same-origin so the browser never talks to Yahoo directly, and cached both in
- * process (see `lib/markets/screener.ts`) and at the edge — the response is
- * identical for every visitor, so there is no reason to compute it per request.
+ * Shares the page's server-side snapshot and caches successful responses at the CDN.
  */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -19,19 +18,21 @@ export async function GET(request: Request) {
     );
   }
 
-  const count = Math.min(Math.max(Number(searchParams.get('count')) || 25, 1), 50);
+  const count = Math.floor(Math.min(Math.max(Number(searchParams.get('count')) || 25, 1), 50));
 
   try {
-    const movers = await getMovers(category, count);
+    const snapshot = await getMoversSnapshot(category, count, { preferShared: true });
+    const ageSeconds = Math.max(0, Math.ceil((Date.now() - Date.parse(snapshot.fetchedAt)) / 1_000));
+    const remaining = Math.max(0, MOVERS_REFRESH_SECONDS - ageSeconds);
+    // Cache against the snapshot's original expiry. Use a short retry
+    // interval when a provider outage leaves us serving the last good data.
+    const maxAge = remaining || 15;
 
     return NextResponse.json(
-      { category, movers },
+      { category, ...snapshot },
       {
         headers: {
-          // `stale-while-revalidate` matters more than the max-age here: a
-          // slightly stale mover list is fine, a page that blocks on an
-          // upstream fetch is not.
-          'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300',
+          'Cache-Control': `public, s-maxage=${maxAge}${remaining ? ', stale-while-revalidate=30' : ''}`,
         },
       },
     );

@@ -89,7 +89,7 @@ export default function VerifyEmailNotice({
     setStatusMessage(null);
 
     try {
-      const result = await resendVerificationEmail(email);
+      const result = await resendVerificationEmail(email, redirect);
       if (!result.success) {
         setResendStatus('error');
         setStatusMessage(result.error);

@@ -36,9 +36,8 @@ import AdvancedStockChart from "@/components/AdvancedStockChart";
 import StockNews from "@/components/StockNews";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import SymbolLogo from "@/components/SymbolLogo";
-import WatchlistButton from "@/components/WatchlistButton";
-import TradeButton from "@/components/trade/TradeButton";
-import AlertButton from "@/components/alerts/AlertButton";
+import QuoteProvenance from "@/components/market/QuoteProvenance";
+import InstrumentActions from "@/components/market/InstrumentActions";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
 import EarningsBadge from "@/components/market/EarningsBadge";
 import {
@@ -326,9 +325,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
       <Panel className="mb-4 sm:mb-6 neu-card">
         <div className="panel-head flex-col items-stretch gap-3 xs:flex-row xs:items-center xs:justify-between p-3.5 sm:p-5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="neu-card-sm p-1 rounded-xl border border-[var(--neu-rim)]/80 shrink-0">
-              <SymbolLogo symbol={apiSymbol} size="lg" className="rounded-lg shrink-0" />
-            </div>
+            <SymbolLogo symbol={apiSymbol} type="stock" size={44} eager />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-lg sm:text-xl font-bold tracking-tight text-text-primary">
@@ -363,11 +360,7 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               </div>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <TradeButton symbol={apiSymbol} />
-            <AlertButton symbol={apiSymbol} company={companyName ?? apiSymbol} />
-            <WatchlistButton symbol={apiSymbol} company={companyName ?? apiSymbol} type="compact" />
-          </div>
+          <InstrumentActions symbol={apiSymbol} company={companyName ?? apiSymbol} assetType="stock" />
         </div>
 
         {/* Price & metrics body */}
@@ -403,6 +396,8 @@ export default async function StockDetails({ params }: StockDetailsPageProps) {
               )}
             </div>
           )}
+
+          <QuoteProvenance available={Boolean(quote)} source={quote?.source} asOf={quote?.timestamp} />
 
           {/* Description */}
           <details className="mt-3 sm:hidden">

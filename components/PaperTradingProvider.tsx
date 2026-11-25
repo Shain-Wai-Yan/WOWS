@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -15,9 +16,10 @@ import type { PlaceOrderInput, PortfolioSnapshot } from "@/lib/paper-trading/typ
 import { pendingSubmission, completeSubmission, PendingSubmissionCorruptError, resetPendingSubmissions } from "@/lib/paper-trading/pending-submission";
 import type { AssetType, OrderSide, OrderType } from "@/lib/paper-trading/engine";
 import type { CryptoVenue } from "@/lib/market-engine/types";
-import OrderTicket from "@/components/trade/OrderTicket";
 import { fmtQty } from "@/components/trade/format";
 import { classifyPaperAsset } from "@/lib/watchlist/format";
+
+const OrderTicket = dynamic(() => import("@/components/trade/OrderTicket"), { ssr: false });
 
 export type TicketPresentation = "modal" | "dock";
 export type OpenTicketOptions = {
@@ -26,6 +28,7 @@ export type OpenTicketOptions = {
   initialQuantity?: number;
   initialType?: OrderType;
   venue?: CryptoVenue | 'auto';
+  returnTo?: string;
 };
 
 type TicketState = {
@@ -37,6 +40,7 @@ type TicketState = {
   initialQuantity?: number;
   initialType?: OrderType;
   venue?: CryptoVenue | 'auto';
+  returnTo?: string;
 };
 
 type PaperTradingContextValue = {
@@ -46,7 +50,7 @@ type PaperTradingContextValue = {
   /** Seed the snapshot from server-rendered data without a network call. */
   seed: (snapshot: PortfolioSnapshot) => void;
   refresh: () => void;
-  submitOrder: (input: PlaceOrderInput) => Promise<boolean>;
+  submitOrder: (input: PlaceOrderInput) => Promise<"accepted" | "rejected" | "unconfirmed">;
   cancel: (orderId: string) => Promise<boolean>;
   reset: () => Promise<boolean>;
   /** Save or clear a trade's journal note. Patches that row in place. */
@@ -150,6 +154,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       setTicket((current) => ({ ...current, open: false }));
     } else if (!wasAuthenticated || changedUser) {
       setSnapshot(null);
+      if (wasAuthenticated && changedUser) setTicket((current) => ({ ...current, open: false }));
       refresh();
     }
   }, [authenticated, refresh, userId]);
@@ -177,8 +182,8 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     };
   }, [authenticated, portfolioScreenActive, refresh]);
 
-  const submitOrder = useCallback(async (input: PlaceOrderInput): Promise<boolean> => {
-    if (!userId) return false;
+  const submitOrder = useCallback(async (input: PlaceOrderInput): Promise<"accepted" | "rejected" | "unconfirmed"> => {
+    if (!userId) return "rejected";
     // Persist before sending: a lost response or page reload must reuse the
     // same request ID. A confirmed success starts a new intent next time.
     const generation = authGeneration.current;
@@ -203,10 +208,10 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
             },
           },
         });
-        return false;
+        return "rejected";
       }
       toast.error('Allow this site to save data in your browser, then try again.');
-      return false;
+      return "rejected";
     }
     let accepted = false;
     try {
@@ -215,22 +220,31 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
         accepted = true;
         // Storage cleanup must not change the result of an accepted trade.
         try { completeSubmission(sessionStorage, submission); } catch { /* keep the safe retry ID */ }
-        if (generation !== authGeneration.current) return true;
+        if (generation !== authGeneration.current) return "accepted";
         if (result.data.snapshot) applySnapshot(result.data.snapshot);
         else refresh();
-        const verb = input.type === "market" ? "executed" : "placed";
-        toast.success(`${input.side === "buy" ? "Buy" : "Sell"} order ${verb}: ${fmtQty(input.quantity)} ${input.symbol.toUpperCase()}`);
-        return true;
+        const orderId = result.data.receipt.orderId;
+        const filled = result.data.snapshot?.recentlyFilledOrders.some((order) => order.id === orderId);
+        const queued = result.data.snapshot?.openOrders.some((order) => order.id === orderId);
+        const label = filled ? "Filled" : queued ? "Queued" : "Accepted";
+        toast.success(`${label}: ${input.side === "buy" ? "Buy" : "Sell"} ${fmtQty(input.quantity)} ${input.symbol.toUpperCase()}`, {
+          action: {
+            label: filled ? "View holdings" : "View orders",
+            onClick: () => router.push(`/trade?view=${filled ? "holdings" : "orders"}#paper-portfolio`),
+          },
+        });
+        return "accepted";
       }
-      toast.error(result.error || "Order failed");
+      toast.error("Order rejected", { description: result.error || "Review the order and try again." });
     } catch {
       if (accepted) {
         toast.success('Order accepted. Refresh your portfolio to see the latest details.');
-        return true;
+        return "accepted";
       }
-      toast.error("Order confirmation unavailable. Retry the same order to check its status safely.");
+      toast.error("Order confirmation unavailable. Retry the same order to check its status.");
+      return "unconfirmed";
     }
-    return false;
+    return "rejected";
   }, [applySnapshot, refresh, router, userId]);
 
   const cancel = useCallback(async (orderId: string): Promise<boolean> => {
@@ -315,6 +329,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
         initialQuantity: options.initialQuantity,
         initialType: options.initialType,
         venue: options.venue,
+        returnTo: options.returnTo,
       });
     },
     [orderDockCount],
@@ -398,7 +413,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   return (
     <PaperTradingContext.Provider value={value}>
       {children}
-      <OrderTicket />
+      {ticket.open && ticket.presentation === "modal" && <OrderTicket />}
     </PaperTradingContext.Provider>
   );
 }

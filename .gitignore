@@ -39,6 +39,8 @@ graphify-out/
 # Ignore age encryption keys
 *.agekey
 .cache/
+/playwright-report/
+/test-results/
 .agents/
 
 # Local multi-repository editor workspaces

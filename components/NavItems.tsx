@@ -3,12 +3,12 @@
 import { NAV_ITEMS, type NavLeaf } from "@/lib/constants";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import SearchCommand from "@/components/SearchCommand";
 import { cn } from "@/lib/utils";
 import {
     BriefcaseBusiness,
     CalendarDays,
     CandlestickChart,
+    ArrowUpRight,
     ChartNoAxesCombined,
     GitCompareArrows,
     Globe,
@@ -27,12 +27,12 @@ import {
     NavigationMenu,
     NavigationMenuContent,
     NavigationMenuItem,
+    NavigationMenuLink,
     NavigationMenuList,
     NavigationMenuTrigger,
 } from "@/components/ui/navigation-menu";
 
 type NavItemsProps = {
-    initialStocks: StockWithWatchlistStatus[];
     /** `vertical` is used inside the mobile menu sheet. */
     orientation?: 'horizontal' | 'vertical';
     /** Called after a destination is picked, so the sheet can close itself. */
@@ -58,6 +58,7 @@ type NavIcon = LucideIcon | typeof CryptoLogo | typeof SchemaMark;
 const LEAF_ICONS: Record<string, NavIcon> = {
     "/dashboard": ChartNoAxesCombined,
     "/workstation": SquareTerminal,
+    "/stocks": TrendingUp,
     "/economy": Globe,
     "/markets/gainers": TrendingUp,
     "/markets/screener": ListFilter,
@@ -72,10 +73,7 @@ const LEAF_ICONS: Record<string, NavIcon> = {
 
 const getLeafIcon = (href: string) => LEAF_ICONS[href] ?? ChartNoAxesCombined;
 
-/** Active marker for the desktop bar. */
-const ActiveUnderline = () => (
-    <span aria-hidden className="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full bg-brand-400 shadow-[0_0_12px_var(--brand-400)]" />
-);
+const navControl = "h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary focus:bg-surface-2 focus:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink xl:px-3";
 
 /**
  * Row in the mobile sheet. The active marker is a left rail here rather than
@@ -119,7 +117,7 @@ const VerticalLink = ({
     );
 };
 
-const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: NavItemsProps) => {
+const NavItems = ({ orientation = 'horizontal', onNavigate }: NavItemsProps) => {
     const pathname = usePathname();
 
     const isActive = (href: string) => matches(pathname, href);
@@ -132,19 +130,6 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
         return (
             <ul className="flex flex-col gap-1">
                 {NAV_ITEMS.map((entry, i) => {
-                    if (entry.type === 'search') {
-                        return (
-                            <li key="search-trigger" className="order-first mb-3">
-                                <SearchCommand
-                                    renderAs="text"
-                                    label="Search markets"
-                                    initialStocks={initialStocks}
-                                    className="flex h-11 w-full items-center rounded-xl border border-hairline bg-surface-2 px-3 text-[0.9375rem] text-gray-400 shadow-elev-1 hover:border-hairline-strong hover:bg-surface-3 hover:text-gray-100"
-                                />
-                            </li>
-                        );
-                    }
-
                     if (entry.type === 'link') {
                         const Icon = entry.href === '/dashboard' ? LayoutDashboard : BriefcaseBusiness;
                         const active = isActive(entry.href);
@@ -198,23 +183,9 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
     }
 
     return (
-        <NavigationMenu viewport={false} className="w-full max-w-none">
-            <NavigationMenuList className="w-full justify-center gap-0 text-sm font-medium">
+        <NavigationMenu viewport={false} aria-label="Main navigation" delayDuration={160} className="max-w-none">
+            <NavigationMenuList className="justify-start gap-0.5 text-sm font-medium">
                 {NAV_ITEMS.map((entry) => {
-                    if (entry.type === 'search') {
-                        return (
-                            <NavigationMenuItem key="search-trigger" className="ml-1 pl-1">
-                                <SearchCommand
-                                    renderAs="text"
-                                    label="Search markets"
-                                    showShortcut
-                                    initialStocks={initialStocks}
-                                    className="flex h-8.5 min-w-[8.5rem] items-center rounded-xl px-3 neu-inset-sm text-zinc-400 transition-colors hover:text-gray-100 xl:min-w-[11rem]"
-                                />
-                            </NavigationMenuItem>
-                        );
-                    }
-
                     if (entry.type === 'link') {
                         const active = isActive(entry.href);
                         const Icon = entry.href === '/dashboard' ? LayoutDashboard : BriefcaseBusiness;
@@ -224,73 +195,55 @@ const NavItems = ({ initialStocks, orientation = 'horizontal', onNavigate }: Nav
                                 <Link
                                     href={entry.href}
                                     aria-current={active ? 'page' : undefined}
-                                    className={cn(
-                                        "relative flex h-8.5 items-center gap-2 whitespace-nowrap rounded-xl px-3 transition-all",
-                                        active
-                                            ? "neu-convex text-gray-100 shadow-xs font-semibold"
-                                            : "text-zinc-400 hover:text-gray-100",
-                                    )}
+                                    className={cn("flex", navControl, active && "bg-surface-2 text-text-primary")}
                                 >
                                     <Icon className={cn("h-3.5 w-3.5", active ? "text-accent-ink" : "text-zinc-500")} aria-hidden="true" />
                                     {entry.label}
-                                    {active && <ActiveUnderline />}
                                 </Link>
                             </NavigationMenuItem>
                         );
                     }
 
                     const active = isGroupActive(entry.items);
-                    const isDashboardGroup = entry.label === 'Dashboard';
-                    const activeLabel = isDashboardGroup && matches(pathname, '/workstation')
-                        ? 'Workstation'
-                        : entry.label;
-                    const GroupIcon = isDashboardGroup && matches(pathname, '/workstation')
-                        ? SquareTerminal
-                        : (SECTION_ICONS[entry.label] ?? ChartNoAxesCombined);
+                    const GroupIcon = SECTION_ICONS[entry.label] ?? ChartNoAxesCombined;
 
                     return (
                         <NavigationMenuItem key={entry.label}>
                             <NavigationMenuTrigger
                                 className={cn(
-                                    "relative h-8.5 rounded-xl bg-transparent px-3 text-sm font-medium transition-all",
-                                    "hover:text-gray-100 focus:text-gray-100 data-[state=open]:neu-convex data-[state=open]:text-gray-100",
-                                    active
-                                        ? "neu-convex text-gray-100 shadow-xs font-semibold"
-                                        : "text-zinc-400 hover:text-gray-100 focus:text-gray-100",
+                                    navControl,
+                                    "bg-transparent [&>svg:last-child]:ml-0! hover:bg-surface-2! data-[state=open]:bg-surface-2! data-[state=open]:text-text-primary",
+                                    active && "bg-surface-2 font-semibold text-text-primary",
                                 )}
                             >
-                                <GroupIcon className={cn("mr-2 h-3.5 w-3.5", active ? "text-accent-ink" : "text-zinc-500")} aria-hidden="true" />
-                                {activeLabel}
-                                {active && <ActiveUnderline />}
+                                <GroupIcon className={cn("size-4 shrink-0", active ? "text-accent-ink" : "text-text-muted")} aria-hidden="true" />
+                                {entry.label}
                             </NavigationMenuTrigger>
-                            <NavigationMenuContent className="rounded-2xl neu-card p-2 z-[100] !absolute">
-                                <ul className="w-72">
+                            <NavigationMenuContent className="absolute! z-[100] rounded-xl! border-hairline-strong! bg-surface-1! p-2 shadow-elev-overlay!">
+                                <ul className={cn(
+                                    "flex w-72 flex-col gap-1",
+                                    entry.label === "Markets" && "max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain",
+                                )}>
                                     {entry.items.map((item) => {
                                         const itemActive = isActive(item.href);
                                         const ItemIcon = getLeafIcon(item.href);
 
                                         return (
                                             <li key={item.href}>
-                                                <Link
-                                                    href={item.href}
-                                                    aria-current={itemActive ? 'page' : undefined}
-                                                    className={cn(
-                                                        "group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
-                                                        itemActive
-                                                            ? "bg-tint-strong text-gray-100"
-                                                            : "text-gray-400 hover:bg-tint-strong hover:text-gray-100",
-                                                    )}
-                                                >
-                                                    <ItemIcon className={cn("mt-0.5 h-4 w-4 shrink-0", itemActive ? "text-accent-ink" : "text-gray-500 group-hover:text-accent-ink")} aria-hidden="true" />
-                                                    <span className="min-w-0">
-                                                        <span className="block text-sm font-medium">{item.label}</span>
+                                                <NavigationMenuLink asChild active={itemActive} className="group flex min-h-14 flex-row items-start gap-2.5 rounded-lg px-2.5 py-2 text-text-primary hover:bg-surface-2 hover:text-text-primary focus:bg-surface-2 focus:text-text-primary data-[active=true]:bg-surface-2 data-[active=true]:text-text-primary">
+                                                  <Link href={item.href}>
+                                                    <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg border border-hairline bg-surface-1", itemActive ? "text-accent-ink" : "text-text-secondary")}><ItemIcon className="size-4" aria-hidden="true" /></span>
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block text-sm font-semibold">{item.label}</span>
                                                         {item.description && (
-                                                            <span className="mt-0.5 block text-xs leading-snug text-gray-500">
+                                                            <span className="mt-0.5 block text-xs leading-snug text-text-secondary">
                                                                 {item.description}
                                                             </span>
                                                         )}
                                                     </span>
-                                                </Link>
+                                                    <ArrowUpRight className="size-3.5 shrink-0 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />
+                                                  </Link>
+                                                </NavigationMenuLink>
                                             </li>
                                         );
                                     })}

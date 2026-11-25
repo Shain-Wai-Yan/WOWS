@@ -336,7 +336,7 @@ describe('Cross-Exchange Halted & Dead Market Filtering', () => {
     expect(quote.fullExchangeName).toBe('Bitget');
   });
 
-  it('fetchCryptoQuote maps USD pairs to USDT for OKX', async () => {
+  it('fetchCryptoQuote labels the actual USDT quote when OKX substitutes a USD pair', async () => {
     const aggregator = await import('../lib/market-engine/crypto-pulse/aggregator');
     vi.spyOn(aggregator, 'findCryptoAsset').mockResolvedValue(null);
 
@@ -367,6 +367,7 @@ describe('Cross-Exchange Halted & Dead Market Filtering', () => {
     expect(quote).not.toBeNull();
     expect(requestedInstId).toBe('BTC-USDT');
     expect(quote.price).toBe(86500);
-    expect(quote.currency).toBe('USD');
+    expect(quote.currency).toBe('USDT');
+    expect(quote.source).toBe('OKX');
   });
 });

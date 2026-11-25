@@ -7,12 +7,17 @@ import { isCryptoTicker } from '@/lib/markets/instrument-classification';
 import { isCryptoAsset, parseCryptoSymbol } from '@/lib/instruments/crypto-symbol';
 import { CRYPTO_CATEGORY_TAGS } from '@/lib/market-engine/crypto-screener';
 import { derivePreviousClose, applyLiveTick, flashDirection, type FlashDirection } from '@/lib/watchlist/live-price';
+import { isCryptoVenue, type CryptoVenue } from '@/lib/market-engine/types';
+import { sameQuoteUnit } from '@/lib/paper-trading/currency';
 
 export interface LiveRowState {
   currentPrice: number;
   changePercent: number;
   /** Cleared 600ms after the tick that set it — see the flush loop below. */
   flash: FlashDirection;
+  venue?: CryptoVenue;
+  asOf?: number;
+  range?: { low: number; high: number };
 }
 
 /** How long a directional flash stays visible after a price moves. */
@@ -35,13 +40,14 @@ const FLASH_MS = 600;
  * keeps showing whatever it loaded with, same as before this hook existed.
  */
 export function useLiveWatchlistPrices(
-  rows: { symbol: string; currentPrice?: number; changePercent?: number }[],
+  rows: { symbol: string; currentPrice?: number; changePercent?: number; quoteCurrency?: string }[],
 ): Record<string, LiveRowState> {
   const [live, setLive] = useState<Record<string, LiveRowState>>({});
 
   const anchors = useRef<Map<string, number>>(new Map());
   const lastPrice = useRef<Map<string, number>>(new Map());
-  const pending = useRef<Map<string, number>>(new Map());
+  const pending = useRef<Map<string, { price: number; venue?: CryptoVenue; asOf?: number; range?: LiveRowState['range'] }>>(new Map());
+  const currencies = useRef(new Map<string, string>());
   const frame = useRef<number | null>(null);
   const flashTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -49,7 +55,7 @@ export function useLiveWatchlistPrices(
   // present. Recomputing this is how the hook notices a fresh server snapshot
   // (e.g. after router.refresh()) rather than only a changed watchlist.
   const snapshotKey = useMemo(
-    () => rows.map((r) => `${r.symbol}:${r.currentPrice ?? ''}:${r.changePercent ?? ''}`).join('|'),
+    () => rows.map((r) => `${r.symbol}:${r.currentPrice ?? ''}:${r.changePercent ?? ''}:${r.quoteCurrency ?? ''}`).join('|'),
     [rows],
   );
   const symbolsKey = useMemo(() => rows.map((r) => r.symbol).join(','), [rows]);
@@ -60,8 +66,11 @@ export function useLiveWatchlistPrices(
   // against a previous-close the new snapshot no longer agrees with.
   useEffect(() => {
     const seen = new Set<string>();
+    pending.current.clear();
+    currencies.current.clear();
     for (const row of rows) {
       seen.add(row.symbol);
+      if (row.quoteCurrency) currencies.current.set(row.symbol, row.quoteCurrency);
       const prev = derivePreviousClose(row);
       if (prev !== null) {
         anchors.current.set(row.symbol, prev);
@@ -89,30 +98,28 @@ export function useLiveWatchlistPrices(
       frame.current = null;
       if (pending.current.size === 0) return;
 
-      setLive((current) => {
-        const next = { ...current };
-        for (const [symbol, price] of pending.current) {
-          const anchor = anchors.current.get(symbol);
-          if (anchor === undefined) continue; // no baseline for this symbol — nothing to fold against
+      const updates: Record<string, LiveRowState> = {};
+      for (const [symbol, { price, venue, asOf, range }] of pending.current) {
+        const anchor = anchors.current.get(symbol);
+        if (anchor === undefined) continue;
 
-          const state = applyLiveTick(anchor, price);
-          const previous = lastPrice.current.get(symbol) ?? price;
-          const direction = flashDirection(previous, price);
-          lastPrice.current.set(symbol, price);
-          next[symbol] = { ...state, flash: direction };
+        const previous = lastPrice.current.get(symbol) ?? price;
+        const direction = flashDirection(previous, price);
+        lastPrice.current.set(symbol, price);
+        updates[symbol] = { ...applyLiveTick(anchor, price), flash: direction, venue, asOf, range };
 
-          if (direction) {
-            const existing = flashTimers.current.get(symbol);
-            if (existing) clearTimeout(existing);
-            flashTimers.current.set(symbol, setTimeout(() => {
-              flashTimers.current.delete(symbol);
-              setLive((c) => (c[symbol] ? { ...c, [symbol]: { ...c[symbol], flash: null } } : c));
-            }, FLASH_MS));
-          }
+        const timer = flashTimers.current.get(symbol);
+        if (timer !== undefined) clearTimeout(timer);
+        flashTimers.current.delete(symbol);
+        if (direction) {
+          flashTimers.current.set(symbol, setTimeout(() => {
+            flashTimers.current.delete(symbol);
+            setLive((current) => current[symbol] ? { ...current, [symbol]: { ...current[symbol], flash: null } } : current);
+          }, FLASH_MS));
         }
-        return next;
-      });
+      }
       pending.current.clear();
+      if (Object.keys(updates).length) setLive((current) => ({ ...current, ...updates }));
     };
 
     const symbols = symbolsKey ? symbolsKey.split(',') : [];
@@ -126,6 +133,8 @@ export function useLiveWatchlistPrices(
         symbol in CRYPTO_CATEGORY_TAGS;
 
       if (isCrypto) {
+        const prefix = symbol.includes(':') ? symbol.split(':', 1)[0].toLowerCase() : '';
+        const venue = isCryptoVenue(prefix) ? prefix : 'okx';
         let pair = symbol;
         const parsed = parseCryptoSymbol(symbol);
         if (parsed) {
@@ -141,16 +150,20 @@ export function useLiveWatchlistPrices(
             pair = `${symbol}-USDT`;
           }
         }
-        return marketDataHub.subscribeTicker('okx', pair, (ticker) => {
+        return marketDataHub.subscribeTicker(venue, pair, (ticker) => {
+          const currency = currencies.current.get(symbol);
+          const pairCurrency = parseCryptoSymbol(ticker.symbol)?.quote;
+          if (currency && (!pairCurrency || !sameQuoteUnit(currency, pairCurrency))) return;
           if (typeof ticker.last === 'number' && ticker.last > 0) {
-            pending.current.set(symbol, ticker.last);
+            const range = ticker.low24h != null && ticker.high24h != null ? { low: ticker.low24h, high: ticker.high24h } : undefined;
+            pending.current.set(symbol, { price: ticker.last, venue, asOf: ticker.timestamp, range });
             if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
           }
         });
       }
 
       return liveTicks.subscribe(symbol, (tick) => {
-        pending.current.set(symbol, tick.price);
+        pending.current.set(symbol, { price: tick.price, asOf: tick.timeMs });
         if (frame.current === null) frame.current = requestAnimationFrame(flushFrame);
       });
     });
@@ -165,6 +178,7 @@ export function useLiveWatchlistPrices(
     return () => {
       for (const release of releases) release();
       if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       buffered.clear();

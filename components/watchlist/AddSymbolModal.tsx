@@ -8,10 +8,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { searchStocks } from "@/lib/actions/market-search.actions";
+import { searchStocks } from "@/lib/actions/finnhub.actions";
 import { useWatchlist } from "@/components/WatchlistProvider";
 import SymbolLogo from "@/components/SymbolLogo";
 import { displaySymbol } from "@/lib/symbol-logo";
+import { toNavigationSymbol } from "@/lib/symbol-navigation";
 
 interface AddSymbolModalProps {
   open: boolean;
@@ -104,20 +105,21 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
             </div>
           ) : (
             results.map((item) => {
-              const watched = isWatched(item.symbol);
-              const pending = !ready || isPending(item.symbol);
+              const symbol = toNavigationSymbol(item);
+              const watched = isWatched(symbol);
+              const pending = !ready || isPending(symbol);
 
               return (
                 <div
-                  key={item.symbol}
+                  key={`${item.exchange}:${symbol}`}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--neu-surface-raised)]/40 transition-colors"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <SymbolLogo symbol={item.symbol} size="sm" />
+                    <SymbolLogo symbol={symbol} type={item.type} size="sm" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-xs font-bold text-gray-100">
-                          {displaySymbol(item.symbol)}
+                          {displaySymbol(symbol)}
                         </span>
                         {item.type && (
                           <span className="neu-pill-inset px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
@@ -133,7 +135,7 @@ export default function AddSymbolModal({ open, onOpenChange }: AddSymbolModalPro
 
                   <button
                     type="button"
-                    onClick={() => handleToggle(item.symbol, item.name || item.symbol)}
+                    onClick={() => handleToggle(symbol, item.name || symbol)}
                     disabled={pending}
                     className={`tap-target flex h-8 w-8 items-center justify-center rounded-xl text-xs transition-all cursor-pointer ${
                       watched

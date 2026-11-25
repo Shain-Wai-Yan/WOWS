@@ -46,8 +46,8 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", TestResizeObserver);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return measurable ? 300 : 0; });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return measurable ? 200 : 0; });
-  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) { return this.parentElement?.getAttribute("aria-orientation") === "horizontal" ? Array.from(this.parentElement.children).indexOf(this) * 300 : 0; });
-  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return this.parentElement?.getAttribute("aria-orientation") === "vertical" ? Array.from(this.parentElement.children).indexOf(this) * 200 : 0; });
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) { return this.parentElement?.style.flexDirection === "row" ? Array.from(this.parentElement.children).indexOf(this) * 300 : 0; });
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return this.parentElement?.style.flexDirection === "column" ? Array.from(this.parentElement.children).indexOf(this) * 200 : 0; });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return new DOMRect(this.offsetLeft, this.offsetTop, this.offsetWidth, this.offsetHeight); });
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });

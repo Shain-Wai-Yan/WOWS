@@ -347,9 +347,9 @@ function WorkspaceSeparator({ vertical = false, locked, onCheckpoint }: { vertic
 }
 
 function PaneTab({ pane, active, locked, onActivate }: { pane: WorkspacePane; active: boolean; locked: boolean; onActivate: () => void }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: pane.id, disabled: locked });
-  return <div ref={setNodeRef} className={`flex shrink-0 items-center rounded-t border-b-2 ${active ? "border-blue-500 bg-blue-500/5 text-text-primary" : "border-transparent text-text-muted"}`} style={{ opacity: isDragging ? .3 : 1 }}>
-    {!locked && <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} className="cursor-grab touch-none px-1 py-2 text-text-muted hover:text-blue-500 active:cursor-grabbing" aria-label={`Move ${panelDefinition(pane.type).label}`} title="Drag to an edge to split, or to the center to stack as tabs"><GripVertical className="h-3 w-3" /></button>}
+  const { listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: pane.id, disabled: locked });
+  return <div role="presentation" ref={setNodeRef} className={`flex shrink-0 items-center rounded-t border-b-2 ${active ? "border-blue-500 bg-blue-500/5 text-text-primary" : "border-transparent text-text-muted"}`} style={{ opacity: isDragging ? .3 : 1 }}>
+    {!locked && <span aria-hidden ref={setActivatorNodeRef} {...listeners} className="cursor-grab touch-none px-1 py-2 text-text-muted hover:text-blue-500 active:cursor-grabbing" title="Drag to an edge to split, or to the center to stack as tabs"><GripVertical className="h-3 w-3" /></span>}
     <button type="button" role="tab" tabIndex={active ? 0 : -1} aria-selected={active} id={`tab-${pane.id}`} aria-controls={`panel-${pane.id}`} className={`whitespace-nowrap py-2 pr-2 ${locked ? "pl-2" : ""} text-[10px] font-semibold outline-blue-500`} onClick={onActivate}>{panelDefinition(pane.type).label}</button>
   </div>;
 }
@@ -382,7 +382,17 @@ function WorkspaceCellView({ cell, selected, onSelect, layout, locked, compact, 
       <button type="button" className={iconButton} onClick={onFocus} aria-label={focused ? "Restore panel size" : "Maximize panel"} title={focused ? "Restore (Escape)" : "Focus this panel"}>{focused ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}</button>
       <button type="button" className={iconButton} disabled={!canClose || locked} onClick={() => onClose(cell.active)} aria-label="Close panel" title="Close this panel"><X className="h-3 w-3" /></button>
     </header>
-    <div className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${styles.surface}`}>{cell.panes.map((pane) => (visited.includes(pane.id) || pane.id === cell.active) && <div key={`${pane.id}:${pane.type}`} id={`panel-${pane.id}`} role="tabpanel" aria-labelledby={`tab-${pane.id}`} hidden={cell.active !== pane.id} className="h-full min-h-0 overflow-hidden"><React.Activity mode={(!obscured && cell.active === pane.id) || ["chart", "schema", "alerts"].includes(pane.type) ? "visible" : "hidden"}><PanelErrorBoundary>{renderPanel(pane.type)}</PanelErrorBoundary></React.Activity></div>)}</div>
+    <div className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${styles.surface}`}>
+      {cell.panes.map((pane) => (
+        <div key={`${pane.id}:${pane.type}`} id={`panel-${pane.id}`} role="tabpanel" aria-labelledby={`tab-${pane.id}`} hidden={cell.active !== pane.id} className="h-full min-h-0 overflow-hidden">
+          {(visited.includes(pane.id) || cell.active === pane.id) && (
+            <React.Activity mode={(!obscured && cell.active === pane.id) || ["chart", "schema", "alerts"].includes(pane.type) ? "visible" : "hidden"}>
+              <PanelErrorBoundary>{renderPanel(pane.type)}</PanelErrorBoundary>
+            </React.Activity>
+          )}
+        </div>
+      ))}
+    </div>
     {dragging && !locked && !obscured && <div className="absolute inset-0 z-40 grid grid-cols-3 grid-rows-3 gap-1 bg-surface-0/70 p-3 backdrop-blur-[2px]">
       {canSplitVertical && <DropTarget cellId={cell.id} placement="above" className="col-start-2 row-start-1" label="Split above" />}
       {canSplitHorizontal && <DropTarget cellId={cell.id} placement="left" className="col-start-1 row-start-2" label="New column" />}

@@ -96,7 +96,7 @@ const WatchlistPreview = ({
                                         }`}
                                     >
                                         <span className="flex min-w-0 items-center gap-3 pr-1">
-                                            <SymbolLogo symbol={mover.symbol} size="lg" className="h-10 w-10 shrink-0 rounded-full" />
+                                            <SymbolLogo symbol={mover.symbol} type="stock" size="lg" eager />
                                             <span className={`min-w-0 truncate text-base font-bold tracking-tight transition-colors ${
                                                 isSelected ? "text-accent-ink" : "text-gray-300 group-hover:text-accent-ink"
                                             }`}>
@@ -120,7 +120,7 @@ const WatchlistPreview = ({
                                         className="group grid w-full grid-cols-[minmax(0,1fr)_88px_72px] items-center gap-0 px-3 transition-colors hover:bg-tint-strong"
                                     >
                                         <span className="flex min-w-0 items-center gap-3 pr-1">
-                                            <SymbolLogo symbol={mover.symbol} size="lg" className="h-10 w-10 shrink-0 rounded-full" />
+                                            <SymbolLogo symbol={mover.symbol} type="stock" size="lg" eager />
                                             <span className="min-w-0 truncate text-base font-bold tracking-tight text-gray-300 transition-colors group-hover:text-accent-ink">
                                                 {displaySymbol(mover.symbol)}
                                             </span>

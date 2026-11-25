@@ -1,5 +1,8 @@
+import { Suspense } from "react";
+import TradeLeaderboardPanel from "@/components/trade/TradeLeaderboardPanel";
 import { redirect } from "next/navigation";
-import { getPortfolio, getLeaderboard } from "@/lib/actions/paperTrading.actions";
+import { signInHref } from "@/lib/config/auth-return";
+import { getPortfolio } from "@/lib/actions/paperTrading.actions";
 import { getSessionUserId } from "@/lib/better-auth/session";
 import TradeDashboard from "@/components/trade/TradeDashboard";
 import type { Metadata } from "next";
@@ -25,18 +28,28 @@ export const metadata: Metadata = buildMetadata({
 });
 export const dynamic = "force-dynamic";
 
-const TradePage = async () => {
+const TradePage = async ({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) => {
+  const { view } = await searchParams;
+  const portfolioView = view === "orders" || view === "holdings" ? view : "overview";
   // Same reason as /watchlist and /alerts: the gate in `proxy.ts` only proves a
   // session cookie exists, and a revoked session leaves the cookie in place.
   // Here that would render a $0 portfolio, which is a worse lie than an empty
   // watchlist. See `getSessionUserId`.
-  if (!(await getSessionUserId())) redirect("/sign-in");
+  if (!(await getSessionUserId())) redirect(signInHref(portfolioView === "overview" ? "/trade" : `/trade?view=${portfolioView}`));
 
-  const [snapshot, leaderboard] = await Promise.all([getPortfolio(), getLeaderboard()]);
+  const snapshot = await getPortfolio();
 
   return (
     <div className="page-shell px-1.5 sm:px-6 py-2.5 sm:py-8 lg:px-8 lg:py-10 pb-16">
-      <TradeDashboard initialSnapshot={snapshot} initialLeaderboard={leaderboard} />
+      <TradeDashboard
+        initialSnapshot={snapshot}
+        portfolioView={portfolioView}
+        leaderboard={(
+          <Suspense fallback={<div role="status" className="neu-card rounded-2xl p-5 text-sm text-text-secondary">Loading leaderboard…</div>}>
+            <TradeLeaderboardPanel />
+          </Suspense>
+        )}
+      />
     </div>
   );
 };

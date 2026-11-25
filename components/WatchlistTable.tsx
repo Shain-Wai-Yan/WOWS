@@ -336,7 +336,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                     const currentPrice = liveState?.currentPrice ?? stock.currentPrice;
                     const changePercent = liveState?.changePercent ?? stock.changePercent;
                     const priceFormatted = liveState
-                      ? formatPrice(liveState.currentPrice)
+                      ? formatPrice(liveState.currentPrice, stock.quoteCurrency)
                       : stock.priceFormatted;
                     const changeFormatted = liveState
                       ? formatChange(liveState.changePercent)
@@ -493,7 +493,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
             const currentPrice = liveState?.currentPrice ?? stock.currentPrice;
             const changePercent = liveState?.changePercent ?? stock.changePercent;
             const priceFormatted = liveState
-              ? formatPrice(liveState.currentPrice)
+              ? formatPrice(liveState.currentPrice, stock.quoteCurrency)
               : stock.priceFormatted;
             const changeFormatted = liveState
               ? formatChange(liveState.changePercent)

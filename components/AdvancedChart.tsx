@@ -4,14 +4,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { Maximize2, Minimize2, Layers, RotateCcw, ChartCandlestick, ChartLine, ChartArea, Activity } from 'lucide-react';
 import ChartPane, { type ScaleReport, type ChartPaneHandle } from '@/components/charts/ChartPane';
 import ChartTradeOverlay from '@/components/charts/ChartTradeOverlay';
-import BottomTerminalDock from '@/components/trade/BottomTerminalDock';
 import type { CryptoVenue } from '@/lib/market-engine/types';
 import { detectCryptoVenueAndSymbol } from '@/lib/stream/symbols';
 import { chartVenueSymbol } from '@/lib/chart/venue-symbol';
-import { IndicatorModal } from '@/components/charts/IndicatorModal';
 import LayoutPicker from '@/components/charts/LayoutPicker';
 import {
   layoutById,
@@ -34,6 +33,9 @@ import { toast } from 'sonner';
 import WorkspaceMenu from '@/components/charts/WorkspaceMenu';
 import type { ChartWorkspaceState, WorkspacePaneState } from '@/lib/chart-workspaces';
 import { UDFDatafeed } from '@/lib/udf-datafeed';
+
+const BottomTerminalDock = dynamic(() => import('@/components/trade/BottomTerminalDock'), { ssr: false });
+const IndicatorModal = dynamic(() => import('@/components/charts/IndicatorModal').then((module) => module.IndicatorModal), { ssr: false });
 
 /** Fallback when no symbol list is supplied — see the `symbols` prop. */
 const DEFAULT_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'BTCUSD', 'ETHUSD'];
@@ -1259,14 +1261,14 @@ const AdvancedChart = ({
       </div>
 
       {/* Indicators & Presets Suite Modal */}
-      <IndicatorModal
+      {indicatorModalOpen && <IndicatorModal
         open={indicatorModalOpen}
         onClose={() => setIndicatorModalOpen(false)}
         widget={paneHandlesRef.current.get(activeIndex)?.getWidget() ?? null}
         chart={paneHandlesRef.current.get(activeIndex)?.getChart() ?? null}
         isWorkstationRoute={isWorkstationRoute}
         isFullscreen={isFullscreen}
-      />
+      />}
     </div>
   );
 };

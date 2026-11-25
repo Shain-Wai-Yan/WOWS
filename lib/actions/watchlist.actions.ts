@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import type { StockWithData } from '../../types/watchlist.types.ts';
 import { getCryptoMarketCap } from '../../lib/actions/crypto-market.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
+import { formatPrice } from '../../lib/watchlist/live-price.ts';
 import { parseSymbol } from '../../lib/alerts/engine.ts';
 import { invalidateAiContextCache } from '../../lib/redis/ai-context-cache.ts';
 import { mapWithConcurrency } from '../../lib/async/concurrency.ts';
@@ -269,7 +270,12 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
         addedAt: item.addedAt,
         currentPrice,
         changePercent,
-        priceFormatted: currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : 'N/A',
+        priceFormatted: formatPrice(currentPrice, quote?.currency),
+        quoteCurrency: quote?.currency,
+        quoteTimestamp: quote?.timestamp,
+        dayLow: quote?.dayLow,
+        dayHigh: quote?.dayHigh,
+        exchange: quote?.exchange,
         changeFormatted:
           changePercent !== 0
             ? `${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}%`

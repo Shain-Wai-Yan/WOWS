@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { connection } from "next/server";
 import { ListFilter } from "lucide-react";
-import { getMovers, type Mover, type MoverCategory } from "@/lib/markets/screener";
+import { getMoversSnapshot } from "@/lib/markets/movers";
+import type { MoverCategory, MoversSnapshot } from "@/lib/markets/screener";
 import MoversTable from "@/components/markets/MoversTable";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import { HEATMAP_WIDGET_CONFIG, CRYPTO_HEATMAP_WIDGET_CONFIG, STATIC_TICKER_CONFIG } from "@/lib/constants";
@@ -29,17 +29,9 @@ export default async function MarketsView({ active }: { active: MoverCategory })
   const activeTab = TABS.find((t) => t.value === active)!;
   const isCrypto = active === "crypto";
 
-  // This is intentionally request-time data. Calling `connection` before the
-  // Yahoo request prevents a misleading build-time "dynamic server usage"
-  // error while preserving the live first paint and client refresh.
-  await connection();
-
-  // Rendered server-side so the first paint has real rows; `MoversTable` then
-  // keeps them fresh. A failure here must not take the page down — the client
-  // poll will retry on its own.
-  let initialMovers: Mover[] = [];
+  let snapshot: MoversSnapshot | null = null;
   try {
-    initialMovers = await getMovers(active);
+    snapshot = await getMoversSnapshot(active);
   } catch (error) {
     console.error("[markets] initial movers failed", error);
   }
@@ -54,7 +46,7 @@ export default async function MarketsView({ active }: { active: MoverCategory })
       "@type": "ItemList",
       name: `${activeTab.label} — WOWS`,
       description: activeTab.blurb,
-      itemListElement: initialMovers.slice(0, 25).map((mover, index) => ({
+      itemListElement: (snapshot?.movers ?? []).map((mover, index) => ({
         "@type": "ListItem",
         position: index + 1,
         name: mover.name,
@@ -95,7 +87,7 @@ export default async function MarketsView({ active }: { active: MoverCategory })
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
               </span>
-              Live
+              Market data
             </span>
           </div>
           <p className="mt-2 text-sm text-text-muted">{activeTab.blurb}</p>
@@ -140,13 +132,13 @@ export default async function MarketsView({ active }: { active: MoverCategory })
 
       {/* Keyed on the category so switching tabs remounts rather than briefly
           showing the previous tab's rows under the new heading. */}
-      <MoversTable key={active} category={active} initialMovers={initialMovers} />
+      <MoversTable key={active} category={active} initialSnapshot={snapshot} />
 
       <div className="mt-3 flex items-center gap-2 text-xs text-text-muted">
         <span className="neu-inset-sm inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--neu-rim-dark)] text-[9px] font-mono">
           ℹ
         </span>
-        <span>Refreshes every minute while this tab is in front. Data may be delayed.</span>
+        <span>Refreshes every two minutes while this tab is visible. Data may be delayed.</span>
       </div>
 
       {/* Neumorphic Heatmap Console */}

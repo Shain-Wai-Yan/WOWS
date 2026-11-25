@@ -9,8 +9,8 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { useRouter } from "next/navigation";
 import { usePathname } from "next/navigation";
+import { toast } from "sonner";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Bell, LineChart, LogOut, Settings, Star, type LucideIcon } from "lucide-react";
@@ -44,14 +44,21 @@ const ACCOUNT_ICONS: Record<string, LucideIcon> = {
  * a dropdown menu fought Radix's own keyboard handling.
  */
 const UserDropdown = ({ user }: { user: DropdownUser | null }) => {
-    const router = useRouter();
     const pathname = usePathname();
 
     if (!user) return null;
 
     const handleSignOut = async () => {
-        await signOut();
-        router.push("/sign-in");
+        try {
+            const failure = await signOut();
+            if (failure) {
+                toast.error(failure.error);
+                return;
+            }
+            window.location.replace("/sign-in");
+        } catch {
+            toast.error("Sign out failed. Please try again.");
+        }
     }
 
     const initial = user.name?.trim()?.[0]?.toUpperCase() ?? "?";
@@ -61,7 +68,7 @@ const UserDropdown = ({ user }: { user: DropdownUser | null }) => {
             <DropdownMenuTrigger asChild>
                 <Button
                     variant="ghost"
-                    aria-label="Account menu"
+                    aria-label={`Account menu for ${user.name}`}
                     className="flex h-9 items-center gap-2 rounded-xl neu-btn px-2 sm:px-2.5 transition-all text-gray-100"
                 >
                     {user.traderProfile?.insignia ? (

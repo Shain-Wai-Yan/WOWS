@@ -110,12 +110,15 @@ const ETF_EXCHANGE_MAP: Record<string, string> = {
 /** Infer a session code from a Yahoo-style symbol when quote metadata is absent. */
 export function exchangeForSymbol(symbol: string | undefined, assetType: string = 'stock'): string {
   if (assetType === 'crypto') return 'BINANCE';
+  return knownExchangeForSymbol(symbol) ?? 'NYSE';
+}
+
+/** Resolve recognized listing symbols without assigning a default exchange. */
+export function knownExchangeForSymbol(symbol: string | undefined): string | undefined {
   const clean = String(symbol ?? '').trim().toUpperCase();
   const match = clean.match(/\.([A-Z]+)$/);
-  if (match?.[1]) {
-    return SYMBOL_SUFFIX_EXCHANGES[match[1]] ?? 'NYSE';
-  }
-  return ETF_EXCHANGE_MAP[clean] ?? DIRECTORY_EXCHANGE_MAP[clean] ?? 'NYSE';
+  if (match?.[1]) return SYMBOL_SUFFIX_EXCHANGES[match[1]];
+  return ETF_EXCHANGE_MAP[clean] ?? DIRECTORY_EXCHANGE_MAP[clean];
 }
 
 /**

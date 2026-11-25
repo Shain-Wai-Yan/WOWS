@@ -17,6 +17,7 @@ import EarningsBadge from "@/components/market/EarningsBadge";
 export type HoldingsTab = "position" | "price" | "performance" | "financials" | "risk" | "technicals";
 
 interface PortfolioSidebarProps {
+  initialView?: "overview" | "orders" | "holdings";
   snap: PortfolioSnapshot;
   v: PortfolioSnapshot["valuation"];
   sortedPositions: ValuedPosition[];
@@ -30,6 +31,7 @@ interface PortfolioSidebarProps {
 
 export default function PortfolioSidebar({
   snap,
+  initialView = "overview",
   v,
   sortedPositions,
   activeHoldingsTab,
@@ -41,7 +43,7 @@ export default function PortfolioSidebar({
   analytics,
 }: PortfolioSidebarProps & { analytics?: PortfolioAnalytics | null }) {
   return (
-    <div className="flex h-[720px] sm:h-[800px] lg:h-[860px] max-h-[860px] w-full shrink-0 flex-col rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-3.5 sm:p-5 shadow-sm neu-card overflow-hidden">
+    <div id="paper-portfolio" className="flex scroll-mt-20 h-[720px] sm:h-[800px] lg:h-[860px] max-h-[860px] w-full shrink-0 flex-col rounded-2xl sm:rounded-3xl border border-[var(--neu-rim)] bg-[var(--neu-surface)] p-3.5 sm:p-5 shadow-sm neu-card overflow-hidden">
       {/* Sidebar Header: Portfolio Terminal */}
       <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--neu-rim-dark)] mb-3">
         <div className="flex items-center gap-2">
@@ -60,7 +62,7 @@ export default function PortfolioSidebar({
       </div>
 
       {/* Sidebar Tabs */}
-      <Tabs defaultValue="overview" className="flex flex-col flex-1 min-h-0 pt-1">
+      <Tabs defaultValue={initialView} className="flex flex-col flex-1 min-h-0 pt-1">
         <div className="mb-3">
           <TabsList className="grid h-auto w-full grid-cols-4 gap-1 rounded-xl neu-inset-sm p-1 bg-transparent">
             <TabsTrigger value="overview" className="rounded-lg py-1.5 text-[11px] sm:text-xs font-semibold text-text-muted transition-all data-[state=active]:neu-convex data-[state=active]:text-text-primary data-[state=active]:font-bold data-[state=active]:shadow-xs">

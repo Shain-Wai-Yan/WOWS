@@ -1,0 +1,28 @@
+name: App checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -- --quiet
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --prefix services/inngest-worker --omit=dev --audit-level=high
+      - run: npm test
+      - run: npm run test:integration
+      - run: NODE_OPTIONS="--import ./e2e/market-data-fixture.mjs" npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

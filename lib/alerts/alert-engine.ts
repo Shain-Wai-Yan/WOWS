@@ -11,6 +11,7 @@ import { withQuotaMutation } from '../quota.ts';
 import { PriceAlertModel, type AlertCondition } from '../../database/models/alert.model.ts';
 import { getQuotesForSymbols, getVolumeStats, type VolumeStats } from '../../lib/paper-trading/pricing.ts';
 import * as engine from '../../lib/alerts/engine.ts';
+import { isCryptoVenue } from '../market-engine/types.ts';
 import { addAlertSymbol, removeAlertSymbol, getAlertSymbols } from '../../lib/redis/alert-symbols.ts';
 
 const CONDITIONS: readonly AlertCondition[] = ['above', 'below', 'percentChange', 'volumeSpike'];
@@ -26,6 +27,12 @@ type AlertSymbolDocument = { symbol?: unknown };
  */
 const normalizeCondition = (value: unknown): AlertCondition =>
   CONDITIONS.includes(value as AlertCondition) ? (value as AlertCondition) : 'above';
+
+function alertAssetType(symbol: string, stored: unknown): 'stock' | 'crypto' {
+  // Older crypto detail pages used the stock default with a venue-qualified pair.
+  const venue = symbol.includes(':') ? symbol.split(':', 1)[0].toLowerCase() : '';
+  return stored === 'crypto' || isCryptoVenue(venue) ? 'crypto' : 'stock';
+}
 
 export interface AlertView {
   id: string;
@@ -66,7 +73,7 @@ function toView(doc: any): AlertView {
     id: String(doc._id),
     symbol: String(doc.symbol),
     company: String(doc.company ?? doc.symbol),
-    assetType: doc.assetType === 'crypto' ? 'crypto' : 'stock',
+    assetType: alertAssetType(String(doc.symbol), doc.assetType),
     condition: normalizeCondition(doc.condition),
     threshold: Number(doc.threshold),
     status: doc.status ?? 'active',
@@ -130,7 +137,7 @@ export async function createAlertForUser(
       }
       const [doc] = await PriceAlertModel.create([{
         userId, symbol, company: input.company.trim().slice(0, 120),
-        assetType: input.assetType ?? 'stock', condition: input.condition,
+        assetType: alertAssetType(symbol, input.assetType), condition: input.condition,
         threshold: parsed.value, status: 'active', createdAt: new Date(),
       }], { session });
       return { success: true, alert: toView(doc.toObject()) };
@@ -204,92 +211,71 @@ export async function evaluateActiveAlerts(): Promise<TriggeredAlert[]> {
 
   if (active.length === 0) return [];
 
-  const grouped = engine.groupBySymbol(
-    active.map((a) => ({
-      id: String(a._id),
-      userId: String(a.userId),
-      symbol: String(a.symbol),
-      company: String(a.company ?? a.symbol),
-      assetType: (a.assetType === 'crypto' ? 'crypto' : 'stock') as 'stock' | 'crypto',
-      condition: normalizeCondition(a.condition),
-      threshold: Number(a.threshold),
-    })),
-  );
-
-  // Use the Redis symbol index to build the pricing input when available.
-  // If the index is empty (Redis unconfigured, first run, or drift), fall
-  // back to deriving the list from the full alert documents just fetched.
-  const redisSymbols = await getAlertSymbols();
-  // Redis is an optimization, not the source of truth. It can contain a
-  // partial set when a create/update races a worker sweep or an index write
-  // is interrupted. Always add MongoDB symbols missing from the index so an
-  // active alert can never be silently skipped; stale Redis symbols are still
-  // discarded by the `grouped.has` filter.
-  const indexedSymbols = new Set(redisSymbols);
-  const symbolsToQuote = redisSymbols.length > 0
-    ? [
-        ...redisSymbols.filter((symbol) => grouped.has(symbol)),
-        ...Array.from(grouped.keys()).filter((symbol) => !indexedSymbols.has(symbol)),
-      ]
-    : Array.from(grouped.keys());
-  const symbolInputs = symbolsToQuote.map((symbol) => ({
-    symbol,
-    assetType: grouped.get(symbol)![0].assetType,
+  const alerts = active.map((row) => ({
+    id: String(row._id),
+    userId: String(row.userId),
+    symbol: String(row.symbol),
+    company: String(row.company ?? row.symbol),
+    assetType: alertAssetType(String(row.symbol), row.assetType),
+    condition: normalizeCondition(row.condition),
+    threshold: Number(row.threshold),
   }));
 
-  // Quotes carry price *and* today's move, so one batch serves three of the
-  // four conditions. Volume history is a heavier, separate request, so only the
-  // symbols that actually have a volume-spike alert pay for it.
-  const spikeSymbols = symbolInputs.filter(({ symbol }) =>
-    grouped.get(symbol)!.some((a) => a.condition === 'volumeSpike'),
-  );
-
-  const [quotes, volumes] = await Promise.all([
-    getQuotesForSymbols(symbolInputs),
-    spikeSymbols.length > 0
-      ? getVolumeStats(spikeSymbols)
-      : Promise.resolve({} as Record<string, VolumeStats>),
-  ]);
+  // The same ticker can exist as both an equity and a token.
+  const indexedSymbols = await getAlertSymbols();
+  const priced = await Promise.all((['stock', 'crypto'] as const).map(async (assetType) => {
+    const grouped = engine.groupBySymbol(alerts.filter((alert) => alert.assetType === assetType));
+    const symbols = [...new Set([...indexedSymbols, ...grouped.keys()])].filter((symbol) => grouped.has(symbol));
+    const inputs = symbols.map((symbol) => ({ symbol, assetType }));
+    const spikes = inputs.filter(({ symbol }) => grouped.get(symbol)?.some((alert) => alert.condition === 'volumeSpike'));
+    const [quotes, volumes] = await Promise.all([
+      getQuotesForSymbols(inputs),
+      spikes.length ? getVolumeStats(spikes) : Promise.resolve({} as Record<string, VolumeStats>),
+    ]);
+    return { grouped, quotes, volumes };
+  }));
 
   const fired: TriggeredAlert[] = [];
 
-  for (const [symbol, alerts] of grouped) {
-    const quote = quotes[symbol];
-    // No quote this tick — leave the alerts active and try again next minute
-    // rather than treating a provider hiccup as "condition not met".
-    if (!quote) continue;
+  for (const { grouped, quotes, volumes } of priced) {
+    for (const [symbol, alerts] of grouped) {
+      const quote = quotes[symbol];
+      // No quote this tick — leave the alerts active and try again next minute
+      // rather than treating a provider hiccup as "condition not met".
+      if (!quote) continue;
 
-    const sample: engine.MarketSample = {
-      price: quote.price,
-      changePercent: quote.changePercent,
-      ...volumes[symbol],
-    };
-
-    for (const alert of alerts) {
-      if (!engine.shouldTrigger(alert, sample)) continue;
-
-      const claimed = await withQuotaMutation(
-        alert.userId, 'activeAlerts', PriceAlertModel, { userId: alert.userId, status: 'active' }, async (session) =>
-          PriceAlertModel.findOneAndUpdate(
-            { _id: alert.id, userId: alert.userId, status: 'active' },
-            { $set: { status: 'triggered', triggeredPrice: quote.price, triggeredAt: new Date() } },
-            { new: true, session },
-          ),
-      );
-      if (!claimed) continue;
-
-      fired.push({
-        id: alert.id,
-        userId: alert.userId,
-        symbol: alert.symbol,
-        company: alert.company,
-        condition: alert.condition,
-        threshold: alert.threshold,
+      const sample: engine.MarketSample = {
         price: quote.price,
         changePercent: quote.changePercent,
-        volume: sample.volume,
-        averageVolume: sample.averageVolume,
-      });
+        ...volumes[symbol],
+      };
+
+      for (const alert of alerts) {
+        if (!engine.shouldTrigger(alert, sample)) continue;
+
+        const claimed = await withQuotaMutation(
+          alert.userId, 'activeAlerts', PriceAlertModel, { userId: alert.userId, status: 'active' }, async (session) =>
+            PriceAlertModel.findOneAndUpdate(
+              { _id: alert.id, userId: alert.userId, status: 'active' },
+              { $set: { status: 'triggered', triggeredPrice: quote.price, triggeredAt: new Date() } },
+              { new: true, session },
+            ),
+        );
+        if (!claimed) continue;
+
+        fired.push({
+          id: alert.id,
+          userId: alert.userId,
+          symbol: alert.symbol,
+          company: alert.company,
+          condition: alert.condition,
+          threshold: alert.threshold,
+          price: quote.price,
+          changePercent: quote.changePercent,
+          volume: sample.volume,
+          averageVolume: sample.averageVolume,
+        });
+      }
     }
   }
 

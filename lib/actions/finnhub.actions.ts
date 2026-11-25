@@ -3,8 +3,9 @@
 import { cache } from 'react';
 // StockWithWatchlistStatus is a global ambient type (see types/global.d.ts)
 import { POPULAR_STOCK_SYMBOLS } from '../../lib/constants.ts';
+import { marketSearchFilter, popularCryptoSymbols, type MarketSearchFilter } from '../market-search.ts';
+import { toNavigationSymbol } from '../symbol-navigation.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
-import type { CorporateEvent, CorporateEventsResponse } from '../../lib/corporate-events.ts';
 import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
 import { isCryptoAsset } from '../instruments/crypto-symbol.ts';
 import { getMarketStories } from '../news/service.ts';
@@ -17,7 +18,11 @@ async function fetchJSON<T>(url: string, revalidateSeconds?: number): Promise<T>
   const options: RequestInit & { next?: { revalidate?: number } } = revalidateSeconds
     ? { cache: 'force-cache', next: { revalidate: revalidateSeconds } }
     : { cache: 'no-store' };
-  const res = await fetch(url, options);
+  const res = await fetch(url, {
+    ...options,
+    headers: { 'X-Finnhub-Token': API_KEY },
+    signal: AbortSignal.timeout(5_000),
+  });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     throw new Error(`Fetch failed ${res.status}: ${text}`);
@@ -26,34 +31,6 @@ async function fetchJSON<T>(url: string, revalidateSeconds?: number): Promise<T>
 }
 
 const MAX_NEWS_ARTICLES = 1000;
-
-export async function getCorporateEvents(symbol: string, from: string, to: string): Promise<CorporateEventsResponse> {
-  const fetchedAt = new Date().toISOString();
-  if (!API_KEY) return { available: false, events: [], fetchedAt };
-  const clean = symbol.trim().toUpperCase().replace(/^[A-Z]+:/, '');
-  if (!/^[A-Z0-9.-]{1,20}$/.test(clean)) return { available: false, events: [], fetchedAt };
-  try {
-    const url = `${FINNHUB_BASE_URL}/calendar/earnings?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&symbol=${encodeURIComponent(clean)}&token=${API_KEY}`;
-    const payload = await fetchJSON<{ earningsCalendar?: any[] }>(url, 6 * 3600);
-    const events: CorporateEvent[] = (payload.earningsCalendar ?? []).flatMap((item) => {
-      if (!item?.date) return [];
-      const time = Math.floor(new Date(`${item.date}T12:00:00Z`).getTime() / 1000);
-      if (!Number.isFinite(time)) return [];
-      const hour = String(item.hour ?? '').toLowerCase();
-      const timing = hour === 'bmo' ? 'before-market' : hour === 'amc' ? 'after-market' : hour === 'dmh' ? 'during-market' : 'unknown';
-      return [{
-        id: `earnings:${clean}:${item.date}`, symbol: clean, type: 'earnings' as const,
-        date: item.date, time, timing, confirmed: item.year != null && item.quarter != null,
-        estimate: Number.isFinite(item.epsEstimate) ? item.epsEstimate : undefined,
-        actual: Number.isFinite(item.epsActual) ? item.epsActual : undefined,
-        source: 'Finnhub' as const, fetchedAt,
-      }];
-    });
-    return { available: true, events, fetchedAt };
-  } catch {
-    return { available: false, events: [], fetchedAt };
-  }
-}
 
 /** Round-robins one story at a time across symbols, so a prolific ticker can't crowd the rest out. */
 function interleaveBySymbol(bySymbol: Map<string, any[]>, limit: number): { symbol: string; article: any }[] {
@@ -216,7 +193,7 @@ export const getCompanyProfile = cache(async (symbol: string): Promise<CompanyPr
   if (!API_KEY) return null;
 
   try {
-    const url = `${FINNHUB_BASE_URL}/stock/profile2?symbol=${encodeURIComponent(symbol)}&token=${API_KEY}`;
+    const url = `${FINNHUB_BASE_URL}/stock/profile2?symbol=${encodeURIComponent(symbol)}`;
     const profile = await fetchJSON<any>(url, 3600);
     if (!profile?.name) return null;
 
@@ -262,7 +239,7 @@ export const getKeyMetrics = cache(async (symbol: string): Promise<KeyMetrics | 
   if (!API_KEY) return null;
 
   try {
-    const url = `${FINNHUB_BASE_URL}/stock/metric?symbol=${encodeURIComponent(symbol)}&metric=all&token=${API_KEY}`;
+    const url = `${FINNHUB_BASE_URL}/stock/metric?symbol=${encodeURIComponent(symbol)}&metric=all`;
     const data = await fetchJSON<any>(url, 3600);
     const metric = data?.metric;
     if (!metric) return null;
@@ -296,124 +273,89 @@ export interface CryptoSymbol {
   type: string;
 }
 
-export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
-  const trimmedQuery = query?.trim().toUpperCase();
+function directorySearchResult(entry: (typeof SYMBOL_DIRECTORY)[number]): StockWithWatchlistStatus {
+  return { symbol: entry.symbol, name: entry.name, exchange: entry.exchange, type: 'Stock', isInWatchlist: false };
+}
 
-  if (!trimmedQuery) {
-    // The empty-query list appears in the shared header and is therefore
-    // rendered for every prerendered route. Names/exchanges are editorial,
-    // slow-changing data already maintained by the stock directory; fetching
-    // one Finnhub profile per popular symbol multiplied that work across every
-    // build worker and made a build depend on provider availability.
-    const directory = new Map(SYMBOL_DIRECTORY.map((entry) => [entry.symbol, entry]));
-    return POPULAR_STOCK_SYMBOLS.map((rawSymbol) => {
-      const symbol = rawSymbol.toUpperCase();
-      const entry = directory.get(symbol);
-      return {
-        symbol,
-        name: entry?.name ?? symbol,
-        exchange: entry?.exchange ?? 'NASDAQ',
-        type: 'Stock',
-        isInWatchlist: false,
-      } as StockWithWatchlistStatus;
+const directoryBySymbol = new Map(SYMBOL_DIRECTORY.map((entry) => [entry.symbol, entry]));
+
+export const searchStocks = cache(async (query?: string, asset: MarketSearchFilter = 'all'): Promise<StockWithWatchlistStatus[]> => {
+  if (query !== undefined && (typeof query !== 'string' || query.length > 128)) return [];
+  const needle = query?.trim().toUpperCase() ?? '';
+  const filter = marketSearchFilter(asset);
+
+  if (!needle) {
+    if (filter === 'crypto') return popularCryptoSymbols;
+    return POPULAR_STOCK_SYMBOLS.map((symbol) => {
+      const entry = directoryBySymbol.get(symbol);
+      return entry ? directorySearchResult(entry) : { symbol, name: symbol, exchange: 'NASDAQ', type: 'Stock', isInWatchlist: false };
     });
   }
 
-  console.log(`[Search] Searching: "${trimmedQuery}"`);
+  const encoded = encodeURIComponent(needle);
+  const [yahoo, finnhub, crypto] = await Promise.allSettled([
+    filter === 'crypto' ? null : fetch(
+      `https://query1.finance.yahoo.com/v1/finance/search?q=${encoded}&quotesCount=20&newsCount=0`,
+      { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(2_500) },
+    ).then((response) => response.ok ? response.json() : null),
+    filter === 'crypto' || !API_KEY ? null : fetch(
+      `${FINNHUB_BASE_URL}/search?q=${encoded}`,
+      { headers: { 'X-Finnhub-Token': API_KEY }, signal: AbortSignal.timeout(2_500), next: { revalidate: 1_800 } },
+    ).then((response) => response.ok ? response.json() : null),
+    filter === 'stocks' ? [] : searchCryptoCatalog(needle, { limit: 12 }),
+  ]);
   const results = new Map<string, StockWithWatchlistStatus>();
+  function collect(market: StockWithWatchlistStatus) {
+    const symbol = toNavigationSymbol(market);
+    const key = market.type === 'Crypto' ? `crypto:${market.exchange}:${symbol}` : `equity:${symbol}`;
+    if (!results.has(key)) results.set(key, market);
+  }
 
-  // Yahoo Finance
-  try {
-    const yahooUrl = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(trimmedQuery)}&quotesCount=20&newsCount=0`;
-    const yahooData = await (
-      await fetch(yahooUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } })
-    ).json();
-
-    for (const q of (yahooData.quotes || [])) {
-      if (!q.symbol || !q.exchDisp || !['EQUITY', 'ETF', 'MUTUALFUND', 'FUTURE'].includes(q.quoteType)) continue;
+  if (yahoo.status === 'fulfilled' && Array.isArray(yahoo.value?.quotes)) {
+    for (const q of yahoo.value.quotes) {
+      if (typeof q?.symbol !== 'string' || typeof q.exchDisp !== 'string' || !q.exchDisp ||
+          !['EQUITY', 'ETF', 'MUTUALFUND', 'FUTURE'].includes(q.quoteType)) continue;
+      if (filter === 'stocks' && q.quoteType === 'FUTURE') continue;
 
       const { cleanSymbol, tvExchange } = parseYahooSymbol(q.symbol, q.exchDisp);
-      const key = `${tvExchange}:${cleanSymbol}`;
+      const type = q.quoteType === 'FUTURE' ? 'Commodity' : q.quoteType === 'EQUITY' ? 'Stock' : 'ETF';
+      collect({ symbol: cleanSymbol, name: q.longname || q.shortname || cleanSymbol, exchange: tvExchange, type, isInWatchlist: false });
+    }
+  }
 
-      if (results.has(key)) continue;
-
-      let type = 'Stock';
-      if (q.quoteType === 'ETF' || q.quoteType === 'MUTUALFUND') type = 'ETF';
-      else if (q.quoteType === 'FUTURE') type = 'Commodity';
-
-      results.set(key, {
-        symbol: cleanSymbol,
-        name: q.longname || q.shortname || cleanSymbol,
-        exchange: tvExchange,
-        type,
-        isInWatchlist: false,
+  if (finnhub.status === 'fulfilled' && Array.isArray(finnhub.value?.result)) {
+    for (const row of finnhub.value.result) {
+      if (typeof row?.symbol !== 'string' || !['Common Stock', 'ETP', 'ETF'].includes(row.type)) continue;
+      const { cleanSymbol, tvExchange } = parseYahooSymbol(row.symbol, typeof row.exchange === 'string' ? row.exchange : '');
+      collect({
+        symbol: cleanSymbol, name: row.description || cleanSymbol, exchange: tvExchange,
+        type: row.type === 'Common Stock' ? 'Stock' : 'ETF', isInWatchlist: false,
       });
     }
-  } catch (e) {
-    console.error('[Search] Yahoo failed:', e);
   }
 
-  // Finnhub
-  if (API_KEY) {
-    try {
-      const finnhubUrl = `${FINNHUB_BASE_URL}/search?q=${encodeURIComponent(trimmedQuery)}&token=${API_KEY}`;
-      const finnhubData = await fetchJSON<any>(finnhubUrl, 1800);
-
-      for (const r of (finnhubData.result || [])) {
-        if (!r.symbol || !['Common Stock', 'ETP', 'ETF'].includes(r.type)) continue;
-
-        const sym = r.symbol.toUpperCase();
-        const rawExchange = (r.exchange || '').toUpperCase();
-        const tvExchange = YAHOO_EXCH_DISP_TO_TV[rawExchange] || rawExchange;
-        const key = `${tvExchange}:${sym}`;
-
-        if (results.has(key)) continue;
-
-        const isFund = r.type === 'ETP' || r.type === 'ETF';
-
-        results.set(key, {
-          symbol: sym,
-          name: r.description || sym,
-          exchange: tvExchange,
-          type: isFund ? 'ETF' : 'Stock',
-          isInWatchlist: false,
-        });
-      }
-    } catch (e) {
-      console.error('[Search] Finnhub failed:', e);
+  if (filter !== 'crypto') {
+    for (const entry of SYMBOL_DIRECTORY) {
+      if (entry.symbol.startsWith(needle) || entry.name.toUpperCase().includes(needle)) collect(directorySearchResult(entry));
     }
   }
 
-  // Crypto Catalog across 2,000+ spot pairs
-  try {
-    const cryptoMatches = await searchCryptoCatalog(trimmedQuery, { limit: 12 });
-    for (const c of cryptoMatches) {
-      const key = `${c.exchange}:${c.symbol}`;
-      if (!results.has(key)) {
-        results.set(key, {
-          symbol: c.symbol,
-          name: c.name,
-          exchange: c.exchange,
-          type: c.type,
-          isInWatchlist: false,
-        });
-      }
+  if (crypto.status === 'fulfilled') {
+    for (const market of crypto.value) collect({ ...market, isInWatchlist: false });
+  }
+  if (filter !== 'stocks' && !Array.from(results.values()).some((market) => market.type === 'Crypto')) {
+    for (const market of popularCryptoSymbols) {
+      if (market.symbol.startsWith(needle) || market.name.toUpperCase().startsWith(needle)) collect(market);
     }
-  } catch (e) {
-    console.error('[Search] Crypto catalog failed:', e);
   }
 
-  const sorted = Array.from(results.values()).sort((a, b) => {
-    const q = trimmedQuery!;
-    if (a.symbol === q && b.symbol !== q) return -1;
-    if (b.symbol === q && a.symbol !== q) return 1;
-    if (a.name.toUpperCase().startsWith(q) && !b.name.toUpperCase().startsWith(q)) return -1;
-    if (b.name.toUpperCase().startsWith(q) && !a.name.toUpperCase().startsWith(q)) return 1;
-    return 0;
-  });
-
-  console.log(`[Search] Found ${sorted.length} results`);
-  return sorted.slice(0, 20);
+  function rank(market: StockWithWatchlistStatus) {
+    if (market.symbol === needle || toNavigationSymbol(market) === needle) return 0;
+    if (market.symbol.startsWith(needle)) return 1;
+    if (market.name.toUpperCase().startsWith(needle)) return 2;
+    return 3;
+  }
+  return [...results.values()].sort((a, b) => rank(a) - rank(b)).slice(0, 20);
 });
 
 /**
@@ -462,7 +404,8 @@ export async function fetchCryptoQuote(symbol: string, useMarketPulse = true): P
             change: (pulseAsset.price * pulseAsset.change24h) / 100,
             changePercent: pulseAsset.change24h,
             volume: pulseAsset.volume24h,
-            currency: pulseAsset.primaryQuote || quote,
+            currency: "USD",
+            source: "Market Pulse composite",
             dayHigh: pulseAsset.high24h,
             dayLow: pulseAsset.low24h,
             fullExchangeName: pulseAsset.primaryVenue,
@@ -507,7 +450,9 @@ export async function fetchCryptoQuote(symbol: string, useMarketPulse = true): P
               change,
               changePercent,
               volume: Number(item.vol24h) || 0,
-              currency: quote,
+              currency: okxQuote,
+              source: "OKX",
+              timestamp: Number.isFinite(ts) && ts > 0 ? ts : undefined,
               dayHigh: Number(item.high24h) || undefined,
               dayLow: Number(item.low24h) || undefined,
               fullExchangeName: 'OKX',
@@ -546,7 +491,8 @@ export async function fetchCryptoQuote(symbol: string, useMarketPulse = true): P
             change,
             changePercent,
             volume,
-            currency: quote,
+            currency: quote === 'USDT' ? 'USD' : quote,
+            source: 'Coinbase',
             dayHigh: Number(stats.high) || undefined,
             dayLow: Number(stats.low) || undefined,
             fullExchangeName: 'Coinbase',
@@ -590,7 +536,9 @@ export async function fetchCryptoQuote(symbol: string, useMarketPulse = true): P
               change,
               changePercent,
               volume: Number(item.baseVolume) || 0,
-              currency: quote,
+              currency: quote === 'USD' ? 'USDT' : quote,
+              source: 'Bitget',
+              timestamp: Number.isFinite(ts) && ts > 0 ? ts : undefined,
               dayHigh: Number(item.high24h) || undefined,
               dayLow: Number(item.low24h) || undefined,
               fullExchangeName: 'Bitget',
@@ -633,7 +581,9 @@ export async function fetchCryptoQuote(symbol: string, useMarketPulse = true): P
               change,
               changePercent,
               volume: Number(item.volume) || 0,
-              currency: quote,
+              currency: quote === 'USD' ? 'USDT' : quote,
+              source: 'Binance',
+              timestamp: Number.isFinite(closeTime) && closeTime > 0 ? closeTime : undefined,
               dayHigh: Number(item.highPrice) || undefined,
               dayLow: Number(item.lowPrice) || undefined,
               fullExchangeName: 'Binance',
@@ -717,6 +667,7 @@ export async function getStockQuote(symbol: string, exchange?: string, useMarket
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;
     const res = await fetch(url, { 
       headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(5_000),
       next: { revalidate: 60 } // Cache for 1 minute
     });
     
@@ -755,6 +706,7 @@ export async function getStockQuote(symbol: string, exchange?: string, useMarket
       volume: meta.regularMarketVolume,
       marketCap: meta.marketCap,
       currency: meta.currency || 'USD',
+      source: 'Yahoo Finance',
       // Present on Yahoo's `meta` block regardless of the requested range, not
       // just on longer-range requests as the field names might suggest — the
       // `/stocks/[symbol]` stat table reads these directly rather than issuing

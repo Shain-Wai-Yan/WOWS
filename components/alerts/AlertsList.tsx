@@ -90,7 +90,7 @@ const AlertRow = ({ alert, onChanged }: { alert: AlertView; onChanged: () => voi
   return (
     <li className="group flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3 transition-colors last:border-b-0 hover:bg-tint-strong sm:flex-nowrap">
       <div className="relative shrink-0">
-        <SymbolLogo symbol={alert.symbol} size="md" />
+        <SymbolLogo symbol={alert.symbol} type={alert.assetType} size="md" />
         {/* Direction badge tucked onto the logo, so a row communicates
             "which symbol" and "which way" in one glance. */}
         <span

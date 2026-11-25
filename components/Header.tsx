@@ -1,61 +1,44 @@
-import Link from "next/link";
 import Logo from "@/components/Logo";
 import NavItems from "@/components/NavItems";
-import SearchCommand from "@/components/SearchCommand";
-import {searchStocks} from "@/lib/actions/finnhub.actions";
+import { SearchTrigger } from "@/components/MarketSearch";
 import { MobileNav } from "./MobileNav";
-import ThemeToggle from "@/components/ThemeToggle";
-import StyleToggle from "@/components/StyleToggle";
 import HeaderAccount from "@/components/HeaderAccount";
+import HeaderDisplaySettings from "@/components/HeaderDisplaySettings";
+import HeaderHomeLink from "@/components/HeaderHomeLink";
 
-const Header = async () => {
-    const initialStocks = await searchStocks();
-
+const Header = () => {
     return (
-        <header className="sticky top-0 z-50 w-full neu-surface border-b border-[var(--neu-rim)] shadow-[0_4px_16px_var(--neu-shadow-dark)] backdrop-blur-2xl pt-safe transition-all">
+        <header className="sticky top-0 z-50 w-full border-b border-hairline-strong bg-surface-1/95 pt-safe shadow-sm backdrop-blur-xl">
             {/* h-14 / h-16 is assumed by the `h-below-header` utility used by
                 full-height views (Schema). Keep them in sync. */}
-            <div className="container flex h-14 items-center gap-2 sm:h-16 sm:gap-4">
+            <div className="container flex h-14 items-center gap-2.5 px-3 sm:h-16 sm:gap-4 sm:px-6 lg:gap-6 lg:px-8">
 
                 {/* Left: mobile menu + wordmark */}
-                <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3">
-                    <MobileNav initialStocks={initialStocks} />
-                    <Link
-                        href="/"
-                        className="group neu-btn flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 transition-all hover:border-zinc-500/40 dark:hover:border-white/20"
-                        aria-label="WOWS home"
-                    >
+                <div className="flex shrink-0 items-center gap-2.5">
+                    <MobileNav />
+                    <HeaderHomeLink>
                         <Logo priority className="h-6 sm:h-7" />
-                        <span className="text-lg font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink sm:text-xl">
+                        <span className="text-lg font-bold tracking-tight transition-colors group-hover:text-accent-ink sm:text-xl">
                             WOWS
                         </span>
-                        <span className="hidden border-l border-[var(--neu-rim-dark)] pl-3 text-[0.625rem] font-semibold uppercase tracking-[0.18em] text-gray-500 xl:inline">
-                            Market terminal
-                        </span>
-                    </Link>
+                    </HeaderHomeLink>
                 </div>
 
-                <nav className="hidden min-w-0 flex-1 justify-center lg:flex" aria-label="Main">
-                    <div className="max-w-full rounded-2xl neu-inset-sm p-1">
-                        <NavItems initialStocks={initialStocks} />
-                    </div>
-                </nav>
+                <div className="hidden min-w-0 lg:block">
+                    <NavItems />
+                </div>
 
                 {/* Right: search + account */}
-                <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-                    {/* Search is inside the nav on desktop; on smaller screens it would otherwise be buried */}
-                    <SearchCommand
-                        renderAs="icon"
-                        initialStocks={initialStocks}
-                        className="neu-btn h-9 w-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-gray-100 lg:hidden"
+                <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+                    <SearchTrigger
+                        iconOnly
+                        className="grid size-10 shrink-0 place-items-center rounded-lg text-text-secondary hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink lg:hidden"
                     />
-
-                    {/* Interface style switcher (Tactile vs Standard) */}
-                    <StyleToggle className="hidden md:inline-flex" />
-
-                    {/* Theme switcher */}
-                    <ThemeToggle className="hidden sm:inline-flex" />
-
+                    <SearchTrigger
+                        showShortcut
+                        className="hidden h-9 min-w-40 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border border-hairline bg-surface-2 px-2.5 text-left text-sm text-text-secondary hover:border-hairline-strong hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-ink lg:flex xl:min-w-52"
+                    />
+                    <HeaderDisplaySettings />
                     <HeaderAccount />
                 </div>
             </div>

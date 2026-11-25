@@ -111,6 +111,13 @@ rebuild and redeploy every worker image, and redeploy the web app so running
 processes pick up the patched dependencies. Updating these files does not
 restart an existing production deployment.
 
+**Production releases**
+
+The Vercel configuration disables automatic deployments from `main`. Review
+the exact release commit on a separate branch and wait for **App checks** to
+pass before approving a production deployment. Record the previous deployment
+so it can be restored if the smoke checks fail.
+
 The Inngest Zod override uses the patched root Zod package, which retains
 the `zod/v3` entry point required by Inngest 3. Recheck that compatibility when
 updating Inngest or Zod.

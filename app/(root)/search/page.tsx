@@ -6,6 +6,7 @@ import { toNavigationSymbol } from "@/lib/symbol-navigation";
 import WatchlistButton from "@/components/WatchlistButton";
 import SearchForm from "@/components/search/SearchForm";
 import SymbolLogo from "@/components/SymbolLogo";
+import { marketSearchFilter, marketSearchFilters, marketSearchHref, popularCryptoSymbols } from "@/lib/market-search";
 
 /**
  * Full-page search results.
@@ -19,7 +20,7 @@ import SymbolLogo from "@/components/SymbolLogo";
  */
 
 type SearchPageProps = {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; asset?: string }>;
 };
 
 export async function generateMetadata({ searchParams }: SearchPageProps): Promise<Metadata> {
@@ -27,41 +28,51 @@ export async function generateMetadata({ searchParams }: SearchPageProps): Promi
 
   if (!query) {
     return {
-      title: "Search stocks",
+      title: "Search markets",
       description:
-        "Search stocks and ETFs across global exchanges — US, Europe, Asia and beyond — and open a professional chart for any of them.",
+        "Search stocks, ETFs and crypto across markets and open an interactive chart for the instrument you find.",
       alternates: { canonical: "/search" },
     };
   }
 
   return {
     title: `${query} — search results`,
-    description: `Stocks matching “${query}” on WOWS. Open a chart, add to your watchlist, or practise a trade.`,
+    description: `Instruments matching “${query}” on WOWS. Open a chart, add to your watchlist, or practise a trade.`,
     alternates: { canonical: `/search?q=${encodeURIComponent(query)}` },
   };
 }
 
 const SearchPage = async ({ searchParams }: SearchPageProps) => {
-  const query = (await searchParams).q?.trim() ?? "";
+  const params = await searchParams;
+  const query = params.q?.trim() ?? "";
+  const filter = marketSearchFilter(params.asset);
 
   // With no query this returns the popular-symbol profiles, which is a better
   // empty state than a blank page and costs nothing extra to render.
-  const results = await searchStocks(query || undefined);
+  const matches = await searchStocks(query || undefined, filter);
+  const results = !query && filter === "all" ? [...matches, ...popularCryptoSymbols] : matches;
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 pb-16 sm:px-6 sm:py-10">
       <header className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-gray-100 sm:text-3xl">
-          {query ? `Results for “${query}”` : "Search stocks"}
+          {query ? `Results for “${query}”` : "Search markets"}
         </h1>
         <p className="mt-1.5 text-sm text-gray-400">
           {query
             ? `${results.length} ${results.length === 1 ? "match" : "matches"} across global exchanges.`
-            : "Search by ticker or company name across US, European and Asian exchanges."}
+            : "Find stocks, funds and crypto by ticker or name."}
         </p>
       </header>
 
-      <SearchForm initialQuery={query} />
+      <SearchForm key={`${filter}:${query}`} initialQuery={query} filter={filter} />
+      <nav aria-label="Asset filter" className="mt-3 flex flex-wrap gap-1.5">
+        {marketSearchFilters.map(({ value, label }) => (
+          <Link key={value} href={marketSearchHref(query, value)} aria-current={filter === value ? "page" : undefined} className="rounded-full border border-transparent px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-surface-2 aria-[current=page]:border-hairline-strong aria-[current=page]:bg-surface-2 aria-[current=page]:text-text-primary">
+            {label}
+          </Link>
+        ))}
+      </nav>
 
       {results.length === 0 ? (
         <div className="panel mt-8 items-center px-6 py-16 text-center">
@@ -77,7 +88,7 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
       ) : (
         <>
           <p className="mb-3 mt-8 text-xs font-medium uppercase tracking-wider text-gray-500">
-            {query ? "Search results" : "Popular stocks"}
+            {query ? "Search results" : filter === "crypto" ? "Popular crypto" : filter === "stocks" ? "Popular stocks" : "Popular markets"}
           </p>
           <ul className="panel">
             {results.map((stock, index) => {
@@ -91,10 +102,10 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
                   className="group flex items-center gap-2 border-b border-hairline transition-colors last:border-b-0 hover:bg-tint-strong"
                 >
                   <Link
-                    href={`${basePath}/${navigationSymbol}`}
+                    href={`${basePath}/${encodeURIComponent(navigationSymbol)}`}
                     className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"
                   >
-                    <SymbolLogo symbol={navigationSymbol} size="md" />
+                    <SymbolLogo symbol={navigationSymbol} type={stock.type} size="md" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
                         <span className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink">

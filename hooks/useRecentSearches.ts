@@ -28,8 +28,7 @@ function read(): RecentSearch[] {
 }
 
 /**
- * Tracks the user's most recently selected stocks in localStorage.
- * Newest first, deduped by symbol, capped at MAX_ITEMS.
+ * Tracks recently selected instruments in localStorage, newest first.
  */
 export function useRecentSearches() {
   const [recent, setRecent] = useState<RecentSearch[]>([]);
@@ -44,7 +43,7 @@ export function useRecentSearches() {
     setRecent((prev) => {
       const next = [
         item,
-        ...prev.filter((r) => r.symbol.toUpperCase() !== item.symbol.toUpperCase()),
+        ...prev.filter((r) => r.symbol.toUpperCase() !== item.symbol.toUpperCase() || r.type !== item.type),
       ].slice(0, MAX_ITEMS);
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));

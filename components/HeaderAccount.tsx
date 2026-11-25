@@ -69,7 +69,7 @@ export default function HeaderAccount() {
       <Button variant="ghost" asChild className="hidden h-9 px-3 text-sm text-gray-300 hover:text-accent-ink hover:bg-surface-2/60 sm:inline-flex rounded-xl transition-all">
         <Link href="/sign-in">Sign in</Link>
       </Button>
-      <Button asChild className="h-9 rounded-xl neu-btn bg-gradient-to-b from-brand-300 to-brand-500 px-3.5 text-sm font-bold text-ink hover:from-brand-400 hover:to-brand-600 sm:px-4 transition-all">
+      <Button asChild className="h-9 rounded-xl border border-amber-300 bg-amber-400 px-3.5 text-sm font-bold text-amber-950 hover:bg-amber-300 sm:px-4 transition-all">
         <Link href="/sign-up">
           <span className="sm:hidden">Join</span>
           <span className="hidden sm:inline">Sign up</span>

@@ -4,17 +4,22 @@ import KeyboardShortcuts from "@/components/KeyboardShortcuts";
 import { MotionProvider } from "@/components/MotionWrappers";
 import SiteFooter from "@/components/SiteFooter";
 import AppProviders from "@/components/AppProviders";
+import { MarketSearchProvider } from "@/components/MarketSearch";
+import { searchStocks } from "@/lib/actions/finnhub.actions";
 
 /**
  * Public routes share a static shell. Auth and watchlist personalization are
  * resolved by AppProviders/HeaderAccount after hydration, so a public page no
  * longer pays for Better Auth and MongoDB before its first byte can be served.
  */
-const Layout = ({ children }: { children : React.ReactNode }) => {
+const Layout = async ({ children }: { children : React.ReactNode }) => {
+    const initialStocks = await searchStocks();
+
     return (
         <div className="flex min-h-dvh flex-col bg-gray-900 text-gray-400">
             <MotionProvider>
             <AppProviders>
+                <MarketSearchProvider initialStocks={initialStocks}>
                     <Header />
                     {/* No padding or max-width here on purpose: each route owns
                         its own shell. Wrapping children in a padded container
@@ -27,6 +32,7 @@ const Layout = ({ children }: { children : React.ReactNode }) => {
                     </main>
                     <SiteFooter />
                     <KeyboardShortcuts />
+                </MarketSearchProvider>
             </AppProviders>
             </MotionProvider>
         </div>

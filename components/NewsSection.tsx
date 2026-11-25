@@ -369,7 +369,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 block" />
               </span>
               <span>Live Terminal</span>
-              <span className="tabular-nums opacity-60">
+              <span className="tabular-nums text-text-secondary">
                 ({tabCounts[activeTab] ?? filteredArticles.length})
               </span>
             </div>
@@ -496,8 +496,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
               return (
                 <article
                   key={`stream-${article.id}-${index}`}
-                  onClick={() => setSelectedStoryIndex(index)}
-                  className={`group relative flex flex-col sm:flex-row sm:items-baseline justify-between gap-2.5 sm:gap-4 py-3 sm:py-4 pr-3.5 rounded-lg hover:bg-surface-2/60 transition-colors cursor-pointer ${
+                  className={`group relative flex flex-col sm:flex-row sm:items-baseline justify-between gap-2.5 sm:gap-4 py-3 sm:py-4 pr-3.5 rounded-lg hover:bg-surface-2/60 transition-colors ${
                     hasRail ? 'pl-6 sm:pl-7' : 'pl-3 sm:pl-3.5'
                   }`}
                 >
@@ -546,7 +545,9 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
 
                     {/* Headline */}
                     <h3 className="text-sm font-medium tracking-tight text-text-primary leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                      {decodeHtmlEntities(article.headline)}
+                      <button type="button" onClick={() => setSelectedStoryIndex(index)} className="text-left hover:underline focus-visible:underline">
+                        {decodeHtmlEntities(article.headline)}
+                      </button>
                     </h3>
 
                     {/* Summary Excerpt */}
@@ -561,7 +562,6 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                       <Link
                         key={sym}
                         href={`/stocks/${sym}`}
-                        onClick={(e) => e.stopPropagation()}
                         className="font-mono text-[10px] font-medium text-text-secondary hover:text-blue-600 dark:hover:text-blue-400 bg-surface-3/70 hover:bg-surface-3 px-1.5 py-0.5 rounded border border-hairline transition-colors"
                       >
                         ${sym}
@@ -607,10 +607,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
               return (
                 <article
                   key={`card-${article.id}-${index}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedStoryIndex(index)}
-                  className={`group relative flex flex-col justify-between rounded-2xl neu-card-interactive transition-all duration-150 cursor-pointer overflow-hidden ${
+                  className={`group relative flex flex-col justify-between rounded-2xl neu-card-interactive transition-all duration-150 overflow-hidden ${
                     hasRail ? 'pl-4.5 pr-3.5 py-3 sm:pl-5 sm:pr-4 sm:py-3.5' : 'p-3.5 sm:p-4'
                   }`}
                 >
@@ -658,7 +655,9 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
 
                     {/* Headline */}
                     <h3 className="text-[13px] sm:text-[13.5px] font-semibold tracking-tight text-text-primary leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2">
-                      {decodeHtmlEntities(article.headline)}
+                      <button type="button" onClick={() => setSelectedStoryIndex(index)} className="text-left hover:underline focus-visible:underline">
+                        {decodeHtmlEntities(article.headline)}
+                      </button>
                     </h3>
 
                     {/* Excerpt */}
@@ -675,7 +674,6 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                           <Link
                             key={sym}
                             href={`/stocks/${sym}`}
-                            onClick={(e) => e.stopPropagation()}
                             className="font-mono text-[9.5px] font-medium text-text-secondary hover:text-blue-600 dark:hover:text-blue-400 bg-surface-3/70 hover:bg-surface-3 px-1.5 py-0.2 rounded-sm border border-hairline transition-colors"
                           >
                             ${sym}

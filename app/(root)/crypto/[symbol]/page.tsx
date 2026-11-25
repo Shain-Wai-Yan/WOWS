@@ -25,9 +25,8 @@ import { getCryptoMarketCap } from "@/lib/actions/crypto-market.actions";
 import AdvancedStockChart from "@/components/AdvancedStockChart";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import SymbolLogo from "@/components/SymbolLogo";
-import WatchlistButton from "@/components/WatchlistButton";
-import TradeButton from "@/components/trade/TradeButton";
-import AlertButton from "@/components/alerts/AlertButton";
+import QuoteProvenance from "@/components/market/QuoteProvenance";
+import InstrumentActions from "@/components/market/InstrumentActions";
 import CryptoTradingPanels from "@/components/crypto/CryptoTradingPanels";
 import CryptoNewsFeed from "@/components/crypto/CryptoNewsFeed";
 import CryptoTechnicalAnalysis from "@/components/crypto/CryptoTechnicalAnalysis";
@@ -265,7 +264,8 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
     change: (pulseAsset.price * pulseAsset.change24h) / 100,
     changePercent: pulseAsset.change24h,
     volume: pulseAsset.volume24h,
-    currency: quoteAsset,
+    currency: "USD",
+    source: "Market Pulse composite",
     dayHigh: pulseAsset.high24h,
     dayLow: pulseAsset.low24h,
     fiftyTwoWeekHigh: undefined,
@@ -365,16 +365,13 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
       <Panel className="mb-4 sm:mb-6 neu-card">
         <div className="panel-head flex-col items-stretch gap-3 xs:flex-row xs:items-center xs:justify-between p-3.5 sm:p-5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="neu-card-sm p-1 rounded-xl border border-[var(--neu-rim)]/80 shrink-0">
-              <SymbolLogo
-                symbol={querySymbol}
-                type="crypto"
-                size="lg"
-                circular
-                logoUrl={pulseAsset?.logoUrl || `https://static.okx.com/cdn/oksupport/asset/currency/icon/${encodeURIComponent(base.toLowerCase())}.png`}
-                className="shrink-0 rounded-lg"
-              />
-            </div>
+            <SymbolLogo
+              symbol={querySymbol}
+              type="crypto"
+              size={44}
+              eager
+              logoUrl={pulseAsset?.logoUrl || `https://static.okx.com/cdn/oksupport/asset/currency/icon/${encodeURIComponent(base.toLowerCase())}.png`}
+            />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-lg sm:text-xl font-bold tracking-tight text-text-primary">
@@ -423,11 +420,7 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
               </div>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <TradeButton symbol={widgetSymbol} assetType="crypto" />
-            <AlertButton symbol={widgetSymbol} company={displayTitle} />
-            <WatchlistButton symbol={widgetSymbol} company={displayTitle} type="compact" />
-          </div>
+          <InstrumentActions symbol={widgetSymbol} company={displayTitle} assetType="crypto" venue={requestedExchange ? primaryVenue : undefined} />
         </div>
 
         {/* Price & metrics body */}
@@ -463,6 +456,8 @@ export default async function CryptoDetails({ params }: StockDetailsPageProps) {
               )}
             </div>
           )}
+
+          <QuoteProvenance available={Boolean(quote)} source={quote?.source} asOf={quote?.timestamp} />
 
           {/* Description */}
           <details className="mt-3 sm:hidden">

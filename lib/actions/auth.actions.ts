@@ -12,6 +12,7 @@ import {
     validateResetPassword,
 } from "../better-auth/password-recovery.ts";
 import { resolveAuthBaseURL } from "../better-auth/base-url.ts";
+import { getSafeInternalRedirect } from "../config/visitor-gate.ts";
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 
 import { inngest } from "../inngest/client.ts";
@@ -30,9 +31,9 @@ async function attempt<T>(label: string, fallbackMessage: string, run: () => Pro
     }
 }
 
-type PublicSignUpData = SignUpFormData & { captchaToken?: string | null };
+type PublicSignUpData = SignUpFormData & { captchaToken?: string | null; redirect?: string };
 
-export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry, captchaToken }: PublicSignUpData) => {
+export const signUpWithEmail = async ({ email, password, fullName, country, investmentGoals, riskTolerance, preferredIndustry, captchaToken, redirect }: PublicSignUpData) => {
     const signupSecurity = getSignupSecurityConfig();
     if (!signupSecurity.isReady) {
         return { success: false, error: 'Sign up is temporarily unavailable. Please try again later.' } as const;
@@ -53,7 +54,7 @@ export const signUpWithEmail = async ({ email, password, fullName, country, inve
         // to travel only on the Inngest event below, which meant the sign-up
         // form collected four answers and stored none of them.
         const response = await auth.api.signUpEmail({
-            body: { email, password, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry },
+            body: { email, password, name: fullName, country, investmentGoals, riskTolerance, preferredIndustry, callbackURL: getSafeInternalRedirect(redirect, '/dashboard') },
             headers: reqHeaders,
         });
 
@@ -97,7 +98,7 @@ export const signInWithEmail = async ({ email, password }: SignInFormData): Prom
     }
 };
 
-export async function resendVerificationEmail(emailInput: unknown): Promise<ActionResult<undefined>> {
+export async function resendVerificationEmail(emailInput: unknown, redirect?: string): Promise<ActionResult<undefined>> {
     const email = typeof emailInput === 'string' ? emailInput.trim().toLowerCase() : '';
     if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
         return { success: false, error: 'Enter a valid email address.' };
@@ -112,7 +113,7 @@ export async function resendVerificationEmail(emailInput: unknown): Promise<Acti
 
         // 1. Send the verification email first
         await auth.api.sendVerificationEmail({
-            body: { email, callbackURL: '/' },
+            body: { email, callbackURL: getSafeInternalRedirect(redirect, '/dashboard') },
             headers: await headers(),
         });
 

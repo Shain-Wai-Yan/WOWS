@@ -1121,46 +1121,28 @@ html[data-style="standard"] .neu-led-pulse::after {
     @apply flex w-fit cursor-pointer items-center gap-2 rounded-lg bg-accent-ink px-4 py-2 text-sm font-medium text-ink transition-colors hover:opacity-90 md:text-base;
   }
   .search-panel {
-    @apply fixed top-10 left-1/2 -translate-x-1/2 translate-y-10 rounded-2xl shadow-2xl lg:min-w-[800px];
-    border: var(--panel-border);
-    background-color: var(--panel-surface);
-    box-shadow: var(--panel-shadow);
+    @apply top-[max(0.75rem,env(safe-area-inset-top))]! flex! max-h-[min(38rem,calc(100dvh-1.5rem))] w-[calc(100%-1.5rem)]! max-w-[36rem]! translate-y-0! flex-col gap-0! overflow-hidden rounded-2xl border-hairline-strong bg-surface-1 p-0! shadow-elev-overlay motion-reduce:animate-none! sm:top-[min(12vh,6rem)]! sm:max-h-[min(38rem,calc(88dvh-1rem))];
   }
   .search-panel-field {
-    @apply relative;
-    border-bottom: var(--panel-head-border);
-    background: var(--panel-head-surface);
+    @apply mx-4 my-3 flex min-h-12 shrink-0 items-center gap-2.5 rounded-xl border border-hairline-strong bg-surface-2 px-3 focus-within:border-accent-ink focus-within:ring-1 focus-within:ring-accent-ink/25 sm:mx-5;
   }
   .search-panel-list {
-    @apply max-h-[400px];
-    background-color: var(--panel-surface);
+    @apply min-h-0 overscroll-contain px-3 pb-3 sm:px-4;
   }
   .search-panel-empty {
-    @apply px-5 py-6 text-center text-xs text-zinc-400 font-mono;
+    @apply px-4 py-9 text-center text-sm text-text-secondary;
   }
   .search-panel-input {
-    @apply h-14 border-0 pr-10 text-base text-gray-100 placeholder:text-gray-500 focus:ring-0;
-    background-color: transparent;
-  }
-  .search-panel-spinner {
-    @apply absolute top-1/2 right-12 h-4 w-4 -translate-y-1/2 animate-spin text-accent-ink;
+    @apply min-h-11 min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-text-primary outline-none! placeholder:text-text-muted focus:ring-0;
   }
   .search-section-heading {
-    @apply border-b border-[var(--neu-rim-dark)] bg-[var(--neu-surface-sunken)] px-4 py-2 text-xs font-mono uppercase tracking-wider text-gray-400;
+    @apply px-2 pb-1 pt-2 text-xs font-semibold text-text-muted;
   }
   .search-result-row {
-    @apply my-1 w-full rounded-xl px-2 transition-all;
-  }
-  .search-result-row[data-selected="true"] {
-    background-color: var(--neu-surface-sunken);
-    box-shadow: inset 2px 2px 5px var(--neu-shadow-dark), inset -2px -2px 5px var(--neu-shadow-light);
-    border: 1px solid var(--neu-rim-dark);
+    @apply gap-1 rounded-xl pr-1 transition-colors hover:bg-surface-2 focus-within:bg-surface-2;
   }
   .search-result-link {
-    @apply flex w-full cursor-pointer items-center gap-3 border-b border-[var(--neu-rim-dark)]/40 px-2 py-2 transition-colors last:border-b-0;
-  }
-  .search-result-name {
-    @apply truncate text-sm font-semibold text-gray-200;
+    @apply flex min-h-12 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink;
   }
   .watchlist-cta {
     @apply h-11 w-full cursor-pointer rounded-lg border border-hairline-strong bg-tint text-base font-semibold text-gray-100 transition-colors hover:border-accent-ink/40 hover:text-accent-ink;

@@ -61,6 +61,7 @@ export function WatchlistProvider({
 
   const isWatched = useCallback(
     (symbol: string) => {
+      if (!ready) return false;
       const key = normalize(symbol);
       if (symbols.has(key)) return true;
       for (const s of symbols) {
@@ -68,7 +69,7 @@ export function WatchlistProvider({
       }
       return false;
     },
-    [symbols]
+    [ready, symbols]
   );
 
   const isPending = useCallback(

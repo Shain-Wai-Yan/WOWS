@@ -14,7 +14,7 @@ function samePanelIds(a: Layout, b: Layout) {
   return ids.length === expected.length && ids.every((id) => Object.hasOwn(b, id));
 }
 
-export default function WorkspacePanelGroup({ revision, sizes, onLayoutChanged, ...props }: Props) {
+export default function WorkspacePanelGroup({ revision, sizes, onLayoutChanged, orientation, ...props }: Props) {
   const groupRef = useRef<GroupImperativeHandle | null>(null);
   const lastRevision = useRef(revision);
   const restoring = useRef(false);
@@ -52,5 +52,5 @@ export default function WorkspacePanelGroup({ revision, sizes, onLayoutChanged, 
   // Group's next valid layout notification retries without timers or remounts.
   useEffect(() => { restoreIfReady(); }, [restoreIfReady]);
 
-  return <Group {...props} defaultLayout={sizes} groupRef={groupRef} onLayoutChanged={handleLayoutChanged} />;
+  return <Group {...props} key={orientation} orientation={orientation} defaultLayout={sizes} groupRef={groupRef} onLayoutChanged={handleLayoutChanged} />;
 }

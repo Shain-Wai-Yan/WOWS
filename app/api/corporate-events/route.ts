@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { getCorporateEvents } from '@/lib/actions/finnhub.actions';
+import { getCorporateEvents } from '@/lib/markets/corporate-events';
 import { supportsCorporateEvents } from '@/lib/corporate-events';
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  const symbol = params.get('symbol') ?? '';
+  const symbol = (params.get('symbol') ?? '').trim().toUpperCase();
   const now = new Date();
   const from = params.get('from') ?? now.toISOString().slice(0, 10);
   const future = new Date(now.getTime() + 90 * 86_400_000).toISOString().slice(0, 10);
@@ -22,5 +22,5 @@ export async function GET(request: Request) {
     });
   }
   const result = await getCorporateEvents(symbol, from, to);
-  return NextResponse.json(result, { headers: { 'Cache-Control': 'public, s-maxage=21600, stale-while-revalidate=86400' } });
+  return NextResponse.json(result, { headers: { 'Cache-Control': result.available ? 'public, s-maxage=21600, stale-while-revalidate=86400' : 'no-store' } });
 }

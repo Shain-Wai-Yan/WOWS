@@ -1,6 +1,6 @@
 import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
 import { getNews } from "@/lib/actions/finnhub.actions";
-import { getMovers } from "@/lib/markets/screener";
+import { getMovers } from "@/lib/markets/movers";
 import DashboardHome from "@/components/home/DashboardHome";
 import { toChartSymbols } from "@/lib/chart-symbols";
 import type { Mover } from "@/lib/markets/screener";

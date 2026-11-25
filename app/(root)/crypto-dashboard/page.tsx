@@ -57,6 +57,8 @@ const CryptoDashboard = async () => {
   return (
     <div className="w-full max-w-[1600px] mx-auto px-0 sm:px-6 lg:px-8 pt-0 sm:pt-4 pb-16 flex flex-col gap-4 sm:gap-6">
 
+      <h1 className="sr-only">Crypto Market Dashboard</h1>
+
       {/* ── Row 1: Market Pulse & Movers (Left 2 cols) + News & Intelligence (Right 1 col) ── */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3 items-start">
 

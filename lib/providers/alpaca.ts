@@ -17,6 +17,8 @@ interface AlpacaSnapshot {
   };
   dailyBar?: {
     v: number; // current session cumulative volume
+    l?: number;
+    h?: number;
   };
 }
 
@@ -108,6 +110,8 @@ export async function getAlpacaSnapshotsPure(
             volume: typeof snapshot.dailyBar?.v === 'number'
               ? snapshot.dailyBar.v
               : undefined,
+            dayLow: snapshot.dailyBar?.l,
+            dayHigh: snapshot.dailyBar?.h,
             currency: 'USD',
             timestamp: snapshot.latestTrade?.t ? new Date(snapshot.latestTrade.t).getTime() : undefined,
           };

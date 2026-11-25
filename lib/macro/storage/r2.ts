@@ -44,7 +44,7 @@ export function getR2Client(): { client: S3Client; bucket: string } | null {
 /**
  * Low-level JSON object reader from Cloudflare R2.
  */
-export async function getR2Json<T>(key: string): Promise<T | null> {
+export async function getR2Json<T>(key: string, signal?: AbortSignal): Promise<T | null> {
   const r2 = getR2Client();
   if (!r2) return null;
 
@@ -53,7 +53,7 @@ export async function getR2Json<T>(key: string): Promise<T | null> {
       Bucket: r2.bucket,
       Key: key,
     });
-    const res = await r2.client.send(cmd);
+    const res = await r2.client.send(cmd, { abortSignal: signal });
     if (!res.Body) return null;
 
     const text = await res.Body.transformToString();
@@ -102,8 +102,8 @@ export async function putR2Json(
 /**
  * Fetch the active release pointer from `latest.json` (60s TTL).
  */
-export async function getLatestReleasePointer(): Promise<ReleasePointer | null> {
-  return getR2Json<ReleasePointer>("latest.json");
+export async function getLatestReleasePointer(signal?: AbortSignal): Promise<ReleasePointer | null> {
+  return getR2Json<ReleasePointer>("latest.json", signal);
 }
 
 /**
@@ -149,10 +149,11 @@ export async function putCountryProfile(
  */
 export async function getCountryProfile(
   releaseId: string,
-  iso3: string
+  iso3: string,
+  signal?: AbortSignal,
 ): Promise<CountryMacroProfile | null> {
   const normalized = iso3.toUpperCase();
-  return getR2Json<CountryMacroProfile>(`releases/${releaseId}/countries/${normalized}/profile.json`);
+  return getR2Json<CountryMacroProfile>(`releases/${releaseId}/countries/${normalized}/profile.json`, signal);
 }
 
 /**

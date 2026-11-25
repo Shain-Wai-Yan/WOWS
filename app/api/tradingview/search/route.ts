@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { TtlCache } from '@/lib/route-cache';
 import { searchCryptoCatalog } from '@/lib/market-engine/crypto-catalog';
+import { chartInstrumentLogoUrl } from '@/lib/symbol-logo';
 
 const CACHE_TTL = 5 * 60 * 1000;
 const SEARCH_TIMEOUT = 6000;
@@ -39,6 +40,7 @@ interface SearchResult {
   exchange: string;
   type: string;
   score?: number;
+  logo_urls?: [string];
 }
 
 function normalizeExchange(exchange: string): string {
@@ -58,11 +60,11 @@ function isExchangeSupported(exchange: string): boolean {
 
 function detectAssetType(symbol: string, exchange: string, quoteType?: string): string {
   if (quoteType === 'CRYPTOCURRENCY') return 'crypto';
-  if (cryptoPatterns.test(symbol) || cryptoExchanges.test(exchange)) return 'crypto';
-  if (quoteType === 'EQUITY' || quoteType === 'STOCK') return 'stock';
+  if (quoteType === 'EQUITY' || quoteType === 'STOCK' || quoteType === 'Common Stock') return 'stock';
   if (quoteType === 'FUTURE' || quoteType === 'INDEX') return 'futures';
   if (quoteType === 'ETF') return 'fund';
   if (quoteType === 'OPTION') return 'option';
+  if (cryptoPatterns.test(symbol) || cryptoExchanges.test(exchange)) return 'crypto';
   return 'stock';
 }
 
@@ -127,14 +129,15 @@ function deduplicateAndRank(results: SearchResult[], query: string): SearchResul
     .map((result) => {
       const cleaned = { ...result };
       delete cleaned.score;
+      cleaned.logo_urls = [chartInstrumentLogoUrl(cleaned.symbol, cleaned.type)];
       return cleaned;
     });
 }
 
 async function fetchFinnhubResults(query: string, finnhubKey: string): Promise<SearchResult[]> {
   try {
-    const url = `https://finnhub.io/api/v1/search?q=${encodeURIComponent(query)}&token=${finnhubKey}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(SEARCH_TIMEOUT) });
+    const url = `https://finnhub.io/api/v1/search?q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, { headers: { 'X-Finnhub-Token': finnhubKey }, signal: AbortSignal.timeout(SEARCH_TIMEOUT) });
 
     if (!res.ok) throw new Error(`Finnhub HTTP ${res.status}`);
 

@@ -16,6 +16,7 @@ import {
 } from '@/lib/actions/conversations.actions';
 import { resolveContextPlan, type AnalystContextMode } from '@/lib/ai-analyst/context-intent';
 import { Spinner } from '@/components/ui/spinner';
+import MarketPanelFeedback from '@/components/market/MarketPanelFeedback';
 import { toast } from 'sonner';
 import SchemaMark from '@/components/SchemaMark';
 import MarketNewsReaderModal from '@/components/MarketNewsReaderModal';
@@ -273,6 +274,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
   const [selectedModel,  setSelectedModel ] = useState(MODELS[0].id);
   const [messages,       setMessages      ] = useState<Message[]>([]);
   const [isLoading,      setIsLoading     ] = useState(false);
+  const [responseFailed, setResponseFailed] = useState(false);
   const [watchlist,      setWatchlist     ] = useState<WatchlistItem[]>([]);
   const [news,           setNews          ] = useState<NewsArticleItem[]>([]);
   const [selectedNewsIndex, setSelectedNewsIndex] = useState<number | null>(null);
@@ -362,16 +364,6 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     const contextRequired = contextPlan.scope !== 'none';
     setAnalysisStatus(contextRequired ? 'preparing-context' : 'analyzing');
 
-    let clientAnalytics = null;
-    if (contextPlan.includePortfolio && typeof window !== 'undefined') {
-      try {
-        const cached = window.localStorage.getItem('portfolio_analytics_cache');
-        if (cached) clientAnalytics = JSON.parse(cached);
-      } catch (e) {
-        console.warn('Failed to read portfolio analytics from cache', e);
-      }
-    }
-
     const controller = new AbortController();
     abortControllerRef.current = controller;
     let response: Response;
@@ -384,7 +376,6 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
           messages: msgs.map(m => ({ role: m.role, content: m.content })),
           model: selectedModel,
           contextMode,
-          clientAnalytics,
         }),
       });
     } catch (error) {
@@ -510,6 +501,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     setMessages(newMessages);
     setInput('');
     if (inputRef.current) { inputRef.current.style.height = 'auto'; }
+    setResponseFailed(false);
     setIsLoading(true);
 
     try {
@@ -518,6 +510,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     } catch (error) {
       if ((error as Error).name !== 'AbortError') {
         setMessages(prev => prev.filter(message => !message.isStreaming));
+        setResponseFailed(true);
       }
     } finally {
       setIsLoading(false);
@@ -538,6 +531,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     if (keep.length === 0 || keep[keep.length - 1].role !== 'user') return;
     stickToBottomRef.current = true;
     setMessages(keep);
+    setResponseFailed(false);
     setIsLoading(true);
     try {
       const reply = await streamResponse(keep);
@@ -546,6 +540,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
       if ((e as Error).name !== 'AbortError') {
         console.error(e);
         setMessages(keep);
+        setResponseFailed(true);
       }
     } finally {
       setIsLoading(false);
@@ -558,6 +553,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     if (isLoading) return;
     stickToBottomRef.current = true;
     setMessages([]);
+    setResponseFailed(false);
     setActiveId(null);
     activeIdRef.current = null;
     setShowScrollToLatest(false);
@@ -573,6 +569,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
       return;
     }
     stickToBottomRef.current = true;
+    setResponseFailed(false);
     setMessages(stored.map((m, i) => ({ id: `${id}-${i}`, role: m.role, content: m.content, thought: m.thought })));
     setActiveId(id);
     activeIdRef.current = id;
@@ -1195,6 +1192,12 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
                   </div>
                 );
               })}
+
+              {responseFailed && (
+                <MarketPanelFeedback onRetry={() => void handleRegenerate()}>
+                  Schema couldn’t finish this response.
+                </MarketPanelFeedback>
+              )}
 
               {/* Streaming / Analysis Status Indicator */}
               {isLoading && (

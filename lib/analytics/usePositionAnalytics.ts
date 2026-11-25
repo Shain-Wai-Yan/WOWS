@@ -56,13 +56,6 @@ export function usePositionAnalytics(positions: ValuedPosition[]) {
       if (isMounted) {
         const totalEquity = positions.reduce((sum, p) => sum + p.marketValue, 0);
         const fullAnalytics = generateFullPortfolioAnalytics(posAnalyticsMap, historyMap, totalEquity);
-        try {
-          if (typeof window !== 'undefined') {
-            window.localStorage.setItem('portfolio_analytics_cache', JSON.stringify(fullAnalytics));
-          }
-        } catch (e) {
-          console.warn('Failed to cache portfolio analytics', e);
-        }
         setAnalytics(fullAnalytics);
         setLoading(false);
       }

@@ -15,6 +15,7 @@ const WorkstationLayout = ({ children }: { children: React.ReactNode }) => {
             <MotionProvider>
                 <AppProviders>
                     <main className="flex h-full w-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                        <h1 className="sr-only">Trading Workstation</h1>
                         {children}
                     </main>
                     <KeyboardShortcuts />

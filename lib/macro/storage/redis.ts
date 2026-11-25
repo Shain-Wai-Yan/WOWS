@@ -3,16 +3,17 @@ export { getRedis };
 import type { CountryMacroProfile, GlobalPulse } from "../types.ts";
 import type { ReleasePointer } from "../providers/types.ts";
 
+export const MACRO_HOT_PROFILES_KEY = "wows:macro:top50:summary:v2";
+export const MACRO_HOT_PROFILES_TTL_SECONDS = 43_200;
+
 const MACRO_REDIS_KEYS = {
   MANIFEST_POINTER: "wows:macro:manifest:v2",
-  TOP50_PROFILES: "wows:macro:top50:summary:v2",
   GLOBAL_PULSE: "wows:macro:global_pulse:v2",
   YIELD_SPREADS: "wows:macro:yield_spreads:v2",
 } as const;
 
 const TTL_SECONDS = {
   MANIFEST: 86400,     // 24 hours
-  TOP50: 43200,        // 12 hours
   PULSE: 43200,        // 12 hours
   SPREADS: 3600,       // 1 hour
 } as const;
@@ -25,7 +26,7 @@ export async function getHotTop50Profiles(): Promise<CountryMacroProfile[] | nul
   if (!redis) return null;
 
   try {
-    const data = await redis.get<CountryMacroProfile[]>(MACRO_REDIS_KEYS.TOP50_PROFILES);
+    const data = await redis.get<CountryMacroProfile[]>(MACRO_HOT_PROFILES_KEY);
     return Array.isArray(data) && data.length > 0 ? data : null;
   } catch (err) {
     console.warn("[MacroRedis] Failed to get hot top 50 profiles:", err);
@@ -41,7 +42,7 @@ export async function setHotTop50Profiles(profiles: CountryMacroProfile[]): Prom
   if (!redis) return false;
 
   try {
-    await redis.set(MACRO_REDIS_KEYS.TOP50_PROFILES, profiles, { ex: TTL_SECONDS.TOP50 });
+    await redis.set(MACRO_HOT_PROFILES_KEY, profiles, { ex: MACRO_HOT_PROFILES_TTL_SECONDS });
     return true;
   } catch (err) {
     console.warn("[MacroRedis] Failed to set hot top 50 profiles:", err);

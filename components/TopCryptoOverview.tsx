@@ -102,7 +102,6 @@ export default function TopCryptoOverview() {
                             <SymbolLogo
                               symbol={crypto.pair}
                               size="sm"
-                              circular
                               logoUrl={crypto.logoUrl}
                             />
                             <div className="min-w-0">
@@ -199,7 +198,7 @@ export default function TopCryptoOverview() {
                       className="flex justify-between items-center text-xs p-1.5 rounded-lg hover:bg-surface-2 transition-colors group"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <SymbolLogo symbol={coin.pair} size="xs" circular logoUrl={coin.logoUrl} />
+                        <SymbolLogo symbol={coin.pair} size="xs" logoUrl={coin.logoUrl} />
                         <span className="text-text-primary font-bold group-hover:text-primary-500 transition-colors truncate">
                           {coin.base}
                         </span>
@@ -228,7 +227,7 @@ export default function TopCryptoOverview() {
                       className="flex justify-between items-center text-xs p-1.5 rounded-lg hover:bg-surface-2 transition-colors group"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <SymbolLogo symbol={coin.pair} size="xs" circular logoUrl={coin.logoUrl} />
+                        <SymbolLogo symbol={coin.pair} size="xs" logoUrl={coin.logoUrl} />
                         <span className="text-text-primary font-bold group-hover:text-primary-500 transition-colors truncate">
                           {coin.base}
                         </span>

@@ -658,15 +658,11 @@ export default function CryptoHeatmap({ embedded = false, onSelectSymbol }: {
                         {showLogo && (
                           <SymbolLogo
                             symbol={row.symbol}
-                            size={prominent ? 'md' : 'xs'}
+                            size={prominent ? 36 : 22}
                             type="crypto"
-                            circular
+                            appearance="compact"
                             logoUrl={row.logoUrl}
-                            className={`${
-                              prominent
-                                ? '!h-9 !w-9 sm:!h-10 sm:!w-10'
-                                : '!h-5.5 !w-5.5 sm:!h-6 sm:!w-6'
-                            } mb-0.5 rounded-full bg-white ring-1 ring-white/30 dark:ring-white/20 shadow-xs shrink-0`}
+                            className={`mb-0.5 ${prominent ? 'sm:size-10' : 'sm:size-6'}`}
                           />
                         )}
 
@@ -763,15 +759,11 @@ export default function CryptoHeatmap({ embedded = false, onSelectSymbol }: {
                   {showLogo && (
                     <SymbolLogo
                       symbol={row.symbol}
-                      size={prominent ? 'md' : 'xs'}
+                      size={prominent ? 36 : 22}
                       type="crypto"
-                      circular
+                      appearance="compact"
                       logoUrl={row.logoUrl}
-                      className={`${
-                        prominent
-                          ? '!h-9 !w-9 sm:!h-10 sm:!w-10'
-                          : '!h-5.5 !w-5.5 sm:!h-6 sm:!w-6'
-                      } mb-0.5 rounded-full bg-white ring-1 ring-white/30 dark:ring-white/20 shadow-xs shrink-0`}
+                      className={`mb-0.5 ${prominent ? 'sm:size-10' : 'sm:size-6'}`}
                     />
                   )}
 
@@ -833,9 +825,7 @@ export default function CryptoHeatmap({ embedded = false, onSelectSymbol }: {
                 symbol={hovered.row.symbol}
                 size="xs"
                 type="crypto"
-                circular
                 logoUrl={hovered.row.logoUrl}
-                className="rounded-full bg-white ring-1 ring-hairline shrink-0"
               />
               <div className="min-w-0">
                 <div className="font-bold text-xs leading-tight text-text-primary flex items-center gap-1.5">

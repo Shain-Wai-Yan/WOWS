@@ -40,6 +40,7 @@ export async function GET(request: Request) {
       {
         headers: {
           'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=90',
+          ...(process.env.WOWS_SAMPLE_MARKET_DATA === '1' ? { 'X-WOWS-Market-Data': 'sample' } : {}),
         },
       },
     );

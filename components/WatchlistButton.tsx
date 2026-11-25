@@ -54,6 +54,7 @@ const WatchlistButton = ({
         onClick={handleClick}
         disabled={pending}
         aria-pressed={added}
+        aria-label={added ? `Watching ${symbol}` : `Watchlist for ${symbol}`}
         className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
           added
             ? "border-yellow-500/40 bg-yellow-500/10 text-accent-ink hover:bg-yellow-500/15"

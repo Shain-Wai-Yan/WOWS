@@ -12,8 +12,8 @@ import assert from 'node:assert/strict';
 
 import {
   displaySymbol,
+  instrumentLogoUrl,
   logoSources,
-  monogram,
 } from '../lib/symbol-logo.ts';
 import { parseCryptoSymbol } from '../lib/instruments/crypto-symbol.ts';
 
@@ -53,60 +53,86 @@ describe('parseCryptoSymbol', () => {
 describe('logoSources', () => {
   test('resolves a crypto pair through the shared bare-asset icon set', () => {
     const [first] = logoSources('BTC-USD');
-    assert.match(first, /color\/btc\.png$/);
+    assert.match(first, /^https:\/\/static\.okx\.com\/.*\/btc\.png$/);
     assert.doesNotMatch(first, /BTC-USD/, 'the dash is what used to 404');
   });
 
   test('resolves stablecoins like USDC and USDT through bare-asset icon set without empty string truncation', () => {
     const [usdcFirst] = logoSources('USDC');
-    assert.match(usdcFirst, /color\/usdc\.png$/);
+    assert.match(usdcFirst, /\/usdc\.png$/);
     const [usdtFirst] = logoSources('USDT');
-    assert.match(usdtFirst, /color\/usdt\.png$/);
+    assert.match(usdtFirst, /\/usdt\.png$/);
   });
 
   test('offers a second crypto source keyed on the bare base symbol', () => {
     const sources = logoSources('SHIB-USD');
-    assert.equal(sources.length, 2);
-    assert.match(sources[1], /icons\/shib@2x\.png$/);
+    assert.ok(sources.some((source) => source.endsWith('/shib.png')));
+    assert.ok(sources.some((source) => source.endsWith('/shib@2x.png')));
   });
 
   test('carries the collision-id strip into both sources', () => {
     const sources = logoSources('HYPE32196-USD');
-    assert.match(sources[0], /color\/hype\.png$/);
-    assert.match(sources[1], /icons\/hype@2x\.png$/);
+    assert.match(sources[0], /icon\/hype\.png$/);
+    assert.ok(sources.some((source) => source.endsWith('/hype@2x.png')));
   });
 
   test('gives an equity the same primary and fallback sources used by the screener', () => {
     const sources = logoSources('AAPL');
-    assert.equal(sources.length, 2);
-    assert.match(sources[0], /logos\/symbol\/AAPL\?format=png$/);
-    assert.match(sources[1], /image-stock\/AAPL\.png$/);
+    assert.match(sources[0], /image-stock\/AAPL\.png$/);
+    assert.ok(sources.some((source) => /logos\/symbol\/AAPL\?format=png$/.test(source)));
+    assert.ok(sources.some((source) => /logoapi\.sh\/ticker\/AAPL\.svg$/.test(source)));
   });
 
   test('uppercases an equity ticker', () => {
-    assert.match(logoSources('aapl')[0], /logos\/symbol\/AAPL\?format=png$/);
+    assert.deepEqual(logoSources('aapl'), logoSources('AAPL'));
   });
 
   test('maps market indices and futures to liquid instrument logos', () => {
     assert.match(logoSources('^GSPC')[0], /logos\/symbol\/%5EGSPC\?format=png$/);
     assert.match(logoSources('^NDX')[0], /image-stock\/NDAQ\.png$/);
-    assert.match(logoSources('GC=F')[0], /^data:image\/svg\+xml;base64,/);
+    assert.match(logoSources('GC=F')[0], /image-stock\/GLD\.png$/);
   });
 
   test('does not treat an unknown future as crypto when its upstream type is stale', () => {
     const sources = logoSources('XX=F', 'crypto');
-    assert.match(sources[0], /logos\/symbol\/XX%3DF\?format=png$/);
+    assert.match(sources[0], /image-stock\/XX%3DF\.png$/);
     assert.doesNotMatch(sources[0], /cryptocurrency-icons/);
   });
 
   test('removes an exchange prefix before resolving a chart logo', () => {
-    assert.match(logoSources('NASDAQ:AAPL')[0], /logos\/symbol\/AAPL\?format=png$/);
+    assert.deepEqual(logoSources('NASDAQ:AAPL'), logoSources('AAPL'));
+  });
+
+  test('resolves known overseas listings and preserves the exchange for unknown instruments', () => {
+    assert.equal(logoSources('TSE:7203')[0], logoSources('TM')[0]);
+    assert.equal(logoSources('BMV:AAPL')[0], logoSources('AAPL.MX')[0]);
+    assert.match(logoSources('TSE:1234')[0], /1234\.T\.png$/);
+    assert.match(logoSources('AIR')[0], /image-stock\/AIR\.png$/);
+    assert.match(logoSources('AIR.PA')[0], /image-stock\/AIR\.PA\.png$/);
+  });
+
+  test('distinguishes stocks, crypto and indices that share a ticker', () => {
+    assert.match(logoSources('DASH', 'Stock')[0], /image-stock\/DASH\.png$/);
+    assert.match(logoSources('DASH', 'Crypto')[0], /icon\/dash\.png$/);
+    assert.match(logoSources('KRAKEN:XBTUSD')[0], /icon\/btc\.png$/);
+    assert.match(logoSources('SPX', 'Crypto')[0], /icon\/spx\.png$/);
+    assert.match(logoSources('SPX', 'index')[0], /logos\/symbol\/%5EGSPC\?format=png$/);
+    assert.ok(logoSources('BRK.B').some((source) => source.endsWith('/BRK-B.png')));
+  });
+
+  test('uses cacheable runtime URLs without local artwork or inline files', () => {
+    const request = instrumentLogoUrl('KRAKEN:XBTUSD');
+    assert.equal(request, instrumentLogoUrl('COINBASE:BTC-USD', 'Crypto'));
+    assert.match(request, /^\/api\/logo\?symbol=BTC&type=crypto&v=\d+$/);
+    for (const ticker of ['AAPL', 'AAPL.MX', 'GC=F', 'SPX', 'BTC-USD', 'HYPE-USD']) {
+      assert.ok(logoSources(ticker).every((source) => source.startsWith('https://')), ticker);
+    }
   });
 
   test('escapes a ticker that would otherwise break the URL', () => {
     // `BRK.B` is fine, but a stray `?` or `#` from bad upstream data must not
     // turn into query string or fragment.
-    const source = new URL(logoSources('AA?PL')[0]);
+    const source = new URL(logoSources('AA?PL').find((url) => url.includes('assets.parqet.com'))!);
     assert.equal(source.search, '?format=png');
     assert.match(source.pathname, /AA%3FPL$/);
   });
@@ -135,35 +161,5 @@ describe('displaySymbol', () => {
 
   test('keeps a digit that belongs to the token name', () => {
     assert.equal(displaySymbol('USDT0-USD'), 'USDT0-USD');
-  });
-});
-
-describe('monogram', () => {
-  test('uses the first two letters of an equity ticker', () => {
-    assert.equal(monogram('AAPL'), 'AA');
-  });
-
-  test('drops the pair suffix for crypto', () => {
-    assert.equal(monogram('BTC-USD'), 'BT');
-  });
-
-  test('drops the collision id too', () => {
-    assert.equal(monogram('CC37263-USD'), 'CC');
-  });
-
-  test('drops a share-class suffix', () => {
-    assert.equal(monogram('BRK.B'), 'BR');
-  });
-
-  test('survives a one-character ticker', () => {
-    assert.equal(monogram('F'), 'F');
-  });
-
-  test('resolves proper monogram for bare stablecoins and qualified stablecoins', () => {
-    assert.equal(monogram('USDC'), 'US');
-    assert.equal(monogram('USDT'), 'US');
-    assert.equal(monogram('-USDC'), 'US');
-    assert.equal(monogram('BINANCE:USDC'), 'US');
-    assert.equal(monogram('BINANCE:USDCUSDT'), 'US');
   });
 });

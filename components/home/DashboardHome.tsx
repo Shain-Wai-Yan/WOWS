@@ -1,16 +1,14 @@
 import { Suspense } from "react";
-import TradingViewWidget from "@/components/TradingViewWidget";
-import NewsSection from "@/components/NewsSection";
+import type { NewsArticleItem } from "@/components/NewsSection";
+import { DeferredHeatmap, DeferredWidget, DeferredNews, DeferredStories } from "@/components/home/DashboardDeferred";
 import ChartingLibraryPreload from "@/components/ChartingLibraryPreload";
 import InflationMap, { InflationMapSkeleton } from "@/components/markets/InflationMap";
 import MarketTicker from "@/components/markets/MarketTicker";
 import { Panel, PanelHeader, PanelBody } from "@/components/Panel";
-import StockHeatmap from "@/components/markets/StockHeatmap";
 import {
   MARKET_DATA_WIDGET_CONFIG,
   MARKET_OVERVIEW_WIDGET_CONFIG,
 } from "@/lib/constants";
-import DashboardTopStories from "@/components/home/DashboardTopStories";
 import { StaggerContainer, MotionSection } from "@/components/MotionWrappers";
 import WOWSDashboardStation from "@/components/home/WOWSDashboardStation";
 import MobileSectionNav, { type MobileNavSection } from "@/components/MobileSectionNav";
@@ -29,7 +27,7 @@ import type { Mover } from "@/lib/markets/screener";
 type DashboardHomeProps = {
   watchlistItems: StockWithData[];
   /** Derived from the consumer so the article shape stays defined in one place. */
-  newsArticles: React.ComponentProps<typeof NewsSection>["articles"];
+  newsArticles: NewsArticleItem[];
   /**
    * Present only for signed-out visitors. Swaps the watchlist for live movers,
    * because a watchlist with no account behind it has nothing to show and its
@@ -126,12 +124,12 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
 
         {/* Market overview + heatmap */}
         <div id="market-heatmap">
-          <MotionSection className="grid w-full grid-cols-1 gap-5 md:grid-cols-3 md:gap-6">
-            <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
+          <MotionSection className="grid w-full grid-cols-1 gap-5 lg:grid-cols-3 lg:gap-6">
+            <Panel className="min-w-0 overflow-hidden sm:rounded-2xl">
               <PanelHeader title="Market Overview" subtitle="Commodities & sectors" />
-              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
-                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
-                  <TradingViewWidget
+              <PanelBody className="h-[300px] px-3 pb-3 sm:px-4 sm:pb-4 lg:h-[580px]">
+                <div className="h-full w-full overflow-hidden rounded-xl border border-hairline">
+                  <DeferredWidget
                     scriptUrl={`${scriptUrl}market-overview.js`}
                     config={MARKET_OVERVIEW_WIDGET_CONFIG}
                     className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
@@ -141,14 +139,11 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
               </PanelBody>
             </Panel>
 
-            <Panel className="neu-card md:col-span-2 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
-              <PanelHeader title="Stock Heatmap" subtitle="S&P 500 by sector & market cap" />
-              <PanelBody height="lg" className="pt-1.5 sm:pt-2">
-                <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-0.5 sm:p-1 shadow-inner">
-                  <StockHeatmap
-                    hideHeaderTitle
-                    className="h-full border-0 bg-transparent rounded-lg sm:rounded-xl"
-                  />
+            <Panel className="min-w-0 overflow-hidden sm:rounded-2xl lg:col-span-2">
+              <PanelHeader title="Stock Heatmap" subtitle="Curated stocks by sector" />
+              <PanelBody height="lg" className="px-3 pb-3 sm:px-4 sm:pb-4">
+                <div className="h-full w-full">
+                  <DeferredHeatmap hideHeaderTitle />
                 </div>
               </PanelBody>
             </Panel>
@@ -161,7 +156,7 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
             <Panel className="neu-card md:col-span-1 p-2 sm:p-3 rounded-none sm:rounded-3xl border-x-0 sm:border overflow-hidden">
               <PanelHeader title="Top Stories" subtitle="Latest market headlines" />
               <PanelBody height="lg" className="overflow-hidden p-1 sm:p-1.5 pt-1.5 sm:pt-2">
-                <DashboardTopStories articles={newsArticles} initialNow={Date.now()} />
+                <DeferredStories articles={newsArticles.slice(0, 20)} initialNow={Date.now()} />
               </PanelBody>
             </Panel>
 
@@ -169,7 +164,7 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
               <PanelHeader title="Market Quotes" subtitle="Stocks, commodities & financials" />
               <PanelBody height="lg" className="pt-1.5 sm:pt-2">
                 <div className="neu-well h-full w-full overflow-hidden rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-inner">
-                  <TradingViewWidget
+                  <DeferredWidget
                     scriptUrl={`${scriptUrl}market-quotes.js`}
                     config={MARKET_DATA_WIDGET_CONFIG}
                     className="h-full w-full rounded-lg sm:rounded-xl overflow-hidden"
@@ -193,7 +188,7 @@ const DashboardHome = ({ watchlistItems, newsArticles, previewMovers, chartSymbo
         {/* Finnhub news — full width, last */}
         <div id="market-wire">
           <MotionSection className="w-full">
-            <NewsSection articles={newsArticles} className="p-1 sm:p-2 rounded-none sm:rounded-3xl border-x-0 sm:border" />
+            <DeferredNews articles={newsArticles} className="p-1 sm:p-2 rounded-none sm:rounded-3xl border-x-0 sm:border" />
           </MotionSection>
         </div>
 

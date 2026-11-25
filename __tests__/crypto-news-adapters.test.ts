@@ -25,13 +25,19 @@ it('propagates the collection deadline to every in-flight request and does not l
   const controller = new AbortController();
   const signals: AbortSignal[] = [];
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.stubGlobal('fetch', vi.fn((_input, options: RequestInit) => new Promise((_resolve, reject) => {
-    const signal = options.signal as AbortSignal; signals.push(signal);
-    signal.addEventListener('abort', () => reject(new Error('https://finnhub.io?token=private-key')), { once: true });
-  })));
+  const fetchMock = vi.fn((_input: string, options: RequestInit) => new Promise((_resolve, reject) => {
+    const signal = options.signal as AbortSignal;
+    signals.push(signal);
+    signal.addEventListener('abort', () => reject(new Error('Provider error containing private-key')), { once: true });
+  }));
+  vi.stubGlobal('fetch', fetchMock);
   const work = fetchFinnhubCryptoNews('private-key', controller.signal);
   controller.abort();
   expect(await work).toEqual([]);
   expect(signals).toHaveLength(2); expect(signals.every((s) => s.aborted)).toBe(true);
+  expect(fetchMock.mock.calls.map(([url, options]) => [url, new Headers(options.headers).get('X-Finnhub-Token')])).toEqual([
+    ['https://finnhub.io/api/v1/news?category=crypto', 'private-key'],
+    ['https://finnhub.io/api/v1/news?category=general', 'private-key'],
+  ]);
   expect(JSON.stringify(warning.mock.calls)).not.toContain('private-key');
 });

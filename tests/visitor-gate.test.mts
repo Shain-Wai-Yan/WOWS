@@ -117,6 +117,12 @@ describe("Visitor Gate — Safe Internal Redirect Sanitizer", () => {
 
   test("blocks internal API routes from being used as view redirects", () => {
     assert.equal(getSafeInternalRedirect("/api/auth/sign-out"), "/workstation");
+    assert.equal(getSafeInternalRedirect("/trade/../api/auth/sign-out"), "/workstation");
+    assert.equal(getSafeInternalRedirect("/\t/example.com"), "/workstation");
+  });
+
+  test("preserves instrument actions through auth redirects", () => {
+    assert.equal(getSafeInternalRedirect("/stocks/AAPL?action=paper-trade", "/"), "/stocks/AAPL?action=paper-trade");
   });
 
   test("honors custom fallback when provided", () => {

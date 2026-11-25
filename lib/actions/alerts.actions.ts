@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import * as alertEngine from '../../lib/alerts/alert-engine.ts';
-import { getExecutionPrice } from '../../lib/paper-trading/pricing.ts';
+import { getExecutionPrice, getQuotesForSymbols } from '../../lib/paper-trading/pricing.ts';
 import type { AlertCondition } from '../../database/models/alert.model.ts';
 import { BACKUP_MAINTENANCE_MESSAGE, isBackupWriteBlockedError, withWritePermit } from '../../database/backup-gate.ts';
 import { recordActivity } from '../../lib/observability/store.ts';
@@ -135,7 +135,12 @@ export async function getCurrentPrice(
   if (!symbol?.trim()) return null;
 
   try {
-    return await getExecutionPrice(symbol.trim().toUpperCase(), assetType);
+    const normalized = symbol.trim().toUpperCase();
+    if (assetType === 'crypto') {
+      // Use the same USD reference as the alert evaluator.
+      return (await getQuotesForSymbols([{ symbol: normalized, assetType }]))[normalized]?.price ?? null;
+    }
+    return await getExecutionPrice(normalized, assetType);
   } catch (err) {
     console.error('getCurrentPrice error:', err);
     return null;

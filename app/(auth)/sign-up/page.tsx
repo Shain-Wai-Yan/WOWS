@@ -14,6 +14,7 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSafeInternalRedirect } from "@/lib/config/visitor-gate";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
+import { rememberVerificationEmail } from "@/lib/better-auth/verification-draft";
 
 const DEFAULT_VALUES: SignUpFormData = {
     fullName: '',
@@ -29,7 +30,7 @@ const SignUpPage = () => {
     const router = useRouter();
     const searchParams = useSearchParams();
     const redirectParam = searchParams?.get('redirect');
-    const safeRedirect = getSafeInternalRedirect(redirectParam, '/');
+    const safeRedirect = getSafeInternalRedirect(redirectParam, '/dashboard');
     const oauthErrorURL = redirectParam
         ? `/sign-up?redirect=${encodeURIComponent(safeRedirect)}`
         : '/sign-up';
@@ -51,7 +52,7 @@ const SignUpPage = () => {
     const createAccount = async (data: SignUpFormData) => {
         let created = false;
         try {
-            const result = await signUpWithEmail({ ...data, captchaToken });
+            const result = await signUpWithEmail({ ...data, captchaToken, redirect: safeRedirect });
             if (!result.success) {
                 toast.error(result.error);
                 return;
@@ -59,8 +60,8 @@ const SignUpPage = () => {
             created = true;
             setSignupSubmitted(true);
             toast.success('Account created! Check your email to verify.');
-            const redirectSuffix = redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : '';
-            router.push(`/verify-email?email=${encodeURIComponent(data.email)}&name=${encodeURIComponent(data.fullName)}${redirectSuffix}`);
+            rememberVerificationEmail(data.email);
+            router.push(redirectParam ? `/verify-email?redirect=${encodeURIComponent(safeRedirect)}` : '/verify-email');
         } catch (err) {
             toast.error('Sign up failed', {
                 description: err instanceof Error ? err.message : 'Something went wrong — try again.',

@@ -10,12 +10,13 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { getSafeInternalRedirect } from '@/lib/config/visitor-gate';
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
+import { rememberVerificationEmail } from '@/lib/better-auth/verification-draft';
 
 const SignInPage = () => {
     const router = useRouter();
     const searchParams = useSearchParams();
     const redirectParam = searchParams?.get('redirect');
-    const safeRedirect = getSafeInternalRedirect(redirectParam, '/');
+    const safeRedirect = getSafeInternalRedirect(redirectParam, '/dashboard');
     const oauthErrorURL = redirectParam
         ? `/sign-in?redirect=${encodeURIComponent(safeRedirect)}`
         : '/sign-in';
@@ -37,12 +38,14 @@ const SignInPage = () => {
             const result = await signInWithEmail(data);
             if (!result.success) {
                 if (result.error.toLowerCase().includes('verify your email')) {
-                    const redirectSuffix = redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : '';
                     toast.error(result.error, {
                         duration: 10000,
                         action: {
                             label: 'Verify email',
-                            onClick: () => router.push(`/verify-email?email=${encodeURIComponent(data.email)}${redirectSuffix}`),
+                            onClick: () => {
+                                rememberVerificationEmail(data.email);
+                                router.push(redirectParam ? `/verify-email?redirect=${encodeURIComponent(safeRedirect)}` : '/verify-email');
+                            },
                         },
                     });
                     return;

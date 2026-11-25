@@ -6,7 +6,7 @@ import { usePolledJson } from "@/hooks/usePolledJson";
 import { Skeleton } from "@/components/ui/skeleton";
 import SymbolLogo from "@/components/SymbolLogo";
 import { displaySymbol } from "@/lib/symbol-logo";
-import type { Mover, MoverCategory } from "@/lib/markets/screener";
+import { MOVERS_REFRESH_SECONDS, type Mover, type MoverCategory, type MoversSnapshot } from "@/lib/markets/screener";
 
 /**
  * A movers table that server-renders its first paint and then keeps itself
@@ -16,8 +16,6 @@ import type { Mover, MoverCategory } from "@/lib/markets/screener";
  * while the tab is hidden and catches up on focus, which matters because this
  * is backed by a free-tier upstream.
  */
-
-const REFRESH_MS = 60_000;
 
 const compact = (value: number | null) => {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -96,20 +94,27 @@ const ChangeCell = ({ percent, max }: { percent: number; max: number }) => {
 
 const MoversTable = ({
   category,
-  initialMovers,
+  initialSnapshot,
 }: {
   category: MoverCategory;
-  initialMovers: Mover[];
+  initialSnapshot: MoversSnapshot | null;
 }) => {
-  const { data, error } = usePolledJson<{ movers: Mover[] }>(
+  const { data, error, loading } = usePolledJson<MoversSnapshot>(
     `/api/markets/movers?category=${category}`,
-    REFRESH_MS,
+    MOVERS_REFRESH_SECONDS * 1_000,
+    true,
+    initialSnapshot?.fetchedAt,
   );
 
   // Server-rendered rows hold the screen until the first poll lands, so there
   // is no empty flash on navigation between tabs.
-  const movers = data?.movers ?? initialMovers;
+  const snapshot = data ?? initialSnapshot;
+  const movers = snapshot?.movers ?? [];
   const maxAbsChange = movers.reduce((max, m) => Math.max(max, Math.abs(m.changePercent)), 0);
+
+  if (!snapshot && loading) {
+    return <div role="status" aria-label="Loading market movers"><MoversTableSkeleton /></div>;
+  }
 
   if (movers.length === 0) {
     return (
@@ -128,6 +133,12 @@ const MoversTable = ({
 
   return (
     <div className="neu-card border border-[var(--neu-rim)] rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl">
+      {snapshot && (
+        <p className="px-4 py-2 text-xs text-text-muted">
+          Updated <time dateTime={snapshot.fetchedAt}>{snapshot.fetchedAt.slice(0, 16).replace("T", " ")} UTC</time>
+          {error && " · Refresh unavailable"}
+        </p>
+      )}
       {/* No `min-w` below sm. A fixed minimum pushed price and change — the
           only two columns anyone opens this page for — off the right edge of a
           phone behind a horizontal scroll. The wide columns are hidden at that

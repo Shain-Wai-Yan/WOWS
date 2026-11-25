@@ -29,6 +29,14 @@ export default function AppProviders({ children }: { children: React.ReactNode }
   });
 
   useEffect(() => {
+    try {
+      localStorage.removeItem("portfolio_analytics_cache");
+    } catch {
+      // Storage may be disabled in this browser.
+    }
+  }, []);
+
+  useEffect(() => {
     let current = true;
     if (!userId) {
       setWatchlistSymbols([]);
@@ -53,7 +61,7 @@ export default function AppProviders({ children }: { children: React.ReactNode }
 
   return (
     <WatchlistProvider
-      initialSymbols={watchlistSymbols}
+      initialSymbols={loadedForUserId && loadedForUserId === hydratedUserId ? watchlistSymbols : []}
       ready={hydrated && !sessionPending && (!userId || loadedForUserId === userId)}
     >
       <PaperTradingProvider authenticated={Boolean(hydratedUserId)} userId={hydratedUserId}>

@@ -24,6 +24,7 @@ import { tradeStore } from './market-engine/trade-store.ts';
 import { cryptoMarketAdapter } from './market-engine/ccxt-runtime.ts';
 import type { Candle } from './market-engine/types.ts';
 import { detectCryptoVenueAndSymbol } from './stream/symbols.ts';
+import { chartInstrumentLogoUrl } from './symbol-logo.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
@@ -568,13 +569,7 @@ export class UDFDatafeed {
           // Always provide a dynamic symbol fallback. Finnhub covers many US
           // equities, while the symbol resolver covers indices, futures,
           // crypto and international listings without bundled logo files.
-          logo_urls: [`/api/logo?${new URLSearchParams({
-            symbol: decodedSymbol,
-            // Bump when the logo normalization/provider policy changes so a
-            // browser does not retain an older long-lived proxy response.
-            v: '2',
-            ...(symbolInfo.logo ? { u: symbolInfo.logo } : {}),
-          }).toString()}`] as [string],
+          logo_urls: [chartInstrumentLogoUrl(decodedSymbol, symbolInfo.type, symbolInfo.logo)] as [string],
         };
         this.symbolCache.set(decodedSymbol, info);
         return info;

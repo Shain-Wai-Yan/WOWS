@@ -1,250 +1,178 @@
-"use client"
+"use client";
 
-import { useCallback, useEffect, useState } from "react"
-import { CommandDialog, CommandInput, CommandList } from "@/components/ui/command"
-import { Button } from "@/components/ui/button";
-import { Clock, Loader2, Search as SearchIcon, TrendingUp } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { ArrowRight, Loader2, Search, X } from "lucide-react";
 import Link from "next/link";
-import { searchStocks } from "@/lib/actions/finnhub.actions";
-import { useDebounce } from "@/hooks/useDebounce";
-import { useRecentSearches, type RecentSearch } from "@/hooks/useRecentSearches";
-import { Skeleton } from "@/components/ui/skeleton";
-import WatchlistButton from "@/components/WatchlistButton";
-import { toNavigationSymbol } from "@/lib/symbol-navigation";
 import { useRouter } from "next/navigation";
-import { Kbd } from "@/components/ui/kbd";
+import { searchStocks } from "@/lib/actions/finnhub.actions";
+import { useRecentSearches, type RecentSearch } from "@/hooks/useRecentSearches";
+import { toNavigationSymbol } from "@/lib/symbol-navigation";
+import { marketSearchFilters, marketSearchHref, matchesMarketFilter, popularCryptoSymbols, type MarketSearchFilter } from "@/lib/market-search";
+import WatchlistButton from "@/components/WatchlistButton";
+import SymbolIcon from "@/components/trade/SymbolIcon";
 
-function SkeletonRows() {
-  return (
-    <div className="px-2 py-2 space-y-1">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3 px-2 py-2.5">
-          <Skeleton className="h-4 w-4 rounded" />
-          <div className="flex-1 space-y-1.5">
-            <Skeleton className="h-3.5 w-2/5" />
-            <Skeleton className="h-3 w-1/4" />
-          </div>
-          <Skeleton className="h-7 w-7 rounded-md" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export default function SearchCommand({ renderAs = 'button', label = 'Add stock', showShortcut = false, initialStocks, className = '' }: SearchCommandProps) {
-  const [open, setOpen] = useState(false)
-  const [searchTerm, setSearchTerm] = useState("")
-  const [loading, setLoading] = useState(false)
-  const [stocks, setStocks] = useState<StockWithWatchlistStatus[]>(initialStocks || []);
+export default function SearchCommand({ open, onOpenChange, initialStocks, restoreFocus }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  initialStocks: StockWithWatchlistStatus[];
+  restoreFocus: () => void;
+}) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [filter, setFilter] = useState<MarketSearchFilter>("all");
+  const [result, setResult] = useState<{ key: string; stocks: StockWithWatchlistStatus[]; failed?: boolean }>();
   const { recent, add: addRecent, clear: clearRecent } = useRecentSearches();
   const router = useRouter();
-
-  const isSearchMode = !!searchTerm.trim();
-  const displayStocks = isSearchMode ? stocks : stocks.slice(0, 10);
-  const showRecent = !isSearchMode && recent.length > 0;
+  const input = useRef<HTMLInputElement>(null);
+  const resultList = useRef<HTMLDivElement>(null);
+  const query = searchTerm.trim();
+  const key = `${filter}:${query}`;
+  const loaded = result?.key === key ? result : undefined;
+  const loading = Boolean(query && !loaded);
+  const recentMatches = recent.filter((item) => matchesMarketFilter(item.type, filter));
+  const featured = filter === "crypto" ? popularCryptoSymbols : filter === "stocks" ? initialStocks.slice(0, 10) : [...initialStocks.slice(0, 5), ...popularCryptoSymbols.slice(0, 4)];
+  const stocks = query ? loaded?.stocks ?? [] : featured;
+  const heading = query ? "Search results" : filter === "crypto" ? "Popular crypto" : filter === "stocks" ? "Popular stocks" : "Popular markets";
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault()
-        setOpen(v => !v)
+    if (!open || !query) return;
+    let current = true;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const stocks = await searchStocks(query, filter);
+        if (current) setResult({ key, stocks });
+      } catch {
+        if (current) setResult({ key, stocks: [], failed: true });
       }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+    }, 250);
+    return () => {
+      current = false;
+      window.clearTimeout(timeout);
+    };
+  }, [open, query, filter, key]);
 
-  const handleSearch = useCallback(async () => {
-    if (!isSearchMode) return setStocks(initialStocks);
-
-    setLoading(true)
-    try {
-      const results = await searchStocks(searchTerm.trim());
-      setStocks(results);
-    } catch {
-      setStocks([])
-    } finally {
-      setLoading(false)
-    }
-  }, [initialStocks, isSearchMode, searchTerm]);
-
-  const debouncedSearch = useDebounce(handleSearch, 300);
-
-  useEffect(() => {
-    debouncedSearch();
-  }, [debouncedSearch, searchTerm]);
-
-  const handleSelectStock = (item?: RecentSearch) => {
-    if (item) addRecent(item);
-    setOpen(false);
+  function close() {
     setSearchTerm("");
-    setStocks(initialStocks);
+    setFilter("all");
+    setResult(undefined);
+    onOpenChange(false);
   }
 
-  /**
-   * Hands the current query to the full results page. Without this the palette
-   * is the only way in and `/search` exists purely for crawlers — which is how
-   * it ended up in the sitemap without ever being built.
-   */
-  const goToResultsPage = () => {
-    const query = searchTerm.trim();
-    setOpen(false);
-    setSearchTerm("");
-    setStocks(initialStocks);
-    router.push(query ? `/search?q=${encodeURIComponent(query)}` : "/search");
-  };
+  function select(item: RecentSearch) {
+    addRecent(item);
+    close();
+  }
+
+  function browse() {
+    close();
+    router.push(marketSearchHref(query, filter));
+  }
+
+  function moveFocus(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const links = Array.from(resultList.current?.querySelectorAll<HTMLAnchorElement>("[data-search-result]") ?? []);
+    if (links.length === 0) return;
+    if (event.target !== input.current && !links.includes(event.target as HTMLAnchorElement)) return;
+    event.preventDefault();
+    const current = links.indexOf(event.target as HTMLAnchorElement);
+    const next = event.key === "ArrowDown" ? current + 1 : current - 1;
+    if (current < 0 && event.key === "ArrowUp") links.at(-1)?.focus();
+    else if (links[next]) links[next].focus();
+    else input.current?.focus();
+  }
+
+  function renderResult(item: RecentSearch, key: string, wasRecent = false) {
+    const crypto = item.type === "Crypto";
+    const href = `/${crypto ? "crypto" : "stocks"}/${encodeURIComponent(item.symbol)}`;
+
+    return (
+      <li key={key} className="search-result-row flex items-center">
+        <Link href={href} prefetch={false} onClick={() => select(item)} data-search-result className="search-result-link min-w-0 flex-1">
+          <span aria-hidden className="shrink-0"><SymbolIcon symbol={item.symbol} type={item.type} size="lg" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-baseline gap-2"><strong className="truncate text-sm font-semibold text-text-primary">{item.symbol}</strong><span className="hidden truncate text-xs text-text-muted sm:inline">{item.exchange}</span></span>
+            <span className="block truncate text-xs text-text-secondary">{item.name}</span>
+          </span>
+          <span className="rounded-md border border-hairline bg-surface-2 px-1.5 py-0.5 text-[11px] text-text-secondary">{item.type || "Stock"}</span>
+        </Link>
+        {!wasRecent && <WatchlistButton symbol={item.symbol} company={item.name} type="icon" />}
+      </li>
+    );
+  }
 
   return (
-    <>
-      {/* Was a <span onClick>, which no keyboard or screen-reader user could
-          reach. All three variants are real buttons now. */}
-      {renderAs === 'icon' ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Search stocks"
-          className={`flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100 ${className}`}
-        >
-          <SearchIcon className="h-5 w-5" />
-        </button>
-      ) : renderAs === 'text' ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={`flex cursor-pointer items-center gap-2 transition-colors ${className || 'search-trigger-text'}`}
-        >
-          <SearchIcon className="h-4 w-4 opacity-70" />
-          <span className="truncate">{label}</span>
-          {showShortcut && (
-            <Kbd className="ml-auto hidden border border-hairline bg-surface-2 px-1.5 text-[10px] text-gray-500 xl:inline-flex">
-              ⌘K
-            </Kbd>
-          )}
-        </button>
-      ) : (
-        <Button onClick={() => setOpen(true)} className="search-trigger-button">
-          {label}
-        </Button>
-      )}
-      <CommandDialog open={open} onOpenChange={setOpen} className="search-panel">
-        <div className="search-panel-field">
-          <CommandInput value={searchTerm} onValueChange={setSearchTerm} placeholder="Search stocks..." className="search-panel-input" />
-          {loading && <Loader2 className="search-panel-spinner" />}
+    <Dialog open={open} onOpenChange={(next) => next ? onOpenChange(true) : close()}>
+      <DialogContent
+        data-market-search
+        showCloseButton={false}
+        className="search-panel"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          input.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+        onKeyDown={moveFocus}
+      >
+        <header className="flex shrink-0 items-center justify-between gap-3 px-4 pt-3 sm:px-5 sm:pt-4">
+          <DialogTitle className="text-base font-semibold text-text-primary">Search markets</DialogTitle>
+          <DialogDescription className="sr-only">Find stocks and crypto by symbol or name.</DialogDescription>
+          <DialogClose className="grid size-9 shrink-0 place-items-center rounded-lg text-text-secondary hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-accent-ink" aria-label="Close search"><X className="size-4" aria-hidden /></DialogClose>
+        </header>
+        <form className="search-panel-field" onSubmit={(event) => { event.preventDefault(); browse(); }}>
+          <Search aria-hidden className="size-5 shrink-0 text-text-secondary" />
+          <input
+            ref={input}
+            type="search"
+            autoComplete="off"
+            aria-label="Search stocks or crypto"
+            placeholder="Search stocks or crypto"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            className="search-panel-input"
+          />
+          {loading && <Loader2 aria-hidden className="h-4 w-4 shrink-0 animate-spin text-text-muted" />}
+        </form>
+        <div role="group" aria-label="Asset filter" className="flex shrink-0 items-center gap-1.5 px-4 pb-2 sm:px-5">
+          {marketSearchFilters.map(({ value, label }) => (
+            <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className="min-h-8 rounded-full border border-transparent px-2.5 text-xs font-medium whitespace-nowrap text-text-secondary hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent-ink aria-pressed:border-hairline-strong aria-pressed:bg-surface-2 aria-pressed:text-text-primary">
+              {label}
+            </button>
+          ))}
         </div>
-        <CommandList className="search-panel-list">
-          {loading ? (
-            <SkeletonRows />
+        <div ref={resultList} className="search-panel-list overflow-y-auto" aria-busy={loading}>
+          {!query && recentMatches.length > 0 && (
+            <div>
+              <div className="search-section-heading flex items-center justify-between">
+                <span>Recent searches</span>
+                <button type="button" onClick={clearRecent} className="text-xs text-text-secondary underline">Clear</button>
+              </div>
+              <ul aria-label="Recent searches">{recentMatches.map((item) => renderResult(item, `${item.type}:${item.symbol}`, true))}</ul>
+            </div>
+          )}
+          {loading ? <p role="status" className="search-panel-empty">Searching markets…</p> : stocks.length === 0 ? (
+            <p role="status" className="search-panel-empty">
+              {loaded?.failed ? "Search is temporarily unavailable." : query ? "No instruments match this search." : "Enter a symbol or instrument name."}
+            </p>
           ) : (
             <>
-              {/* Recent searches (only when not actively searching) */}
-              {showRecent && (
-                <ul>
-                  <div className="search-section-heading flex items-center justify-between pr-2">
-                    <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5" /> Recent
-                    </span>
-                    <button
-                      type="button"
-                      onClick={clearRecent}
-                      className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                  {recent.map((item) => {
-                    const isCrypto = item.type === 'Crypto';
-                    const basePath = isCrypto ? '/crypto' : '/stocks';
-                    return (
-                      <li key={`recent-${item.symbol}`} className="search-result-row">
-                        <Link
-                          href={`${basePath}/${item.symbol}`}
-                          onClick={() => handleSelectStock(item)}
-                          className="search-result-link"
-                        >
-                          <Clock className="h-4 w-4 text-gray-500" />
-                          <div className="flex-1 min-w-0">
-                            <div className="search-result-name truncate">{item.name}</div>
-                            <div className="text-sm text-gray-500 truncate">
-                              {item.symbol}{item.exchange ? ` | ${item.exchange}` : ''}
-                            </div>
-                          </div>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              {displayStocks?.length === 0 ? (
-                <div className="search-panel-empty">
-                  {isSearchMode ? 'No results found' : 'No stocks available'}
-                </div>
-              ) : (
-                <ul>
-                  <div className="search-section-heading">
-                    {isSearchMode ? 'Search results' : 'Popular stocks'}
-                    {` `}({displayStocks?.length || 0})
-                  </div>
-                  {displayStocks.filter(s => s.symbol).map((stock, index) => {
-                    const navigationSymbol = toNavigationSymbol(stock);
-                    const uniqueKey = `${stock.exchange}:${stock.symbol}-${index}`;
-                    const isCrypto = stock.type === 'Crypto';
-                    const basePath = isCrypto ? '/crypto' : '/stocks';
-
-                    return (
-                      <li key={uniqueKey} className="search-result-row flex items-center">
-                        <Link
-                          href={`${basePath}/${navigationSymbol}`}
-                          onClick={() => handleSelectStock({
-                            symbol: navigationSymbol,
-                            name: stock.name,
-                            exchange: stock.exchange,
-                            type: stock.type,
-                          })}
-                          className="search-result-link flex-1 min-w-0"
-                        >
-                          <TrendingUp className="h-4 w-4 text-gray-500" />
-                          <div className="flex-1 min-w-0">
-                            <div className="search-result-name truncate">{stock.name}</div>
-                            <div className="text-sm text-gray-500 truncate">
-                              {stock.symbol} | {stock.exchange} | {stock.type}
-                            </div>
-                          </div>
-                        </Link>
-                        {/* Star toggle — adds/removes without leaving search */}
-                        <div className="pl-2 pr-1 shrink-0">
-                          <WatchlistButton
-                            symbol={navigationSymbol}
-                            company={stock.name}
-                            type="icon"
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              <div className="border-t border-hairline p-1.5">
-                <button
-                  type="button"
-                  onClick={goToResultsPage}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-gray-400 transition-colors hover:bg-tint-strong hover:text-gray-100"
-                >
-                  <SearchIcon className="h-4 w-4 shrink-0" />
-                  {isSearchMode ? (
-                    <span className="truncate">
-                      See all results for <span className="text-gray-100">{searchTerm.trim()}</span>
-                    </span>
-                  ) : (
-                    <span>Browse all stocks</span>
-                  )}
-                </button>
-              </div>
+              <p className="search-section-heading">{heading}</p>
+              <ul aria-label={heading}>
+                {stocks.filter((stock) => stock.symbol).map((stock) => {
+                  const symbol = toNavigationSymbol(stock);
+                  return renderResult({ symbol, name: stock.name, exchange: stock.exchange, type: stock.type }, `${stock.exchange}:${symbol}:${stock.type}`);
+                })}
+              </ul>
             </>
           )}
-        </CommandList>
-      </CommandDialog>
-    </>
-  )
+        </div>
+        <button type="button" onClick={browse} className="flex min-h-12 w-full shrink-0 items-center gap-3 border-t border-hairline bg-surface-2 px-4 text-left text-sm font-medium text-text-primary hover:bg-surface-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink sm:px-5">
+          <span className="min-w-0 flex-1 truncate">{query ? `See full results for ${query}` : "Open market search"}</span>
+          <ArrowRight aria-hidden className="size-4 shrink-0 text-text-secondary" />
+        </button>
+      </DialogContent>
+    </Dialog>
+  );
 }

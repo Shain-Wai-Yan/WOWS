@@ -1,37 +1,24 @@
-/**
- * Guards the route gate's matcher against eating static assets.
- *
- * `public/` is served at the root, so `public/charting_library/…` arrives as
- * `/charting_library/…` — a path the gate treats like any other and redirects
- * to `/sign-in` when signed out. The browser then gets an HTML sign-in page
- * where it asked for JavaScript and reports `Unexpected token '<'`, which
- * points nowhere near the middleware.
- *
- * That is how the TradingView charting library broke for every signed-out
- * visitor: `assets` was excluded from the matcher, `charting_library` was not.
- * These tests read the real matcher out of `proxy.ts` and check it against the
- * real contents of `public/`, so adding a folder there without updating the
- * matcher fails here instead of in someone's browser.
- */
+/** Checks the deployed Next matcher against public files and route entry points. */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Pulls the single matcher pattern out of the source rather than importing
- *  `proxy.ts`, which drags in `next/server` and Better Auth. */
-function readMatcher(): string {
+const require = createRequire(import.meta.url);
+const { unstable_doesMiddlewareMatch } = require('next/experimental/testing/server') as typeof import('next/experimental/testing/server');
+
+function readMatcher(): string[] {
   const source = readFileSync(join(root, 'proxy.ts'), 'utf8');
-  const match = /matcher:\s*\[\s*'([^']+)'/.exec(source);
-  assert.ok(match, 'could not find a matcher pattern in proxy.ts');
-  return match[1];
+  const match = /matcher:\s*\[([^\]]+)\]/.exec(source);
+  assert.ok(match, 'could not find proxy matchers');
+  return [...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]);
 }
 
-/** True when the gate runs for this path — i.e. Next's matcher matches it. */
-const isGated = (pattern: string, path: string) => new RegExp(`^${pattern}$`).test(path);
+const isGated = (matcher: string[], url: string) => unstable_doesMiddlewareMatch({ config: { matcher }, url });
 
 /**
  * Dotfiles are skipped because they are not deployed assets. macOS writes a
@@ -126,15 +113,15 @@ describe('proxy matcher', () => {
     }
   });
 
-  test('still gates real pages, so the exclusions have not swallowed everything', () => {
-    for (const path of ['/trade', '/alerts', '/settings', '/watchlist', '/ai-analyst']) {
-      assert.equal(isGated(pattern, path), true, `${path} must still reach the gate`);
+  test('runs only for protected areas and request-specific redirects', () => {
+    for (const path of ['/trade', '/trade/history', '/alerts', '/settings', '/compare', '/compare/MSFT-vs-AAPL', '/markets', '/verify-email']) {
+      assert.equal(isGated(pattern, path), true, `${path} must reach the proxy`);
     }
   });
 
-  test('gates a page whose name merely starts with an excluded prefix', () => {
-    // The exclusions are prefixes, so a future `/assets-report` page would slip
-    // through if they were ever loosened to bare `startsWith` checks.
-    assert.equal(isGated(pattern, '/dashboard'), true);
+  test('keeps public pages and the trader leaderboard off the Node proxy', () => {
+    for (const path of ['/', '/dashboard', '/markets/gainers', '/stocks/AAPL', '/trade/leaderboard', '/trader/example', '/watchlist', '/ai-analyst']) {
+      assert.equal(isGated(pattern, path), false, `${path} must bypass the proxy`);
+    }
   });
 });

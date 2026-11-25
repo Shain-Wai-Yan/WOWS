@@ -271,6 +271,7 @@ export async function getLiveQuoteAndFx(
   ask?: number;
   spread?: number;
   venue?: CryptoVenue;
+  asOf?: number;
 } | null> {
   const userId = await getUserId();
   if (!userId) return null;
@@ -290,6 +291,7 @@ export async function getLiveQuoteAndFx(
     let ask: number | undefined;
     let spread: number | undefined;
     let resolvedVenue: CryptoVenue | undefined;
+    let asOf: number | undefined;
 
     if (assetType === 'crypto') {
       const cryptoQuote = await getCryptoExecutionQuote({
@@ -306,6 +308,7 @@ export async function getLiveQuoteAndFx(
         ask = cryptoQuote.ask;
         spread = Math.max(0, cryptoQuote.ask - cryptoQuote.bid);
         resolvedVenue = cryptoQuote.venue;
+        asOf = cryptoQuote.exchangeTimestamp ?? cryptoQuote.receivedAt;
       } else return null;
     } else {
       const quote = await getStockQuote(parsedSymbol.value);
@@ -315,6 +318,7 @@ export async function getLiveQuoteAndFx(
         quoteCurrency = normalized.quoteCurrency;
         currency = normalized.accountingCurrency;
         minorUnitFactor = normalized.minorUnitFactor;
+        asOf = quote.timestamp;
       }
     }
 
@@ -340,6 +344,7 @@ export async function getLiveQuoteAndFx(
       ask,
       spread,
       venue: resolvedVenue,
+      asOf: typeof asOf === 'number' && asOf > 0 && Number.isFinite(new Date(asOf).getTime()) ? asOf : undefined,
     };
   } catch {
     return null;

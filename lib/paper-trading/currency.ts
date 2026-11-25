@@ -65,6 +65,18 @@ const MINOR_UNIT_ALIASES: Record<string, CurrencyUnit> = {
   ILA: { quoteCurrency: 'ILA', accountingCurrency: 'ILS', minorUnitFactor: 100 },
 };
 
+/** Match quotes that can share a price reference without currency conversion. */
+export function sameQuoteUnit(left: string, right: string): boolean {
+  if (!left.trim() || !right.trim()) return false;
+  try {
+    const a = normalizeCurrencyUnit(left);
+    const b = normalizeCurrencyUnit(right);
+    return a.accountingCurrency === b.accountingCurrency && a.minorUnitFactor === b.minorUnitFactor;
+  } catch {
+    return false;
+  }
+}
+
 /** Return the accounting currency and unit scale represented by a quote code. */
 export function normalizeCurrencyUnit(rawCurrency: unknown): CurrencyUnit {
   const raw = String(rawCurrency || 'USD').trim();

@@ -237,9 +237,8 @@ function SourceBadge({ source }: { source: Exclude<ScreenerResult['source'], 'cu
   );
 }
 
-async function fetchScreenerQuotes(symbols: string[], signal: AbortSignal, forceRefresh: boolean, onBatch: (quotes: Record<string, ScreenerQuote>) => void): Promise<void> {
-  if (symbols.length === 0) return;
-  await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
+async function fetchScreenerQuotes(symbols: string[], signal: AbortSignal, forceRefresh: boolean, onBatch: (quotes: Record<string, ScreenerQuote>) => void): Promise<number> {
+  const batches = await Promise.allSettled(chunkScreenerSymbols(symbols).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
     if (forceRefresh) params.set('_t', String(Date.now()));
     const response = await fetch(`/api/markets/screener-quotes?${params}`, {
@@ -248,9 +247,19 @@ async function fetchScreenerQuotes(symbols: string[], signal: AbortSignal, force
     });
     if (!response.ok) throw new Error(`Screener quotes failed (${response.status})`);
     const payload = await response.json();
-    if (!signal.aborted) onBatch(payload?.quotes && typeof payload.quotes === 'object' ? payload.quotes : {});
+    const quotes = Object.fromEntries(batch.flatMap((symbol) => {
+      const quote: ScreenerQuote | undefined = payload?.quotes?.[symbol];
+      return quote && Number.isFinite(quote.price) && quote.price > 0 ? [[symbol, quote]] : [];
+    }));
+    const count = Object.keys(quotes).length;
+    if (!signal.aborted && count > 0) onBatch(quotes);
+    return count;
   }));
+  return batches.reduce((count, batch) => count + (batch.status === 'fulfilled' ? batch.value : 0), 0);
 }
+
+const MAX_HISTORY_FALLBACKS = 16;
+const DAY_SECONDS = 24 * 3600;
 
 async function fetchWarmScreenerHistory(
   symbols: string[],
@@ -259,25 +268,32 @@ async function fetchWarmScreenerHistory(
   signal?: AbortSignal,
 ): Promise<Map<string, OHLCV[]>> {
   if (symbols.length === 0) return new Map();
-  const payloads = await Promise.all(chunkScreenerSymbols(symbols).map(async (batch) => {
-    const params = new URLSearchParams({ symbols: batch.join(','), from: String(from), to: String(to) });
+  // Use one cache key per UTC day. Today's unfinished candle is excluded by
+  // the screener, and the first day is trimmed to the exact window below.
+  const cacheFrom = Math.floor(from / DAY_SECONDS) * DAY_SECONDS;
+  const cacheTo = Math.floor(to / DAY_SECONDS) * DAY_SECONDS - 1;
+  const payloads = await Promise.allSettled(chunkScreenerSymbols(symbols).map(async (batch) => {
+    const params = new URLSearchParams({ symbols: batch.join(','), from: String(cacheFrom), to: String(cacheTo) });
     const response = await fetch(`/api/markets/screener-history?${params}`, { signal });
     if (!response.ok) throw new Error(`Screener history failed (${response.status})`);
     return response.json();
   }));
-  const entries = payloads.flatMap((payload) => payload?.series && typeof payload.series === 'object'
-    ? Object.entries(payload.series as Record<string, unknown>) : []);
-  return new Map(await normalizeScreenerInChunks(entries, ([symbol, bars]) => [symbol, normalizeBars(bars)] as [string, OHLCV[]], signal));
+  const entries = payloads.flatMap((payload) => payload.status === 'fulfilled' && payload.value?.series && typeof payload.value.series === 'object'
+    ? Object.entries(payload.value.series as Record<string, unknown>) : []);
+  const normalized = await normalizeScreenerInChunks(entries, ([symbol, bars]) => (
+    [symbol, normalizeBars(bars).filter((bar) => bar.time >= from)] as [string, OHLCV[]]
+  ), signal);
+  return new Map(normalized.filter(([, bars]) => bars.length > 0));
 }
 
 async function fetchScreenerFundamentals(
   symbols: string[],
-  signal?: AbortSignal,
-  forceRefresh = false,
-): Promise<Record<string, ScreenerFundamentals>> {
+  signal: AbortSignal,
+  forceRefresh: boolean,
+  onBatch: (fundamentals: Record<string, ScreenerFundamentals>) => void,
+): Promise<boolean> {
   const eligible = symbols.filter((symbol) => !symbol.endsWith('=F'));
-  if (eligible.length === 0) return {};
-  const batches = await Promise.all(chunkScreenerSymbols(eligible).map(async (batch) => {
+  const batches = await Promise.allSettled(chunkScreenerSymbols(eligible).map(async (batch) => {
     const params = new URLSearchParams({ symbols: batch.join(',') });
     if (forceRefresh) params.set('_t', String(Date.now()));
     const response = await fetch(`/api/markets/screener-fundamentals?${params}`, {
@@ -286,9 +302,11 @@ async function fetchScreenerFundamentals(
     });
     if (!response.ok) throw new Error(`Screener fundamentals failed (${response.status})`);
     const payload = await response.json();
-    return payload?.fundamentals && typeof payload.fundamentals === 'object' ? payload.fundamentals : {};
+    if (!signal.aborted && payload?.fundamentals && typeof payload.fundamentals === 'object') {
+      onBatch(payload.fundamentals);
+    }
   }));
-  return Object.assign({}, ...batches);
+  return batches.every((batch) => batch.status === 'fulfilled');
 }
 
 interface TrackedScreenerProps {
@@ -340,6 +358,7 @@ export default function TrackedScreener({
   const [loading, setLoading] = useState(true);
   const [quoteLoadFailed, setQuoteLoadFailed] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [historyLimited, setHistoryLimited] = useState(false);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [tablePage, setTablePage] = useState(0);
   const [query, setQuery] = useState('');
@@ -439,7 +458,9 @@ export default function TrackedScreener({
     setLoading(true);
     setEnriching(true);
     setQuoteLoadFailed(false);
-    let quotesUnavailable = false;
+    setHistoryLimited(false);
+    let quoteCoverage = 0;
+    let requestedQuotes = 0;
     liveQuoteSymbolsRef.current = new Set();
     averageVolumesRef.current = new Map();
     if (!forceRefresh) {
@@ -450,6 +471,7 @@ export default function TrackedScreener({
 
       const symbolEntries = [...sourceMap.entries()];
       const allSymbols = symbolEntries.map(([symbol]) => symbol);
+      requestedQuotes = allSymbols.length;
       const now = Math.floor(Date.now() / 1000);
 
       const quotesPromise = fetchScreenerQuotes(allSymbols, signal, forceRefresh, (quotes) => {
@@ -457,11 +479,9 @@ export default function TrackedScreener({
         applyQuotes(quotes, generation);
         setLoading(false);
       })
-        .catch((error) => {
-          if (signal?.aborted) return;
-          console.warn('[TrackedScreener] quotes unavailable', error);
-          quotesUnavailable = true;
-          if (generation === loadGenerationRef.current) setQuoteLoadFailed(true);
+        .then((loaded) => {
+          quoteCoverage = loaded;
+          if (!signal.aborted && generation === loadGenerationRef.current) setQuoteLoadFailed(loaded < requestedQuotes);
         })
         .finally(() => {
           if (!signal.aborted && generation === loadGenerationRef.current) setLoading(false);
@@ -469,7 +489,7 @@ export default function TrackedScreener({
 
       const warmHistoryPromise = fetchWarmScreenerHistory(
         allSymbols,
-        now - 400 * 86400,
+        now - 400 * DAY_SECONDS,
         now,
         signal,
       ).catch((error) => {
@@ -478,12 +498,8 @@ export default function TrackedScreener({
         return new Map<string, OHLCV[]>();
       });
 
-      const fundamentalsPromise = fetchScreenerFundamentals(
-        allSymbols,
-        signal,
-        forceRefresh,
-      ).then((fundamentals) => {
-        if (signal?.aborted || generation !== loadGenerationRef.current) return fundamentals;
+      const fundamentalsPromise = fetchScreenerFundamentals(allSymbols, signal, forceRefresh, (fundamentals) => {
+        if (signal.aborted || generation !== loadGenerationRef.current) return;
         setRows((current) => current.map((row) => {
           const fund = fundamentals[row.symbol];
           if (!fund) return row;
@@ -499,12 +515,10 @@ export default function TrackedScreener({
               : (fund.industry ? normalizeStockSector(fund.industry) : row.sector),
           };
         }));
-        return fundamentals;
-      }).catch((error): Record<string, ScreenerFundamentals> => {
-        if (signal?.aborted) return {};
-        console.warn('[TrackedScreener] fundamentals unavailable', error);
-        if (generation === loadGenerationRef.current) toast.warning('Some screener fundamentals could not be loaded.');
-        return {};
+      }).then((complete) => {
+        if (!complete && !signal.aborted && generation === loadGenerationRef.current) {
+          toast.warning('Some screener fundamentals could not be loaded.');
+        }
       });
 
       setRows((current) => {
@@ -520,14 +534,22 @@ export default function TrackedScreener({
 
       const warmHistory = await warmHistoryPromise;
       if (signal.aborted || generation !== loadGenerationRef.current) return;
-      setChartHistory(new Map(warmHistory));
+      setChartHistory((current) => new Map([...current, ...warmHistory]));
 
-      // Keep cached-history calculations and fallback requests bounded per task.
+      // Bound the work triggered by a warm-store outage. User-added instruments
+      // get first access to the fallback budget.
+      const missing = symbolEntries.filter(([symbol]) => !warmHistory.has(symbol));
+      const fallbackSymbols = new Set([
+        ...missing.filter(([, entry]) => entry.source !== 'curated'),
+        ...missing.filter(([, entry]) => entry.source === 'curated'),
+      ].slice(0, MAX_HISTORY_FALLBACKS).map(([symbol]) => symbol));
+      const historyEntries = symbolEntries.filter(([symbol]) => warmHistory.has(symbol) || fallbackSymbols.has(symbol));
+      const availableHistory = new Set(warmHistory.keys());
       const batchSize = 8;
-      for (let i = 0; i < symbolEntries.length; i += batchSize) {
+      for (let i = 0; i < historyEntries.length; i += batchSize) {
         if (signal.aborted || generation !== loadGenerationRef.current) return;
         await yieldScreenerWork(signal);
-        const batch = symbolEntries.slice(i, i + batchSize);
+        const batch = historyEntries.slice(i, i + batchSize);
         const batchResults = await Promise.all(
           batch.map(async ([sym, meta]): Promise<{
             row: ScreenerResult;
@@ -538,9 +560,9 @@ export default function TrackedScreener({
               const warmBars = warmHistory.get(sym);
               const bars = warmBars
                 ? warmBars
-                : await fetchBarsCached(sym, '1D', now - 400 * 86400, now, signal).catch(() => []);
+                : await fetchBarsCached(sym, '1D', now - 400 * DAY_SECONDS, now, signal).catch(() => []);
 
-              if (signal.aborted) return null;
+              if (signal.aborted || bars.length === 0) return null;
               const resolvedType = classifyInstrument(sym);
               const tech = calculateScreenerTechnicals(bars, {
                 symbol: sym,
@@ -596,6 +618,7 @@ export default function TrackedScreener({
         );
         if (signal.aborted || generation !== loadGenerationRef.current) return;
         const completedBatch = batchResults.filter((result): result is NonNullable<typeof result> => result !== null);
+        for (const { row } of completedBatch) availableHistory.add(row.symbol);
         startTransition(() => {
           setRows((current) => {
             if (signal.aborted || generation !== loadGenerationRef.current) return current;
@@ -611,6 +634,7 @@ export default function TrackedScreener({
                   eps: existing?.eps ?? row.eps,
                   epsGrowthYoY: existing?.epsGrowthYoY ?? row.epsGrowthYoY,
                   dividendYield: existing?.dividendYield ?? row.dividendYield,
+                  sector: row.sector === 'Unknown' ? (existing?.sector ?? row.sector) : row.sector,
                 });
                 return;
               }
@@ -649,26 +673,12 @@ export default function TrackedScreener({
         });
       }
 
-      const fundamentals = await fundamentalsPromise;
-      if (signal.aborted || generation !== loadGenerationRef.current) return;
-      setRows((current) => current.map((row) => {
-        const fund = fundamentals[row.symbol];
-        if (!fund) return row;
-        return {
-          ...row,
-          marketCap: fund.marketCap ?? row.marketCap,
-          peRatio: fund.peRatio ?? row.peRatio,
-          eps: fund.eps ?? row.eps,
-          epsGrowthYoY: fund.epsGrowthYoY ?? row.epsGrowthYoY,
-          dividendYield: fund.dividendYield ?? row.dividendYield,
-          sector: row.sector && row.sector !== 'Unknown'
-            ? row.sector
-            : (fund.industry ? normalizeStockSector(fund.industry) : row.sector),
-        };
-      }));
+      if (!signal.aborted && generation === loadGenerationRef.current) {
+        setHistoryLimited(availableHistory.size < symbolEntries.length);
+      }
+      await fundamentalsPromise;
     } catch (err) {
       if (!signal.aborted) {
-        quotesUnavailable = true;
         if (generation === loadGenerationRef.current) setQuoteLoadFailed(true);
         console.warn('[TrackedScreener] background refresh error', err);
       }
@@ -679,7 +689,7 @@ export default function TrackedScreener({
       }
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
     }
-    return !quotesUnavailable;
+    if (!signal.aborted && generation === loadGenerationRef.current) return { quoteCoverage, requestedQuotes };
   }, [applyQuotes, initialEntries]);
 
   const handleManualRefresh = useCallback(async () => {
@@ -691,7 +701,14 @@ export default function TrackedScreener({
         loadLiveData(true),
         minSpinPromise,
       ]);
-      if (refreshed) toast.success('Market data refreshed', { id: 'screener-refresh' });
+      if (!refreshed || refreshed.requestedQuotes === 0) return;
+      if (refreshed.quoteCoverage > 0 && refreshed.quoteCoverage === refreshed.requestedQuotes) {
+        toast.success('Quotes refreshed', { id: 'screener-refresh' });
+      } else if (refreshed.quoteCoverage > 0) {
+        toast.warning(`Refreshed ${refreshed.quoteCoverage} of ${refreshed.requestedQuotes} quotes`, { id: 'screener-refresh' });
+      } else {
+        toast.error('No quotes could be refreshed', { id: 'screener-refresh' });
+      }
     } catch {
       toast.error('Failed to refresh market data', { id: 'screener-refresh' });
     } finally {
@@ -946,6 +963,7 @@ export default function TrackedScreener({
       }`}
     >
       {quoteLoadFailed && <MarketPanelFeedback onRetry={handleManualRefresh}>Some quotes are unavailable. Showing the available data.</MarketPanelFeedback>}
+      {historyLimited && <p role="status" className="border-b border-hairline px-3 py-2 text-xs text-text-muted">Technical history is incomplete. Available indicators are shown.</p>}
       {/* ─────────────────────────────────────────────────────────────
           1. TOP NAVIGATION BAR (TradingView View Toggles & Tabs)
           ───────────────────────────────────────────────────────────── */}

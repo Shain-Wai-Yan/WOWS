@@ -121,6 +121,14 @@ rtk proxy node --test tests/cost-budget.test.mts
 
 Set `VERCEL_CLI` to an already-installed Vercel executable if it is not on PATH. The collector does not install packages, enable APIs, read secret payloads, or change cloud configuration. It writes metadata to the requested local report, never authentication tokens or environment values. It covers global Cloud Build inventory only; regional builds, Cloud Run jobs, invoice totals and providers still require reconciliation. Empty monitoring results are explicitly unavailable, not evidence of zero usage.
 
+Use `rtk npm run cost:baseline -- capture-vercel <directory>` to record the last completed 15-minute Vercel window. Use `watch-vercel <directory>` for 72 hours of local capture. Start a new directory for each deployment and keep the machine awake. Each file records route CPU, invocations, and aggregated request counts, cache outcomes, and deployment IDs. Missing or truncated data marks its window incomplete. Compare the same hours and market conditions before and after rollout, and track Build CPU separately in Vercel Usage.
+
+Evaluate at least three comparable nights. The targets for this pass are a 30% reduction in comparison-route Active CPU per 1,000 comparison requests and projected total monthly Active CPU below 2 hours 48 minutes.
+
+Track `/api/logo` and `/api/markets/screener-fundamentals` by requests, cache outcomes, and Active CPU. Standard curated equity logos use the Next.js Data Cache for rendered PNGs. Curated fundamentals use one bounded Redis hash with hourly successful entries and five-minute missing entries. Check Runtime Cache and Redis usage alongside CPU to account for the work shifted to these caches.
+
+Fundamentals give each Redis HTTP request 150 ms and write the shared cache after responding. A failed cache operation pauses further attempts on that function instance for ten seconds. The browser limits missing daily history fallbacks to 16 per screener load and keeps the available batches on partial failure.
+
 The template intentionally fails. All measured evidence must be at most 24 hours old. Each usage row requires:
 
 - `name`: one of the template resource categories; repeat a category for independent constraints (for example each provider's daily requests and monthly tokens).

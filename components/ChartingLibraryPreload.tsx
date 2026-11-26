@@ -24,9 +24,9 @@ import ReactDOM from 'react-dom';
 const LIBRARY_BUNDLE = process.env.NEXT_PUBLIC_CL_LIBRARY_BUNDLE;
 const LOADER = '/charting_library/charting_library.standalone.js';
 
-const ChartingLibraryPreload = () => {
+const ChartingLibraryPreload = ({ preloadBundle = true }: { preloadBundle?: boolean }) => {
   ReactDOM.preload(LOADER, { as: 'script' });
-  if (LIBRARY_BUNDLE) ReactDOM.preload(LIBRARY_BUNDLE, { as: 'script' });
+  if (preloadBundle && LIBRARY_BUNDLE) ReactDOM.preload(LIBRARY_BUNDLE, { as: 'script' });
   return null;
 };
 

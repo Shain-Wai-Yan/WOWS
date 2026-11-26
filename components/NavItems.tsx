@@ -96,6 +96,7 @@ const VerticalLink = ({
     return (
         <Link
             href={href}
+            prefetch={href === "/economy" ? false : undefined}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
             className={cn(
@@ -231,7 +232,7 @@ const NavItems = ({ orientation = 'horizontal', onNavigate }: NavItemsProps) => 
                                         return (
                                             <li key={item.href}>
                                                 <NavigationMenuLink asChild active={itemActive} className="group flex min-h-14 flex-row items-start gap-2.5 rounded-lg px-2.5 py-2 text-text-primary hover:bg-surface-2 hover:text-text-primary focus:bg-surface-2 focus:text-text-primary data-[active=true]:bg-surface-2 data-[active=true]:text-text-primary">
-                                                  <Link href={item.href}>
+                                                  <Link href={item.href} prefetch={item.href === "/economy" ? false : undefined}>
                                                     <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg border border-hairline bg-surface-1", itemActive ? "text-accent-ink" : "text-text-secondary")}><ItemIcon className="size-4" aria-hidden="true" /></span>
                                                     <span className="min-w-0 flex-1">
                                                         <span className="block text-sm font-semibold">{item.label}</span>

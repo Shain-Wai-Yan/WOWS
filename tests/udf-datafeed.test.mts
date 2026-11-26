@@ -1257,6 +1257,50 @@ describe('UDFDatafeed poll scheduling', () => {
   });
 });
 
+describe('UDFDatafeed server clock', () => {
+  beforeEach(installStubs);
+  afterEach(restoreStubs);
+
+  test('shares one lookup across four panes and advances the cached clock', async (t) => {
+    let now = 1_000;
+    t.mock.method(performance, 'now', () => now);
+    let respond!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => { respond = resolve; });
+    globalThis.fetch = () => { fetchCount++; return response; };
+    const panes = Array.from({ length: 4 }, () => new UDFDatafeed('/clock-test'));
+    const received: number[] = [];
+    for (const pane of panes) pane.getServerTime((seconds) => received.push(seconds));
+    assert.equal(fetchCount, 1);
+    panes[0].destroy();
+    respond(Response.json(1795671900));
+    await flush();
+    assert.deepEqual(received, [1795671900, 1795671900, 1795671900]);
+
+    now += 12_400;
+    assert.equal(await new Promise<number>((resolve) => panes[1].getServerTime(resolve)), 1795671912);
+    assert.equal(fetchCount, 1);
+
+    now += 17_600;
+    globalThis.fetch = async () => { fetchCount++; return Response.json(1795671930); };
+    assert.equal(await new Promise<number>((resolve) => panes[2].getServerTime(resolve)), 1795671930);
+    assert.equal(fetchCount, 2);
+    for (const pane of panes) pane.destroy();
+  });
+
+  test('retries failed or malformed clock responses', async () => {
+    const df = new UDFDatafeed('/clock-retry');
+    const results = [new Response('1795671900', { status: 503 }), new Response('1795671900oops'), Response.json(1795671900)];
+    globalThis.fetch = async () => { fetchCount++; return results.shift()!; };
+    for (let index = 0; index < 2; index++) {
+      df.getServerTime(() => assert.fail('Invalid response must preserve the local clock fallback'));
+      await flush();
+    }
+    assert.equal(await new Promise<number>((resolve) => df.getServerTime(resolve)), 1795671900);
+    assert.equal(fetchCount, 3);
+    df.destroy();
+  });
+});
+
 describe('UDFDatafeed teardown', () => {
   beforeEach(installStubs);
   afterEach(restoreStubs);

@@ -84,7 +84,19 @@ export function identifyLogo(symbol: string, type?: string) {
 export function instrumentLogoUrl(symbol: string, type?: string, metadataUrl?: string): string {
     const target = identifyLogo(symbol, type);
     const query = new URLSearchParams({ ...target, v: '7' });
-    if (metadataUrl) query.set('u', metadataUrl);
+    if (metadataUrl) {
+        let source = metadataUrl;
+        try {
+            // The image proxy fetches and rasterizes the entire file.
+            // A fragment cannot affect the bytes returned by the provider.
+            const url = new URL(metadataUrl);
+            url.hash = '';
+            if (url.protocol === 'https:' && metadataUrl.length <= 1024 && url.href.length <= 1024) {
+                source = url.href;
+            }
+        } catch { /* The image proxy handles invalid sources. */ }
+        query.set('u', source);
+    }
     return `/api/logo?${query}`;
 }
 

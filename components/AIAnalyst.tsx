@@ -24,9 +24,9 @@ import type { NewsArticleItem } from '@/components/NewsSection';
 import {
   RefreshCw, Send, Newspaper, Eye,
   PanelRightOpen, PanelRightClose, X, Copy, Check,
-  ChevronDown, ChevronUp, ExternalLink,
+  ChevronDown, ChevronUp,
   MessageSquare, Plus, Trash2, ArrowDown, Bot, CircleStop,
-  Sparkles, Zap, Shield, TrendingUp, TrendingDown,
+  Sparkles, Zap, TrendingUp, TrendingDown,
 } from 'lucide-react';
 
 // ─────────────────────────────────────────
@@ -395,6 +395,12 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
 
     setAnalysisStatus('analyzing');
 
+    const reader = response.body?.getReader();
+    if (!reader) {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
+      throw new Error('No stream');
+    }
+
     const assistantMsg: Message = {
       id: Date.now().toString(),
       role: 'assistant',
@@ -404,16 +410,12 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     };
     setMessages(prev => [...prev, assistantMsg]);
 
-    const reader  = response.body?.getReader();
-    if (!reader) {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-      throw new Error('No stream');
-    }
     const decoder = new TextDecoder();
     let fullContent = '', fullThought = '', buffer = '';
     let streamMode: 'content' | 'thought' = 'content';
     let hasWrittenResponse = false;
     let stopped = false;
+    let failed = false;
 
     try {
       while (true) {
@@ -433,7 +435,7 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
 
         setMessages(prev => {
           const last = prev[prev.length - 1];
-          if (!last || last.role !== 'assistant') return prev;
+          if (last?.id !== assistantMsg.id || last.role !== 'assistant') return prev;
           return [
             ...prev.slice(0, -1),
             {
@@ -449,17 +451,22 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
       if ((err as Error).name === 'AbortError') {
         stopped = true;
       } else {
+        failed = true;
         throw err;
       }
     } finally {
+      reader.releaseLock();
+      buffer += decoder.decode();
       if (buffer.length > 0) {
         const finalFlush = consumeStreamBuffer(buffer, streamMode, true);
         fullContent += finalFlush.content;
         fullThought += finalFlush.thought;
       }
+      const keepReply = !failed && Boolean(fullContent.trim());
       setMessages(prev => {
         const last = prev[prev.length - 1];
-        if (!last || last.role !== 'assistant') return prev;
+        if (last?.id !== assistantMsg.id || last.role !== 'assistant') return prev;
+        if (!keepReply) return prev.slice(0, -1);
         return [
           ...prev.slice(0, -1),
           {
@@ -475,7 +482,8 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
       }
     }
 
-    return { content: fullContent, thought: fullThought, stopped };
+    if (!stopped && !fullContent.trim()) throw new Error('Schema returned an empty reply');
+    return { content: fullContent, thought: fullThought };
   }, [contextMode, selectedModel]);
 
   // ── Persist a completed turn ──
@@ -506,10 +514,11 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
 
     try {
       const reply = await streamResponse(newMessages);
-      void persistTurn([...newMessages, { id: 'saved', role: 'assistant', ...reply }]);
+      if (reply.content.trim()) {
+        void persistTurn([...newMessages, { id: 'saved', role: 'assistant', ...reply }]);
+      }
     } catch (error) {
       if ((error as Error).name !== 'AbortError') {
-        setMessages(prev => prev.filter(message => !message.isStreaming));
         setResponseFailed(true);
       }
     } finally {
@@ -535,11 +544,11 @@ const AIAnalyst = ({ chatOnly = false, onClose, activeSymbol }: AIAnalystProps =
     setIsLoading(true);
     try {
       const reply = await streamResponse(keep);
-      void persistTurn([...keep, { id: 'saved', role: 'assistant', ...reply }]);
+      if (reply.content.trim()) {
+        void persistTurn([...keep, { id: 'saved', role: 'assistant', ...reply }]);
+      }
     } catch (e) {
       if ((e as Error).name !== 'AbortError') {
-        console.error(e);
-        setMessages(keep);
         setResponseFailed(true);
       }
     } finally {

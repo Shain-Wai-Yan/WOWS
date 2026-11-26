@@ -11,16 +11,13 @@ import {
   Search,
   Globe2,
   Bitcoin,
-  Layers,
-  TrendingUp,
-  TrendingDown,
   Activity,
 } from "lucide-react";
 import MediaLogo from "@/components/MediaLogo";
 import MarketNewsReaderModal from "@/components/MarketNewsReaderModal";
 import { CryptoNewsReaderModal } from "@/components/crypto/CryptoNewsReaderModal";
+import MarketPanelFeedback from "@/components/market/MarketPanelFeedback";
 import { newsSymbolLabel } from "@/lib/news/symbols";
-import { decodeHtmlEntities } from "@/lib/news/html-decode";
 import type {
   WorkstationNewsArticle,
   WorkstationNewsResponse,
@@ -33,6 +30,7 @@ interface WorkstationNewsProps {
   symbols: string[];
   onClose?: () => void;
   activeSymbol?: string;
+  active?: boolean;
   className?: string;
 }
 
@@ -55,6 +53,7 @@ export default function WorkstationNews({
   symbols,
   onClose,
   activeSymbol,
+  active = true,
   className,
 }: WorkstationNewsProps) {
   // Navigation & filtering states
@@ -77,7 +76,6 @@ export default function WorkstationNews({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   // Reader Modals
   const [selectedBroadIndex, setSelectedBroadIndex] = useState<number | null>(null);
@@ -94,6 +92,7 @@ export default function WorkstationNews({
 
   const symbolKey = cleanSymbols.join(",");
   const abortControllerRef = useRef<AbortController | null>(null);
+  const loadedKey = useRef<string | null>(null);
 
   // Focus search input when toggled
   useEffect(() => {
@@ -103,32 +102,15 @@ export default function WorkstationNews({
     }
   }, [showSearch]);
 
-  useEffect(() => {
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, []);
-
   // Fetch workstation news across both engines
   const fetchNews = useCallback(async (isManualRefresh = false) => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    if (!active) return;
+    abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    if (!symbolKey) {
-      setChartArticles([]);
-      setSymbolsInfo([]);
-      setUnavailableSymbols([]);
-      setLoading(false);
-      return;
-    }
-
-    if (isManualRefresh) setRefreshing(true);
-    else setLoading(true);
+    setRefreshing(isManualRefresh);
+    setLoading(!isManualRefresh);
     setError(false);
 
     try {
@@ -142,24 +124,29 @@ export default function WorkstationNews({
 
       if (!response.ok) throw new Error("News request failed");
       const data: WorkstationNewsResponse = await response.json();
+      if (controller.signal.aborted) return;
 
+      loadedKey.current = symbolKey;
       setChartArticles(Array.isArray(data.articles) ? data.articles : []);
       setBroadStories(Array.isArray(data.broadStories) ? data.broadStories : []);
       setCryptoStories(Array.isArray(data.cryptoStories) ? data.cryptoStories : []);
       setSymbolsInfo(Array.isArray(data.symbolsInfo) ? data.symbolsInfo : []);
       setUnavailableSymbols(Array.isArray(data.unavailableSymbols) ? data.unavailableSymbols : []);
-    } catch (requestError: unknown) {
-      if (requestError instanceof DOMException && requestError.name === "AbortError") return;
-      setError(true);
+    } catch {
+      if (!controller.signal.aborted) setError(true);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [symbolKey]);
+  }, [active, symbolKey]);
 
   useEffect(() => {
-    void fetchNews(false);
-  }, [fetchNews, refreshKey]);
+    if (active && loadedKey.current !== symbolKey) void fetchNews();
+    return () => abortControllerRef.current?.abort();
+  }, [active, fetchNews, symbolKey]);
 
   // Only sync selected symbol if the user has explicitly chosen a specific symbol filter before
   const isCustomFilterRef = useRef(false);
@@ -588,6 +575,11 @@ export default function WorkstationNews({
         tabIndex={0}
         aria-label="News articles feed"
       >
+        {error && (
+          <MarketPanelFeedback onRetry={() => void fetchNews(true)}>
+            {displayedArticles.length ? "News could not be refreshed. Showing the last available headlines." : "News is temporarily unavailable."}
+          </MarketPanelFeedback>
+        )}
         {loading && displayedArticles.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center text-xs text-text-muted">
             <Loader2 className="h-5 w-5 animate-spin text-accent-ink" />
@@ -715,7 +707,7 @@ export default function WorkstationNews({
               );
             })}
           </div>
-        ) : (
+        ) : error ? null : (
           <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-800/80 border border-zinc-700/50 mb-3 shadow-inner">
               <Newspaper className="h-5 w-5 text-zinc-400" />

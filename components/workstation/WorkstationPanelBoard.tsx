@@ -81,7 +81,9 @@ export default function WorkstationPanelBoard({ renderPanel, activeSymbol, contr
   const panes = allPanes(layout);
   const selectedCell = layout.columns.flatMap((col) => col.cells).find((cell) => cell.id === selectedCellId) ?? layout.columns[0].cells[0];
   const panelSignature = panes.map((pane) => pane.type).sort().join(",");
-  const macroVisible = layout.columns.some((col) => col.cells.some((cell) => (!focusedCell || cell.id === focusedCell) && panelDefinition(cell.panes.find((pane) => pane.id === cell.active)!.type).category === "Macro"));
+  const visiblePanels = layout.columns.flatMap((column) => column.cells)
+    .filter((cell) => !focusedCell || cell.id === focusedCell)
+    .map((cell) => cell.panes.find((pane) => pane.id === cell.active)!.type);
   useEffect(() => { if (ready) onPanelsChange?.(panelSignature.split(",") as WorkspacePanelType[]); }, [ready, panelSignature, onPanelsChange]);
   useEffect(() => { if (focusedCell && !layout.columns.some((col) => col.cells.some((cell) => cell.id === focusedCell))) setFocusedCell(null); }, [focusedCell, layout]);
   const pickerCell = layout.columns.flatMap((col) => col.cells).find((cell) => cell.id === picker?.cellId);
@@ -223,7 +225,7 @@ export default function WorkstationPanelBoard({ renderPanel, activeSymbol, contr
     if (!locked && pane && target?.cellId && target?.placement) place(pane, target.cellId as string, target.placement as Placement);
   };
 
-  return <WorkspaceMacroProvider enabled={ready && macroVisible}><div className="flex h-full min-h-0 min-w-0 flex-1"><div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-surface-0" aria-label="Customizable terminal workspace">
+  return <WorkspaceMacroProvider panels={ready ? visiblePanels : []}><div className="flex h-full min-h-0 min-w-0 flex-1"><div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-surface-0" aria-label="Customizable terminal workspace">
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-[var(--neu-rim-dark)] bg-surface-1 px-2">
       <Link href="/dashboard" aria-label="Back to dashboard" className={iconButton}><ArrowLeft className="h-3.5 w-3.5" /></Link>
       <span className="mr-1 hidden text-[10px] font-bold tracking-[.16em] text-text-muted xl:inline">WORKSPACE</span>

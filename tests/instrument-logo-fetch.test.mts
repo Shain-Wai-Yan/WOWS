@@ -22,7 +22,10 @@ test('skips blank artwork and returns a normalized PNG from an independent sourc
   assert.equal(first, getInstrumentArtwork('LOGOTESTA', 'stock'));
   const artwork = await first;
   assert.equal(artwork?.provider, 'api.dharun.dev');
-  assert.deepEqual([...artwork!.bytes.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  const { data, info } = await sharp(Buffer.from(mark)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const expectedPixels = await sharp(data, { raw: info }).resize(96, 96, { fit: 'contain' }).raw().toBuffer();
+  const actualPixels = await sharp(artwork!.bytes).raw().toBuffer();
+  assert.deepEqual(actualPixels, expectedPixels);
   assert.equal(await getInstrumentArtwork('LOGOTESTA', 'stock'), artwork);
   assert.equal(mock.mock.callCount(), 2);
 });

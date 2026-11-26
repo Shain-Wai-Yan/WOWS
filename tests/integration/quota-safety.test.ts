@@ -9,7 +9,9 @@ vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 vi.mock('../../lib/better-auth/auth.ts', () => ({ getAuth: async () => ({ api: {
   getSession: async () => ({ user: { id: 'quota-safety-test' } }),
 } }) }));
-vi.mock('../../lib/observability/store.ts', () => ({ recordAccountDeletion: async () => true }));
+vi.mock('../../lib/better-auth/session.ts', () => ({ getSessionUserId: async () => 'quota-safety-test' }));
+vi.mock('../../lib/observability/store.ts', () => ({ recordAccountDeletion: async () => true, recordActivity: async () => {} }));
+vi.mock('../../lib/redis/ai-context-cache.ts', () => ({ invalidateAiContextCache: async () => {} }));
 vi.mock('../../lib/redis/alert-symbols.ts', () => ({
   addAlertSymbol: async () => {}, removeAlertSymbol: async () => {}, getAlertSymbols: async () => [],
 }));
@@ -27,9 +29,11 @@ vi.mock('../../lib/redis/leaderboard.ts', () => ({
 
 import { UserQuotaModel } from '../../database/models/userQuota.model.ts';
 import { PriceAlertModel } from '../../database/models/alert.model.ts';
+import { Watchlist } from '../../database/models/watchlist.model.ts';
 import { createAlertForUser, deleteAlertForUser, reactivateAlertForUser, evaluateActiveAlerts } from '../../lib/alerts/alert-engine.ts';
 import { withQuotaMutation } from '../../lib/quota.ts';
 import { deleteAccount } from '../../lib/actions/profile.actions.ts';
+import { addToWatchlist } from '../../lib/actions/watchlist.actions.ts';
 import { beginBackupDrain, releaseBackupGate } from '../../database/backup-gate.ts';
 import { OutboundEmailModel, EmailSuppressionModel, ResendWebhookEventModel } from '../../database/models/outboundEmail.model.ts';
 import { PaperAccountModel, PaperPositionModel } from '../../database/models/paperTrading.model.ts';
@@ -48,7 +52,7 @@ beforeAll(async () => {
     binary: { version: '8.2.6', downloadDir: resolve('node_modules/.cache/mongodb-memory-server') },
   });
   await mongoose.connect(replica.getUri('wows_quota_safety_test'));
-  await Promise.all([UserQuotaModel.init(), PriceAlertModel.init(), OutboundEmailModel.init(), EmailSuppressionModel.init(), ResendWebhookEventModel.init(), PaperAccountModel.init()]);
+  await Promise.all([UserQuotaModel.init(), PriceAlertModel.init(), Watchlist.init(), OutboundEmailModel.init(), EmailSuppressionModel.init(), ResendWebhookEventModel.init(), PaperAccountModel.init()]);
 }, 180_000);
 beforeEach(async () => {
   vi.restoreAllMocks();
@@ -63,6 +67,16 @@ it('rejects concurrent duplicate alerts without reserving additional slots', asy
   expect(results.filter(result => result.success)).toHaveLength(1);
   expect(await activeCount()).toBe(1);
   expect(await storedCount()).toBe(1);
+});
+
+it('acknowledges concurrent watchlist additions while retaining one row per asset', async () => {
+  const symbols = ['AAPL', 'AAPL', 'BTC', 'BTC-USD', 'BTC-USDT'];
+  const results = await Promise.all(symbols.map((symbol) => addToWatchlist(symbol, symbol)));
+  expect(results).toEqual(symbols.map(() => ({ success: true })));
+  const rows = await Watchlist.find({ userId }).lean();
+  expect(rows).toHaveLength(2);
+  expect(rows.map((row) => row.symbol)).toContain('AAPL');
+  expect((await UserQuotaModel.findOne({ userId }))?.watchlistItems).toBe(2);
 });
 
 it('serializes concurrent creations at the 50-alert limit', async () => {

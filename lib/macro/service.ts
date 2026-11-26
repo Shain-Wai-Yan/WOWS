@@ -39,10 +39,7 @@ import {
 } from "./storage/redis.ts";
 import { macroEngine } from "./providers/index.ts";
 
-import {
-  generateGlobalMacroCalendar,
-  GLOBAL_MACRO_CALENDAR_BASELINE,
-} from "./calendar-engine.ts";
+import { generateGlobalMacroCalendar } from "./calendar-engine.ts";
 
 const CACHE_KEYS = {
   CENTRAL_BANKS: "wows:macro:central_banks:v2",
@@ -51,15 +48,6 @@ const CACHE_KEYS = {
 } as const;
 
 const CACHE_TTL_SECONDS = 43200; // 12 hours
-
-/**
- * Standard High-Impact Global Macro Economic Calendar Baseline.
- *
- * Provides scheduled statutory policy meetings and primary sovereign macroeconomic releases
- * across G10 and global emerging economies (39 central banks, 177 sovereign nations).
- */
-const BASELINE_HIGH_IMPACT_EVENTS: MacroCalendarEvent[] =
-  GLOBAL_MACRO_CALENDAR_BASELINE;
 
 /**
  * Unified Macro Data Service.
@@ -267,7 +255,7 @@ export function getTransmissionChainsData(): MacroTransmissionChain[] {
 }
 
 export async function getMacroCalendarData(
-  profiles?: CountryMacroProfile[]
+  profiles?: CountryMacroProfile[] | (() => Promise<CountryMacroProfile[]>)
 ): Promise<MacroCalendarEvent[]> {
   const redis = getRedis();
   if (redis) {
@@ -280,7 +268,7 @@ export async function getMacroCalendarData(
       console.warn("[MacroService] Redis calendar failed, generating dynamic calendar:", err);
     }
   }
-  const calendar = generateGlobalMacroCalendar(profiles);
+  const calendar = generateGlobalMacroCalendar(typeof profiles === "function" ? await profiles() : profiles);
   if (redis) {
     redis
       .set(CACHE_KEYS.CALENDAR, calendar, { ex: CACHE_TTL_SECONDS })
@@ -301,6 +289,11 @@ export interface WorldEconomyDashboardData {
   commodityFlows: CommodityFlow[];
 }
 
+export function getSovereignBondsData(profiles: CountryMacroProfile[]): SovereignBondYield[] {
+  const usYield = profiles.find((profile) => profile.iso2 === "US")?.sovereign10YYield?.value ?? 4.42;
+  return getSovereignYieldMatrix(usYield, profiles);
+}
+
 /**
  * Loads the complete dataset required for the /economy page in parallel.
  * Zero blocking upstream requests. Always sub-millisecond local execution.
@@ -317,9 +310,7 @@ export async function getWorldEconomyDashboardData(): Promise<WorldEconomyDashbo
   const pulse = computeGlobalPulse(profiles, centralBanks);
   const differentials = getRateDifferentials();
   const transmissions = getTransmissionChainsData();
-  const usYield =
-    profiles.find((p) => p.iso2 === "US")?.sovereign10YYield?.value ?? 4.42;
-  const sovereignBonds = getSovereignYieldMatrix(usYield, profiles);
+  const sovereignBonds = getSovereignBondsData(profiles);
   const commodityFlows = await getLiveCommodityFlows().catch(() => getCommodityFlows());
 
   return {

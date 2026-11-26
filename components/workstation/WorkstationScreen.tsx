@@ -1,11 +1,9 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback, useRef, useTransition } from "react";
+import React, { Activity, useEffect, useState, useMemo, useCallback, useRef, useTransition } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
-import WOWSWatchlist from "@/components/watchlist/WOWSWatchlist";
-import WatchlistPreview from "@/components/home/WatchlistPreview";
 import type { StockWithData } from "@/types/watchlist.types";
 import type { Mover } from "@/lib/markets/screener";
 import type { AssetType } from "@/lib/paper-trading/engine";
@@ -16,16 +14,17 @@ import { classifyPaperAsset } from "@/lib/watchlist/format";
 import useIsDesktopViewport from "@/hooks/useIsDesktopViewport";
 import { toChartSymbol } from "@/lib/chart-symbols";
 import type { CryptoVenue } from "@/lib/market-engine/types";
-import { formatNormalizedSymbol } from "@/lib/market-engine/market-resolver";
-import WorkstationDockLayout from "@/components/workstation/WorkstationDockLayout";
 import { OverlayContainerProvider } from "@/components/ui/overlay-container";
-import WorkstationPanelBoard, { type WorkstationPanelBoardHandle } from "@/components/workstation/WorkstationPanelBoard";
-import WorkstationMarketPanel from "@/components/workstation/WorkstationMarketPanel";
+import type { WorkstationPanelBoardHandle } from "@/components/workstation/WorkstationPanelBoard";
 import type { WorkspacePanelType } from "@/lib/workstation/panel-layout";
 
 function PanelLoading() { return <div role="status" className="grid h-full min-h-20 place-items-center text-xs text-text-muted">Loading tool…</div>; }
 // Tool bundles are requested when a panel is first opened, rather than all at route entry.
 const AdvancedChart = dynamic(() => import("@/components/AdvancedChart"), { ssr: false, loading: PanelLoading });
+const WorkstationPanelBoard = dynamic(() => import("@/components/workstation/WorkstationPanelBoard"), { ssr: false, loading: PanelLoading });
+const WorkstationMarketPanel = dynamic(() => import("@/components/workstation/WorkstationMarketPanel"), { ssr: false, loading: PanelLoading });
+const WOWSWatchlist = dynamic(() => import("@/components/watchlist/WOWSWatchlist"), { ssr: false, loading: PanelLoading });
+const WatchlistPreview = dynamic(() => import("@/components/home/WatchlistPreview"), { ssr: false, loading: PanelLoading });
 const OrderTicket = dynamic(() => import("@/components/trade/OrderTicket"), { ssr: false, loading: PanelLoading });
 const AlertDialog = dynamic(() => import("@/components/alerts/AlertDialog"), { ssr: false, loading: PanelLoading });
 const WorkstationNews = dynamic(() => import("@/components/watchlist/WorkstationNews"), { ssr: false, loading: PanelLoading });
@@ -36,8 +35,8 @@ const BottomTerminalDock = dynamic(() => import("@/components/trade/BottomTermin
 const DataWindow = dynamic(() => import("@/components/charts/DataWindow"), { ssr: false, loading: PanelLoading });
 
 type ToolTab = "watchlist" | "portfolio" | "alerts" | "news" | "schema" | "market" | "datawindow";
-type MobileView = "chart" | "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market" | "datawindow";
-type LandscapeDrawer = "watchlist" | "portfolio" | "trade" | "alerts" | "news" | "schema" | "market" | "datawindow";
+type MobileView = "chart" | "trade" | ToolTab;
+type LandscapeDrawer = "trade" | ToolTab;
 
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -83,9 +82,8 @@ export default function WorkstationScreen({
   const [activeSymbol, setActiveSymbol] = useState<string>(initialSymbol);
   const [activeChart, setActiveChart] = useState<unknown>(null);
   const [primaryVenue, setPrimaryVenue] = useState<CryptoVenue>("okx");
-  const [panelOpen, setPanelOpen] = useState(true);
   const [tapeOpen, setTapeOpen] = useState(false);
-  const [activeToolTab, setActiveToolTab] = useState<ToolTab>("watchlist");
+  const [activeToolTab, setActiveToolTab] = useState<ToolTab | null>(null);
   const [mobileView, setMobileView] = useState<MobileView>("chart");
   const [landscapeDrawer, setLandscapeDrawer] = useState<LandscapeDrawer | null>(null);
   const [visitedDrawers, setVisitedDrawers] = useState<Record<string, boolean>>({});
@@ -95,12 +93,12 @@ export default function WorkstationScreen({
   const hasUserExitedFullscreenRef = useRef(false);
   const isMobileLandscape = useIsMobileLandscape();
   const isDesktop = useIsDesktopViewport();
+  const portraitToolsVisible = !isMobileLandscape && mobileView !== "chart" && mobileView !== "trade";
   const workstationRootRef = useRef<HTMLDivElement>(null);
   const [chartLayoutRequest, setChartLayoutRequest] = useState<{ id: string }>();
   const { ticket, registerOrderDock, openTicket, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
 
   const handleDesktopPanelsChange = useCallback((types: WorkspacePanelType[]) => {
-    setPanelOpen(types.includes("watchlist"));
     setTapeOpen(types.includes("tape"));
   }, []);
 
@@ -134,22 +132,22 @@ export default function WorkstationScreen({
     }
   }, [landscapeDrawer, orderDockOpen, closeTicket]);
 
-  const switchMobileView = useCallback((view: MobileView, toolTab?: ToolTab) => {
+  const switchMobileView = useCallback((view: MobileView) => {
     startTransition(() => {
       if (view === "trade") {
         ensureOrderTicketOpen();
       } else if (orderDockOpen) {
         closeTicket();
       }
-      if (view === "watchlist" || view === "portfolio" || view === "alerts" || view === "news" || view === "schema" || view === "market" || view === "datawindow") {
-        setPanelOpen(true);
-      }
       setMobileView(view);
-      if (toolTab) {
-        setActiveToolTab(toolTab);
-      }
+      if (view !== "chart" && view !== "trade") setActiveToolTab(view);
     });
   }, [closeTicket, ensureOrderTicketOpen, orderDockOpen]);
+
+  const closePortraitTool = useCallback(() => {
+    setActiveToolTab(null);
+    setMobileView("chart");
+  }, []);
 
 
   const activeStock = useMemo(() => {
@@ -240,13 +238,17 @@ export default function WorkstationScreen({
       }
       if (e.key === "\\" || (e.altKey && e.key.toLowerCase() === "w")) {
         e.preventDefault();
-        if (panelBoardRef.current) panelBoardRef.current.togglePanel("watchlist");
-        else setPanelOpen((prev) => !prev);
+        if (isDesktop) panelBoardRef.current?.togglePanel("watchlist");
+        else if (isMobileLandscape) toggleLandscapeDrawer("watchlist");
+        else if (isDesktop === false) {
+          if (mobileView === "watchlist") closePortraitTool();
+          else switchMobileView("watchlist");
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [closePortraitTool, isDesktop, isMobileLandscape, mobileView, switchMobileView, toggleLandscapeDrawer]);
 
   // Track native fullscreen state across mobile browsers (syncs with Chrome/Safari fullscreen events)
   useEffect(() => {
@@ -466,7 +468,6 @@ export default function WorkstationScreen({
       activeSymbol={activeSymbol}
       onActiveSymbolChange={handleActiveSymbolChange}
       onActiveChartChange={setActiveChart}
-      connectedToWatchlist={panelOpen}
       onVisibleSymbolsChange={handleVisibleChartSymbolsChange}
       enableDockedTrading
       isWorkstationRoute={true}
@@ -511,25 +512,19 @@ export default function WorkstationScreen({
           <WatchlistPreview
             movers={previewMovers}
             activeSymbol={activeSymbol}
-            onSelectSymbol={(sym) => {
-              handleSelectSymbol(sym);
-              if (mobileView === "watchlist") setMobileView("chart");
-            }}
-            onTogglePanel={() => setPanelOpen(false)}
+            onSelectSymbol={handleSelectSymbol}
+            onTogglePanel={closePortraitTool}
             className="h-full rounded-none border-0 sm:rounded-none"
           />
         ) : (
           <WOWSWatchlist
             watchlist={watchlistItems}
             activeSymbol={activeSymbol}
-            onSelectSymbol={(sym) => {
-              handleSelectSymbol(sym);
-              if (mobileView === "watchlist") setMobileView("chart");
-            }}
+            onSelectSymbol={handleSelectSymbol}
             newsSymbols={visibleChartSymbols}
             mobileFullBleed
             hideDockStrip
-            onTogglePanel={() => setPanelOpen(false)}
+            onTogglePanel={closePortraitTool}
             className="h-full rounded-none border-0 sm:rounded-none"
           />
         )
@@ -539,7 +534,7 @@ export default function WorkstationScreen({
         <WorkstationPortfolio
           activeSymbol={activeSymbol}
           onSelectSymbol={handleSelectSymbol}
-          onClose={() => setPanelOpen(false)}
+          onClose={closePortraitTool}
         />
       )}
 
@@ -549,9 +544,7 @@ export default function WorkstationScreen({
             inline={true}
             open={true}
             onOpenChange={(open) => {
-              if (!open) {
-                setPanelOpen(false);
-              }
+              if (!open) closePortraitTool();
             }}
             symbol={activeStock.symbol}
             company={activeStock.company}
@@ -565,7 +558,7 @@ export default function WorkstationScreen({
           <WorkstationNews
             symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
             activeSymbol={activeSymbol}
-            onClose={() => setPanelOpen(false)}
+            onClose={closePortraitTool}
             className="h-full w-full"
           />
         </div>
@@ -576,7 +569,7 @@ export default function WorkstationScreen({
           <AIAnalyst
             chatOnly={true}
             activeSymbol={activeSymbol}
-            onClose={() => setPanelOpen(false)}
+            onClose={closePortraitTool}
           />
         </div>
       )}
@@ -587,7 +580,7 @@ export default function WorkstationScreen({
             symbol={activeSymbol}
             primaryVenue={primaryVenue}
             onSelectPrimaryVenue={handleSelectPrimaryVenue}
-            onClose={() => setPanelOpen(false)}
+            onClose={closePortraitTool}
           />
         </div>
       )}
@@ -596,7 +589,7 @@ export default function WorkstationScreen({
         <div className="relative flex min-h-0 h-full flex-1 flex-col overflow-hidden rounded-none bg-[var(--neu-bg)]">
           <DataWindow
             activeChart={activeChart}
-            onClose={() => setPanelOpen(false)}
+            onClose={closePortraitTool}
           />
         </div>
       )}
@@ -619,51 +612,26 @@ export default function WorkstationScreen({
             orderTicket={orderDockOpen ? <div className="h-full min-h-0 w-[320px] shrink-0 border-l border-[var(--neu-rim-dark)]"><OrderTicket mode="dock" /></div> : null}
             controls={<button type="button" onClick={toggleNativeFullscreen} title={isNativeFullscreen ? "Exit fullscreen" : "Fullscreen workspace"} aria-label={isNativeFullscreen ? "Exit fullscreen" : "Fullscreen workspace"} className="rounded p-1.5 text-text-muted hover:text-blue-500">{isNativeFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}</button>}
           />
-        </> : <WorkstationDockLayout
-          chart={chartPanel}
-          chartClassName={`min-w-0 flex-1 h-full min-h-0 overflow-hidden ${mobileView === "chart" ? "block" : "hidden lg:block"} workstation-landscape-block ${
-            isMobileLandscape ? 'block' : ''
-          }`}
-          tools={toolsPanel}
-          toolsOpen={panelOpen}
-          toolsClassName={`min-h-0 min-w-0 w-full shrink-0 flex-col h-full overflow-hidden rounded-none ${
-            mobileView === "watchlist" || mobileView === "portfolio" || mobileView === "alerts" || mobileView === "news" || mobileView === "schema" || mobileView === "market" || mobileView === "datawindow"
-              ? "flex"
-              : "hidden lg:flex"
-          } workstation-landscape-hidden ${isMobileLandscape ? 'hidden' : ''}`}
-          tape={(
-              <BottomTerminalDock
-                symbol={activeSymbol || "BTC/USDT"}
-                venue={primaryVenue}
-                onVenueChange={handleSelectPrimaryVenue}
-                onClose={() => setTapeOpen(false)}
-                compact
-                className="h-full rounded-none border-0"
-              />
-            )}
-          tapeOpen={false}
-          tapeHeaderExtra={
-            <div className="flex items-center gap-1.5 ml-1">
-              <span className="text-[10px] px-2 py-0.5 rounded-md font-mono font-bold neu-inset-sm text-text-primary border border-[var(--neu-rim-dark)]">
-                {formatNormalizedSymbol(activeSymbol || "BTC/USDT")}
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium border text-positive bg-emerald-500/10 border-emerald-500/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                <span>Live</span>
-              </span>
+        </> : <>
+          <div className={`min-w-0 flex-1 h-full min-h-0 overflow-hidden ${mobileView === "chart" || isMobileLandscape ? "block" : "hidden"} workstation-landscape-block`}>
+            {chartPanel}
+          </div>
+          {(orderDockOpen || mobileView === "trade") && (
+            <div className={`min-h-0 h-full w-full shrink-0 flex-col ${mobileView === "trade" && !isMobileLandscape ? "flex" : "hidden"} workstation-landscape-hidden`}>
+              <OrderTicket mode="dock" />
             </div>
-          }
-          desktop={isDesktop}
-          orderTicket={
-            (orderDockOpen || mobileView === "trade") ? (
-              <div className={`flex min-h-0 h-full w-full shrink-0 flex-col lg:w-[320px] ${mobileView === "trade" ? "flex" : "hidden lg:flex"} workstation-landscape-hidden ${
-                isMobileLandscape ? 'hidden' : ''
-              }`}>
-                <OrderTicket mode="dock" />
+          )}
+          {activeToolTab && (
+            <section
+              aria-label="Workstation Tools dock"
+              className={`relative min-h-0 min-w-0 w-full shrink-0 flex-col h-full overflow-hidden rounded-none ${portraitToolsVisible ? "flex" : "hidden"} workstation-landscape-hidden`}
+            >
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <Activity mode={portraitToolsVisible ? "visible" : "hidden"}>{toolsPanel}</Activity>
               </div>
-            ) : null
-          }
-        />}
+            </section>
+          )}
+        </>}
       </div>
 
       {/* Mobile Landscape Co-existing Side Panel */}
@@ -747,6 +715,7 @@ export default function WorkstationScreen({
           {visitedDrawers["news"] && (
             <div className={landscapeDrawer === "news" ? "flex h-full min-h-0 flex-col overflow-hidden" : "hidden"}>
               <WorkstationNews
+                active={isMobileLandscape && landscapeDrawer === "news"}
                 symbols={visibleChartSymbols.length ? visibleChartSymbols : [activeSymbol]}
                 activeSymbol={activeSymbol}
                 onClose={() => toggleLandscapeDrawer(null)}
@@ -970,7 +939,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => switchMobileView("watchlist", "watchlist")}
+          onClick={() => switchMobileView("watchlist")}
           aria-pressed={mobileView === "watchlist"}
           className={`flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition-all ${
             mobileView === "watchlist"
@@ -983,7 +952,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => switchMobileView("portfolio", "portfolio")}
+          onClick={() => switchMobileView("portfolio")}
           aria-pressed={mobileView === "portfolio"}
           className={`flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition-all ${
             mobileView === "portfolio"
@@ -996,7 +965,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => switchMobileView("alerts", "alerts")}
+          onClick={() => switchMobileView("alerts")}
           aria-pressed={mobileView === "alerts"}
           className={`flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition-all ${
             mobileView === "alerts"
@@ -1009,7 +978,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => switchMobileView("news", "news")}
+          onClick={() => switchMobileView("news")}
           aria-pressed={mobileView === "news"}
           className={`flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition-all ${
             mobileView === "news"
@@ -1022,7 +991,7 @@ export default function WorkstationScreen({
         </button>
         <button
           type="button"
-          onClick={() => switchMobileView("schema", "schema")}
+          onClick={() => switchMobileView("schema")}
           aria-pressed={mobileView === "schema"}
           className={`flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition-all ${
             mobileView === "schema"

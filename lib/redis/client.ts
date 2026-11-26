@@ -12,11 +12,11 @@
  * identically in serverless functions (no TCP socket held open) and in
  * long-running Node processes.
  */
-import { Redis } from '@upstash/redis';
+import { Redis, type RedisConfigNodejs } from '@upstash/redis';
 
 let _redis: Redis | null = null;
 
-export function getRedis(): Redis | null {
+function redisConnection() {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
 
@@ -28,9 +28,15 @@ export function getRedis(): Redis | null {
     return null;
   }
 
-  if (!_redis) {
-    _redis = new Redis({ url, token });
-  }
+  return { url, token };
+}
 
-  return _redis;
+export function createRedis(options: Pick<RedisConfigNodejs, 'signal' | 'retry'>): Redis | null {
+  const connection = redisConnection();
+  return connection ? new Redis({ ...connection, ...options }) : null;
+}
+
+export function getRedis(): Redis | null {
+  const connection = redisConnection();
+  return connection ? (_redis ??= new Redis(connection)) : null;
 }

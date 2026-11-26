@@ -144,6 +144,8 @@ export interface MacroTransmissionChain {
   aiPromptContext: string;
 }
 
+export const MACRO_CALENDAR_PREVIEW_LIMIT = 6;
+
 export interface MacroCalendarEvent {
   id: string;
   country: string;

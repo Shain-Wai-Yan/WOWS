@@ -25,6 +25,7 @@ import { cryptoMarketAdapter } from './market-engine/ccxt-runtime.ts';
 import type { Candle } from './market-engine/types.ts';
 import { detectCryptoVenueAndSymbol } from './stream/symbols.ts';
 import { chartInstrumentLogoUrl } from './symbol-logo.ts';
+import { TtlCache } from './route-cache.ts';
 
 /** How many (symbol, resolution) series to keep bars for. */
 const MAX_HISTORY_CACHE_ENTRIES = 60;
@@ -61,6 +62,36 @@ const CANONICAL_BUCKET_SECONDS = 60;
 
 const DAY_SECONDS = 24 * 3600;
 const YEAR_SECONDS = 365 * DAY_SECONDS;
+
+const SERVER_TIME_TTL_MS = 30_000;
+type ServerTimeSample = { seconds: number; receivedAt: number };
+const serverTimeSamples = new TtlCache<ServerTimeSample>(8, SERVER_TIME_TTL_MS);
+const pendingServerTimes = new Map<string, Promise<ServerTimeSample | undefined>>();
+
+function readServerTime(url: string): Promise<ServerTimeSample | undefined> {
+  const cached = serverTimeSamples.get(url);
+  if (cached && performance.now() - cached.receivedAt < SERVER_TIME_TTL_MS) {
+    return Promise.resolve(cached);
+  }
+  const pending = pendingServerTimes.get(url);
+  if (pending) return pending;
+
+  // Give the shared request its own lifetime. Closing one pane should not
+  // cancel the clock lookup for the other panes.
+  const request = fetch(url, { signal: AbortSignal.timeout(5000) })
+    .then(async (response) => {
+      if (!response.ok) return undefined;
+      const seconds = Number(await response.text());
+      if (!Number.isSafeInteger(seconds) || seconds <= 0) return undefined;
+      const sample = { seconds, receivedAt: performance.now() };
+      serverTimeSamples.set(url, sample);
+      return sample;
+    })
+    .catch(() => undefined)
+    .finally(() => pendingServerTimes.delete(url));
+  pendingServerTimes.set(url, request);
+  return request;
+}
 
 /**
  * One loaded series: every bar we hold for a (symbol, resolution), ascending.
@@ -1042,16 +1073,12 @@ export class UDFDatafeed {
    * keeps offset 0 (local clock), which is a safer fallback than a bogus value.
    */
   getServerTime = (callback: (serverTime: number) => void) => {
-    const signal = this.newSignal();
-    fetch(`${this.baseUrl}/time`, { signal })
-      .then((res) => res.text())
-      .then((text) => {
-        this.settle(signal);
-        if (this.destroyed) return;
-        const seconds = parseInt(text, 10);
-        if (Number.isFinite(seconds) && seconds > 0) callback(seconds);
-      })
-      .catch(() => this.settle(signal));
+    if (this.destroyed) return;
+    void readServerTime(`${this.baseUrl}/time`).then((sample) => {
+      if (this.destroyed || !sample) return;
+      const elapsedSeconds = Math.floor((performance.now() - sample.receivedAt) / 1000);
+      callback(sample.seconds + elapsedSeconds);
+    }).catch(() => {});
   };
 
   /**

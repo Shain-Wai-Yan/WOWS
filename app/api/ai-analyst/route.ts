@@ -332,7 +332,7 @@ export async function POST(req: NextRequest) {
       : '';
     if (cacheableConversation) {
       const cached = await getCachedAiResponse(model, cacheableConversation);
-      if (cached) {
+      if (cached?.trim()) {
         void recordAiUsage({ provider: 'cache', model, outcome: 'cache_hit' });
         void recordProviderRequest({ provider: 'ai_cache', outcome: 'cache_hit', model });
         // Stream the cached response so the frontend sees the same streaming
@@ -536,6 +536,7 @@ export async function POST(req: NextRequest) {
         let buffer = '';
         let streamErrored = false;
         let providerCompleted = false;
+        let hasVisibleContent = false;
         let finishReason: string | null = null;
         let invalidEvent = false;
         const processEvent = (event: string) => {
@@ -569,6 +570,7 @@ export async function POST(req: NextRequest) {
                 if (part.thought) {
                   controller.enqueue(encoder.encode(`\n[THOUGHT]${text}[/THOUGHT]\n`));
                 } else {
+                  hasVisibleContent ||= Boolean(text.trim());
                   controller.enqueue(encoder.encode(text));
                   if (shouldCache) accumulatedResponse += text;
                 }
@@ -584,7 +586,8 @@ export async function POST(req: NextRequest) {
               if (delta?.reasoning) {
                 controller.enqueue(encoder.encode(`\n[THOUGHT]${delta.reasoning}[/THOUGHT]\n`));
               }
-              if (delta?.content) {
+              if (typeof delta?.content === 'string' && delta.content) {
+                hasVisibleContent ||= Boolean(delta.content.trim());
                 controller.enqueue(encoder.encode(delta.content));
                 if (shouldCache) accumulatedResponse += delta.content;
               }
@@ -609,6 +612,7 @@ export async function POST(req: NextRequest) {
           if (buffer.trim()) processEvent(buffer.replace(/\r\n/g, '\n'));
           const successfulReason = finishReason === null || finishReason === 'STOP' || finishReason === 'stop';
           if (!providerCompleted || !successfulReason || invalidEvent) throw new Error('AI provider stream ended before completion');
+          if (!hasVisibleContent) throw new Error('AI provider returned an empty reply');
         } catch (err) {
           streamErrored = true;
           if (!cancelled) {
@@ -616,11 +620,11 @@ export async function POST(req: NextRequest) {
             const notice = limited
               ? 'The model reached its output limit. This response is incomplete; ask it to continue.'
               : 'The AI response was interrupted. Any text above may be incomplete. Please retry or choose another model.';
-            controller.enqueue(encoder.encode(`\n\n> ${notice}\n`));
+            if (hasVisibleContent) controller.enqueue(encoder.encode(`\n\n> ${notice}\n`));
             // Only operational metadata: never log prompts, response text or keys.
             console.warn('[ai-analyst] incomplete stream', {
               provider: activeType, model: activeModelId, finishReason: finishReason ?? 'missing',
-              invalidEvent, error: err instanceof Error ? err.name : 'unknown',
+              invalidEvent, hasVisibleContent, error: err instanceof Error ? err.name : 'unknown',
             });
           }
         } finally {

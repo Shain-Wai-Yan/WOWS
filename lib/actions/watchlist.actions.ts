@@ -4,6 +4,7 @@ import { connectToDatabase } from '../../database/mongoose.ts';
 import { Watchlist } from '../../database/models/watchlist.model.ts';
 import { getSessionUserId } from '../../lib/better-auth/session.ts';
 import { revalidatePath } from 'next/cache';
+import type { ClientSession } from 'mongoose';
 import type { StockWithData } from '../../types/watchlist.types.ts';
 import { getCryptoMarketCap } from '../../lib/actions/crypto-market.actions.ts';
 import { normalizeListName, normalizeWatchNote, parseTargetPrice } from '../../lib/watchlist/format.ts';
@@ -72,26 +73,28 @@ export async function addToWatchlist(symbol: unknown, company: unknown) {
 
     await connectToDatabase();
 
-    // Fast path for non-crypto symbols: check direct indexed existence
-    if (!isCryptoSymbol(parsedSymbol.value)) {
-      const exists = await Watchlist.exists({ userId, symbol: parsedSymbol.value });
-      if (exists) return { success: true };
-    } else {
-      // Prevent duplicate entries for the same crypto asset (e.g. BTC vs BTC-USDT)
-      const existing = await Watchlist.find({ userId }, { symbol: 1 }).lean();
-      if (existing.some((item) => areSameCryptoAsset(String(item.symbol), parsedSymbol.value))) {
-        return { success: true };
+    const isCrypto = isCryptoSymbol(parsedSymbol.value);
+    const containsSymbol = async (session: ClientSession | null = null) => {
+      if (!isCrypto) {
+        return Boolean(await Watchlist.exists({ userId, symbol: parsedSymbol.value }).session(session));
       }
-    }
+      const existing = await Watchlist.find({ userId }, { symbol: 1 }).session(session).lean();
+      return existing.some((item) => areSameCryptoAsset(String(item.symbol), parsedSymbol.value));
+    };
 
-    const added = await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session, count) => {
-      if (count >= MAX_WATCHLIST_ITEMS) return false;
+    if (await containsSymbol()) return { success: true };
+
+    const outcome = await withQuotaMutation(userId, 'watchlistItems', Watchlist, { userId }, async (session, count) => {
+      // Another tab may have added this symbol or equivalent pair while we waited for the quota lock.
+      if (await containsSymbol(session)) return 'existing';
+      if (count >= MAX_WATCHLIST_ITEMS) return 'limit';
       await Watchlist.create([{
         userId, symbol: parsedSymbol.value, company: normalizedCompany, addedAt: new Date(),
       }], { session });
-      return true;
+      return 'added';
     });
-    if (!added) {
+    if (outcome === 'existing') return { success: true };
+    if (outcome === 'limit') {
       return { success: false, error: `You can track up to ${MAX_WATCHLIST_ITEMS} symbols.` };
     }
 

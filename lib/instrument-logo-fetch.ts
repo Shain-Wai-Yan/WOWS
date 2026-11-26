@@ -38,7 +38,7 @@ export function getNeutralChartIcon(): Promise<Uint8Array<ArrayBuffer>> {
   return neutralIcon;
 }
 
-function imageUrl(source: string): URL | null {
+export function allowedArtworkUrl(source: string): URL | null {
   try {
     const url = new URL(source);
     if (url.protocol !== 'https:' || url.port || url.username || url.password || !IMAGE_HOSTS.has(url.hostname)) return null;
@@ -46,6 +46,7 @@ function imageUrl(source: string): URL | null {
     if (url.hostname === 'api.dharun.dev' && !url.pathname.startsWith('/v1/stock-logos/')) return null;
     if (url.hostname === 'iren.com' && url.pathname !== '/icons/logo.svg') return null;
     if (url.hostname === 'cdn.jsdelivr.net' && !url.pathname.startsWith('/gh/spothq/cryptocurrency-icons@')) return null;
+    url.hash = '';
     return url;
   } catch {
     return null;
@@ -103,12 +104,12 @@ async function usableImage(bytes: Buffer): Promise<Uint8Array<ArrayBuffer> | nul
 
   const png = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
     .resize(SIZE, SIZE, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png().toBuffer();
+    .png({ compressionLevel: 3 }).toBuffer();
   return new Uint8Array(png);
 }
 
 async function fetchImage(source: string, signal: AbortSignal): Promise<Artwork | null> {
-  const url = imageUrl(source);
+  const url = allowedArtworkUrl(source);
   if (!url) return null;
   try {
     const response = await fetch(url, {
@@ -167,7 +168,7 @@ async function fetchFirst(providers: Provider[], deadline: AbortSignal): Promise
 
 export function getInstrumentArtwork(symbol: string, type?: string, metadata?: string): Promise<Artwork | null> {
   const identity = identifyLogo(symbol, type);
-  const supplied = metadata && imageUrl(metadata)?.href;
+  const supplied = metadata && allowedArtworkUrl(metadata)?.href;
   const key = `${identity.type}:${identity.symbol}:${supplied || ''}`;
   const cached = hits.get(key);
   if (cached) return Promise.resolve(cached);

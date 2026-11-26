@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { REQUIRED_USAGE, evaluateCostGate, newsForecast } from './cost-budget.mjs';
 
@@ -59,29 +60,41 @@ async function monitoring(projectId, token, start, end) {
   return metrics;
 }
 
-async function vercelBaseline() {
+const VERCEL_WINDOW_MS = 15 * 60_000;
+const VERCEL_INGESTION_LAG_MS = 2 * 60_000;
+
+function coversWindow(range, start, end) {
+  return Date.parse(range?.start) === Date.parse(start) && Date.parse(range?.end) === Date.parse(end);
+}
+
+async function collectVercelWindow(start, end, { includeInvocations = false } = {}) {
   const binary = process.env.VERCEL_CLI || 'vercel';
-  const now = Date.now();
-  // Hobby exposes recent function metrics. Use the same completed window
-  // for CPU and requests to make the route samples comparable.
-  const start = new Date(now - 27 * 60_000).toISOString();
-  const end = new Date(now - 2 * 60_000).toISOString();
   const window = ['--since', start, '--until', end];
-  const result = { verified: false, window: { start, end }, note: 'Short project sample. Use team Usage for billing totals.' };
-  for (const [name, args] of [
+  const result = { verified: false, window: { start, end }, note: 'Project runtime sample. Use team Usage for billing totals and Build CPU.' };
+  const metrics = [
     ['cpu', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--json']],
     ['cpuByRoute', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--group-by', 'route', '--order-by', 'value', '--limit', '25', '--json']],
     ['requests', ['logs', 'requests', '--limit', '10000', '--json']],
-  ]) {
+  ];
+  if (includeInvocations) {
+    metrics.push(['invocations', ['metrics', 'vercel.function_invocation.count', '--json']]);
+  }
+  await Promise.all(metrics.map(async ([name, args]) => {
     try {
       const { stdout } = await exec(binary, [...args, ...window, '--environment', 'production', '--project', 'prj_j1zqH8XiGKeBpTDActeEszcbclTo', '--scope', 'team_K9kTvYwsjjJJXUQavZ5N0YYf'], { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
-      if (name !== 'requests') result[name] = { available: true, data: JSON.parse(stdout) };
+      if (name !== 'requests') {
+        const data = JSON.parse(stdout);
+        if (data.error || !Array.isArray(data.summary)) throw new Error('Incomplete metric response');
+        result[name] = { available: true, data, completeWindow: coversWindow(data.meta?.effectiveTimeRange, start, end) };
+      }
       else {
         const rows = stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
         const summary = rows.find((r) => r.type === 'summary');
         const routes = new Map();
+        const deploymentIds = new Set();
         for (const row of rows.filter((r) => r.type === 'request')) {
           const data = row.data;
+          if (data.deploymentId) deploymentIds.add(data.deploymentId);
           const route = data.route || '(unmatched)';
           const count = routes.get(route) || { requests: 0, errors: 0, hits: 0, stale: 0, misses: 0 };
           count.requests++;
@@ -91,12 +104,48 @@ async function vercelBaseline() {
           if (data.cacheResult === 'MISS') count.misses++;
           routes.set(route, count);
         }
-        result.requests = { available: true, summary, routes: Object.fromEntries(routes),
-          completeWindow: summary?.pagination?.hasMore === false && summary?.excludedIntervals?.length === 0 };
+        result.requests = { available: Boolean(summary), summary, routes: Object.fromEntries(routes),
+          deploymentIds: [...deploymentIds].sort(),
+          completeWindow: coversWindow(summary?.timeRange, start, end) &&
+            summary?.pagination?.hasMore === false && summary?.excludedIntervals?.length === 0 };
       }
     } catch { result[name] = { available: false, reason: 'CLI unavailable, request failed, or plan entitlement missing' }; }
-  }
+  }));
   return result;
+}
+
+function vercelBaseline() {
+  const now = Date.now();
+  return collectVercelWindow(
+    new Date(now - 27 * 60_000).toISOString(),
+    new Date(now - VERCEL_INGESTION_LAG_MS).toISOString(),
+  );
+}
+
+async function captureVercel(directory, windows) {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const firstEnd = Math.floor((Date.now() - VERCEL_INGESTION_LAG_MS) / VERCEL_WINDOW_MS) * VERCEL_WINDOW_MS;
+  for (let index = 0; index < windows; index++) {
+    const endMs = firstEnd + index * VERCEL_WINDOW_MS;
+    const startMs = endMs - VERCEL_WINDOW_MS;
+    const delay = endMs + VERCEL_INGESTION_LAG_MS - Date.now();
+    if (delay > 0) await wait(delay);
+    const start = new Date(startMs).toISOString();
+    const end = new Date(endMs).toISOString();
+    const report = Date.now() - startMs >= 30 * 60_000
+      ? { window: { start, end }, available: false, reason: 'Window expired before collection' }
+      : await collectVercelWindow(start, end, { includeInvocations: true });
+    const completeWindow = Boolean(report.cpu?.completeWindow && report.cpuByRoute?.completeWindow &&
+      report.invocations?.completeWindow && report.requests?.completeWindow);
+    const path = join(directory, `${start.replaceAll(':', '-')}.json`);
+    try {
+      await writeFile(path, JSON.stringify({ ...report, completeWindow }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      console.log(`${start} to ${end} ${completeWindow ? 'captured' : 'incomplete'}`);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      console.log(`${start} to ${end} already recorded`);
+    }
+  }
 }
 
 export async function collectBaseline() {
@@ -165,7 +214,13 @@ export async function collectBaseline() {
 
 async function main() {
   const [mode, path] = process.argv.slice(2);
-  if (!path || !['collect', 'template', 'check'].includes(mode)) throw new Error('Usage: node scripts/cost-baseline.mjs collect <report.json> | template <evidence.json> | check <evidence.json>');
+  if (!path || !['collect', 'template', 'check', 'capture-vercel', 'watch-vercel'].includes(mode)) {
+    throw new Error('Usage: node scripts/cost-baseline.mjs collect <report.json> | template <evidence.json> | check <evidence.json> | capture-vercel <directory> | watch-vercel <directory>');
+  }
+  if (mode === 'capture-vercel' || mode === 'watch-vercel') {
+    await captureVercel(path, mode === 'watch-vercel' ? 3 * 24 * 4 : 1);
+    return;
+  }
   if (mode === 'template') {
     const template = {
       schemaVersion: 1,

@@ -11,9 +11,11 @@ import { FAST_CRYPTO_LOGOS } from '@/lib/market-engine/crypto-pulse/constants';
 export const dynamic = 'force-dynamic';
 
 const CACHE_TTL_MS = 60_000; // 1 minute in memory
+const RETRY_DELAY_MS = 5_000;
 let cachedRows: CryptoScreenerRow[] = [];
 let cachedExpiresAt = 0;
 let lastSuccessfulFetch = 0;
+let retryAt = 0;
 let refreshLock: Promise<void> | null = null;
 
 interface CoinGeckoMarketItem {
@@ -41,34 +43,41 @@ interface CoinGeckoMarketItem {
 }
 
 export async function GET() {
-  const now = Date.now();
+  if (Date.now() >= cachedExpiresAt) {
+    // All callers on this instance share the same refresh, including a failed one.
+    if (!refreshLock && Date.now() >= retryAt) {
+      refreshLock = refreshRows().finally(() => { refreshLock = null; });
+    }
+    await refreshLock;
+  }
 
-  if (cachedRows.length > 0 && now < cachedExpiresAt) {
+  if (cachedRows.length > 0) {
+    const stale = Date.now() >= cachedExpiresAt;
     return NextResponse.json(
-      { s: 'ok', updatedAt: lastSuccessfulFetch, data: cachedRows },
+      { s: 'ok', updatedAt: lastSuccessfulFetch, data: cachedRows, ...(stale ? { stale: true } : {}) },
       {
         headers: {
-          'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=180',
+          'Cache-Control': stale
+            ? 'public, max-age=10, s-maxage=30, stale-while-revalidate=120'
+            : 'public, max-age=30, s-maxage=60, stale-while-revalidate=180',
         },
       },
     );
   }
 
-  // Collapse a cold burst into one upstream CoinGecko request. Serverless
-  // instances are isolated, but every request sharing an instance reuses it.
-  if (refreshLock) {
-    await refreshLock;
-    if (cachedRows.length > 0) {
-      return NextResponse.json(
-        { s: 'ok', updatedAt: lastSuccessfulFetch, data: cachedRows },
-        { headers: { 'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=180' } },
-      );
-    }
-  }
+  return NextResponse.json(
+    { error: 'Crypto screener temporarily unavailable' },
+    {
+      status: 503,
+      headers: {
+        'Cache-Control': 'no-store',
+        'Retry-After': String(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))),
+      },
+    },
+  );
+}
 
-  let releaseRefresh!: () => void;
-  refreshLock = new Promise<void>((resolve) => { releaseRefresh = resolve; });
-
+async function refreshRows() {
   try {
     const cgKey = process.env.COINGECKO_API_KEY || process.env.COINGEKO_API_KEY;
     const isPro = Boolean(process.env.COINGECKO_IS_PRO === 'true' || cgKey?.startsWith('CG-PRO-'));
@@ -99,7 +108,7 @@ export async function GET() {
     }
 
     const items = (await res.json()) as CoinGeckoMarketItem[];
-    if (!Array.isArray(items)) {
+    if (!Array.isArray(items) || items.length === 0) {
       throw new Error('Unexpected CoinGecko response structure');
     }
 
@@ -192,37 +201,13 @@ export async function GET() {
       }
     }
 
+    if (rows.length === 0) throw new Error('CoinGecko returned no usable market rows');
     cachedRows = rows;
-    cachedExpiresAt = now + CACHE_TTL_MS;
-    lastSuccessfulFetch = now;
-
-    return NextResponse.json(
-      { s: 'ok', updatedAt: lastSuccessfulFetch, data: rows },
-      {
-        headers: {
-          'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=180',
-        },
-      },
-    );
+    lastSuccessfulFetch = Date.now();
+    cachedExpiresAt = lastSuccessfulFetch + CACHE_TTL_MS;
+    retryAt = 0;
   } catch (error) {
+    retryAt = Date.now() + RETRY_DELAY_MS;
     console.warn('[CryptoScreener] Upstream fetch warning:', (error as Error).message);
-    if (cachedRows.length > 0) {
-      return NextResponse.json(
-        { s: 'ok', updatedAt: lastSuccessfulFetch, data: cachedRows, stale: true },
-        {
-          headers: {
-            'Cache-Control': 'public, max-age=10, s-maxage=30, stale-while-revalidate=120',
-          },
-        },
-      );
-    }
-
-    return NextResponse.json(
-      { error: 'Crypto screener temporarily unavailable' },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
-    );
-  } finally {
-    releaseRefresh();
-    refreshLock = null;
   }
 }

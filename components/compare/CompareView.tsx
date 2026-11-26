@@ -1,7 +1,7 @@
 import QuoteProvenance from "@/components/market/QuoteProvenance";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Scale, ChevronRight } from "lucide-react";
-import { getStockQuote } from "@/lib/actions/finnhub.actions";
+import { getComparisonQuote } from "@/lib/compare-quotes";
 import AdvancedChart from "@/components/AdvancedChart";
 import SymbolLogo from "@/components/SymbolLogo";
 import CompareForm from "@/components/compare/CompareForm";
@@ -55,7 +55,7 @@ export default async function CompareView({
 }) {
   const quotes = await Promise.all(
     symbols.map(async (symbol) => {
-      const quote = await getStockQuote(symbol).catch(() => null);
+      const quote = await getComparisonQuote(symbol);
       return { symbol, quote };
     }),
   );

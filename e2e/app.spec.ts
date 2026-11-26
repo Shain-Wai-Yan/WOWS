@@ -279,6 +279,25 @@ test("the local preview labels the heatmap's simulated quotes", async ({ page, r
   await expect(heatmap.getByRole("textbox", { name: "Find a ticker" })).toHaveValue("");
 });
 
+test("the stock heatmap reports unavailable quotes and recovers on retry", async ({ page }) => {
+  let unavailable = true;
+  await page.route("**/api/markets/screener-quotes?*", (route) => {
+    if (unavailable) return route.fulfill({ status: 503, json: { quotes: {} } });
+    const symbols = new URL(route.request().url()).searchParams.get("symbols")!.split(",");
+    return route.fulfill({ json: {
+      quotes: Object.fromEntries(symbols.map((symbol) => [symbol, { price: 150, change: 3, changePercent: 2 }])),
+    } });
+  });
+  await page.goto("/dashboard");
+  await page.getByRole("heading", { name: "Stock Heatmap", exact: true }).scrollIntoViewIfNeeded();
+  const heatmap = page.getByRole("region", { name: "Stock market performance heatmap" });
+  await expect(heatmap.getByRole("status")).toHaveText("Some quotes are unavailable. Showing available data.");
+  unavailable = false;
+  await heatmap.getByRole("button", { name: "Retry heatmap quotes" }).click();
+  await expect(heatmap.getByText("Some quotes are unavailable. Showing available data.")).toHaveCount(0);
+  await expect(heatmap.getByRole("button", { name: "Retry heatmap quotes" })).toHaveCount(0);
+});
+
 test("stock search resumes the ticket after sign-in and retries a lost response once", async ({ page }) => {
   await page.addInitScript(() => {
     if (window.top === window) localStorage.setItem("portfolio_analytics_cache", '{"positions":{"OTHER_USER":{}}}');
@@ -429,6 +448,85 @@ test("country aliases redirect and the stock directory filters the full catalog"
   await stockPicker.press("ArrowDown");
   await stockPicker.press("Enter");
   await expect(page).toHaveURL(/\/stocks\/AAPL$/);
+});
+
+test("Schema retries an empty or reasoning-only reply without duplicating the question", async ({ page }) => {
+  const login = await page.request.post("/api/auth/sign-in/email", {
+    headers: { Origin: "https://localhost:3418" },
+    data: { email: fixtureUsers.crypto.email, password: fixturePassword },
+  });
+  expect(login.ok()).toBe(true);
+  await page.goto("/ai-analyst");
+
+  const question = "Check whether an empty response can be retried.";
+  const answer = "The complete fixture reply is visible.";
+  const replies = ["", "   ", "[THOUGHT]Working on the answer[/THOUGHT]", answer];
+  const conversations: unknown[] = [];
+  await page.route("**/api/ai-analyst", (route) => {
+    conversations.push(route.request().postDataJSON().messages);
+    return route.fulfill({ status: 200, contentType: "text/plain;charset=utf-8", body: replies.shift() });
+  });
+
+  await page.getByRole("textbox", { name: "Ask Schema" }).fill(question);
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Try again", exact: true });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await expect(retry).toBeVisible();
+    await retry.click();
+  }
+
+  const transcript = page.getByRole("log", { name: "Schema conversation" });
+  await expect(transcript.getByText(answer, { exact: true })).toBeVisible();
+  await expect(transcript.getByText(question, { exact: true })).toHaveCount(1);
+  await expect(retry).toHaveCount(0);
+  expect(conversations).toEqual(Array.from({ length: 4 }, () => [{ role: "user", content: question }]));
+});
+
+test("closing a portrait workstation tool returns to the same chart", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/workstation?symbol=AAPL");
+  const chart = page.locator('iframe[id^="tradingview_"]').first();
+  await expect(chart).toBeVisible();
+  const originalChart = await chart.getAttribute("id");
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  const chartTab = nav.getByRole("button", { name: "Chart", exact: true });
+  const dock = page.getByRole("region", { name: "Workstation Tools dock" });
+
+  for (const [name, close] of [
+    ["Watchlist", "Hide watchlist tools"],
+    ["Portfolio", "Close portfolio"],
+    ["Alerts", "Close Alert Panel"],
+    ["News", "Close news"],
+  ]) {
+    await nav.getByRole("button", { name, exact: true }).click();
+    await expect(dock).toBeVisible();
+    await dock.getByRole("button", { name: close, exact: true }).click();
+    await expect(chartTab).toHaveAttribute("aria-pressed", "true");
+    await expect(dock).toBeHidden();
+    await expect(chart).toBeVisible();
+    await expect(chart).toHaveAttribute("id", originalChart!);
+  }
+
+  await page.keyboard.press("Alt+w");
+  await expect(nav.getByRole("button", { name: "Watchlist", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Alt+w");
+  await expect(chartTab).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toBeVisible();
+});
+
+test("workstation loads only the calendar when it is the only visible macro panel", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/workstation");
+  const response = page.waitForResponse((entry) => new URL(entry.url()).pathname === "/api/workstation/economy");
+  await page.getByRole("button", { name: "Show Economic calendar", exact: true }).click();
+
+  const calendar = await response;
+  expect(new URL(calendar.url()).searchParams.get("sections")).toBe("calendar");
+  expect(calendar.ok()).toBe(true);
+  const data = await calendar.json();
+  expect(data).toEqual({ calendar: expect.any(Array) });
+  expect(data.calendar).toHaveLength(6);
+  await expect(page.getByRole("heading", { name: "High-Impact Economic Calendar" })).toBeVisible();
 });
 
 test("workstation semantics stay valid after keyboard and pointer resizing", async ({ page }) => {

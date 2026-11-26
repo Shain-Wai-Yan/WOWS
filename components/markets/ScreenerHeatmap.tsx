@@ -145,7 +145,7 @@ function renderStockTileInner(
 
 export interface ScreenerHeatmapProps {
   embedded?: boolean;
-  dataStatus?: { message: string; loading: boolean; onRetry?: () => void };
+  dataStatus?: { message: string; loading: boolean; onRetry?: () => void; retryLabel?: string };
   sampleData?: boolean;
   rows: ScreenerResult[];
   onOpen: (symbol: string) => void;
@@ -358,7 +358,7 @@ export default function ScreenerHeatmap({
         </p>
       )}
       {dataStatus && <span role="status" aria-live="polite" className="sr-only">{dataStatus.message}</span>}
-      {!embedded && dataStatus && <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[10px] text-text-muted"><span>{dataStatus.message}</span>{dataStatus.onRetry && <button type="button" onClick={dataStatus.onRetry} className="text-blue-500">Retry missing data</button>}</div>}
+      {!embedded && dataStatus && <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[10px] text-text-muted"><span>{dataStatus.message}</span>{dataStatus.onRetry && <button type="button" onClick={dataStatus.onRetry} aria-label={dataStatus.retryLabel} className="text-blue-500">Retry missing data</button>}</div>}
       {/* ── 1. ULTRA-COMPACT RESPONSIVE TOOLBAR (TradingView High-Density Polish) ── */}
       {embedded ? <HeatmapPanelToolbar
         primary={<select aria-label="Stock heatmap metric" className={heatmapSelect} value={metric} onChange={(event) => handleMetricSelect(event.target.value as HeatmapMetric)}>{(Object.keys(STOCK_METRICS) as HeatmapMetric[]).map((key) => <option key={key} value={key}>{STOCK_METRICS[key].shortLabel}</option>)}</select>}
@@ -366,7 +366,7 @@ export default function ScreenerHeatmap({
         filterLabel={selectedSector}
         onClearFilter={() => { setSelectedSector(null); setHovered(null); }}
         summary={dataStatus?.message ?? `${activeRows.length} stocks · ${density.grouped ? 'sectors' : 'flat'}`}
-        trailing={dataStatus?.onRetry ? <button type="button" onClick={dataStatus.onRetry} aria-label="Retry heatmap history" title="Retry missing historical data" className="grid h-6 w-6 shrink-0 place-items-center rounded text-text-muted hover:bg-surface-3"><RefreshCw className="h-3.5 w-3.5" /></button> : undefined}
+        trailing={dataStatus?.onRetry ? <button type="button" onClick={dataStatus.onRetry} aria-label={dataStatus.retryLabel ?? "Retry heatmap history"} title={dataStatus.retryLabel ?? "Retry missing historical data"} className="grid h-6 w-6 shrink-0 place-items-center rounded text-text-muted hover:bg-surface-3"><RefreshCw className="h-3.5 w-3.5" /></button> : undefined}
       >
         <label className="flex items-center justify-between gap-3">Size by<select className={heatmapSelect} value={sizeBy} onChange={(event) => setSizeBy(event.target.value as HeatmapSizeMetric)}><option value="marketCap">Market cap</option><option value="volume">Volume</option><option value="equal">Equal weight</option></select></label>
         <label className="flex items-center justify-between gap-3">Universe<select className={heatmapSelect} value={universeSize} onChange={(event) => setUniverseSize(event.target.value === 'all' ? 'all' : Number(event.target.value) as HeatmapUniverseSize)}>{[50, 100, 200, 'all'].map((value) => <option key={value} value={value}>{value === 'all' ? 'All stocks' : `Top ${value}`}</option>)}</select></label>

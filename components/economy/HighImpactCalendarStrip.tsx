@@ -2,8 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { MacroCalendarEvent } from "@/lib/macro/types";
-import { Calendar, ArrowRight, AlertTriangle } from "lucide-react";
+import { MACRO_CALENDAR_PREVIEW_LIMIT, type MacroCalendarEvent } from "@/lib/macro/types";
+import { ArrowRight, AlertTriangle } from "lucide-react";
 
 interface HighImpactCalendarStripProps {
   events: MacroCalendarEvent[];
@@ -40,7 +40,7 @@ export default function HighImpactCalendarStrip({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        {events.slice(0, 6).map((event) => {
+        {events.slice(0, MACRO_CALENDAR_PREVIEW_LIMIT).map((event) => {
           const eventDate = new Date(event.date);
           const formattedDate = eventDate.toLocaleDateString("en-US", {
             month: "short",

@@ -129,6 +129,14 @@ describe('logoSources', () => {
     }
   });
 
+  test('shares equivalent metadata URLs while preserving distinct provider queries', () => {
+    const source = 'https://static2.finnhub.io/logo/AAPL.png?size=96';
+    const request = instrumentLogoUrl('aapl', 'stock', source);
+    assert.equal(request, instrumentLogoUrl('NASDAQ:AAPL', undefined, 'https://STATIC2.FINNHUB.IO:443/logo/AAPL.png?size=96#icon'));
+    assert.notEqual(request, instrumentLogoUrl('AAPL', 'stock', source.replace('96', '48')));
+    assert.notEqual(request, instrumentLogoUrl('AAPL.MX', 'stock', source));
+  });
+
   test('escapes a ticker that would otherwise break the URL', () => {
     // `BRK.B` is fine, but a stray `?` or `#` from bad upstream data must not
     // turn into query string or fragment.

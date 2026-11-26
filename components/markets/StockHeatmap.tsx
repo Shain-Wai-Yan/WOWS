@@ -96,6 +96,9 @@ export default function StockHeatmap({
   const router = useRouter();
   const [rows, setRows] = useState<ScreenerResult[]>(() => createInitialStockRows());
   const [sampleData, setSampleData] = useState(false);
+  const [quotesUnavailable, setQuotesUnavailable] = useState(false);
+  const [quotesRetrying, setQuotesRetrying] = useState(false);
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
   const [metric, setMetric] = useState(initialMetric);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyAttempt, setHistoryAttempt] = useState(0);
@@ -135,45 +138,49 @@ export default function StockHeatmap({
   );
 
   useEffect(() => {
-    let cancelled = false;
     const controller = new AbortController();
-    const symbols = SCREENER_CURATED_SYMBOLS;
 
-    // 1. Fetch live quotes (price, change, changePercent, volume)
-    const quoteBatches = chunkScreenerSymbols(symbols);
-    quoteBatches.forEach((batch) => {
+    const quoteBatches = chunkScreenerSymbols(SCREENER_CURATED_SYMBOLS);
+    void Promise.allSettled(quoteBatches.map(async (batch) => {
       const params = new URLSearchParams({ symbols: batch.join(',') });
-      fetch(`/api/markets/screener-quotes?${params}`, { signal: controller.signal })
-        .then(async (response) => {
-          if (!response.ok) return;
-          const payload = await response.json();
-          if (cancelled || !payload?.quotes) return;
-          if (response.headers.get('X-WOWS-Market-Data') === 'sample') setSampleData(true);
-          setRows((current) =>
-            current.map((row) => {
-              const quote = payload.quotes[row.symbol];
-              if (!quote) return row;
-              return {
-                ...row,
-                price: quote.price ?? row.price,
-                change: quote.change ?? row.change,
-                changePercent: quote.changePercent ?? row.changePercent,
-                volume: quote.volume ?? row.volume,
-              };
-            })
-          );
-        })
-        .catch(() => {});
+      const response = await fetch(`/api/markets/screener-quotes?${params}`, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Heatmap quote request failed (${response.status})`);
+      const { quotes } = await response.json();
+      if (controller.signal.aborted) return;
+      if (!quotes || !batch.some((symbol) => Number.isFinite(quotes[symbol]?.price) && quotes[symbol].price > 0)) {
+        throw new Error('Heatmap quote batch contained no quotes');
+      }
+      if (response.headers.get('X-WOWS-Market-Data') === 'sample') setSampleData(true);
+      setRows((current) => current.map((row) => {
+        const quote = quotes[row.symbol];
+        if (!quote) return row;
+        return {
+          ...row,
+          price: quote.price ?? row.price,
+          change: quote.change ?? row.change,
+          changePercent: quote.changePercent ?? row.changePercent,
+          volume: quote.volume ?? row.volume,
+        };
+      }));
+    })).then((results) => {
+      if (!controller.signal.aborted) {
+        setQuotesUnavailable(results.some((result) => result.status === 'rejected'));
+        setQuotesRetrying(false);
+      }
     });
 
-    // 2. Fetch live fundamentals (server in-memory cached with 1-hr TTL)
-    const fundBatches = chunkScreenerSymbols(symbols);
+    return () => controller.abort();
+  }, [quoteAttempt]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fundBatches = chunkScreenerSymbols(SCREENER_CURATED_SYMBOLS);
     fundBatches.forEach((batch) => {
       const params = new URLSearchParams({ symbols: batch.join(',') });
       fetch(`/api/markets/screener-fundamentals?${params}`, { signal: controller.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((payload) => {
-          if (cancelled || !payload?.fundamentals) return;
+          if (controller.signal.aborted || !payload?.fundamentals) return;
           setRows((current) =>
             current.map((row) => {
               const fund = payload.fundamentals[row.symbol];
@@ -198,10 +205,7 @@ export default function StockHeatmap({
         .catch(() => {});
     });
 
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, []);
 
   return (
@@ -220,6 +224,14 @@ export default function StockHeatmap({
         message: historyLoading ? `Loading ${historyLabel} · ${historyCoverage}/${rows.length}` : `${historyLabel} ${historyCoverage}/${rows.length} available`,
         loading: historyLoading,
         onRetry: !historyLoading && historyCoverage < rows.length ? () => setHistoryAttempt((attempt) => attempt + 1) : undefined,
+      } : quotesUnavailable ? {
+        message: quotesRetrying ? 'Retrying quotes…' : 'Some quotes are unavailable. Showing available data.',
+        loading: quotesRetrying,
+        onRetry: quotesRetrying ? undefined : () => {
+          setQuotesRetrying(true);
+          setQuoteAttempt((attempt) => attempt + 1);
+        },
+        retryLabel: 'Retry heatmap quotes',
       } : undefined}
       initialSizeBy={initialSizeBy}
       initialUniverseSize={initialUniverseSize}

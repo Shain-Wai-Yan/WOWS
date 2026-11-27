@@ -19,7 +19,7 @@ import { chartMetrics, readCacheOutcome } from './chart-metrics.ts';
 import { DATAFEED_CONFIG } from './datafeed-config.ts';
 import { foldTick, rolledPastBar, alignTrailingBar, type LiveBar } from './live-bar.ts';
 import { liveTicks, type LiveTick } from './live-ticks.ts';
-import { maxHistoryWindowSeconds } from './history-chunks.ts';
+import { alignDailyHistoryWindow, maxHistoryWindowSeconds } from './history-chunks.ts';
 import { tradeStore } from './market-engine/trade-store.ts';
 import { cryptoMarketAdapter } from './market-engine/ccxt-runtime.ts';
 import type { Candle } from './market-engine/types.ts';
@@ -67,6 +67,22 @@ const SERVER_TIME_TTL_MS = 30_000;
 type ServerTimeSample = { seconds: number; receivedAt: number };
 const serverTimeSamples = new TtlCache<ServerTimeSample>(8, SERVER_TIME_TTL_MS);
 const pendingServerTimes = new Map<string, Promise<ServerTimeSample | undefined>>();
+const pendingSymbolRequests = new Map<string, Promise<{ info: any; fallback: boolean }>>();
+
+function readSymbol(url: string) {
+  const pending = pendingSymbolRequests.get(url);
+  if (pending) return pending;
+
+  const request = fetch(url, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) })
+    .then(async (response) => {
+      const info = await response.json();
+      if (response.ok === false || !info || info.s === 'error') throw new Error('Symbol not found');
+      return { info, fallback: response.headers?.get('X-Symbol-Cache') === 'FALLBACK' };
+    })
+    .finally(() => pendingSymbolRequests.delete(url));
+  pendingSymbolRequests.set(url, request);
+  return request;
+}
 
 function readServerTime(url: string): Promise<ServerTimeSample | undefined> {
   const cached = serverTimeSamples.get(url);
@@ -173,13 +189,12 @@ interface Subscription {
 
 export class UDFDatafeed {
   private baseUrl: string;
-  private symbolCache: Map<string, any> = new Map();
+  private symbolCache = new TtlCache<any>(200, 60 * 60_000);
   private seriesCache: Map<string, Series> = new Map();
   private subscriptions: Map<string, Subscription> = new Map();
 
   /** In-flight loads, so a prefetch and the library's own request share one. */
   private pendingSeries: Map<string, Promise<SeriesLoad>> = new Map();
-  private pendingSymbols: Map<string, Promise<any>> = new Map();
   /** In-flight history pages, one per series, so a fast scroll cannot stack requests. */
   private pendingExtends: Map<string, Promise<string | undefined>> = new Map();
 
@@ -567,15 +582,10 @@ export class UDFDatafeed {
     const cached = this.symbolCache.get(decodedSymbol);
     if (cached) return Promise.resolve(cached);
 
-    const inflight = this.pendingSymbols.get(decodedSymbol);
-    if (inflight) return inflight;
-
-    const signal = this.newSignal();
-    const request = fetch(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol)}`, { signal })
-      .then((res) => res.json())
-      .then((symbolInfo) => {
-        this.settle(signal);
-
+    // The shared request has its own timeout so disposing one chart leaves the
+    // other callers' symbol lookup intact.
+    return readSymbol(`${this.baseUrl}/symbols?symbol=${encodeURIComponent(decodedSymbol.toUpperCase())}`)
+      .then(({ info: symbolInfo, fallback }) => {
         const exchange = symbolInfo.exchange || this.extractExchangeFromSymbol(decodedSymbol);
         const session = symbolInfo.session || '24x7';
         const info = {
@@ -602,22 +612,9 @@ export class UDFDatafeed {
           // crypto and international listings without bundled logo files.
           logo_urls: [chartInstrumentLogoUrl(decodedSymbol, symbolInfo.type, symbolInfo.logo)] as [string],
         };
-        this.symbolCache.set(decodedSymbol, info);
+        if (!fallback && !this.destroyed) this.symbolCache.set(decodedSymbol, info);
         return info;
-      })
-      .catch((e) => {
-        this.settle(signal);
-        throw e;
-      })
-      .finally(() => {
-        // Only clear the slot if it is still ours; a later request may own it.
-        if (this.pendingSymbols.get(decodedSymbol) === request) {
-          this.pendingSymbols.delete(decodedSymbol);
-        }
       });
-
-    this.pendingSymbols.set(decodedSymbol, request);
-    return request;
   }
 
   resolveSymbol = (
@@ -660,9 +657,8 @@ export class UDFDatafeed {
    * — the real listener `subscribeBars` attaches later for the same symbol is
    * just a second listener on a connection that is, by then, already open.
    *
-   * Everything it starts is tracked by the normal abort/release bookkeeping,
-   * so a chart unmounted before the library loads (StrictMode does exactly
-   * this) tears all three down rather than leaking any of them.
+   * History and the stream are released when this chart unmounts. The symbol
+   * request is shared with other charts and has a bounded timeout.
    */
   prefetch = (symbol: string, resolution: string) => {
     if (this.destroyed || !symbol) return;
@@ -861,7 +857,9 @@ export class UDFDatafeed {
     // Intraday switches inherit the old viewport before the library recalculates
     // it. Open with a small recent window; older data is paged only on demand.
     const intraday = /^\d+$/.test(resolution);
-    const requestLimit = maxHistoryWindowSeconds(this.normalizeResolution(resolution)) ?? Infinity;
+    const canonicalResolution = this.normalizeResolution(resolution);
+    const daily = canonicalResolution === 'D';
+    const requestLimit = maxHistoryWindowSeconds(canonicalResolution) ?? Infinity;
     const startOfWindow = () => Math.max(floor, windowTo - requestLimit,
       intraday ? windowTo - openingWindow : Math.min(from, windowTo - openingWindow));
     let windowFrom = startOfWindow();
@@ -873,7 +871,12 @@ export class UDFDatafeed {
       // Bound gap traversal and require a strictly decreasing end on each step.
       for (let gaps = 0; ; gaps++) {
         if (windowFrom >= windowTo) return { s: 'no_data' };
-        const data = await this.fetchHistory(this.historyUrl(apiSymbol, resolution, windowFrom, windowTo), signal);
+        const [requestFrom, requestTo] = daily
+          ? alignDailyHistoryWindow(windowFrom, windowTo) : [windowFrom, windowTo];
+        const data = await this.fetchHistory(this.historyUrl(
+          daily ? apiSymbol.toUpperCase() : apiSymbol, daily ? canonicalResolution : resolution, requestFrom, requestTo,
+        ), signal);
+        if (data?.s === 'ok') windowFrom = requestFrom;
         const nextTime = Number(data?.nextTime);
         if (data?.s !== 'no_data' || !Number.isFinite(nextTime) || nextTime < floor
           || nextTime >= windowFrom || gaps >= 3) return data;
@@ -1001,7 +1004,12 @@ export class UDFDatafeed {
     const signal = this.newSignal();
     let failure: string | undefined;
     const fail = (reason: string) => { failure = reason; onErrorCallback(reason); };
-    const request = this.fetchHistory(this.historyUrl(apiSymbol, resolution, chunkFrom, chunkTo), signal)
+    const daily = this.normalizeResolution(resolution) === 'D';
+    const [requestFrom, requestTo] = daily
+      ? alignDailyHistoryWindow(chunkFrom, chunkTo) : [chunkFrom, chunkTo];
+    const request = this.fetchHistory(this.historyUrl(
+      daily ? apiSymbol.toUpperCase() : apiSymbol, daily ? 'D' : resolution, requestFrom, requestTo,
+    ), signal)
       .then((data) => {
         this.settle(signal);
         if (this.destroyed) return;
@@ -1030,14 +1038,14 @@ export class UDFDatafeed {
           return fail('History provider returned no older candles. Please retry.');
         }
 
-        const nextTime = Number.isFinite(data.nextTime) && data.nextTime > 0 && data.nextTime < chunkFrom
+        const nextTime = Number.isFinite(data.nextTime) && data.nextTime > 0 && data.nextTime < requestFrom
           ? data.nextTime as number : undefined;
 
         const extended: Series = {
           bars: cut > 0 ? older.slice(0, cut).concat(series.bars) : series.bars,
-          coveredFrom: Number.isFinite(data.coveredFrom) ? Math.max(chunkFrom, data.coveredFrom) : chunkFrom,
+          coveredFrom: Number.isFinite(data.coveredFrom) ? Math.max(requestFrom, data.coveredFrom) : requestFrom,
           // Nothing older came back, or we have reached the retention edge.
-          complete: (older.length === 0 && nextTime == null) || boundaryOnly || (Number.isFinite(data.coveredFrom) ? data.coveredFrom <= floor : chunkFrom <= floor),
+          complete: (older.length === 0 && nextTime == null) || boundaryOnly || (Number.isFinite(data.coveredFrom) ? data.coveredFrom <= floor : requestFrom <= floor),
           chunkSeconds: Math.min(span * 2, this.maxHistorySeconds(resolution), requestLimit),
           fetchedAt: series.fetchedAt,
           nextTime,
@@ -1593,7 +1601,6 @@ export class UDFDatafeed {
     for (const timer of this.historyCallbacks) clearTimeout(timer);
     this.historyCallbacks.clear();
     this.pendingSeries.clear();
-    this.pendingSymbols.clear();
     this.pendingExtends.clear();
     this.realtimeTip.clear();
     this.symbolCache.clear();

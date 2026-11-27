@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped JSON from external market-data APIs */
 import { NextResponse } from 'next/server';
-import { chunkSpans, isOneMinute, MAX_PARALLEL_CHUNKS, parseHistoryWindow } from '@/lib/history-chunks';
-import { SYMBOL_UNIVERSE } from '@/lib/seo/symbol-universe';
+import { chunkSpans, isHistoricalRange, isOneMinute, MAX_PARALLEL_CHUNKS, parseHistoryWindow } from '@/lib/history-chunks';
+import { curatedChartSymbol } from '@/lib/curated-chart-symbol';
 import { WARM_RESOLUTION } from '@/lib/warm-cache/refresh';
 import { readSeries } from '@/lib/warm-cache/store';
 import { isWarmUsable, sliceWindow } from '@/lib/warm-cache/window';
@@ -40,13 +40,6 @@ const CACHE_TTL = 5 * 60 * 1000; // 5 minutes (ranges that still touch "now")
 const HISTORICAL_CACHE_TTL = 24 * 60 * 60 * 1000; // 24h in-memory for immutable past ranges
 const MAX_CACHE_SIZE = 200;
 
-// A range whose end is older than ~2 days can never change (past daily candles
-// are immutable) — so it can be cached aggressively by the browser/CDN. Ranges
-// that touch the last couple of days still have a forming latest bar.
-const RECENT_SECONDS = 2 * 24 * 3600;
-const isHistoricalRange = (to: number): boolean =>
-  to < Math.floor(Date.now() / 1000) - RECENT_SECONDS;
-
 // Cache-Control for Vercel's edge CDN (s-maxage) + the browser (max-age).
 // The datafeed snaps request windows to 60s buckets so concurrent viewers share
 // a URL. s-maxage must reach at least that far or the shared entry expires before
@@ -65,29 +58,6 @@ interface CacheEntry {
 }
 
 const historyCache = new Map<string, CacheEntry>();
-
-/**
- * The symbols the warm store holds, as a set built once.
- *
- * Checked before touching the network so the uncurated long tail — which the
- * app still serves, it just does not pre-render or pre-warm it — costs a set
- * lookup rather than a query that was always going to miss.
- */
-const WARM_SYMBOLS = new Set<string>(SYMBOL_UNIVERSE);
-
-/**
- * Whether the warm store could plausibly answer this request at all.
- *
- * Daily only, and only for a bare curated ticker. An exchange-prefixed symbol
- * (`NASDAQ:AAPL`, `BINANCE:BTCUSDT`) is normalised further down and is not what
- * the refresh job stores, so it is left to the providers.
- */
-function isWarmCandidate(symbol: string, resolution: string): boolean {
-  const upper = resolution.toUpperCase();
-  if (upper !== 'D' && upper !== '1D') return false;
-  if (symbol.includes(':')) return false;
-  return WARM_SYMBOLS.has(symbol);
-}
 
 function getCacheKey(symbol: string, res: string, from: number, to: number): string {
   return `${symbol}:${res}:${from}:${to}`;
@@ -627,12 +597,18 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   }
 
   const { resolution, from, to } = window.value;
+  const daily = resolution === 'D' || resolution === '1D';
+  const historical = isHistoricalRange(to);
+  const curatedSymbol = curatedChartSymbol(symbol);
+  // A qualified listing's recent history previously came straight from the
+  // provider. Only share the nightly snapshot when its right edge has settled.
+  const warmSymbol = daily && (historical || curatedSymbol === symbol) ? curatedSymbol : undefined;
 
   // Check cache
-  const cacheKey = getCacheKey(symbol, resolution, from, to);
+  const cacheKey = getCacheKey(warmSymbol ?? symbol, daily ? 'D' : resolution, from, to);
   const cached = historyCache.get(cacheKey);
 
-  const memTtl = isHistoricalRange(to) ? HISTORICAL_CACHE_TTL : CACHE_TTL;
+  const memTtl = historical ? HISTORICAL_CACHE_TTL : CACHE_TTL;
   if (cached && Date.now() - cached.timestamp < memTtl) {
     cached.hits++;
     console.log(`[History] 💾 Cache HIT for ${cacheKey} (${cached.hits} hits)`);
@@ -657,10 +633,10 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
   // miss, a malformed row, a store that is down, or bars too stale to trust all
   // fall through to the providers untouched: this can make a request fast, and
   // must never be the reason one fails.
-  if (isWarmCandidate(symbol, resolution)) {
-    const warm = await readSeries(symbol, WARM_RESOLUTION);
+  if (warmSymbol) {
+    const warm = await readSeries(warmSymbol, WARM_RESOLUTION);
 
-    if (warm && isWarmUsable(warm, Date.now())) {
+    if (warm && isWarmUsable(warm, Date.now()) && (!historical || (warm.payload.t[0] <= from && warm.lastTime >= to))) {
       const slice = sliceWindow(warm.payload, from, to);
 
       if (slice.s === 'ok') {
@@ -695,8 +671,8 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
     isCrypto = upperPrefix === 'BINANCE' || upperPrefix === 'OKX' || upperPrefix === 'COINBASE' || upperPrefix === 'INDEX' || upperPrefix === 'BYBIT' || upperPrefix === 'BITGET' || upperPrefix === 'HTX';
   }
 
-  // If no prefix, check if ticker looks like crypto (USDT, BTC, ETH suffixes or catalog match)
-  if (!isCrypto) {
+  // For unresolved listings, also check crypto suffixes and the coin catalog.
+  if (!curatedSymbol && !isCrypto) {
     const cryptoInfo = detectCryptoVenueAndSymbol(symbol);
     if (
       cryptoInfo.isCrypto ||
@@ -710,8 +686,8 @@ export async function GET(request: Request): Promise<NextResponse<HistoryRespons
     }
   }
 
-  // Clean up ticker format (remove /, -)
-  ticker = ticker.replace(/[\/-]/g, '').toUpperCase();
+  // Verified equity symbols keep provider punctuation, including share classes.
+  ticker = curatedSymbol ?? ticker.replace(/[\/-]/g, '').toUpperCase();
   const selectedVenue = exchangePrefix.toLowerCase();
   const explicitVenue = isCryptoVenue(selectedVenue) ? selectedVenue : undefined;
 

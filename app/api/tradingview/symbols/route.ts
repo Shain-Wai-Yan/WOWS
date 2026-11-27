@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- normalizes untyped Finnhub/Yahoo symbol JSON */
 import { NextResponse } from 'next/server';
+import { unstable_cache } from 'next/cache';
+import { curatedChartSymbol } from '@/lib/curated-chart-symbol';
 import {
   exchangeTimezones,
   normalizeExchange,
@@ -16,6 +18,7 @@ const SYMBOL_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400, stale-while-
 // Bounded: one entry per distinct symbol ever requested would otherwise persist
 // for the life of the server instance.
 const symbolCache = new TtlCache<any>(500, CACHE_TTL);
+const partialSymbolCache = new TtlCache<any>(200, 60_000);
 
 const finnhubSuffixes: { [key: string]: string } = {
   'EURONEXT': '.PA', 'LSE': '.L', 'FWB': '.F', 'XETRA': '.DE', 'TSE': '.T',
@@ -75,27 +78,15 @@ function guessCryptoPriceScale(symbol: string): number {
   return 10000;
 }
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const symbol = searchParams.get('symbol') || '';
-
-  if (!symbol) {
-    return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
-  }
-
-  const cached = symbolCache.get(symbol);
-  if (cached) {
-    console.log(`[Symbols] ✓ Cache HIT: ${symbol}`);
-    return NextResponse.json(cached, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
-  }
+async function resolveSymbolMetadata(symbol: string, curated?: string) {
   console.log(`[Symbols] Resolving: ${symbol}`);
 
   let exchange = '';
   let ticker = symbol;
-  
   if (symbol.includes(':')) {
     [exchange, ticker] = symbol.split(':');
   }
+  if (curated) ticker = curated;
 
   // Direct high-fidelity resolution for Crypto symbols
   const upperExchange = exchange.toUpperCase();
@@ -152,19 +143,21 @@ export async function GET(request: Request) {
       logo_urls: [logoUrl],
     };
 
-    symbolCache.set(symbol, symbolInfo);
-    return NextResponse.json(symbolInfo, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
+    return { info: symbolInfo, verified: false, fallback: false };
   }
 
   const FINNHUB_KEY = process.env.FINNHUB_API_KEY;
   let symbolInfo = null;
+  let reportedSession: string | null = null;
+  let reportedTimezone: string | null = null;
+  let yahooVerifiedListing = false;
 
   // Function to try Finnhub
   const tryFinnhub = async () => {
     if (!FINNHUB_KEY) return null;
     
     const symbolVariants: string[] = [];
-    if (exchange && finnhubSuffixes[exchange]) {
+    if (!curated && exchange && finnhubSuffixes[exchange]) {
         symbolVariants.push(`${ticker}${finnhubSuffixes[exchange]}`);
     }
     symbolVariants.push(ticker);
@@ -186,7 +179,7 @@ export async function GET(request: Request) {
 
     try {
         const variantResults = await Promise.all(variantPromises);
-        const data = variantResults.find(d => d !== null);
+        const data = variantResults.find(d => d !== null && (!curated || String(d.ticker).toUpperCase() === curated));
         
         if (data) {
             const isCrypto = data.finnhubIndustry === 'Crypto' || 
@@ -219,8 +212,6 @@ export async function GET(request: Request) {
 
   // Set when Yahoo reports this symbol's real session/timezone, so the winning
   // resolver can take them even if that resolver was Finnhub.
-  let reportedSession: string | null = null;
-  let reportedTimezone: string | null = null;
 
   // Function to try Yahoo
   const tryYahoo = async () => {
@@ -247,7 +238,7 @@ export async function GET(request: Request) {
 
             if (meta) {
                 const isCrypto = meta.instrumentType === 'CRYPTOCURRENCY';
-                const rawExchange = exchange || meta.fullExchangeName || meta.exchangeName;
+                const rawExchange = (curated ? '' : exchange) || meta.fullExchangeName || meta.exchangeName || exchange;
                 // Canonical code, so the session/timezone lookups below actually hit.
                 const exchangeKey = normalizeExchange(rawExchange);
                 const resolvedExchange = exchangeKey === 'DEFAULT' ? (rawExchange || 'NASDAQ') : exchangeKey;
@@ -256,6 +247,8 @@ export async function GET(request: Request) {
                   ? meta.exchangeTimezoneName
                   : null;
                 const metaSession = sessionFromTradingPeriod(meta.currentTradingPeriod?.regular, metaTimezone);
+                yahooVerifiedListing = !isCrypto && typeof meta.symbol === 'string'
+                    && meta.symbol.toUpperCase() === curated && Boolean(metaTimezone && meta.currency);
 
                 if (!isCrypto) {
                   reportedTimezone = metaTimezone;
@@ -299,7 +292,7 @@ export async function GET(request: Request) {
     if (reportedTimezone) symbolInfo.timezone = reportedTimezone;
   }
 
-  // 3️⃣ Default fallback
+  const fallback = !symbolInfo;
   if (!symbolInfo) {
     console.log(`[Symbols] ✗ All resolvers failed for ${symbol}, using default`);
     symbolInfo = {
@@ -319,8 +312,57 @@ export async function GET(request: Request) {
     };
   }
 
-  symbolCache.set(symbol, symbolInfo);
-  console.log(`[Symbols] ✓ Cached: ${symbol}`);
+  return {
+    info: symbolInfo,
+    verified: yahooVerifiedListing,
+    fallback,
+  };
+}
 
-  return NextResponse.json(symbolInfo, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
+class UnverifiedSymbol extends Error {
+  constructor(readonly result: Awaited<ReturnType<typeof resolveSymbolMetadata>>) {
+    super('Symbol metadata could not be verified');
+  }
+}
+
+const readVerifiedSymbol = unstable_cache(async (symbol: string, curated: string) => {
+  const result = await resolveSymbolMetadata(symbol, curated);
+  if (!result.verified) throw new UnverifiedSymbol(result);
+  return result;
+}, ['tradingview-verified-symbol-v1'], { revalidate: 3600 });
+
+async function getSymbolMetadata(symbol: string, curated: string | undefined) {
+  if (!curated) return resolveSymbolMetadata(symbol);
+  try {
+    return await readVerifiedSymbol(symbol, curated);
+  } catch (error) {
+    if (error instanceof UnverifiedSymbol) return error.result;
+    return resolveSymbolMetadata(symbol, curated);
+  }
+}
+
+export async function GET(request: Request) {
+  const symbol = new URL(request.url).searchParams.get('symbol')?.trim().toUpperCase();
+  if (!symbol) {
+    return NextResponse.json({ s: 'error', errmsg: 'no symbol provided' }, { status: 400 });
+  }
+
+  const cached = symbolCache.get(symbol);
+  if (cached) return NextResponse.json(cached, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
+
+  const partial = partialSymbolCache.get(symbol);
+  if (partial) return partialSymbolResponse(partial);
+
+  const curated = curatedChartSymbol(symbol);
+  const { info, verified, fallback } = await getSymbolMetadata(symbol, curated);
+  if (fallback || (curated && !verified)) {
+    partialSymbolCache.set(symbol, info);
+    return partialSymbolResponse(info);
+  }
+  symbolCache.set(symbol, info);
+  return NextResponse.json(info, { headers: { 'Cache-Control': SYMBOL_CACHE_CONTROL } });
+}
+
+function partialSymbolResponse(info: unknown) {
+  return NextResponse.json(info, { headers: { 'Cache-Control': 'no-store', 'X-Symbol-Cache': 'FALLBACK' } });
 }

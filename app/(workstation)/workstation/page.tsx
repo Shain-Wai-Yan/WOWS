@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getCurrentSession } from "@/lib/better-auth/session";
-import { getWatchlistItems } from "@/lib/actions/watchlist.actions";
+import AppProviders from "@/components/AppProviders";
+import KeyboardShortcuts from "@/components/KeyboardShortcuts";
 import { getMovers } from "@/lib/markets/movers";
 import { toChartSymbol, toChartSymbols } from "@/lib/chart-symbols";
 import WorkstationScreen from "@/components/workstation/WorkstationScreen";
@@ -31,10 +32,7 @@ interface WorkstationPageProps {
     searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
-    const resolvedParams = await searchParams;
-    const rawSymbol = resolvedParams?.symbol;
-    const requestedSymbol = typeof rawSymbol === "string" ? toChartSymbol(rawSymbol) ?? undefined : undefined;
+async function loadWorkstation(requestedSymbol: string | undefined) {
     let session = null;
     try {
         session = await getCurrentSession();
@@ -54,23 +52,11 @@ const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
             chartSymbols = [requestedSymbol, ...chartSymbols];
         }
 
-        return (
-            <WorkstationScreen
-                watchlistItems={[]}
-                chartSymbols={chartSymbols}
-                isAuthenticated={false}
-                previewMovers={actives}
-                initialTargetSymbol={requestedSymbol}
-            />
-        );
+        return { watchlistItems: [], chartSymbols, isAuthenticated: false, previewMovers: actives };
     }
 
-    let watchlistItems: Awaited<ReturnType<typeof getWatchlistItems>> = [];
-    try {
-        watchlistItems = await getWatchlistItems();
-    } catch (error) {
-        console.error("[workstation] getWatchlistItems failed, falling back to empty:", error);
-    }
+    const { getWorkstationWatchlist } = await import("@/lib/actions/watchlist.actions");
+    const { items: watchlistItems, membership } = await getWorkstationWatchlist();
     let chartSymbols = toChartSymbols(watchlistItems.map((item) => item.symbol));
     let previewMovers: Mover[] | undefined;
 
@@ -87,14 +73,23 @@ const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
         chartSymbols = [requestedSymbol, ...chartSymbols];
     }
 
+    const initialWatchlist = membership ? { userId: session.user.id, symbols: membership } : undefined;
+    return { watchlistItems, chartSymbols, isAuthenticated: true, previewMovers, initialWatchlist };
+}
+
+const WorkstationPage = async ({ searchParams }: WorkstationPageProps) => {
+    const rawSymbol = (await searchParams)?.symbol;
+    const requestedSymbol = typeof rawSymbol === "string" ? toChartSymbol(rawSymbol) ?? undefined : undefined;
+    const { initialWatchlist, ...screen } = await loadWorkstation(requestedSymbol);
+
     return (
-        <WorkstationScreen
-            watchlistItems={watchlistItems}
-            chartSymbols={chartSymbols}
-            isAuthenticated={true}
-            previewMovers={previewMovers}
-            initialTargetSymbol={requestedSymbol}
-        />
+        <AppProviders initialWatchlist={initialWatchlist}>
+            <main className="flex h-full w-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <h1 className="sr-only">Trading Workstation</h1>
+                <WorkstationScreen {...screen} initialTargetSymbol={requestedSymbol} />
+            </main>
+            <KeyboardShortcuts />
+        </AppProviders>
     );
 };
 

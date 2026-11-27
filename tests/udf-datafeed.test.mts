@@ -368,6 +368,33 @@ describe('UDFDatafeed series cache', () => {
     df.destroy();
   });
 
+  test('equivalent daily openings reuse a URL without changing the requested slice', async () => {
+    const { end, day } = dailyBackend(1000);
+    const backend = globalThis.fetch;
+    const historyUrls: string[] = [];
+    globalThis.fetch = (url, init) => {
+      historyUrls.push(String(url));
+      return backend(url, init);
+    };
+    const first = new UDFDatafeed('/api');
+    const second = new UDFDatafeed('/api');
+    const to = end - 15 * day + 3600;
+    const from = to - 5 * day;
+    try {
+      const [a, b] = await Promise.all([
+        page(first, { from, to, firstDataRequest: true }, 'D'),
+        page(second, { from: from + 1800, to: to + 1800, firstDataRequest: true }, '1D'),
+      ]);
+      assert.equal(historyUrls.length, 2);
+      assert.equal(historyUrls[0], historyUrls[1]);
+      assert.equal(a.bars.length, 5);
+      assert.deepEqual(a.bars, b.bars);
+    } finally {
+      first.destroy();
+      second.destroy();
+    }
+  });
+
   test('a failed page does not become the start of history', async () => {
     // `{s:'error'}` and `{s:'no_data'}` arrive in the same shape and could not
     // mean more different things. Treating a failure as the end of history
@@ -1093,6 +1120,24 @@ describe('UDFDatafeed prefetch', () => {
     assert.equal(info.ticker, 'AAPL');
     assert.equal(symbolCalls, 1, 'prefetch + resolveSymbol must cost one request');
     df.destroy();
+  });
+
+  test('tearing down one chart leaves a shared symbol lookup alive for the others', async () => {
+    stubBoth();
+    holdMs = 30;
+    const first = new UDFDatafeed('/api');
+    const second = new UDFDatafeed('/api');
+    let disposedCallbacks = 0;
+    first.resolveSymbol('aapl', () => disposedCallbacks++, () => disposedCallbacks++);
+    const result = new Promise<{ ticker: string }>((resolve, reject) => second.resolveSymbol('AAPL', resolve, reject));
+    first.destroy();
+    try {
+      assert.equal((await result).ticker, 'AAPL');
+      assert.equal(symbolCalls, 1);
+      assert.equal(disposedCallbacks, 0);
+    } finally {
+      second.destroy();
+    }
   });
 
   test('a later getBars is answered from memory', async () => {

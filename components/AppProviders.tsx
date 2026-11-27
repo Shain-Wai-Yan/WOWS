@@ -14,13 +14,19 @@ import VisitorGateModal from "@/components/gate/VisitorGateModal";
  * public routes prerender while retaining live auth changes and personalized
  * watchlist/trading behavior after hydration.
  */
-export default function AppProviders({ children }: { children: React.ReactNode }) {
+export default function AppProviders({ children, initialWatchlist }: {
+  children: React.ReactNode;
+  initialWatchlist?: { userId: string; symbols: string[] };
+}) {
   const hydrated = useHydrated();
   const { data: session, isPending: sessionPending } = authClient.useSession();
   const userId = session?.user?.id;
   const hydratedUserId = hydrated ? userId : undefined;
   const [watchlistSymbols, setWatchlistSymbols] = useState<string[]>([]);
   const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
+  const seededSymbols = initialWatchlist && initialWatchlist.userId === userId
+    ? initialWatchlist.symbols : undefined;
+  const needsWatchlist = Boolean(userId) && seededSymbols === undefined;
 
   const { isGated } = useVisitorGate({
     isAuthenticated: Boolean(hydratedUserId),
@@ -38,7 +44,7 @@ export default function AppProviders({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     let current = true;
-    if (!userId) {
+    if (!userId || !needsWatchlist) {
       setWatchlistSymbols([]);
       setLoadedForUserId(null);
       return () => { current = false; };
@@ -57,12 +63,12 @@ export default function AppProviders({ children }: { children: React.ReactNode }
       });
 
     return () => { current = false; };
-  }, [userId]);
+  }, [userId, needsWatchlist]);
 
   return (
     <WatchlistProvider
-      initialSymbols={loadedForUserId && loadedForUserId === hydratedUserId ? watchlistSymbols : []}
-      ready={hydrated && !sessionPending && (!userId || loadedForUserId === userId)}
+      initialSymbols={hydrated ? seededSymbols ?? (loadedForUserId === userId ? watchlistSymbols : []) : []}
+      ready={hydrated && !sessionPending && (!needsWatchlist || loadedForUserId === userId)}
     >
       <PaperTradingProvider authenticated={Boolean(hydratedUserId)} userId={hydratedUserId}>
         {children}

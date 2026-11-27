@@ -194,17 +194,28 @@ export async function isInWatchlist(symbol: string): Promise<boolean> {
 }
 
 export async function getWatchlistItems(): Promise<StockWithData[]> {
+  return (await loadWatchlist()).items;
+}
+
+export async function getWorkstationWatchlist() {
+  return loadWatchlist(true);
+}
+
+async function loadWatchlist(includeMembership = false): Promise<{ items: StockWithData[]; membership?: string[] }> {
   try {
     const userId = await getSessionUserId();
-    if (!userId) return [];
+    if (!userId) return { items: [] };
 
     await connectToDatabase();
 
-    const rawItems = await Watchlist.find({
+    const rows = await Watchlist.find({
       userId,
-    }).sort({ addedAt: -1 }).limit(MAX_WATCHLIST_ITEMS).lean();
+    }).sort({ addedAt: -1 }).limit(MAX_WATCHLIST_ITEMS + Number(includeMembership)).lean();
+    const rawItems = rows.slice(0, MAX_WATCHLIST_ITEMS);
+    const membership = includeMembership && rows.length <= MAX_WATCHLIST_ITEMS
+      ? rawItems.map((item) => String(item.symbol).toUpperCase()) : undefined;
 
-    if (rawItems.length === 0) return [];
+    if (rawItems.length === 0) return { items: [], membership };
 
     // Deduplicate crypto assets so that equivalent representations (e.g. BTC and BTC-USDT)
     // collapse into a single watchlist row, preferring the dash pair format if present.
@@ -290,10 +301,10 @@ export async function getWatchlistItems(): Promise<StockWithData[]> {
       } satisfies StockWithData;
     });
 
-    return enrichedItems;
+    return { items: enrichedItems, membership: redundantIds.length ? undefined : membership };
   } catch (err) {
     console.error('getWatchlistItems error:', err);
-    return [];
+    return { items: [] };
   }
 }
 

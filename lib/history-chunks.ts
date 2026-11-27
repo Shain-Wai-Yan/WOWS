@@ -26,6 +26,19 @@ export const MAX_HISTORY_CHUNKS = 8;
 
 const DAY = 24 * 3600;
 const FUTURE_TOLERANCE_SECONDS = 5 * 60;
+const RECENT_HISTORY_SECONDS = 2 * DAY;
+
+export function isHistoricalRange(to: number, now = Math.floor(Date.now() / 1000)): boolean {
+  return to < now - RECENT_HISTORY_SECONDS;
+}
+
+/** Daily bars use UTC session dates. Align completed ranges for CDN reuse. */
+export function alignDailyHistoryWindow(from: number, to: number): [number, number] {
+  const end = Math.ceil(to / DAY) * DAY;
+  const start = Math.floor(from / DAY) * DAY;
+  if (!isHistoricalRange(end) || end - start > MAX_WINDOW_SECONDS.D) return [from, to];
+  return [start, end];
+}
 
 /** Maximum request windows, selected to match the retention of each interval. */
 const MAX_WINDOW_SECONDS: Record<string, number> = {

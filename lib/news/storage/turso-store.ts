@@ -6,6 +6,8 @@ import { encodeNewsPayload, decodeNewsPayload } from '../snapshot-codec.ts';
 
 let client: Client | null = null;
 let schemaReady: Promise<void> | null = null;
+let snapshotSchemaReady: Promise<void> | null = null;
+let snapshotSchemaClient: Client | null = null;
 
 function getTursoClient(): Client | null {
   const url = process.env.TURSO_DATABASE_URL;
@@ -168,16 +170,39 @@ export async function writeNewsSnapshot(stories: MarketStory[]): Promise<boolean
   return writeStoredNewsPayload('latest', stories);
 }
 
-/** A single durable row per pipeline; readers never initialize this schema. */
-export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: unknown): Promise<boolean> {
+export interface StoredNewsPayloadFingerprint {
+  contentHash: string;
+  updatedAt: number;
+}
+
+async function ensureSnapshotSchema(c: Client): Promise<void> {
+  if (snapshotSchemaClient !== c) {
+    snapshotSchemaClient = c;
+    snapshotSchemaReady = null;
+  }
+  if (!snapshotSchemaReady) {
+    snapshotSchemaReady = (async () => {
+      await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshots (
+        id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
+      )`);
+      await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshot_checks (
+        id TEXT PRIMARY KEY, content_hash TEXT NOT NULL, checked_at INTEGER NOT NULL
+      )`);
+    })().catch((err) => {
+      snapshotSchemaReady = null;
+      throw err;
+    });
+  }
+  await snapshotSchemaReady;
+}
+
+export async function writeStoredNewsPayloadWithFingerprint(
+  id: 'latest' | 'crypto',
+  payload: unknown,
+): Promise<{ changed: boolean; fingerprint?: StoredNewsPayloadFingerprint }> {
   const c = getTursoClient();
   if (!c) throw new Error('News snapshot persistence requires Turso configuration');
-  await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshots (
-    id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
-  )`);
-  await c.execute(`CREATE TABLE IF NOT EXISTS news_snapshot_checks (
-    id TEXT PRIMARY KEY, content_hash TEXT NOT NULL, checked_at INTEGER NOT NULL
-  )`);
+  await ensureSnapshotSchema(c);
   const hash = newsContentHash(id, payload);
   // A write transaction serializes comparison/publication across worker instances.
   const tx = await c.transaction('write');
@@ -193,20 +218,88 @@ export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: u
         catch { /* Replace invalid legacy data with validated content. */ }
       }
     }
-    if (!same) await tx.execute({
-    sql: `INSERT INTO news_snapshots (id, payload, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
-    args: [id, encodeNewsPayload(payload), Date.now()],
+    const now = Date.now();
+    let fingerprint: StoredNewsPayloadFingerprint | undefined;
+    if (!same) {
+      const encoded = encodeNewsPayload(payload);
+      await tx.execute({
+        sql: `INSERT INTO news_snapshots (id, payload, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
+        args: [id, encoded, now],
+      });
+      fingerprint = { contentHash: hash, updatedAt: now };
+    }
+    await tx.execute({
+      sql: `INSERT INTO news_snapshot_checks (id, content_hash, checked_at) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET content_hash=excluded.content_hash, checked_at=excluded.checked_at`,
+      args: [id, hash, now],
     });
-    await tx.execute({ sql: `INSERT INTO news_snapshot_checks (id, content_hash, checked_at) VALUES (?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET content_hash=excluded.content_hash, checked_at=excluded.checked_at`,
-    args: [id, hash, Date.now()] });
     await tx.commit();
-    return !same;
+    return { changed: !same, fingerprint };
   } catch (error) {
     await tx.rollback();
     throw error;
   } finally { tx.close(); }
+}
+
+/** A single durable row per pipeline; readers never initialize this schema. */
+export async function writeStoredNewsPayload(id: 'latest' | 'crypto', payload: unknown): Promise<boolean> {
+  const { changed } = await writeStoredNewsPayloadWithFingerprint(id, payload);
+  return changed;
+}
+
+export async function readStoredNewsPayloadWithFingerprint(
+  id: 'latest' | 'crypto',
+  known?: StoredNewsPayloadFingerprint | null,
+): Promise<
+  | { status: 'missing' }
+  | { status: 'unchanged'; fingerprint: StoredNewsPayloadFingerprint }
+  | { status: 'updated'; payload: unknown; fingerprint: StoredNewsPayloadFingerprint | null }
+> {
+  const c = getTursoClient();
+  if (!c) return { status: 'missing' };
+  let row: Record<string, unknown> | undefined;
+  try {
+    const result = await c.execute({
+      sql: `SELECT s.updated_at AS updated_at,
+              c.content_hash AS content_hash,
+              CASE
+                WHEN c.content_hash IS NOT NULL
+                 AND c.content_hash != ''
+                 AND c.content_hash = ?
+                 AND s.updated_at = ?
+                THEN NULL
+                ELSE s.payload
+              END AS payload
+            FROM news_snapshots s
+            LEFT JOIN news_snapshot_checks c ON c.id = s.id
+            WHERE s.id = ?`,
+      args: [known?.contentHash ?? '', known?.updatedAt ?? -1, id],
+    });
+    row = result.rows[0];
+  } catch (error) {
+    const missingChecks = error instanceof Error && /no such table:\s*news_snapshot_checks/i.test(error.message);
+    if (!missingChecks) throw error;
+    const legacy = await c.execute({ sql: 'SELECT payload FROM news_snapshots WHERE id = ?', args: [id] });
+    const legacyRow = legacy.rows[0];
+    if (!legacyRow) return { status: 'missing' };
+    return { status: 'updated', payload: legacyRow.payload ?? null, fingerprint: null };
+  }
+  if (!row) return { status: 'missing' };
+  const contentHash = typeof row.content_hash === 'string' && row.content_hash ? row.content_hash : null;
+  const updatedAt = Number(row.updated_at);
+  const fingerprint =
+    contentHash && Number.isFinite(updatedAt) ? { contentHash, updatedAt } : null;
+  if (
+    known &&
+    fingerprint &&
+    row.payload == null &&
+    fingerprint.contentHash === known.contentHash &&
+    fingerprint.updatedAt === known.updatedAt
+  ) {
+    return { status: 'unchanged', fingerprint };
+  }
+  return { status: 'updated', payload: row.payload ?? null, fingerprint };
 }
 
 export async function readStoredNewsPayload(id: 'latest' | 'crypto'): Promise<unknown> {

@@ -27,6 +27,7 @@ const NEWS_EMAIL_BATCH = 50;
  * ~403 curated symbols at 25 a step is ~17 steps, which keeps each step short
  * enough for a serverless host while staying far below the per-run step budget.
  * One step per symbol would be 403, which is both slower and wasteful.
+ * Keep 25 until old warm-cache runs/retries drain (or version step IDs on size change).
  */
 const WARM_CHUNK_SIZE = 25;
 

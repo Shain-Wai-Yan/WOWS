@@ -1,13 +1,38 @@
+import { createHash } from 'node:crypto';
 import { enforcedNewsMode } from '../../cost-control/runtime.ts';
 import { fetchFinnhubCryptoNews } from './adapters/finnhub-adapter.ts';
 import { fetchPublisherFeeds } from './adapters/publisher-feed-adapter.ts';
 import { normalizeRawItem, generateArticleId, type NormalizedIntermediate } from './normalizer.ts';
 import { deduplicateAndClusterArticles } from './clusterer.ts';
 import { MAX_CRYPTO_ARTICLES, type CryptoNewsSnapshot } from './snapshot.ts';
+import type { NormalizedCryptoNews } from './types.ts';
 import type { FeedCache } from '../../news/ingestion/feed-cache.ts';
 import { publishCryptoNewsSnapshot, readCryptoNewsSnapshot } from './storage.ts';
 
 let inflight: Promise<{ published: boolean; count: number }> | undefined;
+let lastClusterCache: {
+  boundedDigest: string;
+  articles: NormalizedCryptoNews[];
+} | null = null;
+
+function hashCandidateInputs(bounded: NormalizedIntermediate[]): string {
+  const hash = createHash('sha256');
+  for (const item of bounded) {
+    hash.update(
+      JSON.stringify([
+        item.id,
+        item.canonicalUrl,
+        item.title,
+        item.summary,
+        item.source,
+        item.publishedAt,
+        item.rawSymbols ?? [],
+        item.imageUrl ?? '',
+      ]),
+    );
+  }
+  return hash.digest('hex');
+}
 
 /** Explicit worker operation; no route or UI query imports this module. */
 export async function refreshCryptoNewsSnapshot(options: { signal?: AbortSignal; feedCache?: FeedCache } = {}) {
@@ -42,12 +67,16 @@ export async function refreshCryptoNewsSnapshot(options: { signal?: AbortSignal;
     }
     for (const item of incoming) candidates.set(item.canonicalUrl, item);
     const bounded = [...candidates.values()].sort((a, b) => b.publishedAt - a.publishedAt).slice(0, MAX_CRYPTO_ARTICLES);
-    const articles = deduplicateAndClusterArticles(bounded);
+    const boundedDigest = hashCandidateInputs(bounded);
+    const articles = previous && lastClusterCache?.boundedDigest === boundedDigest
+      ? [...lastClusterCache.articles]
+      : deduplicateAndClusterArticles(bounded);
     const snapshot: CryptoNewsSnapshot = { version: 1, publishedAt: Date.now(), articles };
     while (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > 750_000 && articles.length) articles.pop();
     if (!articles.length) throw new Error('Crypto snapshot could not fit its storage budget');
     signal.throwIfAborted();
     const changed = await publishCryptoNewsSnapshot(snapshot);
+    lastClusterCache = { boundedDigest, articles: [...snapshot.articles] };
     console.info(`[crypto-news-refresh] snapshot checked articles=${articles.length} changed=${changed} payloadBytes=${Buffer.byteLength(JSON.stringify(snapshot))}`);
     return { published: true, count: articles.length };
   })();

@@ -1,6 +1,11 @@
 import type { RawNewsItem } from '../types.ts';
-import { readBoundedResponseText } from '../../../news/ingestion/bounded-response.ts';
-import { fetchFeedOnce, type FeedCache } from '../../../news/ingestion/feed-cache.ts';
+import {
+  DEFAULT_RSS_ACCEPT,
+  DEFAULT_RSS_USER_AGENT,
+  fetchConditionalFeed,
+  type ConditionalValidators,
+} from '../../../news/ingestion/conditional-feed.ts';
+import type { FeedCache } from '../../../news/ingestion/feed-cache.ts';
 
 interface FeedTarget {
   name: string;
@@ -88,6 +93,32 @@ export function parseRssXml(xml: string, publisherName: string, cryptoOnly = fal
   return items;
 }
 
+const PUBLISHER_SOURCE_IDS: Record<string, string> = {
+  Cointelegraph: 'cointelegraph',
+  Decrypt: 'decrypt',
+  CoinDesk: 'coindesk',
+  Blockworks: 'blockworks',
+  'Ad Hoc News': 'ad-hoc-news',
+};
+
+type CachedCryptoFeed = ConditionalValidators & { items: RawNewsItem[] };
+
+function isValidCryptoCache(sourceName: string, stored: unknown): stored is CachedCryptoFeed {
+  if (!stored || typeof stored !== 'object') return false;
+  const candidate = stored as CachedCryptoFeed;
+  return (
+    Array.isArray(candidate.items) &&
+    candidate.items.every(
+      (item) =>
+        item &&
+        typeof item.title === 'string' &&
+        typeof item.url === 'string' &&
+        typeof item.publishedAt === 'number' &&
+        item.source === sourceName,
+    )
+  );
+}
+
 export async function fetchPublisherFeeds(signal?: AbortSignal, feedCache?: FeedCache): Promise<RawNewsItem[]> {
   const results: RawNewsItem[] = [];
 
@@ -95,23 +126,37 @@ export async function fetchPublisherFeeds(signal?: AbortSignal, feedCache?: Feed
     PUBLISHER_FEEDS.map(async (feed) => {
       if (signal?.aborted) return;
       try {
-        const xml = await fetchFeedOnce(feedCache, feed.url, async () => {
-        const res = await fetch(feed.url, {
-          next: { revalidate: 300 }, // 5 min cache
+        const sourceId = PUBLISHER_SOURCE_IDS[feed.name] ?? feed.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const requestSignal = signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(6000)])
+          : AbortSignal.timeout(6000);
+        const result = await fetchConditionalFeed<CachedCryptoFeed>({
+          sourceId,
+          url: feed.url,
+          redisKey: `wows:crypto-rss:conditional:v1:${encodeURIComponent(feed.url)}`,
+          feedCache,
           headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; WOWSTerminalBot/1.0)',
-            Accept: 'application/rss+xml, application/xml, text/xml',
+            'User-Agent': DEFAULT_RSS_USER_AGENT,
+            Accept: DEFAULT_RSS_ACCEPT,
           },
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
+          signal: requestSignal,
+          fetchInit: { cache: 'no-store' },
+          maxBytes: MAX_FEED_BYTES,
+          sizeLimitMessage: 'Publisher feed exceeds size limit',
+          validateCached: (stored): stored is CachedCryptoFeed => isValidCryptoCache(feed.name, stored),
         });
-
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return readBoundedResponseText(res, MAX_FEED_BYTES);
-        });
+        if (result.cached) {
+          results.push(...result.cached.items);
+          return;
+        }
+        const xml = result.xmlText ?? '';
         signal?.throwIfAborted();
         if (Buffer.byteLength(xml, 'utf8') > MAX_FEED_BYTES) throw new Error('Publisher feed exceeds size limit');
         const parsed = parseRssXml(xml, feed.name, feed.cryptoOnly);
         results.push(...parsed);
+        if (parsed.length) {
+          await result.save((validators) => ({ ...validators, items: parsed }));
+        }
       } catch (err) {
         console.warn(`[PublisherFeedAdapter] Error fetching ${feed.name}:`, err instanceof Error ? err.message : err);
       }

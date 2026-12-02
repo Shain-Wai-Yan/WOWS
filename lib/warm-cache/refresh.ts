@@ -6,7 +6,7 @@
 import { fetchFromYahoo, mapResolution } from '../providers/yahoo-history.ts';
 
 import { readRefreshStates, writeRefreshBatch, writeSeries, type WarmRefreshState, type WarmRefreshWrite } from './store.ts';
-import { mergeWarmBars, warmPayload, WARM_OVERLAP_SECONDS, WARM_WINDOW_SECONDS, type WarmBar } from './window.ts';
+import { DAY_SECONDS, mergeWarmBars, warmPayload, WARM_OVERLAP_SECONDS, WARM_WINDOW_SECONDS, type WarmBar } from './window.ts';
 
 /**
  * Refilling the warm store: what the nightly job actually does per symbol.
@@ -89,12 +89,16 @@ function priceChanged(before: WarmBar, after: WarmBar, tolerance: number): boole
   });
 }
 
-function planIncrement(symbol: string, previous: WarmRefreshState, latest: WarmBar[]): WarmRefreshWrite | null {
+/** @internal Exported for boundary regression tests. */
+export function planIncrement(symbol: string, previous: WarmRefreshState, latest: WarmBar[]): WarmRefreshWrite | null {
+  // Ignore bars earlier than previous.recent[0] that only appear due to the 1-day DST fetch pad.
+  const overlapStart = previous.recent[0]?.time;
+  const window = overlapStart !== undefined ? latest.filter(bar => bar.time >= overlapStart) : latest;
   const existing = new Map(previous.recent.map(bar => [bar.time, bar]));
-  const incoming = new Set(latest.map(bar => bar.time));
-  if (!latest.length || previous.recent.some(bar => !incoming.has(bar.time))) return null;
+  const incoming = new Set(window.map(bar => bar.time));
+  if (!window.length || previous.recent.some(bar => !incoming.has(bar.time))) return null;
 
-  const changes = latest.filter(bar => {
+  const changes = window.filter(bar => {
     const original = existing.get(bar.time);
     return !original || priceChanged(original, bar, 0) || original.volume !== bar.volume;
   });
@@ -104,14 +108,14 @@ function planIncrement(symbol: string, previous: WarmRefreshState, latest: WarmB
   });
   // A fresh full fetch folds corrections into a new base and bounds query work.
   if (needsReconciliation || previous.deltaCount + changes.length >= MAX_DELTAS) return null;
-  const recent = mergeWarmBars(previous.recent, changes, latest.at(-1)!.time - WARM_OVERLAP_SECONDS);
+  const recent = mergeWarmBars(previous.recent, changes, window.at(-1)!.time - WARM_OVERLAP_SECONDS);
   return { symbol, previous, kind: 'incremental', changes, recent, deltaCount: previous.deltaCount + changes.length };
 }
 
 async function planRefresh(symbol: string, previous: WarmRefreshState | undefined, to: number, forceFull: boolean) {
   const load = (from: number) => fetchFromYahoo(symbol, mapResolution(WARM_RESOLUTION), from, to, { skipCircuitBreaker: true });
   if (previous?.lastTime && to - previous.lastTime <= WARM_OVERLAP_SECONDS && !forceFull) {
-    const latest = await load(previous.lastTime - WARM_OVERLAP_SECONDS);
+    const latest = await load(previous.lastTime - WARM_OVERLAP_SECONDS - DAY_SECONDS);
     const incremental = planIncrement(symbol, previous, latest);
     if (incremental) return incremental;
   }

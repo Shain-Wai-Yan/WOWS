@@ -37,7 +37,7 @@ export interface WarmSlice {
   v?: number[];
 }
 
-const DAY_SECONDS = 24 * 3600;
+export const DAY_SECONDS = 24 * 3600;
 export const WARM_WINDOW_SECONDS = 730 * DAY_SECONDS;
 export const WARM_OVERLAP_SECONDS = 10 * DAY_SECONDS;
 

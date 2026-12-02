@@ -2,8 +2,13 @@ import { XMLParser } from 'fast-xml-parser';
 import type { NewsArticle, NewsSourceConfig } from '../types.ts';
 import { normalizeUrl, generateArticleId } from '../dedup.ts';
 import { recordSourceSuccess, recordSourceFailure, shouldSkipSource } from '../source-health.ts';
-import { getRedis } from '../../redis/client.ts';
-import { fetchFeedOnce, type FeedCache } from './feed-cache.ts';
+import {
+  DEFAULT_RSS_ACCEPT,
+  DEFAULT_RSS_USER_AGENT,
+  fetchConditionalFeed,
+  type ConditionalValidators,
+} from './conditional-feed.ts';
+import type { FeedCache } from './feed-cache.ts';
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -15,36 +20,7 @@ const parser = new XMLParser({
 
 const MAX_FEED_BYTES = 2 * 1024 * 1024;
 const MAX_FEED_ITEMS = 100;
-const CONDITIONAL_CACHE_SECONDS = 6 * 3600;
-type CachedFeed = { etag?: string; lastModified?: string; articles: NewsArticle[] };
-
-async function readBoundedFeed(response: Response): Promise<string> {
-  if (Number(response.headers?.get('content-length')) > MAX_FEED_BYTES) {
-    await response.body?.cancel();
-    throw new Error('RSS feed exceeds size limit');
-  }
-  if (!response.body) {
-    const text = await response.text();
-    if (Buffer.byteLength(text, 'utf8') > MAX_FEED_BYTES) throw new Error('RSS feed exceeds size limit');
-    return text;
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0, text = '';
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_FEED_BYTES) {
-        await reader.cancel();
-        throw new Error('RSS feed exceeds size limit');
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    return text + decoder.decode();
-  } finally { reader.releaseLock(); }
-}
+type CachedFeed = ConditionalValidators & { articles: NewsArticle[] };
 
 import { decodeHtmlEntities, isMeaningfulHeadline } from '../html-decode.ts';
 
@@ -150,50 +126,42 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
   const startTime = Date.now();
   try {
     const isSecSource = source.url.includes('sec.gov');
-    const defaultUserAgent = 'Mozilla/5.0 (compatible; WOWSTerminal/1.0; +https://wows.finance)';
     const secUserAgent = process.env.SEC_USER_AGENT || 'WOWSTerminal/1.0 (regulatory-ingest@wows.finance)';
-    const userAgent = isSecSource ? secUserAgent : defaultUserAgent;
+    const userAgent = isSecSource ? secUserAgent : DEFAULT_RSS_USER_AGENT;
 
-    const pilot = (process.env.NEWS_CONDITIONAL_RSS_SOURCE_IDS ?? '').split(',').map(id => id.trim()).includes(source.id);
-    const redis = pilot ? getRedis() : null;
     const key = `wows:rss:conditional:v1:${encodeURIComponent(source.url)}`;
     const requestSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(source.timeoutMs || 8000)])
       : AbortSignal.timeout(source.timeoutMs || 8000);
-    const request = (validators?: CachedFeed | null) => fetch(source.url, {
+    const feedResult = await fetchConditionalFeed<CachedFeed>({
+      sourceId: source.id,
+      url: source.url,
+      redisKey: key,
+      feedCache,
       headers: {
         'User-Agent': userAgent,
-        Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, */*',
-        ...(validators?.etag ? { 'If-None-Match': validators.etag } : {}),
-        ...(validators?.lastModified ? { 'If-Modified-Since': validators.lastModified } : {}),
+        Accept: DEFAULT_RSS_ACCEPT,
       },
       signal: requestSignal,
-      cache: 'no-store',
+      fetchInit: { cache: 'no-store' },
+      maxBytes: MAX_FEED_BYTES,
+      sizeLimitMessage: 'RSS feed exceeds size limit',
+      upstreamTimeoutMs: Math.max(source.timeoutMs || 8000, 8000),
+      validateCached: (stored): stored is CachedFeed => {
+        if (!stored || typeof stored !== 'object') return false;
+        const candidate = stored as CachedFeed;
+        return (
+          Array.isArray(candidate.articles) &&
+          candidate.articles.length <= MAX_FEED_ITEMS &&
+          candidate.articles.every((article) => typeof article?.headline === 'string' && article.sourceId === source.id)
+        );
+      },
     });
-    let validators: Omit<CachedFeed, 'articles'> | undefined;
-    async function readXml(response: Response) {
-      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      return readBoundedFeed(response);
+    if (feedResult.cached) {
+      recordSourceSuccess(source.id, Date.now() - startTime);
+      return feedResult.cached.articles;
     }
-    let xmlText: string;
-    if (redis) {
-      const stored = await redis.get<CachedFeed>(key).catch(() => null);
-      const cached = stored && Array.isArray(stored.articles) && stored.articles.length <= MAX_FEED_ITEMS &&
-        stored.articles.every(article => typeof article?.headline === 'string' && article.sourceId === source.id) ? stored : null;
-      requestSignal.throwIfAborted();
-      let response = await request(cached);
-      if (response.status === 304 && cached) {
-        recordSourceSuccess(source.id, Date.now() - startTime);
-        return cached.articles;
-      }
-      if (response.status === 304) response = await request();
-      const etag = response.headers.get('etag') || undefined;
-      const lastModified = response.headers.get('last-modified') || undefined;
-      if (etag || lastModified) validators = { etag, lastModified };
-      xmlText = await readXml(response);
-    } else {
-      xmlText = await fetchFeedOnce(feedCache, source.url, async () => readXml(await request()));
-    }
+    const xmlText = feedResult.xmlText ?? '';
     signal?.throwIfAborted();
     if (Buffer.byteLength(xmlText, 'utf8') > MAX_FEED_BYTES) throw new Error('RSS feed exceeds size limit');
     const parsed = parser.parse(xmlText);
@@ -280,8 +248,8 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
       });
     }
 
-    if (redis && validators && articles.length) {
-      await redis.set(key, { ...validators, articles }, { ex: CONDITIONAL_CACHE_SECONDS }).catch(() => undefined);
+    if (articles.length) {
+      await feedResult.save((validators) => ({ ...validators, articles }));
     }
     return articles;
   } catch (err) {

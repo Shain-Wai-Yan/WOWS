@@ -7,12 +7,15 @@ import { timingSafeEqual } from 'node:crypto';
 import { PrometheusDocument } from '../../../lib/observability/prometheus.ts';
 import { collectProductMetrics } from '../../../lib/observability/product-metrics.ts';
 import { PrometheusSnapshotCache } from '../../../lib/observability/snapshot-cache.ts';
+import { handleTelemetry } from '../../../lib/bot-trading/telemetry-http.ts';
+import { paperTelemetryIngestEnabled } from '../../../lib/bot-trading/telemetry-policy.ts';
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const WEBHOOK_SECRET = process.env.PAPER_WORKER_WEBHOOK_SECRET || '';
 const MAX_WEBHOOK_BODY_BYTES = 32 * 1024;
 const METRICS_TOKEN = process.env.OBSERVABILITY_METRICS_TOKEN || '';
 const EMBEDDED_OBSERVABILITY = /^(1|true|yes)$/i.test(process.env.OBSERVABILITY_EMBEDDED_ENABLED || '');
+const TELEMETRY_ENABLED = paperTelemetryIngestEnabled();
 const OBSERVABILITY_SCRAPE_INTERVAL_MS = Math.max(15_000, Number(process.env.OBSERVABILITY_SCRAPE_INTERVAL_MS || 60_000));
 const productMetrics = new PrometheusSnapshotCache(collectProductMetrics, OBSERVABILITY_SCRAPE_INTERVAL_MS);
 
@@ -33,6 +36,11 @@ function validMetricsToken(value: string | undefined): boolean {
 
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
+
+    if (TELEMETRY_ENABLED && url.pathname === '/api/webhooks/bot/telemetry') {
+        await handleTelemetry(req, res, process.env.BOT_API_KEY, 'redis');
+        return;
+    }
 
     if (req.method === 'GET' && url.pathname === '/health/live') {
         // Liveness must answer one question only: is the HTTP process alive?

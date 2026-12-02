@@ -8,7 +8,7 @@ import { toNavigationSymbol } from '../symbol-navigation.ts';
 import { SYMBOL_DIRECTORY } from '../../lib/seo/symbol-universe.ts';
 import { searchCryptoCatalog } from '../market-engine/crypto-catalog.ts';
 import { isCryptoAsset } from '../instruments/crypto-symbol.ts';
-import { getMarketStories } from '../news/service.ts';
+import { getMarketStories, getMarketStoryIndex } from '../news/service.ts';
 import type { MarketStory } from '../news/types.ts';
 
 const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
@@ -87,27 +87,49 @@ function formatStoryAsNewsArticle(story: MarketStory, idx: number): any {
   };
 }
 
+function normalizeNewsSymbols(symbols: string[] = []): string[] {
+  return [...new Set(symbols.map((symbol) => symbol?.trim().toUpperCase()).filter(Boolean))];
+}
+
+function rankWatchlistNews(bySymbol: Map<string, any[]>) {
+  const seen = new Set<string>();
+  return interleaveBySymbol(bySymbol, MAX_NEWS_ARTICLES)
+    .map(({ article }) => article)
+    .filter((article) => {
+      const key = String(article.id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
+}
+
 /** Public news reads never collect feeds or query upstream news providers. */
 export async function getNews(symbols?: string[]): Promise<any[]> {
-  const cleanSymbols = [...new Set((symbols ?? []).map((s) => s?.trim().toUpperCase()).filter(Boolean))];
+  const cleanSymbols = normalizeNewsSymbols(symbols);
   if (cleanSymbols.length) {
-    const bySymbol = new Map<string, any[]>();
-    await Promise.all(cleanSymbols.map(async (symbol) => {
-      const stories = await getMarketStories({ symbol });
-      bySymbol.set(symbol, stories.map(formatStoryAsNewsArticle));
-    }));
-    const seen = new Set<string>();
-    return interleaveBySymbol(bySymbol, MAX_NEWS_ARTICLES)
-      .map(({ article }) => article)
-      .filter((article) => {
-        const key = String(article.id);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .sort((a, b) => (b.datetime ?? 0) - (a.datetime ?? 0));
+    const entries = await Promise.all(cleanSymbols.map(async (symbol) => [
+      symbol, (await getMarketStories({ symbol })).map(formatStoryAsNewsArticle),
+    ] as const));
+    return rankWatchlistNews(new Map(entries));
   }
   return (await getMarketStories()).slice(0, MAX_NEWS_ARTICLES).map(formatStoryAsNewsArticle);
+}
+
+export async function getNewsForWatchlists(watchlists: string[][], limit: number): Promise<MarketNewsArticle[][]> {
+  const { general, bySymbol } = await getMarketStoryIndex();
+  const formatted = new Map<string, MarketNewsArticle[]>();
+  const fallback = general.slice(0, limit).map(formatStoryAsNewsArticle);
+  return watchlists.map(watchlist => {
+    const selected = new Map<string, MarketNewsArticle[]>();
+    for (const symbol of normalizeNewsSymbols(watchlist)) {
+      const articles = formatted.get(symbol) ?? (bySymbol.get(symbol) ?? []).map(formatStoryAsNewsArticle);
+      formatted.set(symbol, articles);
+      selected.set(symbol, articles);
+    }
+    const ranked = rankWatchlistNews(selected);
+    return ranked.length ? ranked.slice(0, limit) : fallback;
+  });
 }
 
 const YAHOO_SUFFIX_TO_TV: Record<string, string> = {

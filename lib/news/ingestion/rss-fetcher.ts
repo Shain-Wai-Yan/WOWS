@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { NewsArticle, NewsSourceConfig } from '../types.ts';
 import { normalizeUrl, generateArticleId } from '../dedup.ts';
 import { recordSourceSuccess, recordSourceFailure, shouldSkipSource } from '../source-health.ts';
+import { getRedis } from '../../redis/client.ts';
 import { fetchFeedOnce, type FeedCache } from './feed-cache.ts';
 
 const parser = new XMLParser({
@@ -14,6 +15,8 @@ const parser = new XMLParser({
 
 const MAX_FEED_BYTES = 2 * 1024 * 1024;
 const MAX_FEED_ITEMS = 100;
+const CONDITIONAL_CACHE_SECONDS = 6 * 3600;
+type CachedFeed = { etag?: string; lastModified?: string; articles: NewsArticle[] };
 
 async function readBoundedFeed(response: Response): Promise<string> {
   if (Number(response.headers?.get('content-length')) > MAX_FEED_BYTES) {
@@ -151,24 +154,46 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
     const secUserAgent = process.env.SEC_USER_AGENT || 'WOWSTerminal/1.0 (regulatory-ingest@wows.finance)';
     const userAgent = isSecSource ? secUserAgent : defaultUserAgent;
 
-    const xmlText = await fetchFeedOnce(feedCache, source.url, async () => {
-    const res = await fetch(source.url, {
+    const pilot = (process.env.NEWS_CONDITIONAL_RSS_SOURCE_IDS ?? '').split(',').map(id => id.trim()).includes(source.id);
+    const redis = pilot ? getRedis() : null;
+    const key = `wows:rss:conditional:v1:${encodeURIComponent(source.url)}`;
+    const requestSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(source.timeoutMs || 8000)])
+      : AbortSignal.timeout(source.timeoutMs || 8000);
+    const request = (validators?: CachedFeed | null) => fetch(source.url, {
       headers: {
         'User-Agent': userAgent,
         Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, */*',
+        ...(validators?.etag ? { 'If-None-Match': validators.etag } : {}),
+        ...(validators?.lastModified ? { 'If-Modified-Since': validators.lastModified } : {}),
       },
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(source.timeoutMs || 8000)])
-        : AbortSignal.timeout(source.timeoutMs || 8000),
+      signal: requestSignal,
       cache: 'no-store',
     });
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    let validators: Omit<CachedFeed, 'articles'> | undefined;
+    async function readXml(response: Response) {
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+      return readBoundedFeed(response);
     }
-
-    return readBoundedFeed(res);
-    });
+    let xmlText: string;
+    if (redis) {
+      const stored = await redis.get<CachedFeed>(key).catch(() => null);
+      const cached = stored && Array.isArray(stored.articles) && stored.articles.length <= MAX_FEED_ITEMS &&
+        stored.articles.every(article => typeof article?.headline === 'string' && article.sourceId === source.id) ? stored : null;
+      requestSignal.throwIfAborted();
+      let response = await request(cached);
+      if (response.status === 304 && cached) {
+        recordSourceSuccess(source.id, Date.now() - startTime);
+        return cached.articles;
+      }
+      if (response.status === 304) response = await request();
+      const etag = response.headers.get('etag') || undefined;
+      const lastModified = response.headers.get('last-modified') || undefined;
+      if (etag || lastModified) validators = { etag, lastModified };
+      xmlText = await readXml(response);
+    } else {
+      xmlText = await fetchFeedOnce(feedCache, source.url, async () => readXml(await request()));
+    }
     signal?.throwIfAborted();
     if (Buffer.byteLength(xmlText, 'utf8') > MAX_FEED_BYTES) throw new Error('RSS feed exceeds size limit');
     const parsed = parser.parse(xmlText);
@@ -255,6 +280,9 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
       });
     }
 
+    if (redis && validators && articles.length) {
+      await redis.set(key, { ...validators, articles }, { ex: CONDITIONAL_CACHE_SECONDS }).catch(() => undefined);
+    }
     return articles;
   } catch (err) {
     recordSourceFailure(source.id, err);

@@ -157,10 +157,6 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
     const pilot = (process.env.NEWS_CONDITIONAL_RSS_SOURCE_IDS ?? '').split(',').map(id => id.trim()).includes(source.id);
     const redis = pilot ? getRedis() : null;
     const key = `wows:rss:conditional:v1:${encodeURIComponent(source.url)}`;
-    const stored = await redis?.get<CachedFeed>(key).catch(() => null);
-    const cached = stored && Array.isArray(stored.articles) && stored.articles.length <= MAX_FEED_ITEMS &&
-      stored.articles.every(article => typeof article?.headline === 'string' && article.sourceId === source.id) ? stored : null;
-    signal?.throwIfAborted();
     const requestSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(source.timeoutMs || 8000)])
       : AbortSignal.timeout(source.timeoutMs || 8000);
@@ -181,6 +177,10 @@ export async function fetchRssFeed(source: NewsSourceConfig, signal?: AbortSigna
     }
     let xmlText: string;
     if (redis) {
+      const stored = await redis.get<CachedFeed>(key).catch(() => null);
+      const cached = stored && Array.isArray(stored.articles) && stored.articles.length <= MAX_FEED_ITEMS &&
+        stored.articles.every(article => typeof article?.headline === 'string' && article.sourceId === source.id) ? stored : null;
+      requestSignal.throwIfAborted();
       let response = await request(cached);
       if (response.status === 304 && cached) {
         recordSourceSuccess(source.id, Date.now() - startTime);

@@ -1,6 +1,6 @@
 import { inngest } from "../../lib/inngest/client.ts";
 import { connectToDatabase } from "../../database/mongoose.ts";
-import { withWritePermit } from "../../database/backup-gate.ts";
+import { isBackupWriteBlockedError, withWritePermit } from "../../database/backup-gate.ts";
 import { recordActivity, incrementDurableCounter } from '../observability/store.ts';
 import { userIdFilter } from '../user-store.ts';
 import { evaluateRegistrationExpiration, registrationExpirationFilter } from "../better-auth/registration-lifecycle.ts";
@@ -8,11 +8,11 @@ import { NEWS_SUMMARY_EMAIL_PROMPT, PERSONALIZED_WELCOME_EMAIL_PROMPT } from "..
 import { sendNewsSummaryEmail, sendWelcomeEmail } from "../email/index.ts";
 import { getAllUsersForNewsEmail } from "../../lib/internal/user-data.ts";
 import { getWatchlistSymbolsByEmail } from "../../lib/internal/watchlist-data.ts";
-import { getNews } from "../../lib/actions/finnhub.actions.ts";
+import { getNewsForWatchlists } from "../../lib/actions/finnhub.actions.ts";
 import { getFormattedTodayDate } from "../../lib/utils.ts";
 import { SYMBOL_UNIVERSE } from "../../lib/seo/symbol-universe.ts";
 import { COMMODITY_SYMBOLS } from "../../lib/markets/commodity-futures.ts";
-import { refreshBatch } from "../../lib/warm-cache/refresh.ts";
+import { refreshBatch, warmReconciliationSlice } from "../../lib/warm-cache/refresh.ts";
 import { warmStoreEnabled } from "../../lib/warm-cache/store.ts";
 // MarketNewsArticle is a global ambient type (see types/global.d.ts)
 type UserForNewsEmail = { id: string; email: string; name: string };
@@ -92,22 +92,6 @@ export const sendSignUpEmail = inngest.createFunction(
 
 const DAILY_ARTICLE_CAP = 6;
 
-/**
- * A user's own watchlist first; a quiet inbox falls back to general market
- * news rather than sending nothing. `getNews([])` inside `fetchUserNews`
- * already resolves to the general feed for a watchlist-less user, so this
- * second call only fires when someone IS tracking symbols but nothing on
- * them cleared `validateArticle` today.
- */
-async function fetchNewsForUser(user: UserForNewsEmail): Promise<MarketNewsArticle[]> {
-    const symbols = await getWatchlistSymbolsByEmail(user.email);
-    const tracked = (await getNews(symbols)) ?? [];
-    if (tracked.length > 0) return tracked.slice(0, DAILY_ARTICLE_CAP);
-
-    const general = (await getNews()) ?? [];
-    return general.slice(0, DAILY_ARTICLE_CAP);
-}
-
 export const sendDailyNewsSummary = inngest.createFunction(
     { id: 'daily-news-summary', concurrency: { limit: 1 } },
     [ { event: 'app/send.daily.news' }, { cron: '0 12 * * *' } ],
@@ -118,18 +102,18 @@ export const sendDailyNewsSummary = inngest.createFunction(
         const withNews: { user: UserForNewsEmail; articles: MarketNewsArticle[] }[] = [];
         for (let i = 0; i < users.length; i += NEWS_FETCH_BATCH) {
             const batch = users.slice(i, i + NEWS_FETCH_BATCH);
-            const chunkResult = await step.run(`fetch-news-${i / NEWS_FETCH_BATCH}`, () =>
-                Promise.all(
-                    batch.map(async (user) => {
-                        try {
-                            return { user, articles: await fetchNewsForUser(user) };
-                        } catch (e) {
-                            console.error('daily-news: error preparing user news', user.email, e);
-                            return { user, articles: [] as MarketNewsArticle[] };
-                        }
-                    })
-                )
-            );
+            const chunkResult = await step.run(`fetch-news-${i / NEWS_FETCH_BATCH}`, async () => {
+                const watchlists = await Promise.all(batch.map(async user => {
+                    try {
+                        return await getWatchlistSymbolsByEmail(user.email);
+                    } catch (error) {
+                        console.error('daily-news: error preparing user news', user.email, error);
+                        return null;
+                    }
+                }));
+                const articles = await getNewsForWatchlists(watchlists.map(symbols => symbols ?? []), DAILY_ARTICLE_CAP);
+                return batch.map((user, index) => ({ user, articles: watchlists[index] ? articles[index] : [] }));
+            });
             withNews.push(...chunkResult);
         }
 
@@ -233,7 +217,7 @@ export const warmDailyBars = inngest.createFunction(
     // in lib/warm-cache/window.ts). Weekdays only — a weekend run would refetch
     // Friday's bars to write exactly what is already stored.
     { cron: '0 23 * * 1-5' },
-    async ({ step }) => {
+    async ({ event, step }) => {
         if (!warmStoreEnabled()) {
             // No Turso configured. Not an error: the cache is optional and the
             // app serves live in exactly the way it did before it existed.
@@ -241,13 +225,16 @@ export const warmDailyBars = inngest.createFunction(
         }
 
         const symbols = Array.from(new Set([...SYMBOL_UNIVERSE, ...COMMODITY_SYMBOLS]));
+        const incremental = process.env.WARM_CACHE_INCREMENTAL_WRITES === 'true'
+            ? { reconcile: warmReconciliationSlice(symbols, event.ts ?? Date.now()) }
+            : undefined;
         let refreshed = 0;
         const failures: string[] = [];
 
         for (let i = 0; i < symbols.length; i += WARM_CHUNK_SIZE) {
             const chunk = symbols.slice(i, i + WARM_CHUNK_SIZE);
             const outcomes = await step.run(`warm-${i / WARM_CHUNK_SIZE}`, async () => {
-                const batchOutcomes = await refreshBatch(chunk);
+                const batchOutcomes = await refreshBatch(chunk, incremental);
 
                 // Throw inside the durable step, not after it. Inngest memoizes a
                 // successful step result, so returning an all-failure result and
@@ -367,13 +354,13 @@ export const expireUnverifiedRegistration = inngest.createFunction(
  * across all active paper trading accounts.
  */
 export const syncCoreRegimeDaily = inngest.createFunction(
-    { id: 'sync-core-macro-regime', concurrency: { limit: 1 } },
+    { id: 'sync-core-macro-regime', concurrency: { limit: 1 }, retries: 2 },
     [ { event: 'app/portfolio.sync-regime' }, { cron: '0 0 * * *' } ],
     async ({ step }) => {
         const result = await step.run('evaluate-and-sync-core-regime', async () => {
             const { PaperAccountModel } = await import('../../database/models/paperTrading.model.ts');
             const { connectToDatabase } = await import('../../database/mongoose.ts');
-            const { syncAccountCoreRegime } = await import('../bot-trading/core-regime.ts');
+            const { loadCoreRegimeMarketData, syncAccountCoreRegime } = await import('../bot-trading/core-regime.ts');
 
             await connectToDatabase();
             const accounts = await PaperAccountModel.find({}).select('userId').lean();
@@ -382,10 +369,11 @@ export const syncCoreRegimeDaily = inngest.createFunction(
                 targetUserIds.push(process.env.BOT_ACCOUNT_USER_ID || 'bot-alpha');
             }
 
+            const marketData = await loadCoreRegimeMarketData();
             const results = [];
             for (const userId of targetUserIds) {
                 try {
-                    const syncRes = await syncAccountCoreRegime(userId, false);
+                    const syncRes = await syncAccountCoreRegime(userId, false, marketData);
                     results.push({
                         userId,
                         isDefensive: syncRes.regime.isDefensive,
@@ -393,6 +381,7 @@ export const syncCoreRegimeDaily = inngest.createFunction(
                         driftTriggers: syncRes.drift.driftTriggers,
                     });
                 } catch (err) {
+                    if (isBackupWriteBlockedError(err)) throw err;
                     console.error(`[Inngest] Failed to sync core regime for user ${userId}:`, err);
                 }
             }

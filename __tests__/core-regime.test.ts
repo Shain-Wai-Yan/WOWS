@@ -1,9 +1,31 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   evaluateBtcMacroRegime,
   calculateDriftBands,
+  syncAccountCoreRegime,
   type PortfolioHoldings,
 } from '../lib/bot-trading/core-regime';
+
+const persistence = vi.hoisted(() => ({ save: vi.fn(), permit: vi.fn() }));
+vi.mock('../database/mongoose.ts', () => ({ connectToDatabase: vi.fn() }));
+vi.mock('../database/models/paperTrading.model.ts', () => ({
+  PaperAccountModel: { findOne: async () => ({ save: persistence.save }) },
+  PaperPositionModel: { find: () => ({ lean: async () => [] }) },
+}));
+vi.mock('../database/backup-gate.ts', () => ({ withWritePermit: persistence.permit }));
+
+it('saves under a write permit and propagates a blocked permit to its caller', async () => {
+  const inputs = { regime: evaluateBtcMacroRegime([]), spotPrices: { btc: 1, sol: 1 } };
+  persistence.permit.mockImplementationOnce(async (_: string, write: () => Promise<unknown>) => write());
+  await syncAccountCoreRegime('account', false, inputs);
+  expect(persistence.permit).toHaveBeenCalledWith('bot.core-regime', expect.any(Function));
+  expect(persistence.save).toHaveBeenCalledTimes(1);
+
+  const blocked = Object.assign(new Error('maintenance'), { code: 'BACKUP_MAINTENANCE' });
+  persistence.permit.mockRejectedValueOnce(blocked);
+  await expect(syncAccountCoreRegime('account', false, inputs)).rejects.toBe(blocked);
+  expect(persistence.save).toHaveBeenCalledTimes(1);
+});
 
 describe('Core Sleeve Macro Regime & Drift Band Engine', () => {
   describe('evaluateBtcMacroRegime', () => {

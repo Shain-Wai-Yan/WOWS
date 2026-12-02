@@ -1,5 +1,12 @@
 # WOWS cost-control rollout
 
+## Incremental candles, telemetry, and news rollout
+
+1. Deploy the web readers before enabling `WARM_CACHE_INCREMENTAL_WRITES=true` on the Inngest worker. Readers support existing base rows while the writer initializes the new tables. Disable the flag to return to nightly full replacements. Keep delta-capable readers deployed until the stored series have been replaced by the full writer.
+2. Deploy the bot build that assigns a stable ID when it queues each telemetry event. Verify the bot can reach the paper worker over the private network. Set `PAPER_TELEMETRY_INGEST_ENABLED=true` on that worker with the existing bot auth, registration, backup-gate settings, and Redis credentials. Point `WOWS_TELEMETRY_BASE_URL` to that endpoint and verify freshness and event retries before turning off `TELEMETRY_INGEST_ENABLED` on Cloud Run. To roll back, enable Cloud Run ingress before restoring the bot's previous origin.
+3. Keep hourly news refresh and set `NEWS_CONDITIONAL_RSS_SOURCE_IDS` to a small list of measured market RSS sources for the pilot. Use feeds that are collected only by the market pipeline to preserve shared fetches for crossover publishers. Compare successful refreshes, Cloud Run traffic, and feed freshness before widening the pilot.
+4. Compare matching weekdays after the workload changes. Include candle refresh duration, Turso rows read and written, Cloud Run network bytes and billable time, telemetry freshness, and Inngest retries. Use these results to assess a separate concurrency-16 trial.
+
 ## Current state — November 19, 2026
 
 The owner-authorized news/telemetry cutover and stock caching were deployed on November 15. Vercel reads stored news; the bot sends telemetry directly to Cloud Run. Historical Active CPU savings remain unverified because the current Vercel plan restricts metric history. Free plan membership is not proof of remaining capacity. The account-wide financial gate remains closed and automated reconciliation remains disabled pending complete billing/provider evidence.

@@ -67,6 +67,15 @@ describe('read-only news', () => {
     expect(await getNews()).toEqual([]);
     expect(fetch).not.toHaveBeenCalled(); expect(mocks.collect).not.toHaveBeenCalled();
   });
+  it('uses one stored snapshot for a batch and retains the general fallback', async () => {
+    mocks.redis.mockResolvedValue([storedStory]);
+    const { getNews, getNewsForWatchlists } = await import('../lib/actions/finnhub.actions.ts');
+    const results = await getNewsForWatchlists([[' spy ', 'TLT'], ['UNKNOWN'], []], 6);
+    expect(results[0]).toEqual(await getNews(['SPY', 'TLT']));
+    expect(results[1]).toEqual(await getNews());
+    expect(results[2]).toEqual(results[1]);
+    expect(mocks.redis).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('explicit worker refresh', () => {

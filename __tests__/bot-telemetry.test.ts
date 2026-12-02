@@ -2,9 +2,10 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { verifyBotAuth } from '../lib/bot-trading/auth.ts';
 import { telemetryIngestEnabled } from '../lib/bot-trading/telemetry-policy.ts';
 
-const db = vi.hoisted(() => ({ connect: vi.fn(), heartbeat: vi.fn(), events: vi.fn(), permit: vi.fn() }));
+const db = vi.hoisted(() => ({ connect: vi.fn(), heartbeat: vi.fn(), events: vi.fn(), bulk: vi.fn(), permit: vi.fn(), redisSet: vi.fn() }));
 vi.mock('../database/mongoose.ts', () => ({ connectToDatabase: db.connect }));
-vi.mock('../database/models/botTelemetry.model.ts', () => ({ BotHeartbeatModel: { findOneAndUpdate: db.heartbeat }, BotEventLogModel: { insertMany: db.events } }));
+vi.mock('../database/models/botTelemetry.model.ts', () => ({ BotHeartbeatModel: { findOneAndUpdate: db.heartbeat }, BotEventLogModel: { insertMany: db.events, bulkWrite: db.bulk } }));
+vi.mock('../lib/redis/client.ts', () => ({ getRedis: () => ({ set: db.redisSet }) }));
 vi.mock('../database/backup-gate.ts', () => ({
   withWritePermit: db.permit, BACKUP_MAINTENANCE_MESSAGE: 'Backup maintenance',
   isBackupWriteBlockedError: (e: { code?: string }) => e?.code === 'BACKUP_MAINTENANCE',
@@ -46,6 +47,23 @@ it('preserves maintenance 503 and general failure 500 responses', async () => {
   expect((await postBotTelemetry(request({ botId: 'bot-a', status: 'running' }))).status).toBe(503);
   db.permit.mockRejectedValue(new Error('Unavailable'));
   expect((await postBotTelemetry(request({ botId: 'bot-a', status: 'running' }))).status).toBe(500);
+});
+it('writes idle heartbeats only to Redis and upserts retried events under stable IDs', async () => {
+  const { ingestBotTelemetry } = await import('../lib/bot-trading/telemetry.ts');
+  const heartbeat = { botId: 'bot-a', status: 'running' };
+  expect((await ingestBotTelemetry(request(heartbeat), 'redis')).status).toBe(200);
+  expect(db.redisSet).toHaveBeenCalledWith('wows:bot:heartbeat:v1:bot-a',
+    expect.objectContaining({ lastSeenAt: expect.any(Date) }), { ex: 360 });
+  expect(db.connect).not.toHaveBeenCalled();
+
+  const event = { eventId: 'a'.repeat(32), eventType: 'guard_blocked', message: 'limit', level: 'warning' };
+  db.bulk.mockRejectedValueOnce(new Error('write acknowledgement lost'));
+  expect((await ingestBotTelemetry(request({ ...heartbeat, events: [event] }), 'redis')).status).toBe(500);
+  expect((await ingestBotTelemetry(request({ ...heartbeat, events: [event] }), 'redis')).status).toBe(200);
+  const [first, second] = db.bulk.mock.calls.map(([operations]) => operations[0].updateOne);
+  expect(first.filter).toEqual(second.filter);
+  expect(first.upsert).toBe(true);
+  expect(db.permit).toHaveBeenCalledWith('bot.telemetry.events', expect.any(Function));
 });
 it('requires explicit Cloud Run approval and secrets before enabling ingress', () => {
   expect(telemetryIngestEnabled({})).toBe(false);

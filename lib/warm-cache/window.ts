@@ -38,6 +38,8 @@ export interface WarmSlice {
 }
 
 const DAY_SECONDS = 24 * 3600;
+export const WARM_WINDOW_SECONDS = 730 * DAY_SECONDS;
+export const WARM_OVERLAP_SECONDS = 10 * DAY_SECONDS;
 
 /**
  * How long after a session's own midnight the provider is trusted to have
@@ -147,6 +149,28 @@ function lowerBound(arr: number[], target: number): number {
     else hi = mid;
   }
   return lo;
+}
+
+export type WarmBar = { time: number; open: number; high: number; low: number; close: number; volume: number };
+
+export function warmBars(payload: WarmPayload, from = 0): WarmBar[] {
+  return payload.t.slice(lowerBound(payload.t, from)).map((time, offset, dates) => {
+    const i = payload.t.length - dates.length + offset;
+    return { time, open: payload.o[i], high: payload.h[i], low: payload.l[i], close: payload.c[i], volume: payload.v[i] };
+  });
+}
+
+export function warmPayload(bars: WarmBar[]): WarmPayload {
+  return {
+    t: bars.map(bar => bar.time), o: bars.map(bar => bar.open), h: bars.map(bar => bar.high),
+    l: bars.map(bar => bar.low), c: bars.map(bar => bar.close), v: bars.map(bar => bar.volume),
+  };
+}
+
+export function mergeWarmBars(base: WarmBar[], changes: WarmBar[], from: number): WarmBar[] {
+  const byTime = new Map(base.map(bar => [bar.time, bar]));
+  for (const bar of changes) byTime.set(bar.time, bar);
+  return [...byTime.values()].filter(bar => bar.time >= from).sort((a, b) => a.time - b.time);
 }
 
 /**

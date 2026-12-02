@@ -5,8 +5,8 @@
 // lib/live-price-cache.ts about keeping the useful part bundler-free.
 import { fetchFromYahoo, mapResolution } from '../providers/yahoo-history.ts';
 
-import { writeSeries } from './store.ts';
-import type { WarmPayload } from './window.ts';
+import { readRefreshStates, writeRefreshBatch, writeSeries, type WarmRefreshState, type WarmRefreshWrite } from './store.ts';
+import { mergeWarmBars, warmPayload, WARM_OVERLAP_SECONDS, WARM_WINDOW_SECONDS, type WarmBar } from './window.ts';
 
 /**
  * Refilling the warm store: what the nightly job actually does per symbol.
@@ -27,7 +27,8 @@ export const WARM_RESOLUTION = 'D';
  * makes first paint free, and scrolling past it still pages from the provider
  * as it does today.
  */
-const WARM_WINDOW_DAYS = 730;
+const MAX_DELTAS = 30;
+const RECONCILIATION_SLOTS = 21;
 
 /** Yahoo calls in flight at once, within one batch. */
 const FETCH_CONCURRENCY = 5;
@@ -52,7 +53,7 @@ export interface RefreshOutcome {
 export async function refreshSymbol(symbol: string): Promise<RefreshOutcome> {
   try {
     const to = Math.floor(Date.now() / 1000);
-    const from = to - WARM_WINDOW_DAYS * 24 * 3600;
+    const from = to - WARM_WINDOW_SECONDS;
 
     const bars = await fetchFromYahoo(symbol, mapResolution(WARM_RESOLUTION), from, to, {
       skipCircuitBreaker: true,
@@ -64,20 +65,60 @@ export async function refreshSymbol(symbol: string): Promise<RefreshOutcome> {
       return { symbol, bars: 0, ok: false, error: 'no bars returned' };
     }
 
-    const payload: WarmPayload = {
-      t: bars.map((b) => b.time),
-      o: bars.map((b) => b.open),
-      h: bars.map((b) => b.high),
-      l: bars.map((b) => b.low),
-      c: bars.map((b) => b.close),
-      v: bars.map((b) => b.volume),
-    };
-
-    await writeSeries(symbol, WARM_RESOLUTION, payload);
+    await writeSeries(symbol, WARM_RESOLUTION, warmPayload(bars));
     return { symbol, bars: bars.length, ok: true };
   } catch (e) {
     return { symbol, bars: 0, ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** A fixed UTC weekday slot keeps retries on the same slice. */
+export function warmReconciliationSlice(symbols: string[], timestamp: number): Set<string> {
+  const monday = Date.UTC(1970, 0, 5);
+  const days = Math.floor((timestamp - monday) / 86_400_000);
+  const workday = Math.floor(days / 7) * 5 + Math.min(days % 7, 4);
+  const slot = workday % RECONCILIATION_SLOTS;
+  return new Set(symbols.filter((_, index) => index % RECONCILIATION_SLOTS === slot));
+}
+
+function priceChanged(before: WarmBar, after: WarmBar, tolerance: number): boolean {
+  return (['open', 'high', 'low', 'close'] as const).some(field => {
+    const a = before[field];
+    const b = after[field];
+    return Math.abs(a - b) > tolerance * Math.max(Math.abs(a), Math.abs(b));
+  });
+}
+
+function planIncrement(symbol: string, previous: WarmRefreshState, latest: WarmBar[]): WarmRefreshWrite | null {
+  const existing = new Map(previous.recent.map(bar => [bar.time, bar]));
+  const incoming = new Set(latest.map(bar => bar.time));
+  if (!latest.length || previous.recent.some(bar => !incoming.has(bar.time))) return null;
+
+  const changes = latest.filter(bar => {
+    const original = existing.get(bar.time);
+    return !original || priceChanged(original, bar, 0) || original.volume !== bar.volume;
+  });
+  const needsReconciliation = changes.some(bar => {
+    const original = existing.get(bar.time);
+    return bar.time < previous.lastTime && (!original || priceChanged(original, bar, 1e-4));
+  });
+  // A fresh full fetch folds corrections into a new base and bounds query work.
+  if (needsReconciliation || previous.deltaCount + changes.length >= MAX_DELTAS) return null;
+  const recent = mergeWarmBars(previous.recent, changes, latest.at(-1)!.time - WARM_OVERLAP_SECONDS);
+  return { symbol, previous, kind: 'incremental', changes, recent, deltaCount: previous.deltaCount + changes.length };
+}
+
+async function planRefresh(symbol: string, previous: WarmRefreshState | undefined, to: number, forceFull: boolean) {
+  const load = (from: number) => fetchFromYahoo(symbol, mapResolution(WARM_RESOLUTION), from, to, { skipCircuitBreaker: true });
+  if (previous?.lastTime && to - previous.lastTime <= WARM_OVERLAP_SECONDS && !forceFull) {
+    const latest = await load(previous.lastTime - WARM_OVERLAP_SECONDS);
+    const incremental = planIncrement(symbol, previous, latest);
+    if (incremental) return incremental;
+  }
+  const bars = await load(to - WARM_WINDOW_SECONDS);
+  if (!bars.length) throw new Error('no bars returned');
+  if (previous?.lastTime && bars.at(-1)!.time < previous.lastTime) throw new Error('provider returned older history');
+  return { symbol, previous, kind: 'full', bars } satisfies WarmRefreshWrite;
 }
 
 /**
@@ -89,15 +130,41 @@ export async function refreshSymbol(symbol: string): Promise<RefreshOutcome> {
  * of traffic that gets an IP throttled. Five keeps a batch quick without the
  * job ever being the heaviest thing hitting Yahoo.
  *
- * Never rejects. One bad ticker in a batch of twenty-five must not lose the
- * other twenty-four, so failures come back as data and the caller reports them.
+ * Individual provider failures are reported alongside successful symbols.
+ * Shared store failures reject so the scheduler can retry the chunk.
  */
-export async function refreshBatch(symbols: string[]): Promise<RefreshOutcome[]> {
+export async function refreshBatch(
+  symbols: string[],
+  incremental?: { reconcile: ReadonlySet<string> },
+): Promise<RefreshOutcome[]> {
+  if (!symbols.length) return [];
+  const now = Date.now();
+  const states = incremental ? await readRefreshStates(symbols, WARM_RESOLUTION) : null;
   const results: RefreshOutcome[] = [];
+  const plans: WarmRefreshWrite[] = [];
 
   for (let i = 0; i < symbols.length; i += FETCH_CONCURRENCY) {
     const slice = symbols.slice(i, i + FETCH_CONCURRENCY);
-    results.push(...await Promise.all(slice.map(refreshSymbol)));
+    if (!states) {
+      results.push(...await Promise.all(slice.map(refreshSymbol)));
+      continue;
+    }
+    await Promise.all(slice.map(async symbol => {
+      try {
+        plans.push(await planRefresh(symbol, states.get(symbol), Math.floor(now / 1000), incremental!.reconcile.has(symbol)));
+      } catch (error) {
+        results.push({ symbol, bars: 0, ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
+    }));
+  }
+
+  if (states) {
+    const written = await writeRefreshBatch(WARM_RESOLUTION, plans, now);
+    for (const plan of plans) {
+      const ok = written.has(plan.symbol);
+      results.push({ symbol: plan.symbol, bars: ok ? (plan.kind === 'full' ? plan.bars.length : plan.changes.length) : 0, ok,
+        ...(ok ? {} : { error: 'series changed during refresh' }) });
+    }
   }
 
   return results;

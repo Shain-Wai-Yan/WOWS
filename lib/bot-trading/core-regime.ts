@@ -247,28 +247,31 @@ export interface SyncCoreRegimeResult {
  * Executes a full synchronization of the Core Sleeve 200-day SMA regime check
  * and calculates drift bands against the account's actual holdings.
  */
+export async function loadCoreRegimeMarketData() {
+  const [dailyCloses, spotPrices] = await Promise.all([fetchBtcDailyCloses(205), fetchCoreSpotPrices()]);
+  return { regime: evaluateBtcMacroRegime(dailyCloses), spotPrices };
+}
+
 export async function syncAccountCoreRegime(
   userId: string,
-  applyRebalance = false
+  applyRebalance = false,
+  marketData?: Awaited<ReturnType<typeof loadCoreRegimeMarketData>>,
 ): Promise<SyncCoreRegimeResult> {
   const { connectToDatabase } = await import('../../database/mongoose.ts');
   const { PaperAccountModel, PaperPositionModel } = await import('../../database/models/paperTrading.model.ts');
+  const { withWritePermit } = await import('../../database/backup-gate.ts');
 
   await connectToDatabase();
 
-  const [account, positions, dailyCloses, spotPrices] = await Promise.all([
+  const [account, positions, { regime, spotPrices }] = await Promise.all([
     PaperAccountModel.findOne({ userId }),
     PaperPositionModel.find({ userId, quantity: { $gt: 0 } }).lean(),
-    fetchBtcDailyCloses(205),
-    fetchCoreSpotPrices(),
+    marketData ?? loadCoreRegimeMarketData(),
   ]);
 
   if (!account) {
     throw new Error(`Account not found for userId: ${userId}`);
   }
-
-  // 1. Evaluate 200-day SMA macro regime
-  const regime = evaluateBtcMacroRegime(dailyCloses);
 
   // 2. Compute current asset holdings
   let btcQty = 0;
@@ -307,7 +310,7 @@ export async function syncAccountCoreRegime(
     account.botEquity = drift.targetHoldings.tacticalUsd;
   }
 
-  await account.save();
+  await withWritePermit('bot.core-regime', () => account.save());
 
   return {
     userId,

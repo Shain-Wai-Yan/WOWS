@@ -73,6 +73,25 @@ export async function getMarketStories(options: GetStoriesOptions = {}): Promise
     );
   }
 
+  return cleanStories(result);
+}
+
+/** Index the stored snapshot before deduplication to preserve per-symbol coverage. */
+export async function getMarketStoryIndex() {
+  const stories = await readStoredStories(false);
+  const bySymbol = new Map<string, MarketStory[]>();
+  for (const story of stories) {
+    for (const symbol of new Set([...story.tickers, ...story.macroAssets])) {
+      const matches = bySymbol.get(symbol) ?? [];
+      matches.push(story);
+      bySymbol.set(symbol, matches);
+    }
+  }
+  for (const [symbol, matches] of bySymbol) bySymbol.set(symbol, cleanStories(matches));
+  return { general: cleanStories(stories), bySymbol };
+}
+
+function cleanStories(result: MarketStory[]): MarketStory[] {
   // Deduplicate identical or near-identical headlines and filter out stubs
   const seenKeys = new Set<string>();
   const deduped: MarketStory[] = [];

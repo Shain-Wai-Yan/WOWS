@@ -39,7 +39,7 @@ steps:
       - '--region=${_REGION}'
       - '--platform=managed'
       - '--cpu-throttling'
-      - '--startup-cpu-boost'
+      - '--cpu-boost'
       - '--allow-unauthenticated'
       - '--min-instances=0'
       - '--max-instances=2'

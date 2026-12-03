@@ -1,6 +1,7 @@
 import { parseCryptoSymbol, isCryptoAsset, getCryptoBase } from './instruments/crypto-symbol.ts';
 import { toNavigationSymbol } from './symbol-navigation.ts';
 import { isCryptoVenue } from './market-engine/types.ts';
+import { STATIC_LOGO_PATHS } from './static-logos.generated.ts';
 export const FUTURES_ETF_MAP: Record<string, string> = {
     '^GSPC': '^GSPC', // S&P 500 index (official S&P 500 mark)
     'SPX': '^GSPC',   // S&P 500 index alias
@@ -80,8 +81,29 @@ export function identifyLogo(symbol: string, type?: string) {
     return { symbol: listing, type: 'stock' } as const;
 }
 
-/** Share runtime logo requests across views and normalize crypto pairs to the same asset. */
-export function instrumentLogoUrl(symbol: string, type?: string, metadataUrl?: string): string {
+export function logoCdnBaseUrl(): string | null {
+    const raw = process.env.NEXT_PUBLIC_LOGO_CDN_URL?.trim();
+    if (!raw) return null;
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+        return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+    } catch {
+        return null;
+    }
+}
+
+export function staticLogoUrl(symbol: string, type?: string): string | null {
+    const cdnBase = logoCdnBaseUrl();
+    if (!cdnBase) return null;
+    const target = identifyLogo(symbol, type);
+    if (!target.symbol) return null;
+    const relPath = STATIC_LOGO_PATHS[`${target.type}:${target.symbol}`];
+    return relPath ? `${cdnBase}${relPath}` : null;
+}
+
+/** Build the dynamic runtime `/api/logo` URL for symbols without a prebuilt static file. */
+export function runtimeLogoUrl(symbol: string, type?: string, metadataUrl?: string): string {
     const target = identifyLogo(symbol, type);
     const query = new URLSearchParams({ ...target, v: '7' });
     if (metadataUrl) {
@@ -100,8 +122,14 @@ export function instrumentLogoUrl(symbol: string, type?: string, metadataUrl?: s
     return `/api/logo?${query}`;
 }
 
+/** Share prebuilt static or runtime logo requests across views and normalize crypto pairs to the same asset. */
+export function instrumentLogoUrl(symbol: string, type?: string, metadataUrl?: string): string {
+    return staticLogoUrl(symbol, type) ?? runtimeLogoUrl(symbol, type, metadataUrl);
+}
+
+/** Keep TradingView symbol icons on the same-origin `/api/logo` path with `&placeholder=1` until CDN CORS and fallback are verified. */
 export function chartInstrumentLogoUrl(symbol: string, type?: string, metadataUrl?: string): string {
-    return `${instrumentLogoUrl(symbol, type, metadataUrl)}&placeholder=1`;
+    return `${runtimeLogoUrl(symbol, type, metadataUrl)}&placeholder=1`;
 }
 
 export function logoSources(symbol: string, type?: string): string[] {

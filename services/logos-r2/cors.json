@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "id": "public-logos-read",
+      "allowed": {
+        "origins": ["*"],
+        "methods": ["GET", "HEAD"]
+      },
+      "exposeHeaders": ["ETag"],
+      "maxAgeSeconds": 86400
+    }
+  ]
+}
+

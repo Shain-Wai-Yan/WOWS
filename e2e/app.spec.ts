@@ -180,17 +180,47 @@ test("navigation and market picker work with runtime logos", async ({ page, requ
   await header.getByRole("button", { name: "Search markets", exact: true }).click();
   const search = page.getByRole("dialog", { name: "Search markets" });
   const apple = search.locator('a[href="/stocks/AAPL"] img');
-  await expect(apple).toHaveAttribute("src", /\/api\/logo\?symbol=AAPL&type=stock/);
+  const expectedPrefix = process.env.NEXT_PUBLIC_LOGO_CDN_URL?.replace(/\/+$/, "");
+  if (expectedPrefix) {
+    await expect(apple).toHaveAttribute(
+      "src",
+      new RegExp(`^${expectedPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/logos/v1/stock/AAPL\\.[0-9a-f]+\\.png$`),
+    );
+  } else {
+    await expect(apple).toHaveAttribute("src", /^\/api\/logo\?symbol=AAPL&type=stock&v=\d+$/);
+  }
   await expect.poll(() => apple.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  await expect(search.locator('a[href="/stocks/MSFT"] [data-logo-state]')).toHaveAttribute("data-logo-state", "unavailable");
-  await expect(search.locator('a[href="/stocks/MSFT"] [data-logo-state] svg')).toBeVisible();
+  const appleLogo = await request.get((await apple.getAttribute("src"))!);
+  expect(appleLogo.ok()).toBeTruthy();
+  expect(appleLogo.headers()["content-type"]).toBe("image/png");
+  if (expectedPrefix) {
+    expect(appleLogo.headers()["cache-control"]).toContain("immutable");
+  } else {
+    expect(appleLogo.headers()["x-logo-provider"]).toBe("financialmodelingprep.com");
+  }
+  await search.getByRole("searchbox").fill("MCHP");
+  await expect(search.locator('a[href="/stocks/MCHP"] [data-logo-state]')).toHaveAttribute("data-logo-state", "unavailable");
+  await expect(search.locator('a[href="/stocks/MCHP"] [data-logo-state] svg')).toBeVisible();
+  await search.getByRole("searchbox").fill("");
   await search.getByRole("button", { name: "Crypto", exact: true }).click();
   const bitcoin = search.locator('a[href="/crypto/BTC-USD"] img');
-  await expect(bitcoin).toHaveAttribute("src", /\/api\/logo\?symbol=BTC&type=crypto/);
+  if (expectedPrefix) {
+    await expect(bitcoin).toHaveAttribute(
+      "src",
+      new RegExp(`^${expectedPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/logos/v1/crypto/BTC\\.[0-9a-f]+\\.png$`),
+    );
+  } else {
+    await expect(bitcoin).toHaveAttribute("src", /^\/api\/logo\?symbol=BTC&type=crypto&v=\d+$/);
+  }
   const cryptoLogo = await request.get((await bitcoin.getAttribute("src"))!);
   expect(cryptoLogo.ok()).toBeTruthy();
   expect(cryptoLogo.headers()["content-type"]).toBe("image/png");
-  expect(cryptoLogo.headers()["cache-control"]).toContain("max-age=86400");
+  if (expectedPrefix) {
+    expect(cryptoLogo.headers()["cache-control"]).toContain("immutable");
+  } else {
+    expect(cryptoLogo.headers()["cache-control"]).toContain("max-age=86400");
+    expect(cryptoLogo.headers()["x-logo-provider"]).toBe("bin.bnbstatic.com");
+  }
   const chartLogo = await request.get("/api/logo?symbol=ALAB&type=stock&placeholder=1");
   expect(chartLogo.headers()["x-logo-provider"]).toBe("api.dharun.dev");
   const chartFallback = await request.get("/api/logo?symbol=TESTUNKNOWN&type=stock&placeholder=1");

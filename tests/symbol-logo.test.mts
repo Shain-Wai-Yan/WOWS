@@ -9,12 +9,20 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
+  chartInstrumentLogoUrl,
   displaySymbol,
   instrumentLogoUrl,
+  logoCdnBaseUrl,
   logoSources,
+  runtimeLogoUrl,
+  staticLogoUrl,
 } from '../lib/symbol-logo.ts';
+import { STATIC_LOGO_PATHS } from '../lib/static-logos.generated.ts';
 import { parseCryptoSymbol } from '../lib/instruments/crypto-symbol.ts';
 
 describe('parseCryptoSymbol', () => {
@@ -120,21 +128,50 @@ describe('logoSources', () => {
     assert.ok(logoSources('BRK.B').some((source) => source.endsWith('/BRK-B.png')));
   });
 
-  test('uses cacheable runtime URLs without local artwork or inline files', () => {
-    const request = instrumentLogoUrl('KRAKEN:XBTUSD');
-    assert.equal(request, instrumentLogoUrl('COINBASE:BTC-USD', 'Crypto'));
-    assert.match(request, /^\/api\/logo\?symbol=BTC&type=crypto&v=\d+$/);
+  test('serves bounded popular logos from configured R2 CDN and falls back cleanly to /api/logo', () => {
+    for (const urlPath of Object.values(STATIC_LOGO_PATHS)) {
+      assert.match(urlPath, /^\/logos\/v1\/(stock|crypto)\/[A-Za-z0-9._-]+\.[0-9a-f]{8}\.png$/);
+    }
+
+    const prevCdn = process.env.NEXT_PUBLIC_LOGO_CDN_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_LOGO_CDN_URL;
+      assert.equal(logoCdnBaseUrl(), null);
+      assert.equal(staticLogoUrl('AAPL', 'stock'), null);
+      assert.match(instrumentLogoUrl('KRAKEN:XBTUSD'), /^\/api\/logo\?symbol=BTC&type=crypto&v=\d+$/);
+      assert.match(chartInstrumentLogoUrl('AAPL', 'stock'), /^\/api\/logo\?symbol=AAPL&type=stock&v=\d+&placeholder=1$/);
+
+      process.env.NEXT_PUBLIC_LOGO_CDN_URL = 'https://logos.wows.shainwaiyan.com/';
+      assert.equal(logoCdnBaseUrl(), 'https://logos.wows.shainwaiyan.com');
+      const request = instrumentLogoUrl('KRAKEN:XBTUSD');
+      assert.equal(request, instrumentLogoUrl('COINBASE:BTC-USD', 'Crypto'));
+      assert.equal(request, staticLogoUrl('BTC', 'crypto'));
+      assert.match(request, /^https:\/\/logos\.wows\.shainwaiyan\.com\/logos\/v1\/crypto\/BTC\.[0-9a-f]{8}\.png$/);
+      assert.match(chartInstrumentLogoUrl('AAPL', 'stock'), /^\/api\/logo\?symbol=AAPL&type=stock&v=\d+&placeholder=1$/);
+
+      assert.match(instrumentLogoUrl('ALAB', 'stock'), /^\/api\/logo\?symbol=ALAB&type=stock&v=\d+$/);
+      assert.match(chartInstrumentLogoUrl('ALAB', 'stock'), /^\/api\/logo\?symbol=ALAB&type=stock&v=\d+&placeholder=1$/);
+      assert.match(runtimeLogoUrl('KRAKEN:XBTUSD'), /^\/api\/logo\?symbol=BTC&type=crypto&v=\d+$/);
+    } finally {
+      if (prevCdn === undefined) {
+        delete process.env.NEXT_PUBLIC_LOGO_CDN_URL;
+      } else {
+        process.env.NEXT_PUBLIC_LOGO_CDN_URL = prevCdn;
+      }
+    }
+
     for (const ticker of ['AAPL', 'AAPL.MX', 'GC=F', 'SPX', 'BTC-USD', 'HYPE-USD']) {
       assert.ok(logoSources(ticker).every((source) => source.startsWith('https://')), ticker);
     }
   });
 
   test('shares equivalent metadata URLs while preserving distinct provider queries', () => {
-    const source = 'https://static2.finnhub.io/logo/AAPL.png?size=96';
-    const request = instrumentLogoUrl('aapl', 'stock', source);
-    assert.equal(request, instrumentLogoUrl('NASDAQ:AAPL', undefined, 'https://STATIC2.FINNHUB.IO:443/logo/AAPL.png?size=96#icon'));
-    assert.notEqual(request, instrumentLogoUrl('AAPL', 'stock', source.replace('96', '48')));
-    assert.notEqual(request, instrumentLogoUrl('AAPL.MX', 'stock', source));
+    const source = 'https://static2.finnhub.io/logo/ALAB.png?size=96';
+    const request = instrumentLogoUrl('alab', 'stock', source);
+    assert.equal(request, instrumentLogoUrl('NASDAQ:ALAB', undefined, 'https://STATIC2.FINNHUB.IO:443/logo/ALAB.png?size=96#icon'));
+    assert.notEqual(request, instrumentLogoUrl('ALAB', 'stock', source.replace('96', '48')));
+    assert.notEqual(request, instrumentLogoUrl('ALAB.MX', 'stock', source));
+    assert.equal(runtimeLogoUrl('aapl', 'stock', 'https://static2.finnhub.io/logo/AAPL.png?size=96'), runtimeLogoUrl('NASDAQ:AAPL', undefined, 'https://STATIC2.FINNHUB.IO:443/logo/AAPL.png?size=96#icon'));
   });
 
   test('escapes a ticker that would otherwise break the URL', () => {

@@ -1,0 +1,24 @@
+{
+  "name": "wows-logos-cdn",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "r2_buckets": [
+    {
+      "binding": "LOGOS_BUCKET",
+      "bucket_name": "wows-logos-local",
+      "preview_bucket_name": "wows-logos-local"
+    }
+  ],
+  "env": {
+    "production": {
+      "r2_buckets": [
+        {
+          "binding": "LOGOS_BUCKET",
+          "bucket_name": "wows-logos-prod"
+        }
+      ]
+    }
+  }
+}
+

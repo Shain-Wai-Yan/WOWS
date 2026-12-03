@@ -1,18 +1,42 @@
 "use client";
 
 import { useState } from "react";
-import { identifyLogo, instrumentLogoUrl } from "@/lib/symbol-logo";
+import { identifyLogo, instrumentLogoUrl, runtimeLogoUrl, staticLogoUrl } from "@/lib/symbol-logo";
+
+type LogoAttemptState = "loading" | "loaded" | "unavailable";
 
 export function useInstrumentLogo(symbol: string, type?: string, logoUrl?: string) {
-  const url = instrumentLogoUrl(symbol, type, logoUrl);
-  const [attempt, setAttempt] = useState<{ url: string; state: "loaded" | "unavailable" }>();
-  const status = !symbol && !logoUrl ? "unavailable" : attempt?.url === url ? attempt.state : "loading";
+  const primaryUrl = instrumentLogoUrl(symbol, type, logoUrl);
+  const fallbackUrl = staticLogoUrl(symbol, type) ? runtimeLogoUrl(symbol, type, logoUrl) : undefined;
+  const [attempt, setAttempt] = useState<{
+    primaryUrl: string;
+    currentUrl: string;
+    state: LogoAttemptState;
+  }>();
+
+  const activeAttempt = attempt?.primaryUrl === primaryUrl ? attempt : undefined;
+  const currentUrl = activeAttempt?.currentUrl ?? primaryUrl;
+  const status: LogoAttemptState = !symbol && !logoUrl
+    ? "unavailable"
+    : activeAttempt
+      ? activeAttempt.state
+      : "loading";
 
   return {
-    src: status === "unavailable" ? undefined : url,
+    src: status === "unavailable" ? undefined : currentUrl,
     assetType: identifyLogo(symbol, type).type,
     status,
-    onLoad: () => setAttempt((current) => current?.url === url && current.state === "loaded" ? current : { url, state: "loaded" }),
-    onError: () => setAttempt({ url, state: "unavailable" }),
+    onLoad: () => setAttempt((current) =>
+      current?.primaryUrl === primaryUrl && current.currentUrl === currentUrl && current.state === "loaded"
+        ? current
+        : { primaryUrl, currentUrl, state: "loaded" }
+    ),
+    onError: () => setAttempt((current) => {
+      const activeUrl = current?.primaryUrl === primaryUrl ? current.currentUrl : primaryUrl;
+      if (fallbackUrl && activeUrl !== fallbackUrl) {
+        return { primaryUrl, currentUrl: fallbackUrl, state: "loading" };
+      }
+      return { primaryUrl, currentUrl: activeUrl, state: "unavailable" };
+    }),
   };
 }

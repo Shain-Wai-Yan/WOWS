@@ -69,6 +69,7 @@ export default function AppProviders({ children, initialWatchlist }: {
     <WatchlistProvider
       initialSymbols={hydrated ? seededSymbols ?? (loadedForUserId === userId ? watchlistSymbols : []) : []}
       ready={hydrated && !sessionPending && (!needsWatchlist || loadedForUserId === userId)}
+      userId={hydratedUserId}
     >
       <PaperTradingProvider authenticated={Boolean(hydratedUserId)} userId={hydratedUserId}>
         {children}

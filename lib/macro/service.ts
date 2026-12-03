@@ -29,6 +29,7 @@ import {
 import {
   getLatestReleasePointer,
   getReleaseManifest,
+  getReleaseSummary,
   getCountryProfile,
 } from "./storage/r2.ts";
 import {
@@ -73,6 +74,12 @@ export async function getMacroProfilesData(): Promise<CountryMacroProfile[]> {
   try {
     const pointer = await getLatestReleasePointer();
     if (pointer?.activeReleaseId) {
+      const releaseSummary = await getReleaseSummary(pointer.activeReleaseId);
+      if (releaseSummary && releaseSummary.length > 0) {
+        setHotTop50Profiles(releaseSummary).catch(() => {});
+        return releaseSummary;
+      }
+
       const manifest = await getReleaseManifest(pointer.activeReleaseId);
       if (manifest && manifest.countryCount > 0) {
         const topCountries = Object.keys(manifest.coverageMatrix);

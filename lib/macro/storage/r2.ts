@@ -124,6 +124,26 @@ export async function putReleaseManifest(
 }
 
 /**
+ * Write a compiled country profile summary into `releases/{releaseId}/summary.json`.
+ */
+export async function putReleaseSummary(
+  releaseId: string,
+  profiles: CountryMacroProfile[]
+): Promise<boolean> {
+  return putR2Json(`releases/${releaseId}/summary.json`, profiles);
+}
+
+/**
+ * Fetch a compiled country profile summary from `releases/{releaseId}/summary.json`.
+ */
+export async function getReleaseSummary(
+  releaseId: string,
+  signal?: AbortSignal
+): Promise<CountryMacroProfile[] | null> {
+  return getR2Json<CountryMacroProfile[]>(`releases/${releaseId}/summary.json`, signal);
+}
+
+/**
  * Fetch a release manifest from `releases/{releaseId}/manifest.json`.
  */
 export async function getReleaseManifest(

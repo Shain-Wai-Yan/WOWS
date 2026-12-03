@@ -35,13 +35,17 @@ const normalize = (symbol: string) => symbol.trim().toUpperCase();
 export function WatchlistProvider({
   initialSymbols = [],
   ready = true,
+  userId,
   children,
 }: {
   initialSymbols?: string[];
   ready?: boolean;
+  userId?: string;
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
   const [symbols, setSymbols] = useState<Set<string>>(
     () => new Set(initialSymbols.map(normalize))
   );
@@ -54,10 +58,12 @@ export function WatchlistProvider({
   // AppProviders supplies this user's symbols without rerendering the route.
   useEffect(() => {
     setSymbols(new Set(initialSymbols.map(normalize)));
+    pendingRef.current.clear();
+    setPending(new Set());
     // The normalized signature avoids resetting optimistic state just because
     // a parent produced an equivalent array instance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSignature]);
+  }, [initialSignature, userId]);
 
   const isWatched = useCallback(
     (symbol: string) => {
@@ -141,11 +147,15 @@ export function WatchlistProvider({
         });
       };
 
+      const requestUserId = userIdRef.current;
+
       startTransition(async () => {
         try {
           const result = wasWatched
             ? await removeFromWatchlist(targetKey)
             : await addToWatchlist(targetKey, company);
+
+          if (requestUserId !== userIdRef.current) return;
 
           if (result.success) {
             toast.success(
@@ -162,11 +172,14 @@ export function WatchlistProvider({
             toast.error(result.error || "Failed to update watchlist");
           }
         } catch (err) {
+          if (requestUserId !== userIdRef.current) return;
           console.error("Watchlist toggle error:", err);
           rollback();
           toast.error("Something went wrong");
         } finally {
-          setPendingFor(targetKey, false);
+          if (requestUserId === userIdRef.current) {
+            setPendingFor(targetKey, false);
+          }
         }
       });
     },

@@ -39,6 +39,9 @@ graphify-out/
 # Ignore age encryption keys
 *.agekey
 .cache/
+/public/logos/
+/.wrangler/
+/services/logos-r2/.wrangler/
 /playwright-report/
 /test-results/
 .agents/

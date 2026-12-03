@@ -116,6 +116,10 @@ export async function getMoversSnapshot(
   return { movers: movers.slice(0, count), fetchedAt };
 }
 
-export async function getMovers(category: MoverCategory, count = 25): Promise<Mover[]> {
-  return (await getMoversSnapshot(category, count)).movers;
+export async function getMovers(
+  category: MoverCategory,
+  count = 25,
+  options?: { preferShared?: boolean; cacheMode?: 'api' | 'page' },
+): Promise<Mover[]> {
+  return (await getMoversSnapshot(category, count, options)).movers;
 }

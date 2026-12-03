@@ -36,11 +36,11 @@ const DashboardScreen = async ({ isAuthenticated }: { isAuthenticated: boolean }
         // biggest moves, but the chart grid wants the symbols people are
         // actually trading, which is a different screener and a different list.
         const [movers, actives, newsArticles] = await Promise.all([
-            getMovers("gainers", 10).catch((error): Mover[] => {
+            getMovers("gainers", 10, { cacheMode: "page" }).catch((error): Mover[] => {
                 console.error("[dashboard] movers failed", error);
                 return [];
             }),
-            getMovers("actives", MOVERS_FOR_CHART).catch((error): Mover[] => {
+            getMovers("actives", MOVERS_FOR_CHART, { cacheMode: "page" }).catch((error): Mover[] => {
                 console.error("[dashboard] actives failed", error);
                 return [];
             }),

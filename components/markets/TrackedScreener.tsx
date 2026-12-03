@@ -82,6 +82,8 @@ const TABS: { id: ScreenerTab; label: string }[] = [
   { id: 'dividends', label: 'Dividends' },
 ];
 
+const SCREENER_CURATED_SET = new Set<string>(SCREENER_CURATED_SYMBOLS);
+
 const SECTOR_MAP: Record<string, string> = Object.fromEntries(
   DIRECTORY_SECTORS.map((sector) => [sector.id, sector.label]),
 );
@@ -329,27 +331,60 @@ export default function TrackedScreener({
   const containerRef = useRef<HTMLDivElement>(null);
   const loadGenerationRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
+  const extraControllerRef = useRef<AbortController | null>(null);
+  const loadedUniverseSymbolsRef = useRef(new Set<string>());
   const liveQuoteSymbolsRef = useRef(new Set<string>());
   const averageVolumesRef = useRef(new Map<string, number>());
 
   const holdingKey = screenerSymbolsKey(holdingSymbols);
   const watchlistKey = screenerSymbolsKey(watchlistSymbols);
+  const badgeSourceBySymbol = useMemo(() => {
+    const map = new Map<string, ScreenerResult['source']>();
+    for (const symbol of watchlistKey.split(',').filter(Boolean)) {
+      map.set(symbol.toUpperCase(), 'watchlist');
+    }
+    for (const symbol of holdingKey.split(',').filter(Boolean)) {
+      map.set(symbol.toUpperCase(), 'holding');
+    }
+    return map;
+  }, [holdingKey, watchlistKey]);
+  const badgeSourceRef = useRef(badgeSourceBySymbol);
+  badgeSourceRef.current = badgeSourceBySymbol;
+
+  const extraUniverseKey = useMemo(() => {
+    const extras = new Set<string>();
+    for (const symbol of holdingKey.split(',').filter(Boolean)) {
+      const normalized = symbol.toUpperCase();
+      if (!SCREENER_CURATED_SET.has(normalized)) extras.add(normalized);
+    }
+    for (const symbol of watchlistKey.split(',').filter(Boolean)) {
+      const normalized = symbol.toUpperCase();
+      if (!SCREENER_CURATED_SET.has(normalized)) extras.add(normalized);
+    }
+    return [...extras].sort().join(',');
+  }, [holdingKey, watchlistKey]);
+
   const initialEntries = useMemo(() => {
     const entries = new Map<string, { name: string; source: ScreenerResult['source'] }>();
     for (const symbol of SCREENER_CURATED_SYMBOLS) {
       const directory = DIRECTORY_BY_SYMBOL.get(symbol);
-      entries.set(symbol, { name: directory?.name ?? symbol, source: 'curated' });
+      entries.set(symbol, {
+        name: directory?.name ?? symbol,
+        source: badgeSourceRef.current.get(symbol) ?? 'curated',
+      });
     }
-    for (const symbol of holdingKey.split(',').filter(Boolean)) {
+    for (const symbol of extraUniverseKey.split(',').filter(Boolean)) {
       const normalized = symbol.toUpperCase();
-      entries.set(normalized, { name: normalized, source: 'holding' });
-    }
-    for (const symbol of watchlistKey.split(',').filter(Boolean)) {
-      const normalized = symbol.toUpperCase();
-      if (!entries.has(normalized)) entries.set(normalized, { name: normalized, source: 'watchlist' });
+      entries.set(normalized, {
+        name: normalized,
+        source: badgeSourceRef.current.get(normalized) ?? 'watchlist',
+      });
     }
     return [...entries.entries()];
-  }, [holdingKey, watchlistKey]);
+  }, [extraUniverseKey]);
+
+  const initialEntriesRef = useRef(initialEntries);
+  initialEntriesRef.current = initialEntries;
 
   const [rows, setRows] = useState<ScreenerResult[]>(() =>
     initialEntries.map(([symbol, meta]) => emptyRow(symbol, meta.name, meta.source)),
@@ -448,9 +483,236 @@ export default function TrackedScreener({
     }));
   }, []);
 
+  const enrichEntries = useCallback(async (
+    symbolEntries: Array<[string, { name: string; source: ScreenerResult['source'] }]>,
+    {
+      signal,
+      generation,
+      forceRefresh,
+      manageStatusFlags,
+    }: {
+      signal: AbortSignal;
+      generation: number;
+      forceRefresh: boolean;
+      manageStatusFlags: boolean;
+    },
+  ): Promise<{ quoteCoverage: number; requestedQuotes: number }> => {
+    const allSymbols = symbolEntries.map(([symbol]) => symbol);
+    const requestedQuotes = allSymbols.length;
+    let quoteCoverage = 0;
+    const now = Math.floor(Date.now() / 1000);
+
+    const quotesPromise = fetchScreenerQuotes(allSymbols, signal, forceRefresh, (quotes) => {
+      if (signal.aborted || generation !== loadGenerationRef.current) return;
+      applyQuotes(quotes, generation);
+      if (manageStatusFlags) setLoading(false);
+    })
+      .then((loaded) => {
+        quoteCoverage = loaded;
+        if (manageStatusFlags && !signal.aborted && generation === loadGenerationRef.current) {
+          setQuoteLoadFailed(loaded < requestedQuotes);
+        }
+      })
+      .finally(() => {
+        if (manageStatusFlags && !signal.aborted && generation === loadGenerationRef.current) {
+          setLoading(false);
+        }
+      });
+
+    const warmHistoryPromise = fetchWarmScreenerHistory(
+      allSymbols,
+      now - 400 * DAY_SECONDS,
+      now,
+      signal,
+    ).catch((error) => {
+      if (signal?.aborted) return new Map<string, OHLCV[]>();
+      console.warn('[TrackedScreener] warm history unavailable', error);
+      return new Map<string, OHLCV[]>();
+    });
+
+    const fundamentalsPromise = fetchScreenerFundamentals(allSymbols, signal, forceRefresh, (fundamentals) => {
+      if (signal.aborted || generation !== loadGenerationRef.current) return;
+      setRows((current) => current.map((row) => {
+        const fund = fundamentals[row.symbol];
+        if (!fund) return row;
+        return {
+          ...row,
+          marketCap: fund.marketCap ?? row.marketCap,
+          peRatio: fund.peRatio ?? row.peRatio,
+          eps: fund.eps ?? row.eps,
+          epsGrowthYoY: fund.epsGrowthYoY ?? row.epsGrowthYoY,
+          dividendYield: fund.dividendYield ?? row.dividendYield,
+          sector: row.sector && row.sector !== 'Unknown'
+            ? row.sector
+            : (fund.industry ? normalizeStockSector(fund.industry) : row.sector),
+        };
+      }));
+    }).then((complete) => {
+      if (manageStatusFlags && !complete && !signal.aborted && generation === loadGenerationRef.current) {
+        toast.warning('Some screener fundamentals could not be loaded.');
+      }
+    });
+
+    await quotesPromise;
+    if (signal.aborted || generation !== loadGenerationRef.current) return { quoteCoverage, requestedQuotes };
+
+    const warmHistory = await warmHistoryPromise;
+    if (signal.aborted || generation !== loadGenerationRef.current) return { quoteCoverage, requestedQuotes };
+    setChartHistory((current) => new Map([...current, ...warmHistory]));
+
+    // Bound the work triggered by a warm-store outage. User-added instruments
+    // get first access to the fallback budget.
+    const missing = symbolEntries.filter(([symbol]) => !warmHistory.has(symbol));
+    const isPrioritized = (symbol: string, fallbackSource: ScreenerResult['source']) =>
+      (badgeSourceRef.current.get(symbol) ?? fallbackSource) !== 'curated';
+    const fallbackSymbols = new Set([
+      ...missing.filter(([symbol, entry]) => isPrioritized(symbol, entry.source)),
+      ...missing.filter(([symbol, entry]) => !isPrioritized(symbol, entry.source)),
+    ].slice(0, MAX_HISTORY_FALLBACKS).map(([symbol]) => symbol));
+    const historyEntries = symbolEntries.filter(([symbol]) => warmHistory.has(symbol) || fallbackSymbols.has(symbol));
+    const availableHistory = new Set(warmHistory.keys());
+    const batchSize = 8;
+    for (let i = 0; i < historyEntries.length; i += batchSize) {
+      if (signal.aborted || generation !== loadGenerationRef.current) return { quoteCoverage, requestedQuotes };
+      await yieldScreenerWork(signal);
+      const batch = historyEntries.slice(i, i + batchSize);
+      const batchResults = await Promise.all(
+        batch.map(async ([sym, meta]): Promise<{
+          row: ScreenerResult;
+          averageVolume20: number | null;
+          bars: OHLCV[];
+        } | null> => {
+          try {
+            const warmBars = warmHistory.get(sym);
+            const bars = warmBars
+              ? warmBars
+              : await fetchBarsCached(sym, '1D', now - 400 * DAY_SECONDS, now, signal).catch(() => []);
+
+            if (signal.aborted || bars.length === 0) return null;
+            const resolvedType = classifyInstrument(sym);
+            const tech = calculateScreenerTechnicals(bars, {
+              symbol: sym,
+              nowMs: now * 1000,
+              assetType: resolvedType !== 'unknown' ? resolvedType : undefined,
+            });
+            const instrumentType = tech.instrumentType;
+            const isCrypto = instrumentType === 'crypto';
+            const dir = DIRECTORY_BY_SYMBOL.get(sym);
+            const sector =
+              (dir ? SECTOR_MAP[dir.sector] : null) ||
+              fallbackSector(sym, meta.name || dir?.name || sym, instrumentType);
+
+            return { row: {
+              symbol: sym,
+              name: meta.name || dir?.name || sym,
+              source: badgeSourceRef.current.get(sym) ?? meta.source,
+              instrumentType,
+              price: tech.price,
+              change: tech.change,
+              changePercent: tech.changePercent,
+              volume: tech.volume,
+              relativeVolume: tech.relativeVolume,
+              rsi14: tech.rsi14,
+              sma50: tech.sma50,
+              sma200: tech.sma200,
+              smaRelationship: tech.smaRelationship,
+              freshCrossover: tech.freshCrossover,
+              distanceFrom52WeekHigh: tech.distanceFrom52WeekHigh,
+              distanceFrom52WeekLow: tech.distanceFrom52WeekLow,
+              marketCap: CURATED_BASELINE_MARKET_CAPS[sym] ?? null,
+              peRatio: null,
+              eps: null,
+              epsGrowthYoY: null,
+              dividendYield: null,
+              sector,
+              exchange: dir?.exchange ?? inferredExchange(sym, instrumentType),
+              currency: currencyForSymbol(sym, isCrypto ? 'crypto' : 'stock'),
+              perf1W: tech.perf1W,
+              perf1M: tech.perf1M,
+              perf3M: tech.perf3M,
+              perf6M: tech.perf6M,
+              perf1Y: tech.perf1Y,
+              volatility: tech.volatility,
+              technicalRating: tech.technicalRating,
+              completedThrough: tech.completedThrough,
+              freshness: tech.freshness,
+            }, averageVolume20: tech.averageVolume20, bars };
+          } catch {
+            return null;
+          }
+        })
+      );
+      if (signal.aborted || generation !== loadGenerationRef.current) return { quoteCoverage, requestedQuotes };
+      const completedBatch = batchResults.filter((result): result is NonNullable<typeof result> => result !== null);
+      for (const { row } of completedBatch) availableHistory.add(row.symbol);
+      startTransition(() => {
+        setRows((current) => {
+          if (signal.aborted || generation !== loadGenerationRef.current) return current;
+          const next = new Map(current.map((row) => [row.symbol, row]));
+          completedBatch.forEach(({ row, averageVolume20 }) => {
+            if (averageVolume20 != null) averageVolumesRef.current.set(row.symbol, averageVolume20);
+            const existing = next.get(row.symbol);
+            const resolvedSource = badgeSourceRef.current.get(row.symbol) ?? row.source;
+            if (!existing || !liveQuoteSymbolsRef.current.has(row.symbol)) {
+              next.set(row.symbol, {
+                ...row,
+                source: resolvedSource,
+                marketCap: existing?.marketCap ?? row.marketCap,
+                peRatio: existing?.peRatio ?? row.peRatio,
+                eps: existing?.eps ?? row.eps,
+                epsGrowthYoY: existing?.epsGrowthYoY ?? row.epsGrowthYoY,
+                dividendYield: existing?.dividendYield ?? row.dividendYield,
+                sector: row.sector === 'Unknown' ? (existing?.sector ?? row.sector) : row.sector,
+              });
+              return;
+            }
+            next.set(row.symbol, {
+              ...row,
+              source: resolvedSource,
+              price: existing.price,
+              change: existing.change,
+              changePercent: existing.changePercent,
+              volume: existing.volume,
+              currency: existing.currency,
+              exchange: existing.exchange,
+              name: existing.name,
+              marketCap: existing.marketCap ?? row.marketCap,
+              peRatio: existing.peRatio ?? row.peRatio,
+              eps: existing.eps ?? row.eps,
+              epsGrowthYoY: existing.epsGrowthYoY ?? row.epsGrowthYoY,
+              dividendYield: existing.dividendYield ?? row.dividendYield,
+              sector: row.sector === 'Unknown' && existing.sector !== 'Unknown'
+                ? existing.sector
+                : row.sector,
+              relativeVolume: existing.volume != null && averageVolume20
+                ? Number((existing.volume / averageVolume20).toFixed(2))
+                : row.relativeVolume,
+            });
+          });
+          return [...next.values()];
+        });
+        setChartHistory((current) => {
+          if (signal.aborted || generation !== loadGenerationRef.current) return current;
+          const next = new Map(current);
+          completedBatch.forEach(({ row, bars }) => {
+            if (bars.length > 0) next.set(row.symbol, bars);
+          });
+          return next;
+        });
+      });
+    }
+
+    if (manageStatusFlags && !signal.aborted && generation === loadGenerationRef.current) {
+      setHistoryLimited(availableHistory.size < symbolEntries.length);
+    }
+    await fundamentalsPromise;
+    return { quoteCoverage, requestedQuotes };
+  }, [applyQuotes]);
+
   // Quotes arrive first; history and fundamentals enrich the visible rows later.
   const loadLiveData = useCallback(async (forceRefresh = false) => {
     loadControllerRef.current?.abort();
+    extraControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
     const { signal } = controller;
@@ -467,59 +729,9 @@ export default function TrackedScreener({
       setChartHistory(new Map());
     }
     try {
-      const sourceMap = new Map(initialEntries);
-
-      const symbolEntries = [...sourceMap.entries()];
-      const allSymbols = symbolEntries.map(([symbol]) => symbol);
-      requestedQuotes = allSymbols.length;
-      const now = Math.floor(Date.now() / 1000);
-
-      const quotesPromise = fetchScreenerQuotes(allSymbols, signal, forceRefresh, (quotes) => {
-        if (signal.aborted || generation !== loadGenerationRef.current) return;
-        applyQuotes(quotes, generation);
-        setLoading(false);
-      })
-        .then((loaded) => {
-          quoteCoverage = loaded;
-          if (!signal.aborted && generation === loadGenerationRef.current) setQuoteLoadFailed(loaded < requestedQuotes);
-        })
-        .finally(() => {
-          if (!signal.aborted && generation === loadGenerationRef.current) setLoading(false);
-        });
-
-      const warmHistoryPromise = fetchWarmScreenerHistory(
-        allSymbols,
-        now - 400 * DAY_SECONDS,
-        now,
-        signal,
-      ).catch((error) => {
-        if (signal?.aborted) return new Map<string, OHLCV[]>();
-        console.warn('[TrackedScreener] warm history unavailable', error);
-        return new Map<string, OHLCV[]>();
-      });
-
-      const fundamentalsPromise = fetchScreenerFundamentals(allSymbols, signal, forceRefresh, (fundamentals) => {
-        if (signal.aborted || generation !== loadGenerationRef.current) return;
-        setRows((current) => current.map((row) => {
-          const fund = fundamentals[row.symbol];
-          if (!fund) return row;
-          return {
-            ...row,
-            marketCap: fund.marketCap ?? row.marketCap,
-            peRatio: fund.peRatio ?? row.peRatio,
-            eps: fund.eps ?? row.eps,
-            epsGrowthYoY: fund.epsGrowthYoY ?? row.epsGrowthYoY,
-            dividendYield: fund.dividendYield ?? row.dividendYield,
-            sector: row.sector && row.sector !== 'Unknown'
-              ? row.sector
-              : (fund.industry ? normalizeStockSector(fund.industry) : row.sector),
-          };
-        }));
-      }).then((complete) => {
-        if (!complete && !signal.aborted && generation === loadGenerationRef.current) {
-          toast.warning('Some screener fundamentals could not be loaded.');
-        }
-      });
+      const symbolEntries = initialEntriesRef.current;
+      requestedQuotes = symbolEntries.length;
+      loadedUniverseSymbolsRef.current = new Set(symbolEntries.map(([symbol]) => symbol));
 
       setRows((current) => {
         const next = new Map(current.map((row) => [row.symbol, row]));
@@ -529,154 +741,14 @@ export default function TrackedScreener({
         });
       });
 
-      await quotesPromise;
-      if (signal.aborted || generation !== loadGenerationRef.current) return;
-
-      const warmHistory = await warmHistoryPromise;
-      if (signal.aborted || generation !== loadGenerationRef.current) return;
-      setChartHistory((current) => new Map([...current, ...warmHistory]));
-
-      // Bound the work triggered by a warm-store outage. User-added instruments
-      // get first access to the fallback budget.
-      const missing = symbolEntries.filter(([symbol]) => !warmHistory.has(symbol));
-      const fallbackSymbols = new Set([
-        ...missing.filter(([, entry]) => entry.source !== 'curated'),
-        ...missing.filter(([, entry]) => entry.source === 'curated'),
-      ].slice(0, MAX_HISTORY_FALLBACKS).map(([symbol]) => symbol));
-      const historyEntries = symbolEntries.filter(([symbol]) => warmHistory.has(symbol) || fallbackSymbols.has(symbol));
-      const availableHistory = new Set(warmHistory.keys());
-      const batchSize = 8;
-      for (let i = 0; i < historyEntries.length; i += batchSize) {
-        if (signal.aborted || generation !== loadGenerationRef.current) return;
-        await yieldScreenerWork(signal);
-        const batch = historyEntries.slice(i, i + batchSize);
-        const batchResults = await Promise.all(
-          batch.map(async ([sym, meta]): Promise<{
-            row: ScreenerResult;
-            averageVolume20: number | null;
-            bars: OHLCV[];
-          } | null> => {
-            try {
-              const warmBars = warmHistory.get(sym);
-              const bars = warmBars
-                ? warmBars
-                : await fetchBarsCached(sym, '1D', now - 400 * DAY_SECONDS, now, signal).catch(() => []);
-
-              if (signal.aborted || bars.length === 0) return null;
-              const resolvedType = classifyInstrument(sym);
-              const tech = calculateScreenerTechnicals(bars, {
-                symbol: sym,
-                nowMs: now * 1000,
-                assetType: resolvedType !== 'unknown' ? resolvedType : undefined,
-              });
-              const instrumentType = tech.instrumentType;
-              const isCrypto = instrumentType === 'crypto';
-              const dir = DIRECTORY_BY_SYMBOL.get(sym);
-              const sector =
-                (dir ? SECTOR_MAP[dir.sector] : null) ||
-                fallbackSector(sym, meta.name || dir?.name || sym, instrumentType);
-
-              return { row: {
-                symbol: sym,
-                name: meta.name || dir?.name || sym,
-                source: meta.source,
-                instrumentType,
-                price: tech.price,
-                change: tech.change,
-                changePercent: tech.changePercent,
-                volume: tech.volume,
-                relativeVolume: tech.relativeVolume,
-                rsi14: tech.rsi14,
-                sma50: tech.sma50,
-                sma200: tech.sma200,
-                smaRelationship: tech.smaRelationship,
-                freshCrossover: tech.freshCrossover,
-                distanceFrom52WeekHigh: tech.distanceFrom52WeekHigh,
-                distanceFrom52WeekLow: tech.distanceFrom52WeekLow,
-                marketCap: CURATED_BASELINE_MARKET_CAPS[sym] ?? null,
-                peRatio: null,
-                eps: null,
-                epsGrowthYoY: null,
-                dividendYield: null,
-                sector,
-                exchange: dir?.exchange ?? inferredExchange(sym, instrumentType),
-                currency: currencyForSymbol(sym, isCrypto ? 'crypto' : 'stock'),
-                perf1W: tech.perf1W,
-                perf1M: tech.perf1M,
-                perf3M: tech.perf3M,
-                perf6M: tech.perf6M,
-                perf1Y: tech.perf1Y,
-                volatility: tech.volatility,
-                technicalRating: tech.technicalRating,
-                completedThrough: tech.completedThrough,
-                freshness: tech.freshness,
-              }, averageVolume20: tech.averageVolume20, bars };
-            } catch {
-              return null;
-            }
-          })
-        );
-        if (signal.aborted || generation !== loadGenerationRef.current) return;
-        const completedBatch = batchResults.filter((result): result is NonNullable<typeof result> => result !== null);
-        for (const { row } of completedBatch) availableHistory.add(row.symbol);
-        startTransition(() => {
-          setRows((current) => {
-            if (signal.aborted || generation !== loadGenerationRef.current) return current;
-            const next = new Map(current.map((row) => [row.symbol, row]));
-            completedBatch.forEach(({ row, averageVolume20 }) => {
-              if (averageVolume20 != null) averageVolumesRef.current.set(row.symbol, averageVolume20);
-              const existing = next.get(row.symbol);
-              if (!existing || !liveQuoteSymbolsRef.current.has(row.symbol)) {
-                next.set(row.symbol, {
-                  ...row,
-                  marketCap: existing?.marketCap ?? row.marketCap,
-                  peRatio: existing?.peRatio ?? row.peRatio,
-                  eps: existing?.eps ?? row.eps,
-                  epsGrowthYoY: existing?.epsGrowthYoY ?? row.epsGrowthYoY,
-                  dividendYield: existing?.dividendYield ?? row.dividendYield,
-                  sector: row.sector === 'Unknown' ? (existing?.sector ?? row.sector) : row.sector,
-                });
-                return;
-              }
-              next.set(row.symbol, {
-                ...row,
-                price: existing.price,
-                change: existing.change,
-                changePercent: existing.changePercent,
-                volume: existing.volume,
-                currency: existing.currency,
-                exchange: existing.exchange,
-                name: existing.name,
-                marketCap: existing.marketCap ?? row.marketCap,
-                peRatio: existing.peRatio ?? row.peRatio,
-                eps: existing.eps ?? row.eps,
-                epsGrowthYoY: existing.epsGrowthYoY ?? row.epsGrowthYoY,
-                dividendYield: existing.dividendYield ?? row.dividendYield,
-                sector: row.sector === 'Unknown' && existing.sector !== 'Unknown'
-                  ? existing.sector
-                  : row.sector,
-                relativeVolume: existing.volume != null && averageVolume20
-                  ? Number((existing.volume / averageVolume20).toFixed(2))
-                  : row.relativeVolume,
-              });
-            });
-            return [...next.values()];
-          });
-          setChartHistory((current) => {
-            if (signal.aborted || generation !== loadGenerationRef.current) return current;
-            const next = new Map(current);
-            completedBatch.forEach(({ row, bars }) => {
-              if (bars.length > 0) next.set(row.symbol, bars);
-            });
-            return next;
-          });
-        });
-      }
-
-      if (!signal.aborted && generation === loadGenerationRef.current) {
-        setHistoryLimited(availableHistory.size < symbolEntries.length);
-      }
-      await fundamentalsPromise;
+      const result = await enrichEntries(symbolEntries, {
+        signal,
+        generation,
+        forceRefresh,
+        manageStatusFlags: true,
+      });
+      quoteCoverage = result.quoteCoverage;
+      requestedQuotes = result.requestedQuotes;
     } catch (err) {
       if (!signal.aborted) {
         if (generation === loadGenerationRef.current) setQuoteLoadFailed(true);
@@ -690,7 +762,7 @@ export default function TrackedScreener({
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
     }
     if (!signal.aborted && generation === loadGenerationRef.current) return { quoteCoverage, requestedQuotes };
-  }, [applyQuotes, initialEntries]);
+  }, [enrichEntries]);
 
   const handleManualRefresh = useCallback(async () => {
     if (isManualRefreshing) return;
@@ -725,12 +797,109 @@ export default function TrackedScreener({
   }, []);
 
   useEffect(() => {
+    badgeSourceRef.current = badgeSourceBySymbol;
+    setRows((current) => {
+      const currentBySymbol = new Map(current.map((row) => [row.symbol, row]));
+      let changed = current.length !== initialEntries.length;
+      const next = initialEntries.map(([symbol, meta]) => {
+        const nextSource = badgeSourceBySymbol.get(symbol) ?? 'curated';
+        const existing = currentBySymbol.get(symbol);
+        if (!existing) {
+          changed = true;
+          return emptyRow(symbol, meta.name, nextSource);
+        }
+        if (existing.source !== nextSource) {
+          changed = true;
+          return { ...existing, source: nextSource };
+        }
+        return existing;
+      });
+      return changed ? next : current;
+    });
+  }, [badgeSourceBySymbol, initialEntries]);
+
+  useEffect(() => {
     void loadLiveData();
     return () => {
       loadGenerationRef.current += 1;
       loadControllerRef.current?.abort();
+      extraControllerRef.current?.abort();
     };
   }, [loadLiveData]);
+
+  useEffect(() => {
+    if (loadedUniverseSymbolsRef.current.size === 0) return;
+
+    const currentEntries = initialEntriesRef.current;
+    const currentSymbols = new Set(currentEntries.map(([symbol]) => symbol));
+    const removedSymbols: string[] = [];
+    for (const symbol of loadedUniverseSymbolsRef.current) {
+      if (!currentSymbols.has(symbol)) {
+        removedSymbols.push(symbol);
+      }
+    }
+    if (removedSymbols.length > 0) {
+      for (const symbol of removedSymbols) {
+        loadedUniverseSymbolsRef.current.delete(symbol);
+        liveQuoteSymbolsRef.current.delete(symbol);
+        averageVolumesRef.current.delete(symbol);
+      }
+      setChartHistory((current) => {
+        let changed = false;
+        const next = new Map(current);
+        for (const symbol of removedSymbols) {
+          if (next.delete(symbol)) changed = true;
+        }
+        return changed ? next : current;
+      });
+    }
+
+    const addedEntries = currentEntries.filter(
+      ([symbol]) => !loadedUniverseSymbolsRef.current.has(symbol),
+    );
+    extraControllerRef.current?.abort();
+    if (addedEntries.length === 0) {
+      extraControllerRef.current = null;
+      return;
+    }
+
+    const controller = new AbortController();
+    extraControllerRef.current = controller;
+    const generation = loadGenerationRef.current;
+    for (const [symbol] of addedEntries) {
+      loadedUniverseSymbolsRef.current.add(symbol);
+    }
+
+    let finished = false;
+    void enrichEntries(addedEntries, {
+      signal: controller.signal,
+      generation,
+      forceRefresh: false,
+      manageStatusFlags: false,
+    })
+      .then(() => {
+        finished = !controller.signal.aborted;
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          console.warn('[TrackedScreener] incremental extra-symbol refresh error', error);
+        }
+      })
+      .finally(() => {
+        if (extraControllerRef.current === controller) {
+          extraControllerRef.current = null;
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (!finished) {
+        for (const [symbol] of addedEntries) {
+          loadedUniverseSymbolsRef.current.delete(symbol);
+        }
+      }
+    };
+  }, [extraUniverseKey, enrichEntries]);
 
   const handleSort = (field: keyof ScreenerResult) => {
     if (sortField === field) {

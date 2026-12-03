@@ -45,6 +45,7 @@ type TicketState = {
 
 type PaperTradingContextValue = {
   authenticated: boolean;
+  userId?: string;
   snapshot: PortfolioSnapshot | null;
   isPending: boolean;
   /** Seed the snapshot from server-rendered data without a network call. */
@@ -99,7 +100,8 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   // useful on the portfolio screen. Opening a ticket elsewhere still fetches
   // one snapshot on demand through OrderTicket.
   const portfolioScreenActive = pathname === "/trade" || pathname.startsWith("/trade/") || pathname === "/workstation" || pathname === "/dashboard";
-  const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
+  const [snapshotState, setSnapshotState] = useState<{ userId: string | undefined; data: PortfolioSnapshot } | null>(null);
+  const snapshot = authenticated && userId && snapshotState?.userId === userId ? snapshotState.data : null;
   const [isPending, startTransition] = useTransition();
   const refreshInFlight = useRef(false);
   const authGeneration = useRef(0);
@@ -114,15 +116,16 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   const previousUserId = useRef(userId);
 
   // Single funnel for snapshot updates so fill alerts fire consistently.
-  const applySnapshot = useCallback((s: PortfolioSnapshot) => {
-    setSnapshot(s);
-    processFillAlerts(s, userId);
-  }, [userId]);
+  const applySnapshot = useCallback((s: PortfolioSnapshot, ownerUserId: string | undefined = userId) => {
+    if (!authenticated || !ownerUserId || ownerUserId !== previousUserId.current) return;
+    setSnapshotState({ userId: ownerUserId, data: s });
+    processFillAlerts(s, ownerUserId);
+  }, [authenticated, userId]);
 
-  const seed = useCallback((s: PortfolioSnapshot) => applySnapshot(s), [applySnapshot]);
+  const seed = useCallback((s: PortfolioSnapshot) => applySnapshot(s, userId), [applySnapshot, userId]);
 
   const refresh = useCallback(() => {
-    if (!authenticated || refreshInFlight.current) return;
+    if (!authenticated || !userId || refreshInFlight.current) return;
     const generation = authGeneration.current;
     const requestedUserId = userId;
     refreshInFlight.current = true;
@@ -130,7 +133,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       try {
         const next = await getPortfolioSnapshot();
         if (generation === authGeneration.current && requestedUserId === previousUserId.current) {
-          applySnapshot(next);
+          applySnapshot(next, requestedUserId);
         }
       } catch {
         /* keep last snapshot */
@@ -148,12 +151,12 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     if (changedUser || previousAuthenticated.current !== authenticated) authGeneration.current += 1;
     previousAuthenticated.current = authenticated;
     previousUserId.current = userId;
-    if (!authenticated) {
+    if (!authenticated || !userId) {
       refreshInFlight.current = false;
-      setSnapshot(null);
+      setSnapshotState(null);
       setTicket((current) => ({ ...current, open: false }));
     } else if (!wasAuthenticated || changedUser) {
-      setSnapshot(null);
+      setSnapshotState(null);
       if (wasAuthenticated && changedUser) setTicket((current) => ({ ...current, open: false }));
       refresh();
     }
@@ -221,7 +224,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
         // Storage cleanup must not change the result of an accepted trade.
         try { completeSubmission(sessionStorage, submission); } catch { /* keep the safe retry ID */ }
         if (generation !== authGeneration.current) return "accepted";
-        if (result.data.snapshot) applySnapshot(result.data.snapshot);
+        if (result.data.snapshot) applySnapshot(result.data.snapshot, userId);
         else refresh();
         const orderId = result.data.receipt.orderId;
         const filled = result.data.snapshot?.recentlyFilledOrders.some((order) => order.id === orderId);
@@ -248,10 +251,14 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
   }, [applySnapshot, refresh, router, userId]);
 
   const cancel = useCallback(async (orderId: string): Promise<boolean> => {
+    const requestGeneration = authGeneration.current;
+    const requestUserId = userId;
     try {
       const result = await cancelOrder(orderId);
       if (result.success) {
-        applySnapshot(result.data);
+        if (requestGeneration === authGeneration.current) {
+          applySnapshot(result.data, requestUserId);
+        }
         toast.success("Order cancelled");
         return true;
       }
@@ -260,36 +267,52 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       toast.error("Failed to cancel. Check your connection and try again.");
     }
     return false;
-  }, [applySnapshot]);
+  }, [applySnapshot, userId]);
 
   const annotate = useCallback(async (tradeId: string, note: string): Promise<boolean> => {
+    const requestGeneration = authGeneration.current;
+    const requestUserId = userId;
     try {
       const result = await annotateTrade(tradeId, note);
       if (!result.success) {
         toast.error(result.error || "Failed to save note");
         return false;
       }
-      // Patch the one row instead of re-seeding the snapshot. `applySnapshot`
-      // would replay fill alerts for a change that filled nothing, and a note is
-      // the only field on a trade that can move.
-      setSnapshot((s) =>
-        s
-          ? { ...s, recentTrades: s.recentTrades.map((t) => (t.id === tradeId ? { ...t, note: result.data.note } : t)) }
-          : s,
-      );
+      if (requestGeneration === authGeneration.current) {
+        // Patch the one row instead of re-seeding the snapshot. `applySnapshot`
+        // would replay fill alerts for a change that filled nothing, and a note is
+        // the only field on a trade that can move.
+        setSnapshotState((prev) =>
+          prev && prev.userId === requestUserId
+            ? {
+                ...prev,
+                data: {
+                  ...prev.data,
+                  recentTrades: prev.data.recentTrades.map((t) =>
+                    t.id === tradeId ? { ...t, note: result.data.note } : t,
+                  ),
+                },
+              }
+            : prev,
+        );
+      }
       toast.success(result.data.note ? "Note saved" : "Note cleared");
       return true;
     } catch {
       toast.error("Failed to save note. Check your connection and try again.");
       return false;
     }
-  }, []);
+  }, [userId]);
 
   const reset = useCallback(async (): Promise<boolean> => {
+    const requestGeneration = authGeneration.current;
+    const requestUserId = userId;
     try {
       const result = await resetAccount();
       if (result.success) {
-        applySnapshot(result.data);
+        if (requestGeneration === authGeneration.current) {
+          applySnapshot(result.data, requestUserId);
+        }
         toast.success("Account reset to $100,000");
         return true;
       }
@@ -298,13 +321,21 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       toast.error("Failed to reset. Check your connection and try again.");
     }
     return false;
-  }, [applySnapshot]);
+  }, [applySnapshot, userId]);
 
   const acknowledgeRisk = useCallback(async (): Promise<boolean> => {
+    const requestGeneration = authGeneration.current;
+    const requestUserId = userId;
     try {
       const result = await acknowledgeSimulatedRisk();
       if (result.success) {
-        setSnapshot((current) => current ? { ...current, hasAcknowledgedSimulatedRisk: true } : current);
+        if (requestGeneration === authGeneration.current) {
+          setSnapshotState((current) =>
+            current && current.userId === requestUserId
+              ? { ...current, data: { ...current.data, hasAcknowledgedSimulatedRisk: true } }
+              : current,
+          );
+        }
         return true;
       }
       toast.error(result.error || "Failed to acknowledge risk disclaimer");
@@ -312,7 +343,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
       toast.error("Failed to acknowledge risk disclaimer. Check your connection.");
     }
     return false;
-  }, []);
+  }, [userId]);
 
   const openTicket = useCallback(
     (symbol = "", assetType?: AssetType, options: OpenTicketOptions = {}) => {
@@ -369,9 +400,11 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     };
   }, []);
 
+  const resolvedExposedUserId = authenticated ? userId : undefined;
   const value = useMemo<PaperTradingContextValue>(
     () => ({
       authenticated,
+      userId: resolvedExposedUserId,
       snapshot,
       isPending,
       seed,
@@ -391,6 +424,7 @@ export function PaperTradingProvider({ children, authenticated = false, userId }
     }),
     [
       authenticated,
+      resolvedExposedUserId,
       snapshot,
       isPending,
       seed,

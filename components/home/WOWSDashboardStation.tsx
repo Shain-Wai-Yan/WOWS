@@ -3,9 +3,11 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import AdvancedChart from "@/components/AdvancedChart";
 import { usePaperTrading } from "@/components/PaperTradingProvider";
+import { useWatchlist } from "@/components/WatchlistProvider";
+import { toChartSymbols } from "@/lib/chart-symbols";
 import AddSymbolModal from "@/components/watchlist/AddSymbolModal";
 import WatchlistPreview from "@/components/home/WatchlistPreview";
 import AlertDialog from "@/components/alerts/AlertDialog";
@@ -50,7 +52,90 @@ export default function WOWSDashboardStation({
   const [activeToolTab, setActiveToolTab] = useState<ToolTab>("watchlist");
   const [mobileView, setMobileView] = useState<"chart" | "watchlist" | "portfolio" | "trade">("chart");
   const [isAddSymbolOpen, setIsAddSymbolOpen] = useState(false);
-  const { ticket, registerOrderDock, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
+  const { authenticated, userId, ticket, registerOrderDock, syncOpenTicketInstrument, closeTicket } = usePaperTrading();
+  const { ready: watchlistReady, symbols: watchedSymbols } = useWatchlist();
+  const [clientWatchlistState, setClientWatchlistState] = useState<{
+    userId: string;
+    items: StockWithData[];
+  } | null>(null);
+  const [detailsRevision, setDetailsRevision] = useState(0);
+  const activeUserIdRef = useRef<string | undefined>(authenticated ? userId : undefined);
+  activeUserIdRef.current = authenticated ? userId : undefined;
+
+  const clientWatchlistItems =
+    authenticated && userId && clientWatchlistState?.userId === userId
+      ? clientWatchlistState.items
+      : null;
+
+  const watchedSignature = useMemo(
+    () => [...watchedSymbols].map((symbol) => symbol.toUpperCase()).sort().join(","),
+    [watchedSymbols],
+  );
+
+  useEffect(() => {
+    if (!authenticated || !userId) {
+      setClientWatchlistState(null);
+      setDetailsRevision(0);
+      return;
+    }
+
+    setClientWatchlistState((prev) => (prev?.userId === userId ? prev : null));
+
+    if (!watchlistReady) {
+      return;
+    }
+
+    if (!watchedSignature) {
+      setClientWatchlistState({ userId, items: [] });
+      return;
+    }
+
+    const controller = new AbortController();
+    const requestUserId = userId;
+    fetch("/api/watchlist", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const items: unknown = await res.json();
+        if (controller.signal.aborted || activeUserIdRef.current !== requestUserId) return;
+        if (!Array.isArray(items)) {
+          setClientWatchlistState(null);
+          return;
+        }
+        setClientWatchlistState({
+          userId: requestUserId,
+          items: items as StockWithData[],
+        });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.warn("[WOWSDashboardStation] Could not load watchlist items:", error);
+        if (activeUserIdRef.current === requestUserId) {
+          setClientWatchlistState(null);
+        }
+      });
+
+    return () => controller.abort();
+  }, [authenticated, userId, watchlistReady, watchedSignature, detailsRevision]);
+
+  const showAuthenticatedWatchlist = authenticated && (clientWatchlistItems !== null || watchlistItems.length > 0);
+  const resolvedWatchlistItems = authenticated ? (clientWatchlistItems ?? watchlistItems) : watchlistItems;
+  const resolvedPreviewMovers = showAuthenticatedWatchlist ? undefined : previewMovers;
+  const resolvedChartSymbols = useMemo(() => {
+    if (showAuthenticatedWatchlist && resolvedWatchlistItems.length > 0) {
+      const derived = toChartSymbols(resolvedWatchlistItems.map((item) => item.symbol));
+      if (derived.length > 0) return derived;
+    }
+    return chartSymbols;
+  }, [chartSymbols, resolvedWatchlistItems, showAuthenticatedWatchlist]);
+
+  const handleDetailsSaved = useCallback(() => {
+    setDetailsRevision((rev) => rev + 1);
+  }, []);
 
   const orderDockOpen = ticket.open && ticket.presentation === "dock";
 
@@ -86,18 +171,18 @@ export default function WOWSDashboardStation({
   // this client component. Move the chart to a valid symbol instead of
   // leaving it focused on an asset that no longer appears in the list.
   useEffect(() => {
-    const availableSymbols = watchlistItems.length > 0
-      ? watchlistItems.map((item) => item.symbol)
-      : previewMovers && previewMovers.length > 0
-      ? previewMovers.map((item) => item.symbol)
-      : chartSymbols;
+    const availableSymbols = resolvedWatchlistItems.length > 0
+      ? resolvedWatchlistItems.map((item) => item.symbol)
+      : resolvedPreviewMovers && resolvedPreviewMovers.length > 0
+      ? resolvedPreviewMovers.map((item) => item.symbol)
+      : resolvedChartSymbols;
     const stillAvailable = availableSymbols.some(
       (symbol) => symbol.toUpperCase() === activeSymbol.toUpperCase(),
     );
     if (!stillAvailable && availableSymbols.length > 0) {
       setActiveSymbol(availableSymbols[0]);
     }
-  }, [activeSymbol, chartSymbols, watchlistItems, previewMovers]);
+  }, [activeSymbol, resolvedChartSymbols, resolvedWatchlistItems, resolvedPreviewMovers]);
 
   const handleSelectSymbol = (symbol: string) => {
     setActiveSymbol(symbol);
@@ -117,22 +202,22 @@ export default function WOWSDashboardStation({
   }, []);
 
   const activeStock = useMemo(() => {
-    const watched = watchlistItems.find((item) => item.symbol.toUpperCase() === activeSymbol.toUpperCase());
+    const watched = resolvedWatchlistItems.find((item) => item.symbol.toUpperCase() === activeSymbol.toUpperCase());
     if (watched) return watched;
-    const mover = previewMovers?.find((item) => item.symbol.toUpperCase() === activeSymbol.toUpperCase());
+    const mover = resolvedPreviewMovers?.find((item) => item.symbol.toUpperCase() === activeSymbol.toUpperCase());
     if (mover) return { symbol: mover.symbol, company: mover.name, currentPrice: mover.price, changePercent: mover.changePercent } as StockWithData;
     return { symbol: activeSymbol, company: activeSymbol } as StockWithData;
-  }, [activeSymbol, previewMovers, watchlistItems]);
+  }, [activeSymbol, resolvedPreviewMovers, resolvedWatchlistItems]);
   const activeAssetType = classifyPaperAsset(activeStock);
 
   // Stable symbol list for chart — preserve natural order so tickers stay in place without moving or rearranging
   const effectiveChartSymbols = useMemo(() => {
-    if (!chartSymbols || chartSymbols.length === 0) return activeSymbol ? [activeSymbol] : ["AAPL"];
-    if (activeSymbol && !chartSymbols.some((s) => s.toUpperCase() === activeSymbol.toUpperCase())) {
-      return [activeSymbol, ...chartSymbols];
+    if (!resolvedChartSymbols || resolvedChartSymbols.length === 0) return activeSymbol ? [activeSymbol] : ["AAPL"];
+    if (activeSymbol && !resolvedChartSymbols.some((s) => s.toUpperCase() === activeSymbol.toUpperCase())) {
+      return [activeSymbol, ...resolvedChartSymbols];
     }
-    return chartSymbols;
-  }, [activeSymbol, chartSymbols]);
+    return resolvedChartSymbols;
+  }, [activeSymbol, resolvedChartSymbols]);
 
   const [visibleChartSymbols, setVisibleChartSymbols] = useState(effectiveChartSymbols);
 
@@ -262,21 +347,22 @@ export default function WOWSDashboardStation({
               <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
                 <AIAnalyst chatOnly activeSymbol={activeSymbol} onClose={() => setActiveToolTab("watchlist")} />
               </div>
-            ) : previewMovers ? (
+            ) : resolvedPreviewMovers ? (
               <WatchlistPreview
-                movers={previewMovers}
+                movers={resolvedPreviewMovers}
                 activeSymbol={activeSymbol}
                 onSelectSymbol={handleSelectSymbol}
                 className="border-0"
               />
             ) : (
               <WOWSWatchlist
-                watchlist={watchlistItems}
+                watchlist={resolvedWatchlistItems}
                 activeSymbol={activeSymbol}
                 onSelectSymbol={handleSelectSymbol}
                 newsSymbols={visibleChartSymbols}
                 mobileFullBleed
                 hideDockStrip
+                onDetailsSaved={handleDetailsSaved}
                 className="border-0"
               />
             )}

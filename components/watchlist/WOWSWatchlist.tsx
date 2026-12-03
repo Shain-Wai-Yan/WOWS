@@ -65,6 +65,7 @@ interface WOWSWatchlistProps {
   className?: string;
   hideDockStrip?: boolean;
   onOpenPortfolio?: () => void;
+  onDetailsSaved?: () => void;
 }
 
 type SortKey = "default" | "symbol" | "change" | "price" | "marketCap";
@@ -89,6 +90,7 @@ export default function WOWSWatchlist({
   className = "",
   hideDockStrip = false,
   onOpenPortfolio,
+  onDetailsSaved,
 }: WOWSWatchlistProps) {
   const { ready: watchlistReady, isWatched } = useWatchlist();
   const { openTicket } = usePaperTrading();
@@ -914,7 +916,13 @@ export default function WOWSWatchlist({
         onOpenChange={(next) => {
           if (!next) setEditing(null);
         }}
-        onSaved={() => router.refresh()}
+        onSaved={() => {
+          if (onDetailsSaved) {
+            onDetailsSaved();
+          } else {
+            router.refresh();
+          }
+        }}
       />
 
       {/* Add Symbol Modal */}

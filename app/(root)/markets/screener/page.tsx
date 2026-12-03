@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import TrackedScreener from "@/components/markets/TrackedScreener";
 import MarketContext from "@/components/markets/MarketContext";
+import ScreenerClient from "@/components/markets/ScreenerClient";
 import { buildMetadata } from "@/lib/seo";
-import { getMyWatchlistSymbols } from "@/lib/actions/watchlist.actions";
-import { getMyPaperPositionSymbols } from "@/lib/actions/paperTrading.actions";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export const metadata: Metadata = buildMetadata({
   title: "Stock Screener",
@@ -14,11 +12,7 @@ export const metadata: Metadata = buildMetadata({
   path: "/markets/screener",
 });
 
-export default async function ScreenerPage() {
-  const [watchlistSymbols, holdingSymbols] = await Promise.all([
-    getMyWatchlistSymbols(),
-    getMyPaperPositionSymbols(),
-  ]);
+export default function ScreenerPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1600px] px-0 pb-16 pt-4 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
@@ -52,10 +46,7 @@ export default async function ScreenerPage() {
       </header>
       <div className="px-4 sm:px-0"><MarketContext /></div>
       <div className="mt-3 sm:mt-4">
-        <TrackedScreener
-          watchlistSymbols={watchlistSymbols}
-          holdingSymbols={holdingSymbols}
-        />
+        <ScreenerClient />
       </div>
     </div>
   );

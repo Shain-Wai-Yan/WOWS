@@ -8,6 +8,7 @@ import {
   putCountryProfile,
   putIndicatorSummary,
   putReleaseManifest,
+  putReleaseSummary,
   putLatestReleasePointer,
 } from "../../../lib/macro/storage/r2.ts";
 import {
@@ -132,7 +133,16 @@ export async function runGlobalReleaseEtl(): Promise<{
       primarySources: "FRED, Statutory Central Banks, World Bank WDI, IMF WEO, DBnomics Backfill",
     },
   };
-  await putReleaseManifest(releaseId, manifest);
+  const manifestWritten = await putReleaseManifest(releaseId, manifest);
+  if (!manifestWritten) {
+    console.error(`[MacroWorker] Failed to upload release manifest for releaseId=${releaseId}; aborting pointer update.`);
+    throw new Error(`Failed to upload macro release manifest for releaseId=${releaseId}`);
+  }
+  const summaryWritten = await putReleaseSummary(releaseId, resolvedProfiles);
+  if (!summaryWritten) {
+    console.error(`[MacroWorker] Failed to upload release summary for releaseId=${releaseId}; aborting pointer update.`);
+    throw new Error(`Failed to upload macro release summary for releaseId=${releaseId}`);
+  }
 
   // Atomic pointer update to latest.json
   const pointer: ReleasePointer = {
@@ -141,7 +151,11 @@ export async function runGlobalReleaseEtl(): Promise<{
     countryCount: resolvedProfiles.length,
     generatedBy: "wows-macro-engine-worker-v2",
   };
-  await putLatestReleasePointer(pointer);
+  const pointerWritten = await putLatestReleasePointer(pointer);
+  if (!pointerWritten) {
+    console.error(`[MacroWorker] Failed to update latest.json pointer for releaseId=${releaseId}; aborting Redis warm-up.`);
+    throw new Error(`Failed to update macro latest.json pointer for releaseId=${releaseId}`);
+  }
 
   // Warm private Upstash Redis hot tier
   const top50 = resolvedProfiles.slice(0, 50);

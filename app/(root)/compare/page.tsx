@@ -91,6 +91,7 @@ export default async function ComparePage({
                 <Link
                   key={slug}
                   href={`/compare/${slug}`}
+                  prefetch={false}
                   className="neu-btn rounded-xl px-3 sm:px-3.5 py-2 min-h-[38px] font-mono text-xs font-semibold text-[var(--neu-text-secondary)] hover:text-amber-500 transition-all flex items-center gap-1.5 group touch-manipulation cursor-pointer"
                 >
                   <span className="text-[var(--neu-text-primary)] group-hover:text-amber-500 uppercase">{first}</span>

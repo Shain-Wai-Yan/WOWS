@@ -138,6 +138,7 @@ export default async function CompareView({
 
                   <Link
                     href={`/stocks/${symbol}`}
+                    prefetch={false}
                     title={`View full chart & analysis for ${symbol}`}
                     className="neu-btn rounded-lg sm:rounded-xl p-1 sm:p-2 text-[var(--neu-text-secondary)] hover:text-amber-500 transition-colors shrink-0 touch-manipulation flex items-center justify-center"
                   >

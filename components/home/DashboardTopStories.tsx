@@ -150,6 +150,7 @@ export default function DashboardTopStories({ articles = [], initialNow }: Dashb
                     <Link
                       key={t}
                       href={`/stocks/${t}`}
+                      prefetch={false}
                       className="neu-inset-sm rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-text-primary hover:text-blue-600 dark:hover:text-blue-400 transition-colors border border-[var(--neu-rim-dark)]"
                     >
                       ${t}

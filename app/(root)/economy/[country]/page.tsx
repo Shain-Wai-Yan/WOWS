@@ -283,7 +283,7 @@ const COMMON_SLUG_MAP: Record<string, string> = {
   pk: "PAK",
 };
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 function resolveCountry(slug: string) {
   const normalized = slug.trim().toLowerCase();
@@ -647,6 +647,7 @@ export default async function CountryDossierPage({ params }: CountryPageProps) {
               <Link
                 key={stock.symbol}
                 href={`/stocks/${stock.symbol.toLowerCase()}`}
+                prefetch={false}
                 className="neu-inset-sm rounded-xl border border-[var(--neu-rim-dark)] p-3 hover:border-brand-400/40 transition-all group flex items-center justify-between"
               >
                 <div>

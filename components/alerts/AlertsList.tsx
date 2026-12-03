@@ -103,6 +103,7 @@ const AlertRow = ({ alert, onChanged }: { alert: AlertView; onChanged: () => voi
       <div className="min-w-0 flex-1">
         <Link
           href={`/stocks/${alert.symbol}`}
+          prefetch={false}
           className="flex min-w-0 items-baseline gap-2"
         >
           <span className="truncate text-sm font-bold tracking-tight text-gray-100 transition-colors group-hover:text-accent-ink">

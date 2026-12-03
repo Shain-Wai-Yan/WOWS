@@ -639,6 +639,7 @@ export default function GlobalMacroHeatmapMatrix({
 
                                     <Link
                                       href={`/economy/${row.profile.iso3.toLowerCase()}`}
+                                      prefetch={false}
                                       className="p-0.5 text-[var(--text-muted)] hover:text-amber-500"
                                       title="Open dossier"
                                       onClick={(e) => e.stopPropagation()}
@@ -1114,6 +1115,7 @@ export default function GlobalMacroHeatmapMatrix({
             <div className="pt-1">
               <Link
                 href={`/economy/${activeCellDetail.countryIso3.toLowerCase()}`}
+                prefetch={false}
                 className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-amber-500 text-black font-bold text-[10px] hover:bg-amber-400 transition-colors"
               >
                 <span>Open Full Sovereign Dossier</span>

@@ -116,6 +116,7 @@ const WatchlistPreview = ({
                                 ) : (
                                     <Link
                                         href={`/stocks/${mover.symbol}`}
+                                        prefetch={false}
                                         title={mover.name}
                                         className="group grid w-full grid-cols-[minmax(0,1fr)_88px_72px] items-center gap-0 px-3 transition-colors hover:bg-tint-strong"
                                     >

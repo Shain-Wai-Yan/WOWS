@@ -62,7 +62,7 @@ test("the cached homepage sends signed-in visitors to the public dashboard", asy
 test("Markets shares its snapshot with the API and preserves redirects", async ({ page, request }) => {
   const markets = await request.get("/markets/gainers");
   expect(markets.ok()).toBe(true);
-  expect(markets.headers()["cache-control"]).toContain("s-maxage=120");
+  expect(markets.headers()["cache-control"]).toContain("s-maxage=600");
   const snapshots = [];
   for (const count of [25, 10]) {
     const response = await request.get(`/api/markets/movers?category=gainers&count=${count}`);

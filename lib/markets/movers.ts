@@ -77,25 +77,41 @@ async function refreshMovers(
   }
 }
 
-// Keep ISR and other server-rendered surfaces on Next's data cache. Redis
-// shares the snapshot across bundles and preserves it during provider outages.
-const getCachedMovers = unstable_cache(async (category: MoverCategory): Promise<MoversSnapshot> => {
+async function loadCachedMovers(category: MoverCategory): Promise<MoversSnapshot> {
   const redis = getRedis();
   const previous = await redis?.get<MoversSnapshot>(snapshotKey(category)).catch(() => undefined);
   return refreshMovers(category, previous, redis);
-}, ['market-movers-v1'], { revalidate: MOVERS_REFRESH_SECONDS });
+}
+
+// Keep ISR and other server-rendered surfaces on Next's data cache. Redis
+// shares the snapshot across bundles and preserves it during provider outages.
+const getCachedMovers = unstable_cache(
+  loadCachedMovers,
+  ['market-movers-v1'],
+  { revalidate: MOVERS_REFRESH_SECONDS },
+);
+
+const getCachedPageMovers = unstable_cache(
+  loadCachedMovers,
+  ['market-movers-page-v1'],
+  { revalidate: 600 },
+);
 
 export async function getMoversSnapshot(
   category: MoverCategory,
   count = 25,
-  { preferShared = false } = {},
+  {
+    preferShared = false,
+    cacheMode = 'api',
+  }: { preferShared?: boolean; cacheMode?: 'api' | 'page' } = {},
 ): Promise<MoversSnapshot> {
   // Client polls can refresh an expired snapshot even if the HTML ISR is
   // still warm. Fall back to Next's cache when there is no Redis connection.
   const redis = preferShared ? getRedis() : null;
   const previous = await redis?.get<MoversSnapshot>(snapshotKey(category)).catch(() => undefined);
+  const loader = cacheMode === 'page' ? getCachedPageMovers : getCachedMovers;
   const { movers, fetchedAt } = previous === undefined
-    ? await getCachedMovers(category)
+    ? await loader(category)
     : await refreshMovers(category, previous, redis);
   return { movers: movers.slice(0, count), fetchedAt };
 }

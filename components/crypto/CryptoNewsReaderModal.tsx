@@ -250,6 +250,7 @@ const ReaderSlide = memo(function ReaderSlide({
                   <Link
                     key={sym}
                     href={`/crypto/${encodeURIComponent(sym.toLowerCase())}`}
+                    prefetch={false}
                     onClick={onClose}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-mono font-bold transition-colors border ${toneClass}`}
                     title={`Open ${sym} market chart`}

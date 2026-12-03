@@ -103,6 +103,7 @@ const SearchPage = async ({ searchParams }: SearchPageProps) => {
                 >
                   <Link
                     href={`${basePath}/${encodeURIComponent(navigationSymbol)}`}
+                    prefetch={false}
                     className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"
                   >
                     <SymbolLogo symbol={navigationSymbol} type={stock.type} size="md" />

@@ -1107,6 +1107,7 @@ export default function PhillipsCycleBubbleChart({
 
               <Link
                 href={`/economy/${activeInspection.iso3.toLowerCase()}`}
+                prefetch={false}
                 className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-500 hover:underline px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20"
               >
                 <span>Full Dossier</span>

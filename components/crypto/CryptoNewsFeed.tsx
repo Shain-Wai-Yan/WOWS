@@ -463,6 +463,7 @@ export default function CryptoNewsFeed({
                   {hasAsset ? (
                     <Link
                       href={`/crypto/${encodeURIComponent(item.primaryAsset!.toLowerCase())}`}
+                      prefetch={false}
                       onClick={(e) => e.stopPropagation()}
                       className={`inline-flex items-center gap-1 font-mono text-xs font-bold transition-colors ${assetTone}`}
                       title={`Open ${item.primaryAsset} terminal page`}

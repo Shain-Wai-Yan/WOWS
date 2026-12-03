@@ -191,6 +191,7 @@ export default function TraderPortfolioActivity({
                               <td className="py-3 px-4 text-right">
                                 <Link
                                   href={`/stocks/${p.symbol.toLowerCase()}`}
+                                  prefetch={false}
                                   className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-amber-500 transition-colors"
                                 >
                                   <span>Chart</span>

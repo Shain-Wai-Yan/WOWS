@@ -920,6 +920,7 @@ export default function WorldEconomyDesk({
                         <td className="py-2 px-2.5 whitespace-nowrap">
                           <Link
                             href={`/economy/${p.iso3.toLowerCase()}`}
+                            prefetch={false}
                             className="inline-flex items-center gap-1.5 font-bold text-[var(--text-primary)] hover:text-amber-500 group"
                           >
                             <span className="text-sm">{p.flag}</span>
@@ -1015,6 +1016,7 @@ export default function WorldEconomyDesk({
                         <td className="py-2 px-2.5 text-center whitespace-nowrap">
                           <Link
                             href={`/economy/${p.iso3.toLowerCase()}`}
+                            prefetch={false}
                             className="inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 rounded border border-amber-500/20 transition-colors"
                           >
                             <span>Dossier</span>

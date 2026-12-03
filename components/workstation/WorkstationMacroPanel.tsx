@@ -48,7 +48,7 @@ export default function WorkstationMacroPanel({ type }: { type: WorkspacePanelTy
         <strong>{selected.flag} {selected.name}</strong>
         <span>Growth {selected.gdpGrowthYoY.status === "not_available" ? "N/A" : `${selected.gdpGrowthYoY.value}%`}</span>
         <span>CPI {selected.inflationCPI.status === "not_available" ? "N/A" : `${selected.inflationCPI.value}%`}</span>
-        <Link href={`/economy/${selected.iso3.toLowerCase()}`} target="_blank" rel="noopener noreferrer" className="ml-auto text-blue-500">Country details ↗</Link>
+        <Link href={`/economy/${selected.iso3.toLowerCase()}`} prefetch={false} target="_blank" rel="noopener noreferrer" className="ml-auto text-blue-500">Country details ↗</Link>
         <button type="button" aria-label="Dismiss country details" className="px-1 text-text-muted" onClick={() => setCountry(null)}>×</button>
       </div>}
     </div>;

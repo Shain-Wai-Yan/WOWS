@@ -19,6 +19,13 @@ const readCuratedLogo = unstable_cache(async (symbol: string) => {
   return { png: Buffer.from(buffer, byteOffset, byteLength).toString('base64'), provider: artwork.provider };
 }, ['curated-screener-logo-png-v1'], { revalidate: 86400 });
 
+const readCryptoLogo = unstable_cache(async (symbol: string) => {
+  const artwork = await getInstrumentArtwork(symbol, 'crypto');
+  if (!artwork) throw new LogoUnavailable();
+  const { buffer, byteOffset, byteLength } = artwork.bytes;
+  return { png: Buffer.from(buffer, byteOffset, byteLength).toString('base64'), provider: artwork.provider };
+}, ['runtime-crypto-logo-png-v1'], { revalidate: 86400 });
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const symbol = searchParams.get('symbol')?.trim() ?? '';
@@ -37,7 +44,12 @@ export async function GET(request: Request) {
         bytes: Buffer.from(png, 'base64'),
         provider,
       })).catch((error: unknown) => error instanceof LogoUnavailable ? null : getInstrumentArtwork(symbol, type))
-    : await getInstrumentArtwork(symbol, type, metadata);
+    : !metadata && identity.type === 'crypto' && /^[A-Z0-9._-]{1,24}$/.test(identity.symbol)
+      ? await readCryptoLogo(identity.symbol).then(({ png, provider }) => ({
+          bytes: Buffer.from(png, 'base64'),
+          provider,
+        })).catch((error: unknown) => error instanceof LogoUnavailable ? null : getInstrumentArtwork(symbol, type))
+      : await getInstrumentArtwork(symbol, type, metadata);
   if (!artwork) {
     if (searchParams.get('placeholder') === '1') {
       return new NextResponse(await getNeutralChartIcon(), {

@@ -562,6 +562,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                       <Link
                         key={sym}
                         href={`/stocks/${sym}`}
+                        prefetch={false}
                         className="font-mono text-[10px] font-medium text-text-secondary hover:text-blue-600 dark:hover:text-blue-400 bg-surface-3/70 hover:bg-surface-3 px-1.5 py-0.5 rounded border border-hairline transition-colors"
                       >
                         ${sym}
@@ -674,6 +675,7 @@ export default function NewsSection({ articles, className }: NewsSectionProps) {
                           <Link
                             key={sym}
                             href={`/stocks/${sym}`}
+                            prefetch={false}
                             className="font-mono text-[9.5px] font-medium text-text-secondary hover:text-blue-600 dark:hover:text-blue-400 bg-surface-3/70 hover:bg-surface-3 px-1.5 py-0.2 rounded-sm border border-hairline transition-colors"
                           >
                             ${sym}

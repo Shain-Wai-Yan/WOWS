@@ -656,6 +656,7 @@ export default function WOWSWatchlist({
                 </button>
                 <Link
                   href={`/stocks/${activeStock.symbol}`}
+                  prefetch={false}
                   title="Open stock details page"
                   className="tap-target flex h-6.5 w-6.5 items-center justify-center rounded-none border border-hairline bg-surface-2 text-zinc-400 hover:text-gray-100 transition-colors"
                 >

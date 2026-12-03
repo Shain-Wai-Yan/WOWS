@@ -361,6 +361,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                           {/* Symbol & Company */}
                           <Link
                             href={`/stocks/${stock.symbol}`}
+                            prefetch={false}
                             className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3"
                           >
                             <SymbolLogo symbol={stock.symbol} size="sm" />
@@ -404,6 +405,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                           {/* Price & Change */}
                           <Link
                             href={`/stocks/${stock.symbol}`}
+                            prefetch={false}
                             className="flex shrink-0 items-center gap-2 text-right sm:gap-3"
                           >
                             <div className="font-mono text-xs font-semibold text-gray-100 sm:text-sm">
@@ -519,6 +521,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                   <div className="flex items-center justify-between gap-2">
                     <Link
                       href={`/stocks/${stock.symbol}`}
+                      prefetch={false}
                       className="flex min-w-0 items-center gap-2"
                     >
                       <SymbolLogo symbol={stock.symbol} size="sm" />
@@ -577,6 +580,7 @@ function WatchlistTable({ watchlist }: WatchlistTableProps) {
                   {/* Middle: Price & % Change */}
                   <Link
                     href={`/stocks/${stock.symbol}`}
+                    prefetch={false}
                     className="mt-3 flex items-baseline justify-between gap-2"
                   >
                     <span className="font-mono text-sm font-bold text-gray-100">

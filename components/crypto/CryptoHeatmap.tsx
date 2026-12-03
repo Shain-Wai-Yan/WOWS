@@ -631,6 +631,7 @@ export default function CryptoHeatmap({ embedded = false, onSelectSymbol }: {
                     <Link
                       key={row.symbol}
                       href={`/crypto/${row.symbol.toLowerCase()}`}
+                      prefetch={false}
                       onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${row.symbol.toUpperCase()}/USDT`); } }}
                       onPointerEnter={(e) => {
                         const bounds = treemapBoxRef.current?.getBoundingClientRect();
@@ -732,6 +733,7 @@ export default function CryptoHeatmap({ embedded = false, onSelectSymbol }: {
               <Link
                 key={row.symbol}
                 href={`/crypto/${row.symbol.toLowerCase()}`}
+                prefetch={false}
                 onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${row.symbol.toUpperCase()}/USDT`); } }}
                 onPointerEnter={(e) => {
                   const bounds = treemapBoxRef.current?.getBoundingClientRect();

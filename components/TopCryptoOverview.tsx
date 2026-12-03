@@ -91,6 +91,7 @@ export default function TopCryptoOverview() {
                     <motion.div variants={itemVariants} key={crypto.symbol}>
                       <Link
                         href={`/crypto/${crypto.symbol.toLowerCase()}`}
+                        prefetch={false}
                         className="block bg-white dark:bg-[var(--neu-surface)] neu-card-interactive rounded-xl px-2.5 py-1.5 transition-all duration-200 group border border-line-soft dark:border-[var(--neu-rim-dark)]/40 shadow-xs"
                       >
                         {/* Top row: Rank, Logo, Symbol, Name, 24h Change */}
@@ -195,6 +196,7 @@ export default function TopCryptoOverview() {
                     <Link
                       key={coin.pair}
                       href={`/crypto/${coin.base.toLowerCase()}`}
+                      prefetch={false}
                       className="flex justify-between items-center text-xs p-1.5 rounded-lg hover:bg-surface-2 transition-colors group"
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -224,6 +226,7 @@ export default function TopCryptoOverview() {
                     <Link
                       key={coin.pair}
                       href={`/crypto/${coin.base.toLowerCase()}`}
+                      prefetch={false}
                       className="flex justify-between items-center text-xs p-1.5 rounded-lg hover:bg-surface-2 transition-colors group"
                     >
                       <div className="flex items-center gap-2 min-w-0">

@@ -404,6 +404,7 @@ const ReaderSlide = memo(function ReaderSlide({
                   <Link
                     key={sym}
                     href={`/stocks/${encodeURIComponent(sym)}`}
+                    prefetch={false}
                     onClick={onClose}
                     className={`inline-flex items-center gap-1.5 neu-btn rounded-xl px-2.5 py-1 text-xs font-mono font-bold transition-all ${toneClass}`}
                     title={`Open ${sym} stock chart`}

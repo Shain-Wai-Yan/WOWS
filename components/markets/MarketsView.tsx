@@ -31,7 +31,7 @@ export default async function MarketsView({ active }: { active: MoverCategory })
 
   let snapshot: MoversSnapshot | null = null;
   try {
-    snapshot = await getMoversSnapshot(active);
+    snapshot = await getMoversSnapshot(active, 25, { cacheMode: "page" });
   } catch (error) {
     console.error("[markets] initial movers failed", error);
   }

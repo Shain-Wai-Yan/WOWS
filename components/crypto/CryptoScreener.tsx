@@ -753,6 +753,7 @@ export default function CryptoScreener({ onSelectSymbol, embedded = false }: { o
                     <td className="sticky left-0 z-10 border-r border-[var(--neu-rim-dark)]/40 bg-[var(--neu-surface)] transition-colors group-hover:bg-[var(--neu-surface-raised)] py-2 px-2.5 sm:px-3">
                       <Link
                         href={`/crypto/${encodeURIComponent(row.symbol.toLowerCase())}`}
+                        prefetch={false}
                         onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${row.symbol.toUpperCase()}/USDT`); } }}
                         className="flex items-center gap-2 min-w-0"
                       >

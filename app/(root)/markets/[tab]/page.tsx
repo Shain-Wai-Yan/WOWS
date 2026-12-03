@@ -4,7 +4,7 @@ import MarketsView from "@/components/markets/MarketsView";
 import { MOVER_CATEGORIES, isMoverCategory, type MoverCategory } from "@/lib/markets/screener";
 import { buildMetadata } from "@/lib/seo";
 
-export const revalidate = 120;
+export const revalidate = 600;
 export const dynamicParams = false;
 
 interface MarketsTabPageProps {

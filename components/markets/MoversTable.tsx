@@ -181,7 +181,7 @@ const MoversTable = ({
                   </span>
                 </td>
                 <td className="py-3.5 pl-4 pr-2 sm:px-4">
-                  <Link href={`/stocks/${mover.symbol}`} className="group/symbol flex min-w-0 items-center gap-3.5">
+                  <Link href={`/stocks/${mover.symbol}`} prefetch={false} className="group/symbol flex min-w-0 items-center gap-3.5">
                     <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--neu-rim)] bg-gradient-to-br from-[var(--neu-surface-raised)] to-[var(--neu-surface)] p-1 shadow-[3px_3px_8px_var(--neu-shadow-dark),-3px_-3px_8px_var(--neu-shadow-light)] transition-all duration-200 group-hover/symbol:scale-105 group-hover/symbol:border-accent-ink/40 group-hover/symbol:shadow-[4px_4px_12px_var(--neu-shadow-dark),-4px_-4px_12px_var(--neu-shadow-light)]">
                       <SymbolLogo symbol={mover.symbol} size="sm" />
                     </div>

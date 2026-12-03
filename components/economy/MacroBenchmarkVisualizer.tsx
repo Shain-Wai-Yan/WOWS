@@ -1151,6 +1151,7 @@ export default function MacroBenchmarkVisualizer({ profiles }: MacroBenchmarkVis
                   <div className="w-6 shrink-0 text-center opacity-0 group-hover:opacity-100 transition-opacity hidden sm:block">
                     <Link
                       href={`/economy/${p.iso3.toLowerCase()}`}
+                      prefetch={false}
                       className="text-[var(--text-muted)] hover:text-amber-500"
                       title={`Inspect ${p.name} Dossier`}
                     >

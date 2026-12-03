@@ -559,6 +559,7 @@ export default function CryptoMarketOverview({ onSelectSymbol, embedded = false 
                       <td className="py-2 px-2.5">
                         <Link
                           href={`/crypto/${encodeURIComponent(item.base.toLowerCase())}`}
+                          prefetch={false}
                           onClick={(event) => { if (onSelectSymbol && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onSelectSymbol(`${item.base}/${item.quote}`); } }}
                           className="flex items-center gap-2 min-w-0"
                         >

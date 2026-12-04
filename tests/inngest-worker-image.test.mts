@@ -34,6 +34,24 @@ test('news refresh is unregistered by default and activates only for an approved
   assert.throws(() => resolveWorkerConfig({ ...approved, VERCEL: '1' }), /Cloud Run/);
 });
 
+test('macro sync functions stay off by default and activate only on approved Cloud Run host', () => {
+  const macroEnv = {
+    K_SERVICE: 'worker',
+    MACRO_SYNC_BUDGET_APPROVED: 'true',
+    MACRO_MARKET_SYNC_SCHEDULE: 'hourly',
+    MACRO_RATES_SYNC_SCHEDULE: 'daily',
+    MACRO_RELEASE_SYNC_SCHEDULE: 'weekly',
+  };
+  const cfg = resolveWorkerConfig(macroEnv);
+  assert.equal(cfg.functionIds.length, 8);
+  assert.ok(cfg.functionIds.some((id) => id.endsWith('-macro-market-refresh')));
+  assert.ok(cfg.functionIds.some((id) => id.endsWith('-macro-rates-refresh')));
+  assert.ok(cfg.functionIds.some((id) => id.endsWith('-macro-global-release-etl')));
+  assert.equal(resolveInngestFunctions('cron', macroEnv).length, 6);
+  assert.equal(resolveInngestFunctions('auth', macroEnv).length, 2);
+  assert.throws(() => resolveWorkerConfig({ ...macroEnv, VERCEL: '1' }), /Cloud Run/);
+});
+
 test('telemetry stays disabled without an explicit approved Cloud Run configuration', () => {
   assert.equal(resolveWorkerConfig({}).telemetryEnabled, false);
   const env = { TELEMETRY_INGEST_ENABLED: 'true', TELEMETRY_BUDGET_APPROVED: 'true', K_SERVICE: 'worker', BOT_API_KEY: 'test', BOT_REGISTERED_ID: 'bot-a', MONGODB_URI: 'configured', BACKUP_GATE_ENABLED: 'true' };

@@ -19,11 +19,15 @@ export function getR2Client(): { client: S3Client; bucket: string } | null {
     return null;
   }
 
-  const bucket = process.env.MACRO_R2_BUCKET || process.env.BACKUP_R2_BUCKET;
-  const endpoint = process.env.MACRO_R2_ENDPOINT || process.env.BACKUP_R2_ENDPOINT;
-  const accessKeyId = process.env.MACRO_R2_ACCESS_KEY_ID || process.env.BACKUP_R2_ACCESS_KEY_ID;
-  const secretAccessKey =
-    process.env.MACRO_R2_SECRET_ACCESS_KEY || process.env.BACKUP_R2_SECRET_ACCESS_KEY;
+  const hasMacroConfig = Boolean(process.env.MACRO_R2_BUCKET);
+  const bucket = hasMacroConfig ? process.env.MACRO_R2_BUCKET : process.env.BACKUP_R2_BUCKET;
+  const endpoint = hasMacroConfig ? process.env.MACRO_R2_ENDPOINT : process.env.BACKUP_R2_ENDPOINT;
+  const accessKeyId = hasMacroConfig
+    ? process.env.MACRO_R2_ACCESS_KEY_ID
+    : process.env.BACKUP_R2_ACCESS_KEY_ID;
+  const secretAccessKey = hasMacroConfig
+    ? process.env.MACRO_R2_SECRET_ACCESS_KEY
+    : process.env.BACKUP_R2_SECRET_ACCESS_KEY;
 
   if (!bucket || !endpoint || !accessKeyId || !secretAccessKey) {
     return null;

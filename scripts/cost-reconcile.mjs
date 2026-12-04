@@ -10,6 +10,7 @@ import { deriveOperatingMode } from '../lib/cost-control/budget.mjs';
 const exec = promisify(execFile);
 const PROJECT = 'wows-512514', REGION = 'us-central1', SERVICE = 'wows-inngest-worker', APP = 'wows-background-jobs';
 const EXISTING_FUNCTIONS = ['sign-up-email', 'daily-news-summary', 'warm-daily-bars', 'expire-unverified-registration', 'sync-core-macro-regime'];
+const OPTIONAL_FUNCTIONS = ['market-news-refresh', 'macro-market-refresh', 'macro-rates-refresh', 'macro-global-release-etl'];
 const matches = (fn, id) => [fn.id, fn.slug].some((value) => typeof value === 'string' && (value === id || value.endsWith(`-${id}`)));
 
 /** All external mutations are explicit and opt-in; default execution is a plan. */
@@ -39,7 +40,7 @@ export async function reconcileCostControls(evidence, options = {}) {
     return response.data.filter((fn) => !fn.isArchived);
   };
   const before = await listFunctions();
-  if (before.some((fn) => ![...EXISTING_FUNCTIONS, 'market-news-refresh'].some((id) => matches(fn, id)))) {
+  if (before.some((fn) => ![...EXISTING_FUNCTIONS, ...OPTIONAL_FUNCTIONS].some((id) => matches(fn, id)))) {
     throw new Error('Unknown active Inngest functions; refusing a potentially destructive sync');
   }
   if (!EXISTING_FUNCTIONS.every((id) => before.some((fn) => matches(fn, id)))) throw new Error('Existing lifecycle/cron registry is incomplete');

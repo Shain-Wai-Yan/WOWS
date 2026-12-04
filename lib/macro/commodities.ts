@@ -302,7 +302,7 @@ export function getCommodityFlows(): CommodityFlow[] {
 }
 
 const COMMODITY_REDIS_KEY = "wows:macro:commodity_flows:v2";
-const COMMODITY_TTL_SECONDS = 900; // 15 mins
+const COMMODITY_TTL_SECONDS = 43_200; // 12h so hourly/weekend gaps stay warm
 
 /**
  * Hydrates commodity flows with real-time price quotes.

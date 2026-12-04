@@ -1,10 +1,12 @@
 import { getRedis } from "../../redis/client.ts";
 export { getRedis };
-import type { CountryMacroProfile, GlobalPulse } from "../types.ts";
+import type { CentralBank, CountryMacroProfile, GlobalPulse } from "../types.ts";
 import type { ReleasePointer } from "../providers/types.ts";
 
 export const MACRO_HOT_PROFILES_KEY = "wows:macro:top50:summary:v2";
-export const MACRO_HOT_PROFILES_TTL_SECONDS = 43_200;
+export const MACRO_HOT_PROFILES_TTL_SECONDS = 93_600; // 26h so daily/weekly syncs stay warm
+export const MACRO_CENTRAL_BANKS_KEY = "wows:macro:central_banks:v2";
+export const MACRO_CENTRAL_BANKS_TTL_SECONDS = 93_600; // 26h buffer across daily 06:00 UTC runs
 
 const MACRO_REDIS_KEYS = {
   MANIFEST_POINTER: "wows:macro:manifest:v2",
@@ -13,9 +15,9 @@ const MACRO_REDIS_KEYS = {
 } as const;
 
 const TTL_SECONDS = {
-  MANIFEST: 86400,     // 24 hours
-  PULSE: 43200,        // 12 hours
-  SPREADS: 3600,       // 1 hour
+  MANIFEST: 93_600,    // 26 hours
+  PULSE: 93_600,       // 26 hours
+  SPREADS: 43_200,     // 12 hours across overnight/weekend gaps
 } as const;
 
 /**
@@ -108,6 +110,38 @@ export async function setHotReleasePointer(pointer: ReleasePointer): Promise<boo
     return true;
   } catch (err) {
     console.warn("[MacroRedis] Failed to set hot release pointer:", err);
+    return false;
+  }
+}
+
+/**
+ * Read hydrated central bank rates from the hot tier.
+ */
+export async function getHotCentralBanks(): Promise<CentralBank[] | null> {
+  const redis = getRedis();
+  if (!redis) return null;
+
+  try {
+    const data = await redis.get<CentralBank[]>(MACRO_CENTRAL_BANKS_KEY);
+    return Array.isArray(data) && data.length > 0 ? data : null;
+  } catch (err) {
+    console.warn("[MacroRedis] Failed to get hot central banks:", err);
+    return null;
+  }
+}
+
+/**
+ * Cache hydrated central bank rates into the hot tier (26h TTL across daily syncs).
+ */
+export async function setHotCentralBanks(centralBanks: CentralBank[]): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) return false;
+
+  try {
+    await redis.set(MACRO_CENTRAL_BANKS_KEY, centralBanks, { ex: MACRO_CENTRAL_BANKS_TTL_SECONDS });
+    return true;
+  } catch (err) {
+    console.warn("[MacroRedis] Failed to set hot central banks:", err);
     return false;
   }
 }

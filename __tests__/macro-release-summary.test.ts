@@ -4,6 +4,7 @@ import type { CountryMacroProfile } from "../lib/macro/types";
 const {
   getHotTop50Profiles,
   setHotTop50Profiles,
+  setHotCentralBanks,
   setHotGlobalPulse,
   setHotReleasePointer,
   getLatestReleasePointer,
@@ -20,6 +21,7 @@ const {
 } = vi.hoisted(() => ({
   getHotTop50Profiles: vi.fn(),
   setHotTop50Profiles: vi.fn(),
+  setHotCentralBanks: vi.fn(),
   setHotGlobalPulse: vi.fn(),
   setHotReleasePointer: vi.fn(),
   getLatestReleasePointer: vi.fn(),
@@ -39,6 +41,7 @@ vi.mock("../lib/redis/client.ts", () => ({ getRedis }));
 vi.mock("../lib/macro/storage/redis.ts", () => ({
   getHotTop50Profiles,
   setHotTop50Profiles,
+  setHotCentralBanks,
   setHotGlobalPulse,
   setHotReleasePointer,
   MACRO_HOT_PROFILES_KEY: "wows:macro:hot:top50:v1",

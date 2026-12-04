@@ -48,7 +48,7 @@ const CACHE_KEYS = {
   CALENDAR: "wows:macro:calendar:v2",
 } as const;
 
-const CACHE_TTL_SECONDS = 43200; // 12 hours
+const CACHE_TTL_SECONDS = 93_600; // 26 hours across daily syncs
 
 /**
  * Unified Macro Data Service.

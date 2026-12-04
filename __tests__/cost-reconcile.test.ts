@@ -76,6 +76,25 @@ it('refuses destructive sync when the remote registry contains unknown active fu
   await expect(reconcileCostControls(costEvidence(0.85), mocks)).rejects.toThrow('Unknown active');
   expect(mocks.run).not.toHaveBeenCalled();
 });
+it('allows registered optional macro cron functions alongside lifecycle functions', async () => {
+  const mocks = io('off');
+  const original = mocks.fetch.getMockImplementation()!;
+  let lists = 0;
+  mocks.fetch.mockImplementation(async (url: string) => {
+    if (url.includes('/functions?')) {
+      lists++;
+      const macroFns = [
+        { id: 'macro-market-refresh' },
+        { id: 'macro-rates-refresh' },
+        { id: 'macro-global-release-etl' },
+      ];
+      return Response.json({ data: [...mandatory, ...macroFns], page: { hasMore: false } });
+    }
+    return original(url);
+  });
+  await expect(reconcileCostControls(costEvidence(0.85), mocks)).resolves.toMatchObject({ synced: true, schedule: 'off' });
+  expect(lists).toBe(2);
+});
 it('a sync failure is never reported as a successful reconciliation', async () => {
   const mocks = io('off');
   const original = mocks.fetch.getMockImplementation()!;

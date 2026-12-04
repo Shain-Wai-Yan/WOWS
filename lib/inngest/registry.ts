@@ -7,6 +7,7 @@ import {
 } from "./functions.ts";
 import { normalizeInngestScope } from "./scope.ts";
 import { createNewsRefreshFunction } from './news-refresh.ts';
+import { createMacroSyncFunctions } from './macro-sync.ts';
 
 export { normalizeInngestScope, type InngestServeScope } from "./scope.ts";
 
@@ -34,6 +35,7 @@ export function resolveInngestFunctions(rawScope?: string | null, env: NodeJS.Pr
     if (scope === "auth") return [...AUTH_FUNCTIONS];
     if (scope === "none") return [];
     const refresh = createNewsRefreshFunction(env);
+    const macroSyncs = createMacroSyncFunctions(env);
     const functions = scope === 'cron' ? [...CRON_FUNCTIONS] : [...ALL_FUNCTIONS];
-    return refresh ? [...functions, refresh] : functions;
+    return [...functions, ...(refresh ? [refresh] : []), ...macroSyncs];
 }

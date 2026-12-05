@@ -147,7 +147,8 @@ describe('logoSources', () => {
       assert.equal(request, instrumentLogoUrl('COINBASE:BTC-USD', 'Crypto'));
       assert.equal(request, staticLogoUrl('BTC', 'crypto'));
       assert.match(request, /^https:\/\/logos\.wows\.shainwaiyan\.com\/logos\/v1\/crypto\/BTC\.[0-9a-f]{8}\.png$/);
-      assert.match(chartInstrumentLogoUrl('AAPL', 'stock'), /^\/api\/logo\?symbol=AAPL&type=stock&v=\d+&placeholder=1$/);
+      assert.equal(chartInstrumentLogoUrl('NASDAQ:AAPL', 'stock'), staticLogoUrl('AAPL', 'stock'));
+      assert.equal(chartInstrumentLogoUrl('KRAKEN:XBTUSD', 'crypto'), request);
 
       assert.match(instrumentLogoUrl('ALAB', 'stock'), /^\/api\/logo\?symbol=ALAB&type=stock&v=\d+$/);
       assert.match(chartInstrumentLogoUrl('ALAB', 'stock'), /^\/api\/logo\?symbol=ALAB&type=stock&v=\d+&placeholder=1$/);

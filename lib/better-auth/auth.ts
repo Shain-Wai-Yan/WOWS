@@ -23,6 +23,7 @@ import { createPublicTraderId } from '../trader-profile/identity.ts';
 import { TRADER_PROFILE_RULES_VERSION } from '../trader-profile/constants.ts';
 import { getGoogleOAuthConfig } from './google-oauth.ts';
 import { planRegistrationCreation } from './registration-lifecycle.ts';
+import { browserSessionOptions, requireAuthoritativeSession } from './session-policy.ts';
 
 type RegistrationUser = {
     id: string;
@@ -124,6 +125,8 @@ const createAuth = (db: any) => {
         database: mongodbAdapter(guardedDb(db)),
         secret: process.env.BETTER_AUTH_SECRET,
         baseURL: resolveAuthBaseURL(),
+        session: browserSessionOptions,
+        hooks: { before: requireAuthoritativeSession },
         socialProviders: googleOAuth ? {
             google: {
                 ...googleOAuth,

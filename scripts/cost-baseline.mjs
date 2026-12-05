@@ -62,26 +62,49 @@ async function monitoring(projectId, token, start, end) {
 
 const VERCEL_WINDOW_MS = 15 * 60_000;
 const VERCEL_INGESTION_LAG_MS = 2 * 60_000;
+class VercelTargetError extends Error {}
+
+export async function resolveVercelTarget(
+  env = process.env,
+  link = new URL('../.vercel/project.json', import.meta.url),
+) {
+  let projectId = env.VERCEL_PROJECT_ID?.trim();
+  let orgId = env.VERCEL_ORG_ID?.trim();
+  if (projectId || orgId) {
+    if (!projectId || !orgId) throw new VercelTargetError('Set both VERCEL_PROJECT_ID and VERCEL_ORG_ID.');
+  } else {
+    try {
+      ({ projectId, orgId } = JSON.parse(await readFile(link, 'utf8')));
+    } catch {
+      throw new VercelTargetError('Cannot read .vercel/project.json. Link the project or set VERCEL_PROJECT_ID and VERCEL_ORG_ID.');
+    }
+  }
+  if (typeof projectId !== 'string' || !/^prj_[A-Za-z0-9]+$/.test(projectId) ||
+      typeof orgId !== 'string' || !/^(?:team|user)_[A-Za-z0-9]+$/.test(orgId)) {
+    throw new VercelTargetError('Expected a Vercel project ID and a team or user ID.');
+  }
+  return { projectId, orgId };
+}
 
 function coversWindow(range, start, end) {
   return Date.parse(range?.start) === Date.parse(start) && Date.parse(range?.end) === Date.parse(end);
 }
 
-async function collectVercelWindow(start, end, { includeInvocations = false } = {}) {
+async function collectVercelWindow(target, start, end, { includeInvocations = false } = {}) {
   const binary = process.env.VERCEL_CLI || 'vercel';
   const window = ['--since', start, '--until', end];
-  const result = { verified: false, window: { start, end }, note: 'Project runtime sample. Use team Usage for billing totals and Build CPU.' };
+  const result = { verified: false, target, window: { start, end }, note: 'Project runtime sample. Use team Usage for billing totals and Build CPU.' };
   const metrics = [
     ['cpu', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--json']],
     ['cpuByRoute', ['metrics', 'vercel.function_invocation.function_cpu_time_ms', '--aggregation', 'sum', '--group-by', 'route', '--order-by', 'value', '--limit', '25', '--json']],
     ['requests', ['logs', 'requests', '--limit', '10000', '--json']],
   ];
   if (includeInvocations) {
-    metrics.push(['invocations', ['metrics', 'vercel.function_invocation.count', '--json']]);
+    metrics.push(['invocations', ['metrics', 'vercel.function_invocation.count', '--aggregation', 'count', '--json']]);
   }
   await Promise.all(metrics.map(async ([name, args]) => {
     try {
-      const { stdout } = await exec(binary, [...args, ...window, '--environment', 'production', '--project', 'prj_j1zqH8XiGKeBpTDActeEszcbclTo', '--scope', 'team_K9kTvYwsjjJJXUQavZ5N0YYf'], { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
+      const { stdout } = await exec(binary, [...args, ...window, '--environment', 'production', '--project', target.projectId, '--scope', target.orgId], { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
       if (name !== 'requests') {
         const data = JSON.parse(stdout);
         if (data.error || !Array.isArray(data.summary)) throw new Error('Incomplete metric response');
@@ -114,15 +137,19 @@ async function collectVercelWindow(start, end, { includeInvocations = false } = 
   return result;
 }
 
-function vercelBaseline() {
+async function vercelBaseline() {
+  const target = await resolveVercelTarget().catch(() => null);
+  if (!target) return { available: false, reason: 'Vercel project link or explicit IDs are missing or invalid' };
   const now = Date.now();
   return collectVercelWindow(
+    target,
     new Date(now - 27 * 60_000).toISOString(),
     new Date(now - VERCEL_INGESTION_LAG_MS).toISOString(),
   );
 }
 
 async function captureVercel(directory, windows) {
+  const target = await resolveVercelTarget();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const firstEnd = Math.floor((Date.now() - VERCEL_INGESTION_LAG_MS) / VERCEL_WINDOW_MS) * VERCEL_WINDOW_MS;
   for (let index = 0; index < windows; index++) {
@@ -133,8 +160,8 @@ async function captureVercel(directory, windows) {
     const start = new Date(startMs).toISOString();
     const end = new Date(endMs).toISOString();
     const report = Date.now() - startMs >= 30 * 60_000
-      ? { window: { start, end }, available: false, reason: 'Window expired before collection' }
-      : await collectVercelWindow(start, end, { includeInvocations: true });
+      ? { target, window: { start, end }, available: false, reason: 'Window expired before collection' }
+      : await collectVercelWindow(target, start, end, { includeInvocations: true });
     const completeWindow = Boolean(report.cpu?.completeWindow && report.cpuByRoute?.completeWindow &&
       report.invocations?.completeWindow && report.requests?.completeWindow);
     const path = join(directory, `${start.replaceAll(':', '-')}.json`);
@@ -242,5 +269,9 @@ async function main() {
   }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(() => { console.error('Cost baseline failed; check CLI access, arguments, and output permissions.'); process.exitCode = 1; });
+  main().catch((error) => {
+    if (error instanceof VercelTargetError) console.error(error.message);
+    else console.error('Cost baseline failed; check CLI access, arguments, and output permissions.');
+    process.exitCode = 1;
+  });
 }

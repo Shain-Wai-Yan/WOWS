@@ -604,12 +604,8 @@ export class UDFDatafeed {
           supported_resolutions: symbolInfo.supported_resolutions || ['1', '5', '15', '30', '60', 'D', 'W', 'M'],
           currency_code: symbolInfo.currency_code,
           // `logo` is not a LibrarySymbolInfo field; the library reads `logo_urls`.
-          // Routed through our own origin because the library requests logos
-          // cross-origin and the upstream CDN sends no CORS header, so every
-          // direct load is blocked by the browser.
-          // Always provide a dynamic symbol fallback. Finnhub covers many US
-          // equities, while the symbol resolver covers indices, futures,
-          // crypto and international listings without bundled logo files.
+          // Published R2 images allow cross-origin reads. Other instruments
+          // use the same-origin logo route with its neutral placeholder.
           logo_urls: [chartInstrumentLogoUrl(decodedSymbol, symbolInfo.type, symbolInfo.logo)] as [string],
         };
         if (!fallback && !this.destroyed) this.symbolCache.set(decodedSymbol, info);

@@ -130,6 +130,8 @@ Set `VERCEL_CLI` to an already-installed Vercel executable if it is not on PATH.
 
 Use `rtk npm run cost:baseline -- capture-vercel <directory>` to record the last completed 15-minute Vercel window. Use `watch-vercel <directory>` for 72 hours of local capture. Start a new directory for each deployment and keep the machine awake. Each file records route CPU, invocations, and aggregated request counts, cache outcomes, and deployment IDs. Missing or truncated data marks its window incomplete. Compare the same hours and market conditions before and after rollout, and track Build CPU separately in Vercel Usage.
 
+The Vercel collector uses the repository's `.vercel/project.json` link and records the project and organization IDs in each window. To target a project from an unlinked checkout, set both `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID`.
+
 Evaluate at least three comparable nights. The targets for this pass are a 30% reduction in comparison-route Active CPU per 1,000 comparison requests and projected total monthly Active CPU below 2 hours 48 minutes.
 
 Track `/api/logo` and `/api/markets/screener-fundamentals` by requests, cache outcomes, and Active CPU. Standard curated equity logos use the Next.js Data Cache for rendered PNGs. Curated fundamentals use one bounded Redis hash with hourly successful entries and five-minute missing entries. Check Runtime Cache and Redis usage alongside CPU to account for the work shifted to these caches.

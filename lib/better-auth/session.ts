@@ -16,7 +16,7 @@ export async function resolveSessionFromHeaders(
     }
     const resolveAuth = loadAuth ?? (await import('../../lib/better-auth/auth.ts')).getAuth;
     const auth = await resolveAuth();
-    return auth.api.getSession({ headers: reqHeaders });
+    return auth.api.getSession({ headers: reqHeaders, query: { disableCookieCache: true } });
 }
 
 /**

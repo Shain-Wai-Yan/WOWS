@@ -127,9 +127,8 @@ export function instrumentLogoUrl(symbol: string, type?: string, metadataUrl?: s
     return staticLogoUrl(symbol, type) ?? runtimeLogoUrl(symbol, type, metadataUrl);
 }
 
-/** Keep TradingView symbol icons on the same-origin `/api/logo` path with `&placeholder=1` until CDN CORS and fallback are verified. */
 export function chartInstrumentLogoUrl(symbol: string, type?: string, metadataUrl?: string): string {
-    return `${runtimeLogoUrl(symbol, type, metadataUrl)}&placeholder=1`;
+    return staticLogoUrl(symbol, type) ?? `${runtimeLogoUrl(symbol, type, metadataUrl)}&placeholder=1`;
 }
 
 export function logoSources(symbol: string, type?: string): string[] {
